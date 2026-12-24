@@ -21,7 +21,7 @@ export const config = area("配置键", {
 	}),
 	model: feature({
 		status: "done",
-		does: "配置键 model：默认模型 provider/model（CLI -m 与 OIR_MODEL 覆盖）",
+		does: "配置键 model：默认模型 id（从已配置 models 中选择，CLI -m 覆盖选择）",
 		ui: CFG,
 		api: "pub model: Option<String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -62,12 +62,15 @@ export const config = area("配置键", {
 		expect: "cargo test -p oir config → 含 auto_mode 的 config 报错且错误点名 auto_mode",
 	}),
 	providers: feature({
-		status: "partial",
-		does: "配置键 providers：自定义 provider/模型定义——config 已解析；消费端未接线（catalog/llm 未读 providers）",
-		ui: CFG,
-		api: "pub providers: Option<Map<String, Value>>",
+		status: "done",
+		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key 或 api_key_env）与 model（provider/caps）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
+		ui: [
+			"crates/oir/src/kernel/config/providers.rs",
+			"crates/oir/src/kernel/config/resolve.rs",
+		],
+		api: "pub struct ProviderConfig",
 		fields: ["oi: src/config.zig", "oi: src/catalog.zig", "oi: docs/configuration.md"],
-		expect: "rg -n 'providers' crates/oir/src/kernel/catalog.rs crates/oir/src/kernel/llm → 零命中（消费端未接）",
+		expect: "cargo test -p oir config::tests::providers → 四 api 解析、错误点名、跨层合并用例绿",
 	}),
 	"prompt-cache": feature({
 		status: "done",

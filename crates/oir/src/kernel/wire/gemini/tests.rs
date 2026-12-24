@@ -3,7 +3,7 @@ use super::build_request;
 mod suite {
     use serde_json::json;
 
-    use crate::kernel::catalog::{ModelCaps, ModelSpec, WireApi};
+    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
     use crate::kernel::llm::{Request, StreamDelta, ToolDef};
     use crate::kernel::transport::SseParser;
     use crate::kernel::wire::WireOptions;
@@ -14,14 +14,14 @@ mod suite {
             id: "gemini-2.5-pro".to_owned(),
             wire: WireApi::Gemini,
             base_url: "https://generativelanguage.googleapis.com/v1beta".to_owned(),
-            secret_name: "gemini".to_owned(),
+            credential: Credential::ApiKey("gemini".to_owned()),
             caps: ModelCaps::default(),
         }
     }
 
     #[test]
     fn config_bind_wire_gemini_fields() {
-        use crate::kernel::catalog::{ModelCaps, resolve};
+        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
@@ -38,7 +38,18 @@ mod suite {
         };
 
         // Gemini 3: clamped uppercase thinkingLevel.
-        let gemini3 = resolve("gemini-3.1-pro").expect("gemini3");
+        let gemini3 = ModelSpec {
+            id: "gemini-3.1-pro".to_owned(),
+            wire: WireApi::Gemini,
+            base_url: "https://generativelanguage.googleapis.com/v1beta".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
+                fast: FastMode::None,
+                fast_tier: String::new(),
+            },
+        };
         let medium = WireOptions {
             effort: "medium".to_owned(),
             ..WireOptions::default()
@@ -60,7 +71,18 @@ mod suite {
         );
 
         // Gemini 2.5: dynamic thinkingBudget, no level, no fast tier.
-        let gemini25 = resolve("gemini-2.5-pro").expect("gemini25");
+        let gemini25 = ModelSpec {
+            id: "gemini-2.5-pro".to_owned(),
+            wire: WireApi::Gemini,
+            base_url: "https://generativelanguage.googleapis.com/v1beta".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::None,
+                fast_tier: String::new(),
+            },
+        };
         let fast = WireOptions {
             effort: "low".to_owned(),
             fast: true,

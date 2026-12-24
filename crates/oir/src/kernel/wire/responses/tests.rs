@@ -3,7 +3,7 @@ use super::build_request;
 mod suite {
     use serde_json::json;
 
-    use crate::kernel::catalog::{ModelCaps, ModelSpec, WireApi};
+    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
     use crate::kernel::llm::{Request, StreamDelta, ToolDef};
     use crate::kernel::transport::{SseEvent, SseParser};
     use crate::kernel::wire::WireOptions;
@@ -14,19 +14,30 @@ mod suite {
             id: "gpt-5".to_owned(),
             wire: WireApi::Responses,
             base_url: "https://api.openai.com/v1".to_owned(),
-            secret_name: "openai".to_owned(),
+            credential: Credential::ApiKey("openai".to_owned()),
             caps: ModelCaps::default(),
         }
     }
 
     #[test]
     fn config_bind_wire_responses_fields() {
-        use crate::kernel::catalog::{ModelCaps, resolve};
+        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
         use crate::kernel::config::PromptCache;
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
-        let gpt = resolve("gpt-5").expect("gpt resolves");
+        let gpt = ModelSpec {
+            id: "gpt-5".to_owned(),
+            wire: WireApi::Responses,
+            base_url: "https://api.openai.com/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::ServiceTier,
+                fast_tier: "priority".to_owned(),
+            },
+        };
         let req = Request {
             model: "gpt-5".to_owned(),
             system: Some("sys".to_owned()),

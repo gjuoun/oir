@@ -3,7 +3,7 @@ use super::build_request;
 mod suite {
     use serde_json::json;
 
-    use crate::kernel::catalog::resolve;
+    use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
     use crate::kernel::llm::{Request, ToolDef};
     use crate::kernel::wire::WireOptions;
 
@@ -94,11 +94,21 @@ mod suite {
 
     #[test]
     fn config_bind_wire_anthropic_fields() {
-        use crate::kernel::catalog::ModelCaps;
         use crate::kernel::config::PromptCache;
         use crate::kernel::wire::WireOptions;
 
-        let spec = resolve("claude-sonnet-4-5").expect("resolves");
+        let spec = ModelSpec {
+            id: "claude-sonnet-4-5".to_owned(),
+            wire: WireApi::Anthropic,
+            base_url: "https://api.anthropic.com/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::Speed,
+                fast_tier: String::new(),
+            },
+        };
         let req = Request {
             model: "claude-sonnet-4-5".to_owned(),
             system: Some("sys".to_owned()),
@@ -166,7 +176,18 @@ mod suite {
 
     #[test]
     fn wire_anthropic_build_request() {
-        let spec = resolve("claude-sonnet-4-5").expect("resolves");
+        let spec = ModelSpec {
+            id: "claude-sonnet-4-5".to_owned(),
+            wire: WireApi::Anthropic,
+            base_url: "https://api.anthropic.com/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::Speed,
+                fast_tier: String::new(),
+            },
+        };
         let req = Request {
             model: "claude-sonnet-4-5".to_owned(),
             system: Some("Be concise.".to_owned()),

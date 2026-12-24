@@ -68,24 +68,42 @@ fn commands_wiring_no_expansion_keeps_payload_byte_identical() {
 
 #[test]
 fn commands_wiring_model_pin_and_fallback() {
-    let (model, warning) = select_turn_model("group/flash", Some("group/pinned"));
-    assert_eq!(model, "group/pinned");
+    let mut cfg = cfg_for(
+        std::path::PathBuf::from(":memory:"),
+        std::path::PathBuf::from("/tmp/work"),
+        None,
+        false,
+    );
+    cfg.model = Some("group/flash".to_owned());
+    cfg.models.insert(
+        "group/pinned".to_owned(),
+        crate::kernel::config::ModelConfig {
+            provider: "magpie".to_owned(),
+            caps: crate::kernel::catalog::ModelCaps::default(),
+        },
+    );
+    let (model, warning) = select_turn_model(&cfg, Some("group/pinned"));
+    assert_eq!(model.as_deref(), Some("group/pinned"));
     assert_eq!(warning, None);
 
-    let (model, warning) = select_turn_model("group/flash", Some("not-a-model"));
-    assert_eq!(model, "group/flash");
+    let (model, warning) = select_turn_model(&cfg, Some("not-a-model"));
+    assert_eq!(model.as_deref(), Some("group/flash"));
     assert_eq!(
         warning.as_deref(),
         Some("oir: command model not-a-model not found")
     );
 
-    let (model, warning) = select_turn_model("group/flash", None);
-    assert_eq!(model, "group/flash");
+    let (model, warning) = select_turn_model(&cfg, None);
+    assert_eq!(model.as_deref(), Some("group/flash"));
     assert_eq!(warning, None);
 
-    let (model, warning) = select_turn_model("group/flash", Some(""));
-    assert_eq!(model, "group/flash");
+    let (model, warning) = select_turn_model(&cfg, Some(""));
+    assert_eq!(model.as_deref(), Some("group/flash"));
     assert_eq!(warning, None);
+
+    cfg.model = None;
+    let (model, _) = select_turn_model(&cfg, None);
+    assert_eq!(model, None);
 }
 
 #[test]

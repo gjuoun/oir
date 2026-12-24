@@ -1,7 +1,7 @@
 ---
 
 title: MCP
-description: stdio/HTTP transport、mcp.json 配置、mcp__ 工具命名、resources 与 prompts。
+description: stdio/HTTP transport、config.json 的 mcp 键配置、mcp__ 工具命名、resources 与 prompts。
 order: 8
 section: capabilities
 ---
@@ -12,12 +12,12 @@ oir 内置 MCP 客户端：启动时连接配置的 server，把它们的工具�
 
 ## 配置
 
-server 定义来自两个文件，项目配置追加在用户配置之后：
+server 定义来自 `config.json` 的 `mcp` 键，两层累加（用户层在前，项目层在后）：
 
-1. `<config dir>/mcp.json`
-2. `<cwd>/.oir/mcp.json`
+1. `<config dir>/config.json` 的 `mcp` 键
+2. `<cwd>/.oir/config.json` 的 `mcp` 键
 
-文件是 JSON 对象，顶层键为 `servers`（也接受 `mcpServers`）；server 名只能使用 `[A-Za-z0-9-]`。每个 server 二选一：
+该键的值是 JSON 对象，顶层为 `servers`（也接受 `mcpServers`）；server 名只能使用 `[A-Za-z0-9-]`。每个 server 二选一：
 
 | transport       | 字段                     | 说明                                                      |
 | --------------- | ------------------------ | --------------------------------------------------------- |
@@ -33,4 +33,4 @@ server 定义来自两个文件，项目配置追加在用户配置之后：
 
 ## 相关配置
 
-`mcp.json` 属于 [配置](/zh/docs/configuration/) 的 6 个配置文件之一；工具分发与 gate 见 [权限](/zh/docs/permissions/)。
+`mcp` 键属于 [配置](/zh/docs/configuration/) 的单文件 `config.json`；工具分发与 gate 见 [权限](/zh/docs/permissions/)。

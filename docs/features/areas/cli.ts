@@ -47,13 +47,11 @@ export const cli = area("CLI 命令", {
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-secret": feature({
-		status: "todo",
-		does: "子命令 secret（读写/删除 keychain 密钥）——子命令未实现；内核 keychain 查找原语已有",
+		status: "gap",
+		does: "子命令 secret（读写/删除密钥）——keychain 已移除，凭据由 config.json 的 provider api_key/api_key_env 提供；secret 子命令未实现",
 		at: "crate::client::commands（计划）",
-		ui: "crates/oir/src/kernel/secrets.rs",
-		api: "find-generic-password",
 		fields: ["oi: src/cli/commands.zig", "oi: src/secrets.zig"],
-		expect: "oir secret → unexpected argument；rg -n 'find-generic-password' crates/oir/src/kernel/secrets.rs → 命中",
+		expect: "oir secret → unexpected argument；rg -n 'find-generic-password' crates/oir/src → 零命中（keychain 已移除）",
 	}),
 	"sub-rpc": feature({
 		status: "gap",
@@ -104,14 +102,14 @@ export const cli = area("CLI 命令", {
 	"sub-login": feature({
 		status: "todo",
 		does: "子命令 login（订阅账号登录：Codex/Grok）——未实现",
-		at: "crate::kernel::secrets（计划）",
+		at: "crate::client::commands（计划）",
 		fields: ["oi: src/cli/login_cmd.zig", "oi: src/oauth.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-logout": feature({
 		status: "todo",
 		does: "子命令 logout（登出订阅或移除 provider key）——未实现",
-		at: "crate::kernel::secrets（计划）",
+		at: "crate::client::commands（计划）",
 		fields: ["oi: src/main.zig", "oi: src/secrets.zig"],
 		expect: NO_SUBCOMMAND,
 	}),

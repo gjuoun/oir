@@ -4,7 +4,7 @@ mod suite {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use crate::kernel::catalog::{ModelCaps, ModelSpec, WireApi};
+    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
     use crate::kernel::llm::{RetryPolicy, StreamOpts};
 
     async fn read_request(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
@@ -116,7 +116,7 @@ mod suite {
                 id: "group/flash".to_owned(),
                 wire: WireApi::Completions,
                 base_url,
-                secret_name: "magpie".to_owned(),
+                credential: Credential::ApiKey("magpie".to_owned()),
                 caps: ModelCaps::default(),
             }),
             key_override: Some("test-key".to_owned()),
@@ -131,7 +131,7 @@ mod suite {
                 id: id.to_owned(),
                 wire,
                 base_url,
-                secret_name: secret.to_owned(),
+                credential: Credential::ApiKey(secret.to_owned()),
                 caps: ModelCaps::default(),
             }),
             key_override: Some("test-key".to_owned()),

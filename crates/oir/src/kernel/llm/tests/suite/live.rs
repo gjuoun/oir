@@ -1,12 +1,12 @@
-use crate::kernel::llm::{Request, StreamDelta, ToolDef, stream};
+use crate::kernel::llm::{Request, StreamDelta, ToolDef, stream_with};
 
 mod suite {
     /// Live magpie streaming check. Ignored by default; rerun with:
     /// cargo test -p oir live_magpie_stream -- --ignored --nocapture
-    /// Requires keychain item oi/magpie and network reachability to the
-    /// magpie gateway. Never prints the credential.
+    /// Requires MAGPIE_API_KEY in the environment and network reachability
+    /// to the magpie gateway. Never prints the credential.
     #[tokio::test]
-    #[ignore = "live magpie gateway; requires keychain oi/magpie and network"]
+    #[ignore = "live magpie gateway; requires MAGPIE_API_KEY and network"]
     async fn live_magpie_stream() {
         use std::cell::RefCell;
         use tokio_util::sync::CancellationToken;
@@ -32,7 +32,28 @@ mod suite {
         let cancel = CancellationToken::new();
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(180),
-            super::stream(req, |d| deltas.borrow_mut().push(d), &cancel),
+            super::stream_with(
+                req,
+                |d| deltas.borrow_mut().push(d),
+                &cancel,
+                &crate::kernel::llm::StreamOptions {
+                    spec: Some(crate::kernel::catalog::ModelSpec {
+                        id: "group/flash".to_owned(),
+                        wire: crate::kernel::catalog::WireApi::Completions,
+                        base_url: "http://qinglong:3425/v1".to_owned(),
+                        credential: crate::kernel::catalog::Credential::ApiKeyEnv(
+                            "MAGPIE_API_KEY".to_owned(),
+                        ),
+                        caps: crate::kernel::catalog::ModelCaps {
+                            reasoning: true,
+                            efforts: vec![],
+                            fast: crate::kernel::catalog::FastMode::None,
+                            fast_tier: String::new(),
+                        },
+                    }),
+                    ..crate::kernel::llm::StreamOptions::default()
+                },
+            ),
         )
         .await
         .expect("live stream finished within timeout")

@@ -56,9 +56,9 @@ export const ext = area("扩展面", {
 	}),
 	"mcp-server": feature({
 		status: "done",
-		does: "扩展面 MCP server：<config dir>/mcp.json + <cwd>/.oir/mcp.json；stdio/streamable HTTP、initialize/tools/list/tools/call、目录为启动快照；OAuth 2.1、oir mcp 子命令与 SQLite 目录缓存留 follow-up",
+		does: "扩展面 MCP server：config.json 的 mcp 键（user 层 + 项目层累加）；stdio/streamable HTTP、initialize/tools/list/tools/call、目录为启动快照；OAuth 2.1、oir mcp 子命令与 SQLite 目录缓存留 follow-up",
 		ui: ["crates/oir/src/kernel/mcp/mod.rs", "crates/oir/src/kernel/mcp/config.rs", "crates/oir/src/kernel/mcp/transport.rs", "crates/oir/src/kernel/config/mod.rs"],
-		api: "mcp.json",
+		api: "parse_mcp_value",
 		fields: ["oi: src/plane/mcp.zig", "oi: src/plane/mcp_http.zig", "oi: src/oauth.zig"],
 		expect: "cargo test -p oir mcp → stdio/http/config 用例绿",
 		see: ["cli-sub-mcp"],

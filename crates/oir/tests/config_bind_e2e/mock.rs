@@ -5,15 +5,16 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+mod server;
+
+#[allow(unused_imports)]
+pub use server::{Captured, MockServer};
 
 pub struct TempTree {
     root: PathBuf,
@@ -27,11 +28,6 @@ impl TempTree {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("cfg")).expect("cfg dir");
         fs::create_dir_all(root.join("work")).expect("work dir");
-        fs::write(
-            root.join("cfg/secrets.json"),
-            "{\"magpie\":\"test-key\",\"anthropic\":\"test-key\",\"openai\":\"test-key\"}\n",
-        )
-        .expect("secrets fixture");
         Self { root }
     }
 
@@ -62,154 +58,84 @@ impl Drop for TempTree {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Captured {
-    pub path: String,
-    pub body: String,
-}
-
-type Handler = Box<dyn Fn(usize, &str, &str) -> String + Send + Sync>;
-
-pub struct MockServer {
-    port: u16,
-    captured: Arc<Mutex<Vec<Captured>>>,
-    stop: Arc<AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl MockServer {
-    pub fn start(handler: impl Fn(usize, &str, &str) -> String + Send + Sync + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
-        listener.set_nonblocking(true).expect("nonblocking");
-        let port = listener.local_addr().expect("addr").port();
-        let captured = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread_captured = captured.clone();
-        let thread_stop = stop.clone();
-        let handler: Handler = Box::new(handler);
-        let handle = std::thread::spawn(move || {
-            let mut n = 0usize;
-            while !thread_stop.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        n += 1;
-                        handle_conn(stream, n, &thread_captured, &handler);
-                    }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
-                }
-            }
-        });
-        Self {
-            port,
-            captured,
-            stop,
-            handle: Some(handle),
-        }
-    }
-
-    pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}/v1", self.port)
-    }
-
-    pub fn requests(&self) -> Vec<Captured> {
-        self.captured.lock().expect("captured").clone()
-    }
-
-    pub fn request_count(&self) -> usize {
-        self.captured.lock().expect("captured").len()
-    }
-
-    pub fn last_body(&self) -> Option<String> {
-        self.captured
-            .lock()
-            .expect("captured")
-            .last()
-            .map(|c| c.body.clone())
-    }
-}
-
-impl Drop for MockServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn handle_conn(
-    mut stream: TcpStream,
-    n: usize,
-    captured: &Arc<Mutex<Vec<Captured>>>,
-    handler: &Handler,
-) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let mut reader = match stream.try_clone() {
-        Ok(s) => BufReader::new(s),
-        Err(_) => return,
-    };
-    let mut path = String::new();
-    let mut content_length: usize = 0;
-    let mut first = true;
-    loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
-        }
-        let trimmed = line.trim_end();
-        if trimmed.is_empty() {
-            break;
-        }
-        if first {
-            path = trimmed.split_whitespace().nth(1).unwrap_or("").to_owned();
-            first = false;
-        }
-        if let Some((name, value)) = trimmed.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            content_length = value.trim().parse().unwrap_or(0);
-        }
-    }
-    let mut body = vec![0u8; content_length];
-    if reader.read_exact(&mut body).is_err() {
-        return;
-    }
-    let body_s = String::from_utf8_lossy(&body).into_owned();
-    captured.lock().expect("captured").push(Captured {
-        path: path.clone(),
-        body: body_s.clone(),
-    });
-    let payload = handler(n, &path, &body_s);
-    let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-        payload.len(),
-        payload
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-}
-
 pub struct RunOutcome {
     pub success: bool,
     pub stdout: String,
     pub stderr: String,
 }
 
+/// Writes default providers/models into cfg/config.json when the test
+/// did not declare them, pointing every api at this mock server. Existing
+/// providers/models/model keys written by a test are left untouched.
+pub fn write_default_config(tree: &TempTree, base_url: &str) {
+    let path = tree.cfg().join("config.json");
+    let mut obj = match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default(),
+        Err(_) => serde_json::Map::new(),
+    };
+    obj.entry("model".to_string())
+        .or_insert_with(|| serde_json::json!("group/flash"));
+    obj.entry("providers".to_string()).or_insert_with(|| {
+        serde_json::json!({
+            "magpie": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
+            "openai": {"api": "responses", "base_url": base_url, "api_key": "test-key"},
+            "anthropic": {"api": "anthropic", "base_url": base_url, "api_key": "test-key"},
+            "gemini": {"api": "gemini", "base_url": base_url, "api_key": "test-key"}
+        })
+    });
+    // Default providers always point at the server for this run (a test
+    // may reuse one tree across two mock servers).
+    if let Some(providers) = obj.get_mut("providers").and_then(|v| v.as_object_mut()) {
+        for name in ["magpie", "openai", "anthropic", "gemini"] {
+            if let Some(entry) = providers.get_mut(name).and_then(|v| v.as_object_mut()) {
+                entry.insert("base_url".to_string(), serde_json::json!(base_url));
+            }
+        }
+    }
+    obj.entry("models".to_string()).or_insert_with(|| {
+        serde_json::json!({
+            "group/flash": {"provider": "magpie"},
+            "group/pinned": {"provider": "magpie"},
+            "gpt-5": {"provider": "openai", "fast": "service_tier"},
+            "claude-sonnet-4-5": {"provider": "anthropic", "fast": "speed"},
+            "gemini-2.5-pro": {"provider": "gemini"},
+            "gemini-3.1-pro": {"provider": "gemini", "efforts": ["low", "medium", "high"]}
+        })
+    });
+    let text = serde_json::Value::Object(obj).to_string();
+    tree.write("cfg/config.json", &text);
+}
+
 pub fn run_oir(tree: &TempTree, work: &Path, server: &MockServer, args: &[&str]) -> RunOutcome {
-    let output = Command::new(env!("CARGO_BIN_EXE_oir"))
-        .args(args)
+    run_oir_with(tree, work, server, args, &[], &[])
+}
+
+pub fn run_oir_with(
+    tree: &TempTree,
+    work: &Path,
+    server: &MockServer,
+    args: &[&str],
+    set_env: &[(&str, &str)],
+    remove_env: &[&str],
+) -> RunOutcome {
+    write_default_config(tree, &server.base_url());
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_oir"));
+    cmd.args(args)
         .current_dir(work)
         .env("OIR_CONFIG_DIR", tree.cfg())
-        .env("OIR_BASE_URL", server.base_url())
         .env("XDG_CONFIG_HOME", tree.root().join("xdg"))
         .env("XDG_DATA_HOME", tree.root().join("data"))
-        .stdin(Stdio::null())
-        .output()
-        .expect("spawn oir");
+        .stdin(Stdio::null());
+    for (k, v) in set_env {
+        cmd.env(k, v);
+    }
+    for k in remove_env {
+        cmd.env_remove(k);
+    }
+    let output = cmd.output().expect("spawn oir");
     RunOutcome {
         success: output.status.success(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -275,4 +201,11 @@ pub fn anthropic_text(text: &str) -> String {
     format!(
         "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_1\",\"model\":\"claude-sonnet-4-5\",\"usage\":{{\"input_tokens\":3,\"output_tokens\":1}}}}}}\n\nevent: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\nevent: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{text}\"}}}}\n\nevent: content_block_stop\ndata: {{\"type\":\"content_block_stop\",\"index\":0}}\n\nevent: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{{\"output_tokens\":2}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
     )
+}
+
+pub fn gemini_text(text: &str) -> String {
+    sse_data(&[
+        serde_json::json!({"candidates":[{"content":{"parts":[{"text":text}]}}]}),
+        serde_json::json!({"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2}}),
+    ])
 }

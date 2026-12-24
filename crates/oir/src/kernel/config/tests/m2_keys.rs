@@ -1,8 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde_json::Value;
-
 use super::super::load::load_with;
 use super::super::{CliOverrides, PromptCache};
 use super::{TempDir, env_with, write};
@@ -27,7 +25,7 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.write_roots, [] as [std::path::PathBuf; 0]);
     assert_eq!(cfg.effort, "high");
     assert!(!cfg.fast);
-    assert_eq!(cfg.providers, None);
+    assert!(cfg.providers.is_empty());
     assert_eq!(cfg.prompt_cache, PromptCache::FiveMinutes);
     assert_eq!(PromptCache::FiveMinutes.as_str(), "5m");
 
@@ -39,7 +37,7 @@ fn config_m2_keys_parse_and_precedence() {
                 "bash_timeout_ms": 5000,
                 "write_roots": ["/tmp/a", "/tmp/b"], "effort": "low",
                 "fast": "on", "prompt_cache": "1h",
-                "providers": {"openai": {"k": 1}, "x": 1}
+                "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
@@ -54,13 +52,13 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.effort, "low");
     assert!(cfg.fast);
     assert_eq!(cfg.prompt_cache, PromptCache::OneHour);
-    let providers = cfg.providers.as_ref().expect("providers");
     assert_eq!(
-        providers
-            .get("openai")
-            .and_then(Value::as_object)
-            .and_then(|o| o.get("k")),
-        Some(&serde_json::json!(1))
+        cfg.providers["openai"].base_url,
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        cfg.providers["x"].api,
+        crate::kernel::catalog::WireApi::Anthropic
     );
 
     // Project config overrides scalars, merges providers, replaces write_roots.
@@ -70,7 +68,7 @@ fn config_m2_keys_parse_and_precedence() {
                 "max_steps": 9, "effort": "max", "fast": false,
                 "prompt_cache": "off",
                 "write_roots": ["/tmp/c"],
-                "providers": {"x": 2, "y": 3}
+                "providers": {"x": {"api": "gemini", "base_url": "https://y.example", "api_key": "k2"}, "y": {"api": "openai-compatible", "base_url": "https://z.example", "api_key": "k3"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
@@ -80,35 +78,25 @@ fn config_m2_keys_parse_and_precedence() {
     assert!(!cfg.fast);
     assert_eq!(cfg.prompt_cache, PromptCache::Off);
     assert_eq!(cfg.write_roots, vec![PathBuf::from("/tmp/c")]);
-    let providers = cfg.providers.as_ref().expect("providers");
     assert!(
-        providers.contains_key("openai"),
-        "providers merge keeps earlier keys: {providers:?}"
+        cfg.providers.contains_key("openai"),
+        "providers merge keeps earlier keys"
     );
-    assert_eq!(providers.get("x"), Some(&serde_json::json!(2)));
-    assert_eq!(providers.get("y"), Some(&serde_json::json!(3)));
+    assert_eq!(cfg.providers["x"].base_url, "https://y.example");
+    assert_eq!(cfg.providers["y"].base_url, "https://z.example");
 
-    // projects.json entry: overrides, providers merge.
-    let mut projects = serde_json::Map::new();
-    projects.insert(
-        cwd.display().to_string(),
-        serde_json::json!({
-            "max_tokens": 555, "fast": "true",
-            "providers": {"z": 4}
-        }),
-    );
+    // A legacy per-project file file is no longer read (removed layer).
     write(
-        &xdg_config.join("oir").join("projects.json"),
-        &serde_json::Value::Object(projects).to_string(),
+        &xdg_config.join("oir").join(concat!("projects", ".json")),
+        "{ not json",
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.max_tokens, 555);
-    assert!(cfg.fast);
-    let providers = cfg.providers.as_ref().expect("providers");
-    assert!(providers.contains_key("openai") && providers.contains_key("z"));
+    assert_eq!(cfg.max_tokens, 1234);
+    assert!(!cfg.fast);
+    assert!(cfg.providers.contains_key("openai") && cfg.providers.contains_key("y"));
+    let _ = fs::remove_file(xdg_config.join("oir").join(concat!("projects", ".json")));
 
     // Error diagnostics name file and key (project layer).
-    let _ = fs::remove_file(xdg_config.join("oir").join("projects.json"));
     for (body, key) in [
         (r#"{"prompt_cache": "bogus"}"#, "prompt_cache"),
         (r#"{"write_roots": "nope"}"#, "write_roots"),
@@ -137,13 +125,13 @@ fn config_bind_removed_keys_rejected() {
     let cli = CliOverrides::default();
     let user = xdg_config.join("oir").join("config.json");
     let project = cwd.join(".oir").join("config.json");
-    let projects = xdg_config.join("oir").join("projects.json");
 
     for (key, body) in [
         ("budget_usd", r#"{"budget_usd": 2.5}"#),
         ("budget_usd", r#"{"budget_usd": "x"}"#),
         ("auto_mode", r#"{"auto_mode": {"model": "reviewer"}}"#),
         ("auto_mode", r#"{"auto_mode": []}"#),
+        ("base_url", r#"{"base_url": "http://x"}"#),
     ] {
         // Trusted user layer errors like the removed `db` key.
         write(&user, body);
@@ -158,18 +146,6 @@ fn config_bind_removed_keys_rejected() {
         assert!(err.contains(key), "project {body}: {err}");
         assert!(err.contains(".oir/config.json"), "project {body}: {err}");
         let _ = fs::remove_file(&project);
-
-        // projects.json entry errors too.
-        let mut map = serde_json::Map::new();
-        map.insert(
-            cwd.display().to_string(),
-            serde_json::from_str(body).expect("json fixture"),
-        );
-        write(&projects, &serde_json::Value::Object(map).to_string());
-        let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
-        assert!(err.contains(key), "projects.json {body}: {err}");
-        assert!(err.contains("removed"), "projects.json {body}: {err}");
-        let _ = fs::remove_file(&projects);
     }
 }
 

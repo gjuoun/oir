@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use serde_json::{Map, Value};
+use super::providers::{ModelConfig, ProviderConfig};
 
 use crate::kernel::hooks::HookSpec;
 use crate::kernel::mcp::McpServerConfig;
@@ -77,8 +78,6 @@ pub struct Config {
     pub cwd: PathBuf,
     /// Model id, if configured.
     pub model: Option<String>,
-    /// LLM base URL, if configured.
-    pub base_url: Option<String>,
     /// SQLite store path.
     pub db: PathBuf,
     /// Permission mode.
@@ -97,7 +96,10 @@ pub struct Config {
     pub fast: bool,
     pub no_save: bool,
     pub output_format: String,
-    pub providers: Option<Map<String, Value>>,
+    /// Configured providers (providers key), merged key-by-key across layers.
+    pub providers: BTreeMap<String, ProviderConfig>,
+    /// Configured models (models key), merged key-by-key across layers.
+    pub models: BTreeMap<String, ModelConfig>,
     pub prompt_cache: PromptCache,
     /// Sub-agent spawning (`subagents` key; oi default `on`).
     pub subagents: Subagents,
@@ -105,7 +107,7 @@ pub struct Config {
     pub subagent_max_parallel: u32,
     /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
     pub subagent_max_depth: u8,
-    /// MCP servers from <config dir>/mcp.json then <cwd>/.oir/mcp.json.
+    /// MCP servers from the config.json mcp key (user layer, then project).
     pub mcp_servers: Vec<McpServerConfig>,
     /// Shell lifecycle hooks (`hooks` key), accumulated across layers.
     pub hooks: Vec<HookSpec>,

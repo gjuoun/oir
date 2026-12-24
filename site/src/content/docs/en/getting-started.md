@@ -52,7 +52,24 @@ The config directory is resolved in this order:
 2. `$XDG_CONFIG_HOME/oir`
 3. `$HOME/.config/oir`
 
-`config.json`, `projects.json`, `mcp.json` and the event store `oir.db` are all relative to that directory; when all three variables are unavailable the database falls back to the relative path `oir/oir.db`.
+`config.json` and the event store `oir.db` are both relative to that directory; when all three variables are unavailable the database falls back to the relative path `oir/oir.db`. Models and MCP servers are declared in `config.json` too:
+
+```json
+{
+  "model": "group/flash",
+  "providers": {
+    "magpie": {
+      "api": "openai-compatible",
+      "base_url": "http://qinglong:3425/v1",
+      "api_key_env": "MAGPIE_API_KEY"
+    }
+  },
+  "models": {
+    "group/flash": { "provider": "magpie", "reasoning": true }
+  },
+  "mcp": { "mcpServers": {} }
+}
+```
 
 ## Next steps
 

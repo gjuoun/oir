@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use crate::kernel::catalog;
 use crate::kernel::commands;
 use crate::kernel::config::{self, Config};
 
@@ -125,21 +124,23 @@ pub(super) fn prepare_command_prompt(
     }
 }
 
-/// Pick this turn's model: the command pin when catalog::resolve accepts
-/// it, otherwise the session model plus a one-line warning.
+/// Pick this turn's model: the command pin when it names a configured
+/// model, otherwise the session model plus a one-line warning. `None`
+/// means neither is configured (caller reports no model configured).
 pub(super) fn select_turn_model(
-    session_model: &str,
+    cfg: &Config,
     pinned: Option<&str>,
-) -> (String, Option<String>) {
+) -> (Option<String>, Option<String>) {
     let Some(pinned) = pinned.map(str::trim).filter(|p| !p.is_empty()) else {
-        return (session_model.to_owned(), None);
+        return (cfg.model.clone(), None);
     };
-    match catalog::resolve(pinned) {
-        Ok(_) => (pinned.to_owned(), None),
-        Err(_) => (
-            session_model.to_owned(),
+    if cfg.models.contains_key(pinned) {
+        (Some(pinned.to_owned()), None)
+    } else {
+        (
+            cfg.model.clone(),
             Some(format!("oir: command model {pinned} not found")),
-        ),
+        )
     }
 }
 

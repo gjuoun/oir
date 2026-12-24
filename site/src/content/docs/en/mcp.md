@@ -1,7 +1,7 @@
 ---
 
 title: MCP
-description: stdio/HTTP transports, mcp.json config, mcp__ tool naming, resources and prompts.
+description: stdio/HTTP transports, config.json mcp-key config, mcp__ tool naming, resources and prompts.
 order: 8
 section: capabilities
 ---
@@ -12,12 +12,12 @@ oir ships a built-in MCP client: on startup it connects to the configured server
 
 ## Config
 
-Server definitions come from two files, with the project config appended after the user config:
+Server definitions come from the `mcp` key in `config.json`, accumulated across layers (user layer first, then project):
 
-1. `<config dir>/mcp.json`
-2. `<cwd>/.oir/mcp.json`
+1. The `mcp` key in `<config dir>/config.json`
+2. The `mcp` key in `<cwd>/.oir/config.json`
 
-The files are JSON objects whose top-level key is `servers` (`mcpServers` is also accepted); server names may only use `[A-Za-z0-9-]`. Each server uses exactly one of two transports:
+The value is a JSON object whose top-level key is `servers` (`mcpServers` is also accepted); server names may only use `[A-Za-z0-9-]`. Each server uses exactly one of two transports:
 
 | transport       | Fields                   | Notes                                                                                 |
 | --------------- | ------------------------ | ------------------------------------------------------------------------------------- |
@@ -33,4 +33,4 @@ The files are JSON objects whose top-level key is `servers` (`mcpServers` is als
 
 ## Related config
 
-`mcp.json` is one of the 6 config files in [Configuration](/docs/configuration/); for tool dispatch and the gate see [Permissions](/docs/permissions/).
+The `mcp` key lives in the single-file `config.json` described in [Configuration](/docs/configuration/); for tool dispatch and the gate see [Permissions](/docs/permissions/).

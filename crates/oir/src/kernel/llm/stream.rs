@@ -36,9 +36,9 @@ impl Parser {
     }
 }
 
-/// Public stream overrides (wave-2 seam): pin a resolved spec (e.g. a
-/// Config.base_url override or a local mock provider), a credential, or a
-/// retry policy. None fields fall back to catalog/secrets/default policy.
+/// Public stream overrides (wave-2 seam): pin a resolved spec (from
+/// Config::resolve_model or a local mock provider), a credential, or a
+/// retry policy. The spec is required; api_key overrides its credential.
 #[derive(Debug, Clone, Default)]
 pub struct StreamOptions {
     pub spec: Option<ModelSpec>,
@@ -66,16 +66,6 @@ impl From<&StreamOptions> for StreamOpts {
             cache_key: o.cache_key.clone(),
         }
     }
-}
-
-/// Stream a completion, forwarding deltas to on_delta. Retries at most
-/// 8 attempts, only on retryable errors before any output delta.
-pub async fn stream(
-    req: Request,
-    on_delta: impl FnMut(StreamDelta),
-    cancel: &CancellationToken,
-) -> Result<StreamResult, LlmError> {
-    stream_with(req, on_delta, cancel, &StreamOptions::default()).await
 }
 
 /// Stream with explicit overrides; see StreamOptions.
@@ -134,22 +124,33 @@ async fn run_attempt(
 ) -> Result<StreamResult, (LlmError, bool)> {
     let spec: ModelSpec = match &opts.spec_override {
         Some(spec) => spec.clone(),
-        None => crate::kernel::catalog::resolve(&req.model).map_err(|e| (e.into(), false))?,
+        None => {
+            return Err((
+                LlmError::Catalog(crate::kernel::catalog::CatalogError::UnknownModel {
+                    id: req.model.clone(),
+                    known: Vec::new(),
+                }),
+                false,
+            ));
+        }
     };
     let key: String = if let Some(k) = &opts.key_override {
         k.clone()
     } else {
-        let name = spec.secret_name.clone();
-        let joined = tokio::task::spawn_blocking(move || crate::kernel::secrets::get(&name)).await;
-        let looked_up = joined.map_err(|_| {
-            (
-                LlmError::Secret(crate::kernel::secrets::SecretError::SpawnFailed),
-                false,
-            )
-        })?;
-        looked_up
-            .map_err(|e| (LlmError::Secret(e), false))?
-            .ok_or_else(|| (LlmError::MissingCredential(spec.secret_name.clone()), false))?
+        match &spec.credential {
+            crate::kernel::catalog::Credential::ApiKey(k) => k.clone(),
+            crate::kernel::catalog::Credential::ApiKeyEnv(var) => std::env::var(var)
+                .ok()
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| {
+                    (
+                        LlmError::MissingCredential(format!(
+                            "environment variable {var} is not set"
+                        )),
+                        false,
+                    )
+                })?,
+        }
     };
     let kind = crate::kernel::wire::select(&spec);
     let wire_opts = crate::kernel::wire::WireOptions {

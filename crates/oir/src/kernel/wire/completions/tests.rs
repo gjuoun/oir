@@ -64,12 +64,23 @@ mod suite {
 
     #[test]
     fn config_bind_wire_completions_fields() {
-        use crate::kernel::catalog::{FastMode, ModelCaps, ModelSpec, resolve};
+        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
         use crate::kernel::config::PromptCache;
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
-        let magpie = resolve("group/flash").expect("resolves");
+        let magpie = ModelSpec {
+            id: "group/flash".to_owned(),
+            wire: WireApi::Completions,
+            base_url: "http://qinglong:3425/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::None,
+                fast_tier: String::new(),
+            },
+        };
         let req = Request {
             model: "group/flash".to_owned(),
             system: Some("sys".to_owned()),
@@ -87,9 +98,9 @@ mod suite {
         let mut tiered = magpie.clone();
         tiered.caps = ModelCaps {
             reasoning: true,
-            efforts: &[],
+            efforts: vec![],
             fast: FastMode::ServiceTier,
-            fast_tier: "priority",
+            fast_tier: "priority".to_owned(),
         };
         let opts = WireOptions {
             effort: "low".to_owned(),
@@ -138,10 +149,21 @@ mod suite {
 
     #[test]
     fn wire_completions_build_request_shape() {
-        use crate::kernel::catalog::resolve;
+        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
         use crate::kernel::llm::{Request, ToolDef};
         use crate::kernel::wire::WireOptions;
-        let spec = resolve("group/flash").expect("resolves");
+        let spec = ModelSpec {
+            id: "group/flash".to_owned(),
+            wire: WireApi::Completions,
+            base_url: "http://qinglong:3425/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                efforts: vec![],
+                fast: FastMode::None,
+                fast_tier: String::new(),
+            },
+        };
         let req = Request {
             model: "group/flash".to_owned(),
             system: Some("sys".to_owned()),

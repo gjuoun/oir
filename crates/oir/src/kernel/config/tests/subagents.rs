@@ -82,14 +82,14 @@ fn config_dir_env_and_db_follow() {
     let base_env = env_with(&home, &xdg_config, &xdg_data);
     let none_cli = CliOverrides::default();
 
-    // OIR_CONFIG_DIR set: config.json, projects.json, oir.db all live there,
-    // and it wins over the XDG user config.
+    // OIR_CONFIG_DIR set: config.json and oir.db live there, and it
+    // wins over the XDG user config.
     let cfg_dir = tmp.0.join("profile");
     fs::create_dir_all(&cfg_dir).unwrap();
     write(&cfg_dir.join("config.json"), r#"{"model": "dir-model"}"#);
     write(
-        &cfg_dir.join("projects.json"),
-        &serde_json::json!({ cwd.display().to_string(): {"session": "dir-session"} }).to_string(),
+        &cwd.join(".oir").join("config.json"),
+        r#"{"session": "dir-session"}"#,
     );
     write(
         &xdg_config.join("oir").join("config.json"),

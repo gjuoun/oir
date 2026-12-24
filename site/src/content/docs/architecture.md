@@ -51,7 +51,7 @@ codemode 每次调用都新建独立 JavaScript 运行时，默认堆内存 64 M
 
 ## 模型调用
 
-模型 id 决定使用四家 wire API 之一（anthropic、completions、responses、gemini）；凭据优先从 macOS keychain（service `oi`）查找，找不到时回退到权限 0600 的 `secrets.json`。流式请求最多重试 8 次，且只在尚未产生输出增量前重试。详见 [模型与 Provider](/zh/docs/models/)。
+已配置的模型决定使用四家 wire API 之一（anthropic、openai-compatible、responses、gemini）：模型 id 先查 `models` 表，再到对应 provider 取 api、base_url 与凭据，凭据来自该 provider 的 `api_key` 或 `api_key_env`。流式请求最多重试 8 次，且只在尚未产生输出增量前重试。详见 [模型与 Provider](/zh/docs/models/)。
 
 ## 权限决策
 

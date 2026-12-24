@@ -52,7 +52,24 @@ OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "只读检查 README.md"
 2. `$XDG_CONFIG_HOME/oir`
 3. `$HOME/.config/oir`
 
-`config.json`、`projects.json`、`mcp.json` 与事件库 `oir.db` 都以该目录为基准；三个变量都不可用时数据库退化为相对路径 `oir/oir.db`。
+`config.json` 与事件库 `oir.db` 都以该目录为基准；三个变量都不可用时数据库退化为相对路径 `oir/oir.db`。模型与 MCP server 都在 `config.json` 里声明：
+
+```json
+{
+  "model": "group/flash",
+  "providers": {
+    "magpie": {
+      "api": "openai-compatible",
+      "base_url": "http://qinglong:3425/v1",
+      "api_key_env": "MAGPIE_API_KEY"
+    }
+  },
+  "models": {
+    "group/flash": { "provider": "magpie", "reasoning": true }
+  },
+  "mcp": { "mcpServers": {} }
+}
+```
 
 ## 下一步
 

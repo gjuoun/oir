@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::kernel::context;
-use crate::kernel::mcp::{self, McpServerConfig};
 use crate::kernel::types::PermissionMode;
 
 use super::apply::apply_json;
@@ -30,7 +29,6 @@ pub(super) fn load_with(
     let mut cfg = Config {
         cwd: cwd.to_path_buf(),
         model: None,
-        base_url: None,
         db,
         mode: PermissionMode::Ask,
         session: None,
@@ -44,7 +42,8 @@ pub(super) fn load_with(
         fast: false,
         no_save: false,
         output_format: "text".to_owned(),
-        providers: None,
+        providers: BTreeMap::new(),
+        models: BTreeMap::new(),
         prompt_cache: PromptCache::FiveMinutes,
         subagents: Subagents::On,
         subagent_max_parallel: 6,
@@ -58,7 +57,7 @@ pub(super) fn load_with(
     if let Some(dir) = &user_config_dir {
         let path = dir.join("config.json");
         if let Some(value) = read_json(&path)? {
-            apply_json(&mut cfg, &path, as_object(&path, &value)?, true)?;
+            apply_json(&mut cfg, &path, as_object(&path, &value)?, true, env)?;
         }
     }
 
@@ -70,52 +69,15 @@ pub(super) fn load_with(
             &project_path,
             as_object(&project_path, &value)?,
             false,
+            env,
         )?;
     }
 
-    // 3. User projects.json entry keyed by the cwd string.
-    if let Some(dir) = &user_config_dir {
-        let path = dir.join("projects.json");
-        if let Some(value) = read_json(&path)? {
-            let root = as_object(&path, &value)?;
-            let cwd_key = cwd.to_string_lossy().into_owned();
-            if let Some(entry) = root.get(&cwd_key) {
-                let entry_obj = entry.as_object().ok_or_else(|| ConfigError::InvalidType {
-                    path: path.clone(),
-                    key: cwd_key.clone(),
-                    expected: "an object",
-                })?;
-                apply_json(&mut cfg, &path, entry_obj, true)?;
-            }
-        }
-    }
+    // Every configured model's provider must exist (checked after all
+    // layers merge, so a project model may use a user-layer provider).
+    validate_model_providers(&cfg, user_config_dir.as_ref(), cwd)?;
 
-    // MCP servers: <config dir>/mcp.json then <cwd>/.oir/mcp.json (oi parity).
-    if let Some(dir) = &user_config_dir {
-        cfg.mcp_servers
-            .extend(load_mcp_file(&dir.join("mcp.json"), env)?);
-    }
-    cfg.mcp_servers
-        .extend(load_mcp_file(&cwd.join(".oir").join("mcp.json"), env)?);
-
-    // 4. Environment variables (non-empty values only).
-    if let Some(v) = env_non_empty(env, "OIR_MODEL") {
-        cfg.model = Some(v.to_string());
-    }
-    if let Some(v) = env_non_empty(env, "OIR_BASE_URL") {
-        cfg.base_url = Some(v.to_string());
-    }
-    if let Some(v) = env_non_empty(env, "OIR_PERMISSION_MODE") {
-        cfg.mode = PermissionMode::parse(v).ok_or_else(|| ConfigError::InvalidValue {
-            path: PathBuf::from("environment"),
-            key: "OIR_PERMISSION_MODE".to_string(),
-            message: format!(
-                "unknown permission mode {v:?} (expected ask, auto, yolo, or read-only)"
-            ),
-        })?;
-    }
-
-    // 5. CLI flags.
+    // 3. CLI flags.
     if let Some(model) = &cli.model {
         cfg.model = Some(model.clone());
     }
@@ -145,19 +107,28 @@ pub(super) fn load_with(
     Ok(cfg)
 }
 
-/// Reads one mcp.json file into server configs; missing file = no servers.
-fn load_mcp_file(
-    path: &Path,
-    env: &BTreeMap<String, String>,
-) -> Result<Vec<McpServerConfig>, ConfigError> {
-    let Some(value) = read_json(path)? else {
-        return Ok(Vec::new());
-    };
-    mcp::parse_mcp_value(&value, env).map_err(|message| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: "mcp".to_string(),
-        message,
-    })
+fn validate_model_providers(
+    cfg: &Config,
+    user_config_dir: Option<&PathBuf>,
+    cwd: &Path,
+) -> Result<(), ConfigError> {
+    let path = user_config_dir.map_or_else(
+        || cwd.join(".oir").join("config.json"),
+        |dir| dir.join("config.json"),
+    );
+    for (id, model) in &cfg.models {
+        if !cfg.providers.contains_key(&model.provider) {
+            return Err(ConfigError::InvalidValue {
+                path: path.clone(),
+                key: format!("models.{id}.provider"),
+                message: format!(
+                    "model {id} references unknown provider {:?} (not defined in providers)",
+                    model.provider
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn config_home(env: &BTreeMap<String, String>) -> Option<PathBuf> {
@@ -168,9 +139,9 @@ fn config_home(env: &BTreeMap<String, String>) -> Option<PathBuf> {
 }
 
 /// Resolves the oir config dir from an explicit env map (OIR-30):
-/// `OIR_CONFIG_DIR` wins, else `$XDG_CONFIG_HOME/oir`, else
-/// `$HOME/.config/oir`. `None` when nothing is set. Existence is checked
-/// by `config_dir` on the config-load path; dispatch reuses this seam.
+/// OIR_CONFIG_DIR wins, else $XDG_CONFIG_HOME/oir, else
+/// $HOME/.config/oir. None when nothing is set. Existence is checked
+/// by config_dir on the config-load path; dispatch reuses this seam.
 pub fn config_dir_from(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     if let Some(v) = env_non_empty(env, "OIR_CONFIG_DIR") {
         return Some(PathBuf::from(v));

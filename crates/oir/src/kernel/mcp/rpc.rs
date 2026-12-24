@@ -14,7 +14,8 @@ use super::transport::{HttpConn, McpCaps, Server, ServerConn, StdioConn};
 pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
     if code == 401 {
         return RequestError::Transport(
-            "rejected its credentials (HTTP 401); check the headers in mcp.json".to_owned(),
+            "rejected its credentials (HTTP 401); check the headers in the config.json mcp key"
+                .to_owned(),
         );
     }
     RequestError::Transport(format!("HTTP {code}: {}", first_line(text)))

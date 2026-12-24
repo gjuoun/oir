@@ -51,7 +51,7 @@ Each codemode call creates a fresh JavaScript runtime, with a default 64 MiB hea
 
 ## Model calls
 
-The model id selects one of four wire APIs (anthropic, completions, responses, gemini); credentials are looked up in the macOS keychain (service `oi`) first and fall back to a 0600 `secrets.json`. Streaming requests retry up to 8 times, and only before any output delta has been produced. See [Models and providers](/docs/models/).
+The configured model selects one of four wire APIs (anthropic, openai-compatible, responses, gemini): the model id resolves through the `models` table to its provider's api, base_url and credential, which comes from that provider's `api_key` or `api_key_env`. Streaming requests retry up to 8 times, and only before any output delta has been produced. See [Models and providers](/docs/models/).
 
 ## Permission decisions
 

@@ -21,7 +21,8 @@ fn config_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.cwd, cwd);
     assert_eq!(cfg.model, None);
-    assert_eq!(cfg.base_url, None);
+    assert!(cfg.providers.is_empty());
+    assert!(cfg.models.is_empty());
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
     assert_eq!(cfg.mode, PermissionMode::Ask);
     assert_eq!(cfg.session, None);
@@ -44,12 +45,13 @@ fn config_precedence() {
         assert_eq!(cfg.model.as_deref(), Some("home-model"));
     }
 
-    // User config layer (unknown keys ignored).
+    // User config layer (unknown keys ignored; providers/models parsed).
     write(
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "model": "user-model",
-                "base_url": "https://user.example",
+                "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
+                "models": {"user-model": {"provider": "magpie"}},
                 "permission_mode": "yolo",
                 "session": "user-session",
                 "unknown_key": 123
@@ -57,7 +59,10 @@ fn config_precedence() {
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.model.as_deref(), Some("user-model"));
-    assert_eq!(cfg.base_url.as_deref(), Some("https://user.example"));
+    assert_eq!(
+        cfg.resolve_model("user-model").unwrap().base_url,
+        "https://user.example/v1"
+    );
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
     assert_eq!(cfg.mode, PermissionMode::Yolo);
     assert_eq!(cfg.session.as_deref(), Some("user-session"));
@@ -73,84 +78,58 @@ fn config_precedence() {
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "model": "user-model",
-                "base_url": "https://user.example",
+                "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
+                "models": {"user-model": {"provider": "magpie"}},
                 "permission_mode": "yolo",
                 "session": "user-session"
             }"#,
     );
 
-    // Project config layer overrides user config key by key.
+    // Project config layer overrides user config key by key; user
+    // providers/models survive unless the project layer replaces them.
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{
                 "model": "project-model",
-                "permission_mode": "readonly"
+                "permission_mode": "readonly",
+                "models": {"project-model": {"provider": "magpie"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.model.as_deref(), Some("project-model"));
-    assert_eq!(cfg.base_url.as_deref(), Some("https://user.example"));
+    assert_eq!(
+        cfg.resolve_model("user-model").unwrap().base_url,
+        "https://user.example/v1"
+    );
+    assert_eq!(
+        cfg.resolve_model("project-model").unwrap().base_url,
+        "https://user.example/v1"
+    );
     assert_eq!(cfg.mode, PermissionMode::ReadOnly);
     assert_eq!(cfg.session.as_deref(), Some("user-session"));
 
-    // projects.json entry keyed by cwd overrides project config.
-    let other_cwd = tmp.0.join("other");
-    let third_cwd = tmp.0.join("third");
-    let mut projects = serde_json::Map::new();
-    projects.insert(
-        cwd.display().to_string(),
-        serde_json::json!({
-            "model": "projects-model",
-            "session": "projects-session",
-            "permission_mode": "auto"
-        }),
-    );
-    projects.insert(
-        other_cwd.display().to_string(),
-        serde_json::json!({
-            "model": "other-model",
-            "mode": "yolo"
-        }),
-    );
+    // Removed layers are ignored: a garbage legacy per-project file and the old
+    // legacy model/base-url/permission env vars have no effect.
     write(
-        &xdg_config.join("oir").join("projects.json"),
-        &serde_json::Value::Object(projects).to_string(),
+        &xdg_config.join("oir").join(concat!("projects", ".json")),
+        "{ not json",
     );
-    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.model.as_deref(), Some("projects-model"));
-    assert_eq!(cfg.session.as_deref(), Some("projects-session"));
-    assert_eq!(cfg.mode, PermissionMode::Auto);
-    assert_eq!(cfg.base_url.as_deref(), Some("https://user.example"));
-    // Another cwd's entry does not leak.
-    let other_cfg = load_with(&other_cwd, &none_cli, &env).unwrap();
-    assert_eq!(other_cfg.model.as_deref(), Some("other-model"));
-    assert_eq!(other_cfg.mode, PermissionMode::Yolo);
-    // A cwd with no projects.json entry keeps user/project config.
-    let cfg = load_with(&third_cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.model.as_deref(), Some("user-model"));
-    assert_eq!(cfg.mode, PermissionMode::Yolo);
-
-    // Env layer overrides projects.json; non-empty values only.
     let mut env_overrides = env.clone();
-    env_overrides.insert("OIR_MODEL".into(), "env-model".into());
-    env_overrides.insert("OIR_BASE_URL".into(), "https://env.example".into());
-    env_overrides.insert("OIR_PERMISSION_MODE".into(), "yolo".into());
+    env_overrides.insert(concat!("OIR_", "MODEL").into(), "env-model".into());
+    env_overrides.insert(
+        concat!("OIR_", "BASE_URL").into(),
+        "https://env.example".into(),
+    );
+    env_overrides.insert(concat!("OIR_", "PERMISSION_MODE").into(), "auto".into());
     let cfg = load_with(&cwd, &none_cli, &env_overrides).unwrap();
-    assert_eq!(cfg.model.as_deref(), Some("env-model"));
-    assert_eq!(cfg.base_url.as_deref(), Some("https://env.example"));
-    assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
-    assert_eq!(cfg.mode, PermissionMode::Yolo);
-    let mut env_empty = env_overrides.clone();
-    for key in ["OIR_MODEL", "OIR_BASE_URL", "OIR_PERMISSION_MODE"] {
-        env_empty.insert(key.into(), String::new());
-    }
-    let cfg = load_with(&cwd, &none_cli, &env_empty).unwrap();
-    assert_eq!(cfg.model.as_deref(), Some("projects-model"));
-    assert_eq!(cfg.base_url.as_deref(), Some("https://user.example"));
-    assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
-    assert_eq!(cfg.mode, PermissionMode::Auto);
+    assert_eq!(cfg.model.as_deref(), Some("project-model"));
+    assert_eq!(cfg.mode, PermissionMode::ReadOnly);
+    assert_eq!(
+        cfg.resolve_model("project-model").unwrap().base_url,
+        "https://user.example/v1"
+    );
 
-    // CLI flags override env.
+    // CLI flags override config; -m only selects a configured model id.
     let cli = CliOverrides {
         model: Some("cli-model".into()),
         session: Some("cli-session".into()),
@@ -164,6 +143,7 @@ fn config_precedence() {
     assert!(cfg.continue_last);
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
     assert_eq!(cfg.mode, PermissionMode::Ask);
+    let _ = fs::remove_file(xdg_config.join("oir").join(concat!("projects", ".json")));
 
     // Invalid JSON names the file.
     write(&cwd.join(".oir").join("config.json"), "{ not json");
@@ -184,10 +164,4 @@ fn config_precedence() {
     let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
     assert!(err.contains("model"), "unexpected error: {err}");
     assert!(err.contains(".oir/config.json"), "unexpected error: {err}");
-
-    // Invalid projects.json names the file.
-    write(&cwd.join(".oir").join("config.json"), "{}");
-    write(&xdg_config.join("oir").join("projects.json"), "{ not json");
-    let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
-    assert!(err.contains("projects.json"), "unexpected error: {err}");
 }

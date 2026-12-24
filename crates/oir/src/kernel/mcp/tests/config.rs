@@ -138,25 +138,10 @@ fn mcp_config_validation_errors() {
 }
 
 #[test]
-fn mcp_config_missing_file_is_empty() {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("oir-mcp-config-missing-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let cfg = load_mcp_json(&dir.join("mcp.json"), &env(&[])).expect("missing file is empty");
+fn mcp_config_empty_value_is_no_servers() {
+    // The config.json mcp key absent/empty parses to no servers.
+    let cfg = parse(r"{}", &env(&[])).expect("empty value");
     assert_eq!(cfg, []);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn mcp_config_malformed_json_names_path() {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("oir-mcp-config-bad-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let path = dir.join("mcp.json");
-    std::fs::write(&path, "{not json").expect("write");
-    let err = load_mcp_json(&path, &env(&[])).expect_err("malformed json must fail");
-    assert!(err.contains(&path.display().to_string()), "{err}");
-    let _ = std::fs::remove_dir_all(&dir);
+    let cfg = parse(r#"{"mcpServers":{}}"#, &env(&[])).expect("empty servers");
+    assert_eq!(cfg, []);
 }

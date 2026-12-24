@@ -11,7 +11,6 @@ pub mod llm;
 pub mod mcp;
 pub mod rules;
 pub mod scope;
-pub mod secrets;
 pub mod skills;
 pub mod store;
 pub mod subagent;
