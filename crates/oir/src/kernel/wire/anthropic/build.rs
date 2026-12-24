@@ -6,6 +6,63 @@ use crate::kernel::config::PromptCache;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{WireError, WireOptions, WireRequest, resolve_effort};
 
+/// Move a tool_result's `images` into its content array: the text becomes
+/// a text block, each image a base64 source block, and the `images` key is
+/// dropped (shape from oi `src/wire/anthropic.zig`). Results without images
+/// keep their plain string content.
+fn embed_tool_result_images(messages: &serde_json::Value) -> serde_json::Value {
+    let mut messages = messages.clone();
+    let Some(msgs) = messages.as_array_mut() else {
+        return messages;
+    };
+    for msg in msgs {
+        let Some(blocks) = msg
+            .get_mut("content")
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            continue;
+        };
+        for blk in blocks.iter_mut() {
+            let Some(obj) = blk.as_object_mut() else {
+                continue;
+            };
+            if obj.get("type").and_then(serde_json::Value::as_str) != Some("tool_result") {
+                continue;
+            }
+            let Some(images) = obj.remove("images") else {
+                continue;
+            };
+            let Some(images) = images.as_array() else {
+                continue;
+            };
+            if images.is_empty() {
+                continue;
+            }
+            let text = obj
+                .get("content")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let mut parts: Vec<serde_json::Value> = Vec::new();
+            if !text.is_empty() {
+                parts.push(json!({ "type": "text", "text": text }));
+            }
+            for img in images {
+                parts.push(json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": img["media_type"].clone(),
+                        "data": img["data"].clone(),
+                    },
+                }));
+            }
+            obj.insert("content".to_owned(), serde_json::Value::Array(parts));
+        }
+    }
+    messages
+}
+
 fn cache_marker(prompt_cache: PromptCache) -> serde_json::Value {
     let mut marker = json!({"type": "ephemeral"});
     if prompt_cache == PromptCache::OneHour {
@@ -21,11 +78,12 @@ pub fn build_request(
     req: &Request,
     opts: &WireOptions,
 ) -> Result<WireRequest, WireError> {
+    let messages = embed_tool_result_images(&req.messages);
     let mut body = json!({
         "model": model.id,
         "max_tokens": req.max_tokens,
         "stream": true,
-        "messages": req.messages,
+        "messages": messages,
     });
     if let Some(system) = req.system.as_deref().filter(|s| !s.is_empty()) {
         if opts.prompt_cache == PromptCache::Off {

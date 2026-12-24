@@ -107,6 +107,7 @@ pub(super) fn codemode_result(
         name: "codemode".to_owned(),
         content,
         is_error: true,
+        images: Vec::new(),
     };
     let Some(code) = input
         .get("code")
@@ -150,6 +151,7 @@ pub(super) fn codemode_result(
                 content: inner.content,
                 is_error: inner.is_error,
                 change: None,
+                images: Vec::new(),
             }
         },
     );
@@ -158,5 +160,6 @@ pub(super) fn codemode_result(
         name: "codemode".to_owned(),
         content: out.content,
         is_error: out.is_error,
+        images: Vec::new(),
     }
 }

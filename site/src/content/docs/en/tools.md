@@ -12,13 +12,17 @@ The local tools the model can call directly are read / write / edit / bash / pro
 
 ## Tool table
 
-| Tool      | Behavior                                                                                                                |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `read`    | Reads text (supports offset/limit) or lists a directory.                                                                |
-| `write`   | Creates or overwrites a file, creating parent directories automatically.                                                |
-| `edit`    | Replaces text exactly, requiring a unique match by default (optional `replace_all`).                                    |
-| `bash`    | Runs a shell inside cwd; returns synchronously, or with `background: true` returns a background job handle immediately. |
-| `process` | Manages background jobs: `action` is `list` / `status` / `kill`.                                                        |
+| Tool      | Behavior                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read`    | Reads text (supports offset/limit), lists a directory, or views an image (png/jpeg/gif/webp/bmp, up to 5 MiB, sent to the model as an image). |
+| `write`   | Creates or overwrites a file, creating parent directories automatically.                                                                      |
+| `edit`    | Replaces text exactly, requiring a unique match by default (optional `replace_all`).                                                          |
+| `bash`    | Runs a shell inside cwd; returns synchronously, or with `background: true` returns a background job handle immediately.                       |
+| `process` | Manages background jobs: `action` is `list` / `status` / `kill`.                                                                              |
+
+## Image reads
+
+When `read` hits an image file (png / jpeg / gif / webp / bmp) it is not rejected as binary: the image is sent to the model as an image block, with a text line `[image/<format> image <path>, <bytes>, <W>x<H>]` (dimensions omitted when unreadable). Images over 5 MiB error, naming the limit. Images persist with the tool_result in the session and survive replay; compaction summaries keep text only. All four wires carry tool_result images to the provider: Anthropic inside the tool_result content array, Completions as a data-URL `image_url` part after the tool message, Responses inside the function_call_output parts, Gemini as inlineData after the functionResponse. Inside codemode scripts `tools.read` on an image returns only that text line, without base64 data.
 
 ## Background jobs
 

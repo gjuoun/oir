@@ -12,27 +12,26 @@ section: config
 
 ## Flags
 
-| Flag                           | Notes                                                                                                                                                                |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p, --print <PROMPT>`         | Headless run of one Turn, printing the result.                                                                                                                       |
-| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors; mutually exclusive with `-p` and positional arguments.                         |
-| `-m, --model <ID>`             | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                            |
-| `-s, --session <ID>`           | Resumes the given session; a missing id errors with `no session <id>`.                                                                                               |
-| `-c, --continue`               | Continues the latest session for the current directory, or creates one if none exists.                                                                               |
-| `--read-only`                  | Read-only permission mode: rejects writes, shell and MCP; mutually exclusive with `-y` / `--yolo`.                                                                   |
-| `-y, --yes`                    | Auto permission mode; mutually exclusive with `--read-only` / `--yolo`.                                                                                              |
-| `--yolo`                       | Yolo permission mode: skips approval, hard limits and deny rules still apply; mutually exclusive with `--read-only` / `-y`.                                          |
-| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                           |
-| `--image <FILE>`               | Repeatable; only validates the file is readable and non-empty, placed as the text placeholder `[image attached: <path>]` (image content blocks are not implemented). |
-| `--file <FILE>`                | Repeatable; inline text attachment (1 MiB per file, rejects binaries containing NUL), requires `-p` or `--prompt-file`.                                              |
-| `--no-save`                    | Uses the in-memory event store `:memory:`; cannot be combined with `-c` or `-s`.                                                                                     |
-| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                       |
-| `--fast`                       | Fast mode.                                                                                                                                                           |
-| `-h, --help` / `-v, --version` | Auto-generated help and version (`oir 0.0.1`).                                                                                                                       |
+| Flag                           | Notes                                                                                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p, --print <PROMPT>`         | Headless run of one Turn, printing the result.                                                                                               |
+| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors; mutually exclusive with `-p` and positional arguments. |
+| `-m, --model <ID>`             | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).    |
+| `-s, --session <ID>`           | Resumes the given session; a missing id errors with `no session <id>`.                                                                       |
+| `-c, --continue`               | Continues the latest session for the current directory, or creates one if none exists.                                                       |
+| `--read-only`                  | Read-only permission mode: rejects writes, shell and MCP; mutually exclusive with `-y` / `--yolo`.                                           |
+| `-y, --yes`                    | Auto permission mode; mutually exclusive with `--read-only` / `--yolo`.                                                                      |
+| `--yolo`                       | Yolo permission mode: skips approval, hard limits and deny rules still apply; mutually exclusive with `--read-only` / `-y`.                  |
+| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                   |
+| `--file <FILE>`                | Repeatable; inline text attachment (1 MiB per file, rejects binaries containing NUL), requires `-p` or `--prompt-file`.                      |
+| `--no-save`                    | Uses the in-memory event store `:memory:`; cannot be combined with `-c` or `-s`.                                                             |
+| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                               |
+| `--fast`                       | Fast mode.                                                                                                                                   |
+| `-h, --help` / `-v, --version` | Auto-generated help and version (`oir 0.0.1`).                                                                                               |
 
-`--db` is removed (OIR-30): passing it exits with an argument error; unimplemented flags such as `--no-net`, `--write-root` and `--plugin` do not exist either, and report an unexpected argument.
+`--db` is removed (OIR-30) and `--image` is removed (OIR-68): passing either exits with an argument error; unimplemented flags such as `--no-net`, `--write-root` and `--plugin` do not exist either, and report an unexpected argument. Images are no longer attached via the CLI: have the model read the image file with the `read` tool (sent to the model as an image block, see [Built-in tools](/docs/tools/)).
 
-Each `--file` attachment is prepended to the prompt as an `<attached file path="...">...</attached>` block, with `--image` placeholders after them; attachment prefixes do not participate in command / skill expansion.
+Each `--file` attachment is prepended to the prompt as an `<attached file path="...">...</attached>` block; attachment prefixes do not participate in command / skill expansion.
 
 ## Output formats
 

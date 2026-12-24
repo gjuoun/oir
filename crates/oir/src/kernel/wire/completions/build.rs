@@ -19,6 +19,7 @@ pub fn convert_messages(messages: &Value) -> Value {
         let mut text_parts: Vec<String> = Vec::new();
         let mut tool_calls: Vec<Value> = Vec::new();
         let mut tool_results: Vec<Value> = Vec::new();
+        let mut tool_media: Vec<Value> = Vec::new();
         let mut reasoning_parts: Vec<String> = Vec::new();
         match content {
             Some(Value::String(s)) => text_parts.push(s.clone()),
@@ -56,7 +57,7 @@ pub fn convert_messages(messages: &Value) -> Value {
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned();
-                            let text = match block.get("content") {
+                            let mut text = match block.get("content") {
                                 Some(Value::String(s)) => s.clone(),
                                 Some(Value::Array(parts)) => parts
                                     .iter()
@@ -64,6 +65,31 @@ pub fn convert_messages(messages: &Value) -> Value {
                                     .collect::<String>(),
                                 _ => String::new(),
                             };
+                            // Tool messages are text-only, so images the tool
+                            // returned follow the results as a user message
+                            // (shape from oi src/wire/completions.zig).
+                            let images = block.get("images").and_then(Value::as_array);
+                            let image_count = images.map_or(0, Vec::len);
+                            if image_count > 0 {
+                                let noun = if image_count == 1 { "image" } else { "images" };
+                                text.push_str(&format!(
+                                    "\n[{image_count} {noun} attached in the next message]"
+                                ));
+                                tool_media.push(json!({
+                                    "type": "text",
+                                    "text": format!("Media returned by tool call {tool_call_id}:"),
+                                }));
+                                for img in images.into_iter().flatten() {
+                                    let media_type =
+                                        img.get("media_type").and_then(Value::as_str).unwrap_or("");
+                                    let data =
+                                        img.get("data").and_then(Value::as_str).unwrap_or("");
+                                    tool_media.push(json!({
+                                        "type": "image_url",
+                                        "image_url": {"url": format!("data:{media_type};base64,{data}")},
+                                    }));
+                                }
+                            }
                             tool_results.push(json!({
                                 "role": "tool",
                                 "tool_call_id": tool_call_id,
@@ -85,6 +111,9 @@ pub fn convert_messages(messages: &Value) -> Value {
         }
         for tr in tool_results {
             out.push(tr);
+        }
+        if !tool_media.is_empty() {
+            out.push(json!({"role": "user", "content": tool_media}));
         }
         if !tool_calls.is_empty() || !text_parts.is_empty() || !reasoning_parts.is_empty() {
             let mut m = json!({"role": role, "content": text_parts.join("")});

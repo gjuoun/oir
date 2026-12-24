@@ -15,7 +15,7 @@ oir has two mechanisms for turning common instructions into reusable text: comma
 - **Loading**: `<config dir>/commands` loads first, `<cwd>/.oir/commands` loads afterwards and overrides same-named commands.
 - **Naming**: `review.md` becomes `/review`; the subdirectory `git/commit.md` becomes `/git:commit`. Command names are limited to `[a-z0-9_-]`, directory recursion depth is capped at 4, and a single file is capped at 1 MiB; `compact` and `skills` are reserved names — a file with those names prints a warning and is skipped.
 - **frontmatter**: supports `description`, `argument-hint` and `model` (model pin: the command runs on the pinned model; if the model id is not accepted, a warning is printed and it falls back to the session model).
-- **Argument expansion**: `$ARGUMENTS` in the body is replaced by the whole argument string, and `$1`..`$9` by individually whitespace-split tokens (quotes group tokens); when the body has no placeholder the arguments are appended to the end automatically. Prompts from `-p` and `--prompt-file` both go through expansion, and attachment prefixes (`--file` / `--image`) are kept ahead of the expanded body.
+- **Argument expansion**: `$ARGUMENTS` in the body is replaced by the whole argument string, and `$1`..`$9` by individually whitespace-split tokens (quotes group tokens); when the body has no placeholder the arguments are appended to the end automatically. Prompts from `-p` and `--prompt-file` both go through expansion, and attachment prefixes (`--file`) are kept ahead of the expanded body.
 
 ## skills
 

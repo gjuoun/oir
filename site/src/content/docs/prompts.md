@@ -15,7 +15,7 @@ oir 有两种把常用指令变成可复用文本的机制：commands 是可带�
 - **加载**：`<config dir>/commands` 先加载，`<cwd>/.oir/commands` 后加载并覆盖同名命令。
 - **命名**：`review.md` 对应 `/review`；子目录 `git/commit.md` 对应 `/git:commit`。命令名限 `[a-z0-9_-]`，目录递归深度上限 4，单文件上限 1 MiB；`compact` 与 `skills` 是保留名，同名文件会报 warning 并跳过。
 - **frontmatter**：支持 `description`、`argument-hint` 与 `model`（model pin：该命令在 pin 的模型上运行；模型 id 不被接受时会 warning 并回退到会话模型）。
-- **参数展开**：正文里的 `$ARGUMENTS` 替换为整串参数，`$1`..`$9` 替换为按空白分词的各段（引号分组）；正文没有占位符时自动把参数追加到末尾。`-p` 与 `--prompt-file` 的 prompt 都会走展开，附件（`--file` / `--image`）前缀保留在展开后的正文之前。
+- **参数展开**：正文里的 `$ARGUMENTS` 替换为整串参数，`$1`..`$9` 替换为按空白分词的各段（引号分组）；正文没有占位符时自动把参数追加到末尾。`-p` 与 `--prompt-file` 的 prompt 都会走展开，附件（`--file`）前缀保留在展开后的正文之前。
 
 ## skills
 

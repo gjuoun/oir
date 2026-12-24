@@ -13,11 +13,11 @@ const NOT_SUNK = "rg -n \"<name>\" crates/oir/src/tools → 零命中（未下�
 export const tools = area("工具", {
 	read: feature({
 		status: "done",
-		does: "工具 read：读文本/目录/图片，支持 offset/limit",
-		ui: [FILES, REGISTRY, "crates/oir/src/tools/specs.rs"],
+		does: "工具 read：读文本（offset/limit）/列目录/看图（png/jpeg/gif/webp/bmp ≤5 MiB，以 image block 发给模型；四家 wire 承载，重放保留）",
+		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
-		fields: ["oi: src/tools.zig"],
-		expect: "cargo test -p oir tools → read offset/limit 用例绿",
+		fields: ["oi: src/tools.zig", "oi: src/media.zig"],
+		expect: "cargo test -p oir tools::tests::read_image → png/jpeg/gif/webp/bmp、超 5 MiB 与二进制非图片用例绿",
 	}),
 	write: feature({
 		status: "done",

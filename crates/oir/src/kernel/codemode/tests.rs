@@ -72,6 +72,46 @@ fn codemode_script_text_console_return() {
 }
 
 #[test]
+fn codemode_tools_read_image_is_text_only() {
+    // Q2 default: tools.read on an image returns the text line to the
+    // script and does not throw; the base64 data never reaches JS.
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("oir-codemode-image-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let mut png = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+    png.extend_from_slice(&[0u8; 8]);
+    png.extend_from_slice(&2u32.to_be_bytes());
+    png.extend_from_slice(&1u32.to_be_bytes());
+    std::fs::write(dir.join("pic.png"), &png).expect("seed png");
+    let tool_ctx = crate::tools::ToolCtx {
+        cwd: dir.clone(),
+        ..crate::tools::ToolCtx::default()
+    };
+    let limits = Limits::default();
+    let cancel = CancellationToken::new();
+    let out = execute(
+        "return await tools.read({ path: \"pic.png\" });",
+        &limits,
+        &cancel,
+        &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!out.is_error, "image read must not throw: {}", out.content);
+    assert!(
+        out.content
+            .contains("[image/png image pic.png, 24 bytes, 2x1]"),
+        "{}",
+        out.content
+    );
+    assert!(
+        !out.content.contains("iVBOR"),
+        "base64 data must not reach the script: {}",
+        out.content
+    );
+}
+
+#[test]
 fn codemode_tools_read_return() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("oir-codemode-tools-{}", std::process::id()));

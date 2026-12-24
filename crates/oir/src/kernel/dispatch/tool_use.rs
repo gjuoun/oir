@@ -7,19 +7,31 @@ pub struct ToolResultPayload {
     pub name: String,
     pub content: String,
     pub is_error: bool,
+    /// Images the tool returned (a read of an image file); empty results
+    /// serialize without an "images" key so old events still load.
+    pub images: Vec<ImageBlock>,
 }
 
 impl ToolResultPayload {
     /// Serialize to the tool_result event payload shape:
-    /// {"tool_use_id","name","content","is_error"}.
+    /// {"tool_use_id","name","content","is_error"} plus
+    /// "images":[{"media_type","data"}] when the tool returned images.
     pub fn to_payload_json(&self) -> String {
-        json!({
+        let mut payload = json!({
             "tool_use_id": self.tool_use_id,
             "name": self.name,
             "content": self.content,
             "is_error": self.is_error,
-        })
-        .to_string()
+        });
+        if !self.images.is_empty() {
+            payload["images"] = json!(
+                self.images
+                    .iter()
+                    .map(|b| json!({ "media_type": b.media_type, "data": b.data }))
+                    .collect::<Vec<_>>()
+            );
+        }
+        payload.to_string()
     }
 
     pub(super) fn error(id: &str, name: &str, content: String) -> Self {
@@ -28,6 +40,7 @@ impl ToolResultPayload {
             name: name.to_owned(),
             content,
             is_error: true,
+            images: Vec::new(),
         }
     }
 }
@@ -142,6 +155,7 @@ pub fn execute_tool_use(
                 name: name.to_owned(),
                 content,
                 is_error,
+                images: out.images,
             }
         }
         decision => {

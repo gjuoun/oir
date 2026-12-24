@@ -44,6 +44,20 @@ pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
         }
     }
+    // Images are sniffed before the binary probe so a png reaches the model
+    // as an image block instead of a binary-file error.
+    if let Some(format) = super::image::sniff(&probe[..probe_len]) {
+        if size > super::image::MAX_BYTES {
+            return ToolOutput::err(format!(
+                "{p} is {size} bytes; images over 5 MiB are not sent"
+            ));
+        }
+        let mut data = probe[..probe_len].to_vec();
+        if file.read_to_end(&mut data).is_err() {
+            return ToolOutput::err(format!("cannot read {p}"));
+        }
+        return super::image::output(p, format, &data);
+    }
     if probe[..probe_len].contains(&0) {
         return ToolOutput::err(format!(
             "{p} looks like a binary file ({size} bytes); not shown"

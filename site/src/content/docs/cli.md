@@ -12,27 +12,26 @@ section: config
 
 ## Flags
 
-| Flag                           | 说明                                                                                                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `-p, --print <PROMPT>`         | headless 运行一次 Turn 并打印结果。                                                                 |
-| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，空文件报错；与 `-p`、位置参数互斥。                   |
-| `-m, --model <ID>`             | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。               |
-| `-s, --session <ID>`           | 恢复指定会话；id 不存在报错 `no session <id>`。                                                     |
-| `-c, --continue`               | 继续当前目录最近的会话，没有则新建。                                                                |
-| `--read-only`                  | 只读权限模式：拒绝写、shell 与 MCP；与 `-y` / `--yolo` 互斥。                                       |
-| `-y, --yes`                    | auto 权限模式；与 `--read-only` / `--yolo` 互斥。                                                   |
-| `--yolo`                       | yolo 权限模式：跳过审批，硬限制与 deny 规则仍生效；与 `--read-only` / `-y` 互斥。                   |
-| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                            |
-| `--image <FILE>`               | 可重复；只校验文件可读且非空，以 `[image attached: <path>]` 文本占位（图片 content block 未实现）。 |
-| `--file <FILE>`                | 可重复；内联文本附件（单文件上限 1 MiB，拒绝含 NUL 的二进制），需要 `-p` 或 `--prompt-file`。       |
-| `--no-save`                    | 使用内存事件库 `:memory:`；不能与 `-c` 或 `-s` 同时使用。                                           |
-| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                             |
-| `--fast`                       | fast 模式。                                                                                         |
-| `-h, --help` / `-v, --version` | 自动生成帮助与版本（`oir 0.0.1`）。                                                                 |
+| Flag                           | 说明                                                                                          |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `-p, --print <PROMPT>`         | headless 运行一次 Turn 并打印结果。                                                           |
+| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，空文件报错；与 `-p`、位置参数互斥。             |
+| `-m, --model <ID>`             | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。         |
+| `-s, --session <ID>`           | 恢复指定会话；id 不存在报错 `no session <id>`。                                               |
+| `-c, --continue`               | 继续当前目录最近的会话，没有则新建。                                                          |
+| `--read-only`                  | 只读权限模式：拒绝写、shell 与 MCP；与 `-y` / `--yolo` 互斥。                                 |
+| `-y, --yes`                    | auto 权限模式；与 `--read-only` / `--yolo` 互斥。                                             |
+| `--yolo`                       | yolo 权限模式：跳过审批，硬限制与 deny 规则仍生效；与 `--read-only` / `-y` 互斥。             |
+| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                      |
+| `--file <FILE>`                | 可重复；内联文本附件（单文件上限 1 MiB，拒绝含 NUL 的二进制），需要 `-p` 或 `--prompt-file`。 |
+| `--no-save`                    | 使用内存事件库 `:memory:`；不能与 `-c` 或 `-s` 同时使用。                                     |
+| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                       |
+| `--fast`                       | fast 模式。                                                                                   |
+| `-h, --help` / `-v, --version` | 自动生成帮助与版本（`oir 0.0.1`）。                                                           |
 
-`--db` 已删除（OIR-30）：传它会以参数错误退出；`--no-net`、`--write-root`、`--plugin` 等未实现的 flag 也不存在，会报 unexpected argument。
+`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）：传它们会以参数错误退出；`--no-net`、`--write-root`、`--plugin` 等未实现的 flag 也不存在，会报 unexpected argument。图片不再经 CLI 附带：让模型用 `read` 工具读图片文件即可（以 image block 发给模型，见[内建工具](/zh/docs/tools/)）。
 
-`--file` 的每个附件以 `<attached file path="...">...</attached>` 块前置到 prompt，`--image` 占位排在其后；附件前缀不参与 command / skill 展开。
+`--file` 的每个附件以 `<attached file path="...">...</attached>` 块前置到 prompt；附件前缀不参与 command / skill 展开。
 
 ## 输出格式
 

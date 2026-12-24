@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod gate_ctx;
 mod hooks;
+mod images;
 mod mcp;
 mod tool_use;
 

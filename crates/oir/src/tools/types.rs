@@ -20,12 +20,23 @@ pub struct FileChange {
     pub after: String,
 }
 
+/// An image a tool returns for the model: a media type (e.g. "image/png")
+/// and the base64-encoded bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageBlock {
+    pub media_type: String,
+    pub data: String,
+}
+
 /// What a tool returns to the dispatcher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
     pub change: Option<FileChange>,
+    /// Images the model should see (a read of an image file); empty unless
+    /// the tool produced one.
+    pub images: Vec<ImageBlock>,
 }
 
 impl ToolOutput {
@@ -34,6 +45,7 @@ impl ToolOutput {
             content: content.into(),
             is_error: false,
             change: None,
+            images: Vec::new(),
         }
     }
 
@@ -42,6 +54,7 @@ impl ToolOutput {
             content: content.into(),
             is_error: true,
             change: None,
+            images: Vec::new(),
         }
     }
 }

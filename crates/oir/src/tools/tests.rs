@@ -8,6 +8,7 @@ use crate::kernel::types::ToolClass;
 use super::{ToolCtx, execute, specs};
 
 mod bash;
+mod read_image;
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 

@@ -18,7 +18,7 @@ use crate::kernel::gate::{self, GateCtx};
 use crate::kernel::hooks::{self, HookCtx, HookEvent, HookSpec};
 use crate::kernel::mcp::{self, Supervisor};
 use crate::kernel::types::{Decision, PermissionMode, ToolClass, Verdict};
-use crate::tools::{self, ToolCtx};
+use crate::tools::{self, ImageBlock, ToolCtx};
 mod gate_ctx;
 #[path = "mcp.rs"]
 mod mcp_tool;

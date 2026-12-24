@@ -110,12 +110,15 @@ fn push_msg(msgs: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
     msgs.push(json!({ "role": role, "content": blocks }));
 }
 
-fn tool_result_block(id: &str, content: &str, is_error: bool) -> Value {
+fn tool_result_block(id: &str, content: &str, is_error: bool, images: &[Value]) -> Value {
     let mut blk = json!({
         "type": "tool_result",
         "tool_use_id": id,
         "content": content,
     });
+    if !images.is_empty() {
+        blk["images"] = json!(images);
+    }
     if is_error {
         blk["is_error"] = json!(true);
     }
@@ -204,10 +207,15 @@ pub fn build_messages(events: &[Event]) -> Value {
                 pending.remove(pos);
                 let content = v.get("content").and_then(Value::as_str).unwrap_or("");
                 let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                let images = v
+                    .get("images")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 push_msg(
                     &mut msgs,
                     "user",
-                    vec![tool_result_block(id, content, is_error)],
+                    vec![tool_result_block(id, content, is_error, &images)],
                 );
             }
             _ => {}
@@ -221,6 +229,7 @@ pub fn build_messages(events: &[Event]) -> Value {
                     id,
                     "no result was recorded for this call (interrupted)",
                     true,
+                    &[],
                 )
             })
             .collect();

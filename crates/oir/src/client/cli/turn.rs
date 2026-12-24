@@ -56,7 +56,6 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
         });
     };
     let spec = cfg.resolve_model(&model).map_err(|e| e.to_string())?;
-    check_image_input(&model, &spec.caps, prompt.image_count)?;
     let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
     let opts = stream_options(cfg, &spec, &sid);
     let gate = dispatch::load_gate_ctx(&cfg.cwd, cfg.mode)?.with_write_roots(&cfg.write_roots);
@@ -120,7 +119,6 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
         prefix: prompt.prefix.clone(),
         base: skills::expand_slash(&skills_reg, &cfg.cwd, &prepared.base)
             .unwrap_or_else(|| prepared.base.clone()),
-        image_count: prompt.image_count,
     }
     .joined();
     let outcome = turn::run_turn_with_events_mcp(
@@ -204,21 +202,6 @@ pub(super) fn limit_params(cfg: &Config, caps: &crate::kernel::catalog::ModelCap
         caps.max_tokens
     };
     (max_steps, max_tokens)
-}
-
-/// Reject --image attachments when the resolved model does not declare
-/// image input capability, before any request reaches the provider.
-pub(super) fn check_image_input(
-    model: &str,
-    caps: &crate::kernel::catalog::ModelCaps,
-    image_count: usize,
-) -> Result<(), String> {
-    if image_count > 0 && !caps.accepts_image() {
-        return Err(format!(
-            "model {model} does not accept image input (add \"image\" to models.{model}.input)"
-        ));
-    }
-    Ok(())
 }
 
 fn stream_options(

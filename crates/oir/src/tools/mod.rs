@@ -23,4 +23,4 @@ mod tests;
 
 pub use exec::execute;
 pub use specs::specs;
-pub use types::{FileChange, MAX_OUTPUT, ToolCtx, ToolOutput, ToolSpec};
+pub use types::{FileChange, ImageBlock, MAX_OUTPUT, ToolCtx, ToolOutput, ToolSpec};

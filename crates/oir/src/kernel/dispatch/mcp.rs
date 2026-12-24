@@ -43,6 +43,7 @@ pub async fn execute_mcp_tool_use(
                 name: name.to_owned(),
                 content,
                 is_error: false,
+                images: Vec::new(),
             },
             Err(message) => ToolResultPayload::error(id, name, message),
         };
@@ -72,6 +73,7 @@ pub async fn execute_mcp_tool_use(
             name: name.to_owned(),
             content: out.content,
             is_error: out.is_error,
+            images: Vec::new(),
         },
         Err(message) => ToolResultPayload::error(id, name, message),
     }

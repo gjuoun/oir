@@ -1,5 +1,6 @@
 use super::build_request;
 
+mod images;
 mod suite {
     use crate::kernel::transport::SseParser;
     use crate::kernel::wire::completions::CompletionsParser;

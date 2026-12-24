@@ -66,8 +66,6 @@ fn read_attached_file(path: &Path) -> Result<String, String> {
 pub(super) struct PromptParts {
     pub(super) prefix: String,
     pub(super) base: String,
-    /// Number of --image attachments (validated against model input caps).
-    pub(super) image_count: usize,
 }
 
 impl PromptParts {
@@ -116,7 +114,6 @@ pub(super) fn prepare_command_prompt(
     let text = PromptParts {
         prefix: parts.prefix.clone(),
         base: base_text.clone(),
-        image_count: parts.image_count,
     }
     .joined();
     PreparedCommandPrompt {
@@ -151,9 +148,6 @@ pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {
     if !cli.file.is_empty() && cli.prompt.is_none() && cli.prompt_file.is_none() {
         return Err("--file needs a prompt (-p or --prompt-file)".to_string());
     }
-    if !cli.image.is_empty() && cli.prompt.is_none() && cli.prompt_file.is_none() {
-        return Err("--image needs a prompt (-p or --prompt-file)".to_string());
-    }
     let base = match &cli.prompt_file {
         Some(path) => read_prompt_file(path)?,
         None => cli.prompt.clone().unwrap_or_default(),
@@ -167,23 +161,14 @@ pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {
             text.trim_end_matches(['\r', '\n'])
         ));
     }
-    for path in &cli.image {
-        match std::fs::read(path) {
-            Ok(bytes) if !bytes.is_empty() => {}
-            Ok(_) => return Err(format!("--image {} is empty", path.display())),
-            Err(e) => return Err(format!("--image {}: {e}", path.display())),
-        }
-        blocks.push(format!("[image attached: {}]", path.display()));
-    }
     Ok(PromptParts {
         prefix: blocks.join("\n"),
         base,
-        image_count: cli.image.len(),
     })
 }
 
-/// Builds the effective prompt: --file attachments and --image placeholders
-/// (in that order) are prepended to the -p / --prompt-file prompt.
+/// Builds the effective prompt: --file attachments are prepended to the
+/// -p / --prompt-file prompt.
 #[cfg(test)]
 pub(super) fn assemble_prompt(cli: &Cli) -> Result<String, String> {
     Ok(assemble_prompt_parts(cli)?.joined())

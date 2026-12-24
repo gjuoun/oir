@@ -106,6 +106,19 @@ pub fn convert_contents(messages: &Value) -> Value {
                         json!({"output": text})
                     };
                     parts.push(json!({"functionResponse": {"name": name, "response": resp}}));
+                    // media the tool returned follows its response as inline
+                    // data parts in the same turn (shape from oi
+                    // src/wire/gemini.zig)
+                    if let Some(images) = block.get("images").and_then(Value::as_array) {
+                        for img in images {
+                            parts.push(json!({
+                                "inlineData": {
+                                    "mimeType": img.get("media_type").and_then(Value::as_str).unwrap_or(""),
+                                    "data": img.get("data").and_then(Value::as_str).unwrap_or(""),
+                                }
+                            }));
+                        }
+                    }
                 }
                 _ => {}
             }

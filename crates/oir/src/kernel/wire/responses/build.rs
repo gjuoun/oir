@@ -7,6 +7,44 @@ use crate::kernel::wire::{
     WireError, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
 };
 
+/// One tool_result as a function_call_output item. Without images the
+/// output is the plain string; with images it becomes a parts list of
+/// input_text plus input_image data URLs (shape from oi
+/// src/wire/responses.zig).
+fn function_call_output(block: &Value) -> Value {
+    let mut text = content_text(block);
+    if block
+        .get("is_error")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        text = format!("[tool error]\n{text}");
+    }
+    let images = block.get("images").and_then(Value::as_array);
+    let output = if images.map_or(0, Vec::len) == 0 {
+        json!(text)
+    } else {
+        let mut parts: Vec<Value> = Vec::new();
+        if !text.is_empty() {
+            parts.push(json!({"type": "input_text", "text": text}));
+        }
+        for img in images.into_iter().flatten() {
+            let media_type = img.get("media_type").and_then(Value::as_str).unwrap_or("");
+            let data = img.get("data").and_then(Value::as_str).unwrap_or("");
+            parts.push(json!({
+                "type": "input_image",
+                "image_url": format!("data:{media_type};base64,{data}"),
+            }));
+        }
+        json!(parts)
+    };
+    json!({
+        "type": "function_call_output",
+        "call_id": block.get("tool_use_id").and_then(Value::as_str).unwrap_or(""),
+        "output": output,
+    })
+}
+
 fn content_text(block: &Value) -> String {
     match block.get("content") {
         Some(Value::String(s)) => s.clone(),
@@ -45,19 +83,7 @@ pub fn convert_input(messages: &Value) -> Value {
                         }
                     }
                     Some("tool_result") => {
-                        let mut text = content_text(block);
-                        if block
-                            .get("is_error")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
-                        {
-                            text = format!("[tool error]\n{text}");
-                        }
-                        out.push(json!({
-                            "type": "function_call_output",
-                            "call_id": block.get("tool_use_id").and_then(Value::as_str).unwrap_or(""),
-                            "output": text,
-                        }));
+                        out.push(function_call_output(block));
                     }
                     _ => {}
                 }
@@ -91,19 +117,7 @@ pub fn convert_input(messages: &Value) -> Value {
                         }));
                     }
                     Some("tool_result") => {
-                        let mut text = content_text(block);
-                        if block
-                            .get("is_error")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
-                        {
-                            text = format!("[tool error]\n{text}");
-                        }
-                        out.push(json!({
-                            "type": "function_call_output",
-                            "call_id": block.get("tool_use_id").and_then(Value::as_str).unwrap_or(""),
-                            "output": text,
-                        }));
+                        out.push(function_call_output(block));
                     }
                     _ => {}
                 }

@@ -12,13 +12,17 @@ section: capabilities
 
 ## 工具表
 
-| 工具      | 行为                                                                         |
-| --------- | ---------------------------------------------------------------------------- |
-| `read`    | 读取文本（支持 offset/limit）或列出目录。                                    |
-| `write`   | 创建或覆盖文件，自动建父目录。                                               |
-| `edit`    | 精确替换文本，默认要求唯一匹配（可选 `replace_all`）。                       |
-| `bash`    | 在 cwd 内执行 shell；同步返回，或 `background: true` 立即返回后台 job 句柄。 |
-| `process` | 管理后台任务：`action` 取 `list` / `status` / `kill`。                       |
+| 工具      | 行为                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `read`    | 读文本（支持 offset/limit）、列目录，或看图片（png/jpeg/gif/webp/bmp，≤5 MiB，以 image block 发给模型）。 |
+| `write`   | 创建或覆盖文件，自动建父目录。                                                                            |
+| `edit`    | 精确替换文本，默认要求唯一匹配（可选 `replace_all`）。                                                    |
+| `bash`    | 在 cwd 内执行 shell；同步返回，或 `background: true` 立即返回后台 job 句柄。                              |
+| `process` | 管理后台任务：`action` 取 `list` / `status` / `kill`。                                                    |
+
+## 图片读取
+
+`read` 读到图片文件（png / jpeg / gif / webp / bmp）时不按二进制拒绝，而是把图片以 image block 直接发给模型，文本部分是一行 `[image/<格式> image <路径>, <字节数>, <宽>x<高>]`（尺寸读不出时省略）。超过 5 MiB 的图片报错并写明上限。图片随 tool_result 存进会话、重放不丢；压缩摘要只保留文本。四家 wire 都会把 tool_result 的图片带给 provider：Anthropic 放在 tool_result content 数组，Completions 以 data URL 的 image_url part 跟在 tool 消息后，Responses 放进 function_call_output 的 parts，Gemini 以 inlineData 跟在 functionResponse 后。codemode 脚本里的 `tools.read` 读图只返回那行文本，不暴露 base64 数据。
 
 ## 后台任务
 

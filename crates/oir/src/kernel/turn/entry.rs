@@ -179,6 +179,7 @@ pub(super) fn agent_payload(call_id: &str, content: String, is_error: bool) -> S
         name: subagent::TOOL_NAME.to_owned(),
         content,
         is_error,
+        images: Vec::new(),
     }
     .to_payload_json()
 }

@@ -103,6 +103,66 @@ fn agent_messages_flush_pending_tool_use() {
 }
 
 #[test]
+fn agent_messages_replay_keeps_images() {
+    // Persist a tool_result with images, reload the session, rebuild the
+    // messages: the images must still be on the tool_result block.
+    use crate::kernel::store::{AppendOptions, SessionOptions, Store};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let db = std::env::temp_dir().join(format!(
+        "oir-agent-images-{}-{nanos}.db",
+        std::process::id()
+    ));
+    let sid;
+    {
+        let mut store = Store::open(&db).unwrap();
+        sid = store
+            .create_session("/tmp/a", SessionOptions::default())
+            .unwrap();
+        store
+            .append(
+                &sid,
+                kind::USER,
+                r#"{"text":"read pic.png"}"#,
+                AppendOptions::default(),
+            )
+            .unwrap();
+        store
+            .append(
+                &sid,
+                kind::ASSISTANT,
+                r#"{"content":[{"type":"tool_use","id":"t1","name":"read","input":{"path":"pic.png"}}]}"#,
+                AppendOptions::default(),
+            )
+            .unwrap();
+        store
+            .append(
+                &sid,
+                kind::TOOL_RESULT,
+                r#"{"tool_use_id":"t1","name":"read","content":"[image/png image pic.png, 24 bytes, 2x1]","is_error":false,"images":[{"media_type":"image/png","data":"iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB"}]}"#,
+                AppendOptions::default(),
+            )
+            .unwrap();
+    }
+    let store = Store::open(&db).unwrap();
+    let events = store.head_path(&sid).unwrap();
+    assert_eq!(events.len(), 3, "reloaded path");
+    let msgs = build_messages(&events);
+    let arr = msgs.as_array().expect("messages array");
+    assert_eq!(arr.len(), 3, "{msgs}");
+    let blk = &arr[2]["content"][0];
+    assert_eq!(blk["type"], "tool_result");
+    assert_eq!(blk["tool_use_id"], "t1");
+    assert_eq!(blk["images"][0]["media_type"], "image/png");
+    assert_eq!(blk["images"][0]["data"], "iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB");
+    let _ = std::fs::remove_file(&db);
+    let _ = std::fs::remove_file(format!("{}-wal", db.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", db.display()));
+}
+
+#[test]
 fn agent_tool_defs_match_specs() {
     let defs = tool_defs();
     let specs = crate::tools::specs();

@@ -66,7 +66,7 @@ section: runtime
 | `name`             | 模型 id    | 显示名；`--output-format json` 的 `result.model_name` 使用它，未配置时回退模型 id。                                                                                                                   |
 | `contextWindow`    | `128000`   | 上下文窗口（tokens）。`compact_threshold` 未显式配置时，压缩阈值按 `(contextWindow - max(maxTokens, 8192)) × 85%` 计算（预留不超过窗口的 1/4）；显式 `compact_threshold` 是上限，窗口更小时会被压低。 |
 | `maxTokens`        | `16384`    | 该模型的输出上限（tokens）。全局 `max_tokens` 为 `0`（未设）时使用它；显式 `max_tokens` 仍优先。                                                                                                      |
-| `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`。带 `--image` 时要求包含 `image`，否则在发请求前报错退出。                                                                                                        |
+| `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`，仅作元数据：配置照旧解析，不再用于任何能力门（图片由 `read` 工具直接发给模型）。                                                                                 |
 | `cost`             | 全 `0`     | 每百万 token 的美元单价：`input` / `output` / `cacheRead` / `cacheWrite`。按 usage（含缓存 token）计算成本，写入 json result 的 `cost`。                                                              |
 | `thinkingLevelMap` | 空         | 把 oir 的 effort 档映射成 provider 实际发送的值；字符串 = 发送该值，`null` = 隐藏该档。                                                                                                               |
 | `compat`           | 见下       | wire 兼容开关，只影响对应 wire 的请求字段。                                                                                                                                                           |
