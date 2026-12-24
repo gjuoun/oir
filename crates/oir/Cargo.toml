@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44", features = ["bundled"] }

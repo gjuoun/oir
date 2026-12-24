@@ -9,6 +9,7 @@ use super::{ToolCtx, execute, specs};
 
 mod bash;
 mod read_image;
+mod read_image_resize;
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 

@@ -79,10 +79,14 @@ fn codemode_tools_read_image_is_text_only() {
         std::env::temp_dir().join(format!("oir-codemode-image-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    let mut png = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
-    png.extend_from_slice(&[0u8; 8]);
-    png.extend_from_slice(&2u32.to_be_bytes());
-    png.extend_from_slice(&1u32.to_be_bytes());
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        2,
+        1,
+        image::Rgb([200, 30, 30]),
+    ));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encode png");
     std::fs::write(dir.join("pic.png"), &png).expect("seed png");
     let tool_ctx = crate::tools::ToolCtx {
         cwd: dir.clone(),
@@ -99,8 +103,10 @@ fn codemode_tools_read_image_is_text_only() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "image read must not throw: {}", out.content);
     assert!(
-        out.content
-            .contains("[image/png image pic.png, 24 bytes, 2x1]"),
+        out.content.contains(&format!(
+            "[image/png image pic.png, {} bytes, 2x1]",
+            png.len()
+        )),
         "{}",
         out.content
     );

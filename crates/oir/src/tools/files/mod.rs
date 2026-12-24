@@ -2,7 +2,9 @@
 
 mod bash;
 mod capture;
-mod image;
+pub(crate) mod image;
+pub(crate) mod image_meta;
+pub(crate) mod image_resize;
 mod path;
 mod read;
 mod write;
