@@ -1,0 +1,191 @@
+---
+import type { MarkdownHeading } from "astro";
+import { getCollection } from "astro:content";
+import { CopyButton } from "../components/CopyButton";
+import Footer from "../components/Footer.astro";
+import Sidebar from "../components/Sidebar.astro";
+import Toc from "../components/Toc.astro";
+import Topbar from "../components/Topbar.astro";
+import { site } from "../config";
+import "../styles/site.css";
+
+interface Props {
+  title: string;
+  description?: string;
+  headings?: MarkdownHeading[];
+  activeSlug?: string;
+  hideSidebar?: boolean;
+}
+
+const {
+  title,
+  description = site.description,
+  headings = [],
+  activeSlug,
+  hideSidebar = false,
+} = Astro.props;
+const docs = (await getCollection("docs")).sort((a, b) => a.data.order - b.data.order);
+const groups = site.sections
+  .map((section) => ({
+    section,
+    items: docs.filter((doc) => doc.data.section === section),
+  }))
+  .filter((group) => group.items.length > 0);
+const current = activeSlug ? docs.find((doc) => doc.id === activeSlug) : undefined;
+const index = current ? docs.findIndex((doc) => doc.id === current.id) : -1;
+const prev = index > 0 ? docs[index - 1] : undefined;
+const next = index >= 0 && index < docs.length - 1 ? docs[index + 1] : undefined;
+const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{pageTitle}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Recursive:slnt,wght,CASL,CRSV,MONO@-15..0,300..1000,0..1,0..1,0..1&display=swap"
+    />
+  </head>
+  <body class="flex min-h-screen flex-col bg-background text-foreground">
+    <Topbar />
+    <div class="mx-auto flex w-full max-w-[1180px] flex-1 items-start gap-10 px-6 py-8">
+      {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} />}
+      <main class="min-w-0 flex-1">
+        {
+          current && (
+            <nav data-breadcrumb aria-label="面包屑" class="mb-4 text-sm text-bf-fg-muted">
+              <a href="/docs/" class="text-bf-fg-muted no-underline hover:text-foreground">
+                文档
+              </a>
+              <span class="mx-2">/</span>
+              <span>{current.data.section}</span>
+              <span class="mx-2">/</span>
+              <span class="text-foreground">{current.data.title}</span>
+            </nav>
+          )
+        }
+        {
+          current && (
+            <details
+              data-doc-toc
+              class="mb-6 rounded-xl border border-border bg-bf-neutral-15/30 p-3 text-sm md:hidden"
+            >
+              <summary class="cursor-pointer font-medium text-foreground">文档目录</summary>
+              <div class="mt-3">
+                {groups.map((group) => (
+                  <div class="mb-3 last:mb-0">
+                    <p class="m-0 mb-1 font-code text-xs tracking-[0.08em] text-bf-fg-muted uppercase">
+                      {group.section}
+                    </p>
+                    <ul class="m-0 list-none space-y-1 p-0">
+                      {group.items.map((doc) => (
+                        <li>
+                          <a
+                            href={`/docs/${doc.id}/`}
+                            aria-current={doc.id === activeSlug ? "page" : undefined}
+                            class="block rounded-md px-2 py-1 text-bf-fg-muted no-underline hover:text-foreground"
+                          >
+                            {doc.data.title}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )
+        }
+        <article class:list={["prose", hideSidebar && "max-w-none"]}><slot /></article>
+        {
+          current && (
+            <nav
+              data-prev-next
+              aria-label="上一页与下一页"
+              class="mt-12 flex items-center justify-between gap-4 border-t border-border pt-6 text-sm"
+            >
+              {prev ? (
+                <a
+                  data-prev
+                  href={`/docs/${prev.id}/`}
+                  class="text-bf-fg-muted no-underline hover:text-foreground"
+                >
+                  ← {prev.data.title}
+                </a>
+              ) : (
+                <span />
+              )}
+              {next ? (
+                <a
+                  data-next
+                  href={`/docs/${next.id}/`}
+                  class="text-bf-fg-muted no-underline hover:text-foreground"
+                >
+                  {next.data.title} →
+                </a>
+              ) : (
+                <span />
+              )}
+            </nav>
+          )
+        }
+      </main>
+      {!hideSidebar && headings.length > 0 && <Toc headings={headings} />}
+    </div>
+    <Footer />
+
+    <template id="copy-button-template">
+      <CopyButton value="" />
+    </template>
+
+    <script is:inline>
+      // Copy anything carrying data-copy; buttons with data-swap="on" flip to "copied" for 1.5s.
+      document.addEventListener("click", async (event) => {
+        const target = event.target;
+        const trigger = target instanceof Element ? target.closest("[data-copy]") : null;
+        if (!trigger) return;
+        event.preventDefault();
+        const value = trigger.getAttribute("data-copy") ?? "";
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          const box = document.createElement("textarea");
+          box.value = value;
+          document.body.append(box);
+          box.select();
+          document.execCommand("copy");
+          box.remove();
+        }
+        const label = trigger.getAttribute("data-label") ?? "";
+        trigger.classList.add("done");
+        if (trigger.dataset.swap !== "off" && label) trigger.textContent = "已复制";
+        window.setTimeout(() => {
+          trigger.classList.remove("done");
+          if (trigger.dataset.swap !== "off" && label) trigger.textContent = label;
+        }, 1500);
+      });
+
+      // Give every rendered code block a copy pill cloned from the static template.
+      const template = document.getElementById("copy-button-template");
+      if (template instanceof HTMLTemplateElement) {
+        for (const pre of document.querySelectorAll("article.prose pre")) {
+          const wrap = document.createElement("div");
+          wrap.className = "relative";
+          pre.replaceWith(wrap);
+          wrap.append(pre);
+          const button = template.content.firstElementChild?.cloneNode(true);
+          if (!(button instanceof HTMLElement)) continue;
+          button.setAttribute("data-copy", pre.textContent ?? "");
+          button.classList.add("absolute", "top-2", "right-2");
+          wrap.append(button);
+        }
+      }
+    </script>
+  </body>
+</html>

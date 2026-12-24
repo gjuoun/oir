@@ -1,0 +1,83 @@
+name: Deploy site to Cloudflare Pages
+
+# Builds site/ and pushes it to the oir Pages project behind https://oir.qqntt.com/ (root base).
+# The deploy is affected-file based, like the sites monorepo: the changes job diffs the pushed
+# commits against the commit the push started at and only the site is affected when site/**
+# changed. A push that touches only crates/ or docs/ skips the deploy job. workflow_dispatch
+# always deploys.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.diff.outputs.site }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the affected diff needs history
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # A push carrying several commits is judged from the commit it started at, not HEAD^1.
+          # A fresh branch sends all-zeros, and a force-push can name a commit we do not have,
+          # so both fall back to the first parent.
+          if [ -n "${BEFORE:-}" ] && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            BASE="${BEFORE}"
+          else
+            BASE="HEAD^1"
+          fi
+          echo "diff base: $BASE"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            echo "forced by dispatch"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^site/'; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            echo "site affected: yes"
+          else
+            echo "site=false" >> "$GITHUB_OUTPUT"
+            echo "site affected: no"
+          fi
+
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install --frozen-lockfile
+        working-directory: site
+
+      - run: bun run typecheck
+        working-directory: site
+
+      - run: bun run lint
+        working-directory: site
+
+      - run: bun run build
+        working-directory: site
+
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 20045ddbb9002faab76593c79956a347
+          command: pages deploy site/dist --project-name oir --branch main

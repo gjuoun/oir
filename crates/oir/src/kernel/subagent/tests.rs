@@ -1,0 +1,59 @@
+mod suite {
+    use serde_json::json;
+
+    use crate::kernel::store::{AppendOptions, Event, SessionOptions, Store};
+
+    mod payload;
+    mod profile;
+    mod report;
+    mod spawn;
+    mod worktree;
+
+    fn ev(session: &str, kind: &str, payload: &str) -> Event {
+        Event {
+            id: String::new(),
+            parent_id: String::new(),
+            session_id: session.to_owned(),
+            ts_ns: 0,
+            kind: kind.to_owned(),
+            plugin_id: String::new(),
+            tokens_in: 0,
+            tokens_out: 0,
+            tainted: false,
+            payload: payload.to_owned(),
+        }
+    }
+
+    fn spawn_fixture(tag: &str) -> (std::path::PathBuf, Store, String, Event) {
+        let dir = std::env::temp_dir().join(format!(
+            "oir-subagent-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = Store::open(dir.join("oir.db")).unwrap();
+        let sid = store
+            .create_session(&dir.to_string_lossy(), SessionOptions::default())
+            .unwrap();
+        store
+            .append(
+                &sid,
+                "user",
+                r#"{"text":"parent ask"}"#,
+                AppendOptions::default(),
+            )
+            .unwrap();
+        let assistant = store
+            .append(
+                &sid,
+                "assistant",
+                &json!({"content":[{"type":"tool_use","id":"call_1","name":"agent","input":{"task":"find x"}},{"type":"tool_use","id":"call_2","name":"read","input":{"path":"a.txt"}}]}).to_string(),
+                AppendOptions::default(),
+            )
+            .unwrap();
+        (dir, store, sid, assistant)
+    }
+}

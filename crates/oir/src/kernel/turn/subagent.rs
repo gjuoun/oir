@@ -1,0 +1,232 @@
+use super::entry::agent_payload;
+use super::*;
+
+/// A prepared child spawn plus everything needed to run its turn later
+/// (foreground now, background queue in the next step).
+pub(super) struct PreparedAgent {
+    pub(super) plan: subagent::SpawnPlan,
+    gate: GateCtx,
+    tool_ctx: ToolCtx,
+    params: TurnParams,
+    setup: TurnSetup,
+}
+
+pub(super) struct PreparedOutcome {
+    pub(super) content: String,
+    pub(super) is_error: bool,
+    status: String,
+    usage: Usage,
+}
+
+/// Gate + limits/profile validation + prepare_spawn + child contexts.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_agent_call(
+    store: &mut Store,
+    parent_sid: &str,
+    call_id: &str,
+    input: &Value,
+    gate: &GateCtx,
+    tool_ctx: &ToolCtx,
+    params: &TurnParams,
+    cancel: &CancellationToken,
+    setup: &TurnSetup,
+) -> Result<PreparedAgent, String> {
+    let verdict = gate::check(gate, ToolClass::Meta, subagent::TOOL_NAME, input);
+    if verdict.decision != Decision::Allow {
+        return Err(
+            dispatch::verdict_error_payload(call_id, subagent::TOOL_NAME, &verdict)
+                .to_payload_json(),
+        );
+    }
+    if !setup.can_spawn {
+        let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
+            Err(e) => e,
+            Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
+        };
+        return Err(agent_payload(call_id, err.to_string(), true));
+    }
+    let parent_head = match store.head_path(parent_sid) {
+        Ok(evs) => evs,
+        Err(e) => return Err(agent_payload(call_id, format!("store error: {e}"), true)),
+    };
+    let data_dir = tool_ctx
+        .data_dir
+        .clone()
+        .unwrap_or_else(|| tool_ctx.cwd.clone());
+    let mut runner = |args: &[&str]| subagent::git_runner(args);
+    let plan = match subagent::prepare_spawn(
+        store,
+        parent_sid,
+        &tool_ctx.cwd,
+        call_id,
+        input,
+        &parent_head,
+        setup.subagents,
+        setup.depth,
+        &setup.limits,
+        &data_dir,
+        &params.model,
+        &mut runner,
+    ) {
+        Ok(p) => p,
+        Err(e) => return Err(agent_payload(call_id, e.to_string(), true)),
+    };
+    let profile = plan.request.profile.clone();
+    let child_mode = if profile.mode == Some(PermissionMode::ReadOnly) {
+        PermissionMode::ReadOnly
+    } else {
+        gate.mode
+    };
+    let child_gate = match dispatch::load_gate_ctx(&plan.cwd, child_mode) {
+        Ok(g) => g.with_write_roots(&gate.write_roots),
+        Err(e) => return Err(agent_payload(call_id, e, true)),
+    };
+    let child_setup = TurnSetup::child(
+        &profile,
+        plan.request.output_schema.as_ref(),
+        setup.depth + 1,
+        setup.subagents,
+        setup.limits,
+        &setup.base_system,
+    );
+    let _ = cancel;
+    Ok(PreparedAgent {
+        params: TurnParams {
+            model: params.model.clone(),
+            max_steps: profile.max_steps.min(params.max_steps),
+            max_tokens: params.max_tokens,
+            compact_threshold: params.compact_threshold,
+            hooks: params.hooks.clone(),
+            system_prompt: params.system_prompt.clone(),
+            command: None,
+        },
+        tool_ctx: ToolCtx {
+            cwd: plan.cwd.clone(),
+            data_dir: tool_ctx.data_dir.clone(),
+            session: Some(plan.child_id.clone()),
+            bash_timeout_ms: tool_ctx.bash_timeout_ms,
+        },
+        plan,
+        gate: child_gate,
+        setup: child_setup,
+    })
+}
+
+/// Run a prepared child's turn (fresh appends its task user event;
+/// fork loops on the seeded session). Child text is suppressed.
+pub(super) async fn run_prepared_child(
+    store: &mut Store,
+    prep: &PreparedAgent,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> PreparedOutcome {
+    let child_cancel = cancel.child_token();
+    let prompt: Option<&str> = if prep.plan.request.context == subagent::Context::Fork {
+        None
+    } else {
+        Some(prep.plan.request.task.as_str())
+    };
+    let result = run_child_boxed(
+        store,
+        &prep.plan.child_id,
+        prompt,
+        &prep.params,
+        &prep.gate,
+        &prep.tool_ctx,
+        opts,
+        &child_cancel,
+        &mut |_t: &str| {},
+        on_event,
+        prep.setup.clone(),
+    )
+    .await;
+    match result {
+        Ok(outcome) => {
+            let report = store
+                .head_path(&prep.plan.child_id)
+                .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.child_id));
+            PreparedOutcome {
+                content: if report.is_empty() {
+                    "(the agent produced no report)".to_owned()
+                } else {
+                    report
+                },
+                is_error: false,
+                status: outcome.stop_reason.unwrap_or_else(|| "stop".to_owned()),
+                usage: outcome.usage,
+            }
+        }
+        Err(e) => PreparedOutcome {
+            content: format!("agent failed: {e}"),
+            is_error: true,
+            status: "error".to_owned(),
+            usage: Usage::default(),
+        },
+    }
+}
+
+/// Drain queued background children at a step boundary: run at most
+/// max_parallel (FIFO), append each agent_report to the parent. A
+/// cancelled parent marks every queued child cancelled instead.
+pub(super) async fn drain_background(
+    store: &mut Store,
+    pending: &mut Vec<PreparedAgent>,
+    parent_sid: &str,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+    limits: &Limits,
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> Result<(), TurnError> {
+    if cancel.is_cancelled() {
+        while !pending.is_empty() {
+            let prep = pending.remove(0);
+            let payload = subagent::report_payload(
+                &prep.plan.child_id,
+                prep.plan.request.profile.name,
+                &prep.plan.request.description,
+                "cancelled",
+                "cancelled: parent turn cancelled before the agent ran",
+                "",
+                &json!({"input_tokens": 0, "output_tokens": 0}),
+            );
+            store.append(
+                parent_sid,
+                subagent::KIND_REPORT,
+                &payload,
+                AppendOptions {
+                    tainted: true,
+                    ..Default::default()
+                },
+            )?;
+        }
+        return Ok(());
+    }
+    let budget = limits.max_parallel.max(1);
+    for _ in 0..budget {
+        if pending.is_empty() {
+            break;
+        }
+        let prep = pending.remove(0);
+        let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
+        let payload = subagent::report_payload(
+            &prep.plan.child_id,
+            prep.plan.request.profile.name,
+            &prep.plan.request.description,
+            &out.status,
+            &out.content,
+            "",
+            &json!({"input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens}),
+        );
+        store.append(
+            parent_sid,
+            subagent::KIND_REPORT,
+            &payload,
+            AppendOptions {
+                tainted: true,
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
+}

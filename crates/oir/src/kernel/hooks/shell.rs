@@ -1,0 +1,282 @@
+use std::io::Read;
+use std::process::{Command as ProcessCommand, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Map, Value};
+
+use super::run::merge;
+use super::types::{HookCtx, HookEvent, HookSpec, MAX_HOOK_OUTPUT};
+
+#[derive(Debug)]
+pub(super) struct ShellResult {
+    code: i32,
+    stdout: String,
+    stderr: String,
+    timed_out: bool,
+}
+
+/// Maps one shell hook result onto the merged answer and notices
+/// (oi shellDone / plainOutput).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_result(
+    merged: &mut Map<String, Value>,
+    payload: &mut Value,
+    stopped: &mut bool,
+    notices: &mut Vec<String>,
+    event: HookEvent,
+    spec: &HookSpec,
+    res: &ShellResult,
+) {
+    let event_name = event.as_str();
+    let out = res.stdout.trim().to_owned();
+    let err = res.stderr.trim().to_owned();
+    let label = first_line(&spec.command, 80);
+    if res.timed_out {
+        notices.push(format!("{event_name} hook timed out: {label}"));
+        return;
+    }
+    if res.code == 0 {
+        if !out.is_empty() {
+            if out.starts_with('{') {
+                match serde_json::from_str::<Value>(&out) {
+                    Ok(answer) => merge(merged, payload, &answer, stopped),
+                    Err(_) => plain_output(merged, payload, stopped, notices, event, &out),
+                }
+            } else {
+                plain_output(merged, payload, stopped, notices, event, &out);
+            }
+        }
+    } else if res.code == 2 {
+        let why = if !err.is_empty() {
+            err
+        } else if !out.is_empty() {
+            out
+        } else {
+            "blocked by hook".to_owned()
+        };
+        let field = match event {
+            HookEvent::BeforeTool => Some("deny"),
+            HookEvent::UserPrompt => Some("block"),
+            HookEvent::Stop => Some("continue"),
+            HookEvent::AfterTool => Some("append"),
+            HookEvent::SessionStart | HookEvent::Notification => None,
+        };
+        match field {
+            Some(key) => {
+                let mut obj = Map::new();
+                obj.insert(key.to_owned(), Value::String(why));
+                merge(merged, payload, &Value::Object(obj), stopped);
+            }
+            None => notices.push(format!("{event_name} hook: {}", first_line(&why, 300))),
+        }
+    } else {
+        let sep = if err.is_empty() { "" } else { ": " };
+        notices.push(format!(
+            "{event_name} hook failed (exit {}): {label}{sep}{}",
+            res.code,
+            first_line(&err, 200)
+        ));
+    }
+}
+
+fn plain_output(
+    merged: &mut Map<String, Value>,
+    payload: &mut Value,
+    stopped: &mut bool,
+    notices: &mut Vec<String>,
+    event: HookEvent,
+    out: &str,
+) {
+    match event {
+        HookEvent::SessionStart | HookEvent::UserPrompt => {
+            let mut obj = Map::new();
+            obj.insert("context".to_owned(), Value::String(out.to_owned()));
+            merge(merged, payload, &Value::Object(obj), stopped);
+        }
+        _ => notices.push(format!("{} hook: {}", event.as_str(), first_line(out, 300))),
+    }
+}
+
+/// Runs one hook command: payload on stdin, stdout and stderr captured
+/// separately, capped at 1 MiB each.
+pub(super) fn run_shell(
+    spec: &HookSpec,
+    event: HookEvent,
+    payload: &Value,
+    tool: &str,
+    ctx: &HookCtx<'_>,
+    stdin_text: &str,
+) -> ShellResult {
+    let shell = std::env::var("OIR_SHELL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "/bin/sh".to_owned());
+    let mut cmd = ProcessCommand::new(&shell);
+    cmd.arg("-c")
+        .arg(&spec.command)
+        .current_dir(ctx.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("OIR_HOOK_EVENT", event.as_str())
+        .env("OIR_SESSION_ID", ctx.session_id);
+    if !tool.is_empty() {
+        cmd.env("OIR_TOOL_NAME", tool);
+    }
+    if let Some(file) = payload
+        .get("input")
+        .and_then(|i| i.get("path"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        cmd.env("OIR_FILE", file);
+    }
+    if let Some(message) = payload
+        .get("message")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        cmd.env("OIR_MESSAGE", message);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(err) => {
+            return ShellResult {
+                code: -1,
+                stdout: String::new(),
+                stderr: err.to_string(),
+                timed_out: false,
+            };
+        }
+    };
+    let pid = child.id();
+    let data = stdin_text.as_bytes().to_vec();
+    let writer = child.stdin.take().map(|mut stdin| {
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&data);
+        })
+    });
+    let stdout_h = spawn_reader(child.stdout.take());
+    let stderr_h = spawn_reader(child.stderr.take());
+    let deadline = Instant::now() + Duration::from_millis(u64::from(spec.timeout_ms));
+    let mut timed_out = false;
+    let mut waited = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                waited = Some(status);
+                break;
+            }
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if Instant::now() >= deadline || ctx.cancel.is_cancelled() {
+            timed_out = true;
+            kill_process_group(&mut child, pid);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let status = match waited {
+        Some(status) => Some(status),
+        None => child.wait().ok(),
+    };
+    let stdout = stdout_h.join().unwrap_or_default();
+    let stderr = stderr_h.join().unwrap_or_default();
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    let code = status.and_then(|s| s.code()).unwrap_or(-1);
+    ShellResult {
+        code,
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        timed_out,
+    }
+}
+
+fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let Some(mut pipe) = pipe else {
+            return out;
+        };
+        let mut buf = [0u8; 8192];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if out.len() < MAX_HOOK_OUTPUT {
+                        let take = (MAX_HOOK_OUTPUT - out.len()).min(n);
+                        out.extend_from_slice(&buf[..take]);
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        out
+    })
+}
+
+fn kill_process_group(child: &mut std::process::Child, pid: u32) {
+    #[cfg(unix)]
+    {
+        let group_target = format!("-{pid}");
+        let killed = ProcessCommand::new("kill")
+            .args(["-s", "KILL", "--", &group_target])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !killed {
+            let _ = child.kill();
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        let _ = child.kill();
+    }
+}
+
+/// The first line of s, cut to at most max bytes on a UTF-8 boundary.
+pub(crate) fn first_line(s: &str, max: usize) -> String {
+    let line = s.split('\n').next().unwrap_or("");
+    let mut end = line.len().min(max);
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    line[..end].to_owned()
+}
+
+/// Keeps the first two-thirds and last third of an oversized string (oi
+/// util.truncateMiddle).
+pub(crate) fn truncate_middle(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_owned();
+    }
+    let mut head = max * 2 / 3;
+    let tail = max - head;
+    while head > 0 && !s.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut start_tail = s.len() - tail;
+    while start_tail < s.len() && !s.is_char_boundary(start_tail) {
+        start_tail += 1;
+    }
+    format!(
+        "{}\n\n[... {} bytes elided ...]\n\n{}",
+        &s[..head],
+        start_tail - head,
+        &s[start_tail..]
+    )
+}

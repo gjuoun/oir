@@ -1,0 +1,162 @@
+use super::setup::tokens;
+use super::*;
+
+pub(super) fn overflow_error(err: &LlmError) -> TurnError {
+    let message = format!(
+        "{err} (the conversation still does not fit after compacting: rewind, or start a new session)"
+    );
+    TurnError::Llm(LlmError::Provider {
+        message,
+        retryable: false,
+        overflow: true,
+        cutoff: false,
+        status: None,
+    })
+}
+
+pub(super) fn request_bytes(req: &Request) -> usize {
+    let mut n = req.model.len()
+        + req.system.as_ref().map_or(0, String::len)
+        + req.messages.to_string().len();
+    for tool in &req.tools {
+        n += tool.name.len() + tool.description.len() + tool.input_schema.to_string().len();
+    }
+    n
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn compact(
+    store: &mut Store,
+    sid: &str,
+    model: &str,
+    mut mode: context::CompactMode,
+    estimate: i64,
+    keep_budget: i64,
+    mut cap: i64,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+) -> Result<Option<Usage>, TurnError> {
+    loop {
+        let events = store.head_path(sid)?;
+        let vis = context::visible(&events);
+        let req = context::compaction_request(&events, model, mode, estimate, cap);
+        let req_bytes = request_bytes(&req);
+        let result = match stream_with(req, |_delta| {}, cancel, opts).await {
+            Ok(result) if result.overflow && mode == context::CompactMode::Cached => {
+                mode = context::CompactMode::Condensed;
+                cap = context::tokens_of_bytes(req_bytes) / 2;
+                continue;
+            }
+            Ok(result) => result,
+            Err(err) if err.overflow() && mode == context::CompactMode::Cached => {
+                mode = context::CompactMode::Condensed;
+                cap = context::tokens_of_bytes(req_bytes) / 2;
+                continue;
+            }
+            Err(_) => return Ok(None),
+        };
+        if result.overflow {
+            return Ok(None);
+        }
+        let Some(summary) = context::summary_text(&result) else {
+            return Ok(None);
+        };
+        let cut = context::choose_cut(&events, vis.start, keep_budget);
+        let keep_from = events.get(cut).map_or("", |ev| ev.id.as_str());
+        let payload =
+            context::compaction_payload(&summary, keep_from, estimate, mode, result.usage);
+        let usage = result.usage;
+        store.append(
+            sid,
+            kind::COMPACTION,
+            &payload,
+            AppendOptions {
+                tokens_in: tokens(usage.input_tokens),
+                tokens_out: tokens(usage.output_tokens),
+                ..Default::default()
+            },
+        )?;
+        return Ok(Some(usage));
+    }
+}
+
+/// Gate-decision label for error payloads (same wording as dispatch).
+fn decision_label(d: Decision) -> &'static str {
+    match d {
+        Decision::Allow => "allow",
+        Decision::Deny => "deny",
+        Decision::Ask => "ask",
+        Decision::Review => "review",
+    }
+}
+
+/// Execute one codemode tool_use: gate the outer Meta call here, then run
+/// the script with every inner tools.<name> call dispatched through
+/// dispatch::execute_tool_use so each one passes the gate on its own. Only
+/// this outer tool_result is persisted; inner calls stay inside the script.
+pub(super) fn codemode_result(
+    id: &str,
+    input: &Value,
+    gate: &GateCtx,
+    tool_ctx: &ToolCtx,
+    cancel: &CancellationToken,
+    hook_specs: &[crate::kernel::hooks::HookSpec],
+) -> dispatch::ToolResultPayload {
+    let error = |content: String| dispatch::ToolResultPayload {
+        tool_use_id: id.to_owned(),
+        name: "codemode".to_owned(),
+        content,
+        is_error: true,
+    };
+    let Some(code) = input
+        .get("code")
+        .and_then(Value::as_str)
+        .filter(|code| !code.trim().is_empty())
+    else {
+        return error("codemode input requires a non-empty string `code`".to_owned());
+    };
+    let verdict = gate::check(gate, ToolClass::Meta, "codemode", input);
+    if verdict.decision != Decision::Allow {
+        let detail = if !verdict.reason.is_empty() {
+            verdict.reason
+        } else if !verdict.summary.is_empty() {
+            verdict.summary
+        } else {
+            "no reason given".to_owned()
+        };
+        return error(format!(
+            "tool call blocked by the permission gate ({}): {detail}",
+            decision_label(verdict.decision)
+        ));
+    }
+    let out = codemode::execute(
+        code,
+        &codemode::Limits::default(),
+        cancel,
+        &mut |name: &str, inner_input: &Value| -> ToolOutput {
+            if name == "codemode" {
+                return ToolOutput::err("codemode cannot call itself");
+            }
+            let inner = dispatch::execute_tool_use(
+                "__codemode_inner__",
+                name,
+                inner_input,
+                gate,
+                tool_ctx,
+                hook_specs,
+                cancel,
+            );
+            ToolOutput {
+                content: inner.content,
+                is_error: inner.is_error,
+                change: None,
+            }
+        },
+    );
+    dispatch::ToolResultPayload {
+        tool_use_id: id.to_owned(),
+        name: "codemode".to_owned(),
+        content: out.content,
+        is_error: out.is_error,
+    }
+}
