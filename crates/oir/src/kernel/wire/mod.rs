@@ -5,6 +5,10 @@ pub mod anthropic;
 pub mod completions;
 pub mod gemini;
 pub mod responses;
+pub mod usage;
+
+mod effort;
+pub use effort::resolve_effort;
 
 use std::fmt;
 
@@ -59,34 +63,6 @@ pub struct WireOptions {
     pub fast: bool,
     pub prompt_cache: PromptCache,
     pub cache_key: String,
-}
-
-/// Clamp the configured effort to what the model accepts (oi
-/// `Model.effort`): "" means do not send the field.
-pub fn resolve_effort<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
-    const ORDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-    if !model.caps.reasoning {
-        return "";
-    }
-    if model.caps.efforts.is_empty() {
-        return want;
-    }
-    if model.caps.efforts.iter().any(|e| e == want) {
-        return want;
-    }
-    let rank = |s: &str| ORDER.iter().position(|o| *o == s);
-    let want_rank = rank(want);
-    let mut best: Option<&str> = None;
-    let mut best_rank: Option<usize> = None;
-    for effort in &model.caps.efforts {
-        let Some(r) = rank(effort) else { continue };
-        let within = want_rank.is_some_and(|w| r <= w);
-        if within && best_rank.is_none_or(|b| r > b) {
-            best = Some(effort.as_str());
-            best_rank = Some(r);
-        }
-    }
-    best.unwrap_or(&model.caps.efforts[0])
 }
 
 /// Fast tier value to send ("priority" when unset, oi `fastTier`).
@@ -215,6 +191,7 @@ mod tests {
                 efforts: efforts.iter().map(|s| (*s).to_owned()).collect(),
                 fast,
                 fast_tier: "priority".to_owned(),
+                ..ModelCaps::default()
             }
         }
 

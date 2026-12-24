@@ -191,12 +191,7 @@ impl ResponsesParser {
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     if let Some(u) = r.get("usage") {
-                        if let Some(v) = u.get("input_tokens").and_then(Value::as_u64) {
-                            self.usage.input_tokens = v;
-                        }
-                        if let Some(v) = u.get("output_tokens").and_then(Value::as_u64) {
-                            self.usage.output_tokens = v;
-                        }
+                        crate::kernel::wire::usage::apply_responses(&mut self.usage, u);
                     }
                 }
                 if self.status.is_none() {

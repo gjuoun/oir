@@ -1,8 +1,8 @@
-//! Explicit provider/model config parsing (OIR-65).
+//! Explicit provider config parsing (OIR-65).
 //!
 //! providers.<name>: api (required, one of four canonical values),
 //! base_url (required, non-empty), credential api_key xor api_key_env.
-//! models.<id>: provider (required), caps reasoning/efforts/fast/fast_tier.
+//! models.<id> parsing lives in `models.rs` (OIR-67).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,8 +10,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::types::ConfigError;
-use super::values::{string_list, string_value};
-use crate::kernel::catalog::{Credential, FastMode, ModelCaps, WireApi};
+use super::values::string_value;
+use crate::kernel::catalog::{Credential, ModelCaps, WireApi};
 
 /// One configured provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct ProviderConfig {
 }
 
 /// One configured model: its provider plus capability caps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelConfig {
     pub provider: String,
     pub caps: ModelCaps,
@@ -143,85 +143,6 @@ pub(super) fn parse_providers(
                 credential,
             },
         );
-    }
-    Ok(out)
-}
-
-/// Parses a models object into typed ModelConfig entries. Unknown keys
-/// inside a model entry are ignored.
-pub(super) fn parse_models(
-    path: &Path,
-    value: &Value,
-) -> Result<BTreeMap<String, ModelConfig>, ConfigError> {
-    let Some(root) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: "models".to_string(),
-            expected: "an object",
-        });
-    };
-    let mut out = BTreeMap::new();
-    for (id, entry) in root {
-        let parent = format!("models.{id}");
-        let Some(obj) = entry.as_object() else {
-            return Err(ConfigError::InvalidType {
-                path: path.to_path_buf(),
-                key: parent,
-                expected: "an object",
-            });
-        };
-        let provider = required_string(path, obj, &parent, "provider")?;
-        let reasoning = match obj.get("reasoning") {
-            None => true,
-            Some(Value::Bool(b)) => *b,
-            Some(_) => {
-                return Err(ConfigError::InvalidType {
-                    path: path.to_path_buf(),
-                    key: format!("{parent}.reasoning"),
-                    expected: "a boolean",
-                });
-            }
-        };
-        let efforts = match obj.get("efforts") {
-            None => Vec::new(),
-            Some(v) => string_list(path, &format!("{parent}.efforts"), v)?,
-        };
-        let fast = match obj.get("fast") {
-            None => FastMode::None,
-            Some(v) => {
-                let key = format!("{parent}.fast");
-                let s = string_value(path, &key, v)?;
-                FastMode::parse(&s).ok_or_else(|| {
-                    invalid_value(
-                        path,
-                        key,
-                        format!("unknown fast {s:?} (expected one of speed, service_tier, none)"),
-                    )
-                })?
-            }
-        };
-        let fast_tier = match obj.get("fast_tier") {
-            None => "priority".to_string(),
-            Some(v) => {
-                let key = format!("{parent}.fast_tier");
-                let s = string_value(path, &key, v)?;
-                if s.trim().is_empty() {
-                    return Err(invalid_value(
-                        path,
-                        key,
-                        "fast_tier must be a non-empty string".to_string(),
-                    ));
-                }
-                s
-            }
-        };
-        let caps = ModelCaps {
-            reasoning,
-            efforts,
-            fast,
-            fast_tier,
-        };
-        out.insert(id.clone(), ModelConfig { provider, caps });
     }
     Ok(out)
 }

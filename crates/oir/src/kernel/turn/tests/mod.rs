@@ -185,6 +185,7 @@ fn params(max_steps: usize) -> TurnParams {
         max_steps,
         max_tokens: 1024,
         compact_threshold: context::DEFAULT_COMPACT_THRESHOLD_TOKENS,
+        context_window: 0,
         hooks: Vec::new(),
         system_prompt: None,
         command: None,

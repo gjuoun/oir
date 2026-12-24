@@ -113,6 +113,9 @@ pub struct TurnParams {
     pub max_steps: usize,
     pub max_tokens: u32,
     pub compact_threshold: i64,
+    /// Model context window in tokens (0 = unknown; drives the default
+    /// compaction threshold when `compact_threshold` is unset).
+    pub context_window: i64,
     /// Lifecycle hook specs (config `hooks` key), shared with child turns.
     pub hooks: Vec<HookSpec>,
     /// Root system prompt override (base incl. skills); None = default.

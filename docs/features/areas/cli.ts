@@ -79,10 +79,10 @@ export const cli = area("CLI 命令", {
 		status: "todo",
 		does: "子命令 models（列出/刷新模型目录）——子命令未实现；内核内存模型目录已有",
 		at: "crate::kernel::catalog（计划）",
-		ui: "crates/oir/src/kernel/catalog.rs",
+		ui: "crates/oir/src/kernel/catalog/mod.rs",
 		api: "enum WireApi",
 		fields: ["oi: src/cli/commands.zig", "oi: src/catalog.zig"],
-		expect: "oir models → unexpected argument；rg -n 'enum WireApi' crates/oir/src/kernel/catalog.rs → 命中",
+		expect: "oir models → unexpected argument；rg -n 'enum WireApi' crates/oir/src/kernel/catalog/mod.rs → 命中",
 	}),
 	"sub-update": feature({
 		status: "gap",

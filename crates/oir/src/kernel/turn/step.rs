@@ -20,11 +20,15 @@ pub(super) async fn run_step(
         let mut events = store.head_path(sid)?;
         let mut vis = context::visible(&events);
         let mut estimate = context::estimate_visible(&events);
-        if context::over_threshold(estimate, params.compact_threshold)
+        let threshold = context::effective_threshold(
+            params.compact_threshold,
+            params.context_window,
+            params.max_tokens,
+        );
+        if context::over_threshold(estimate, threshold)
             && context::minimal_cut(&events, vis.start) > vis.start
         {
-            let limit = context::limit(params.compact_threshold, 0, context::SUMMARY_MAX_TOKENS);
-            let budget = context::keep_budget(limit, estimate);
+            let budget = context::keep_budget(threshold, estimate);
             if let Some(usage) = compact(
                 store,
                 sid,
@@ -38,8 +42,7 @@ pub(super) async fn run_step(
             )
             .await?
             {
-                total.input_tokens += usage.input_tokens;
-                total.output_tokens += usage.output_tokens;
+                *total += usage;
                 events = store.head_path(sid)?;
                 vis = context::visible(&events);
                 estimate = context::estimate_visible(&events);
@@ -92,8 +95,7 @@ pub(super) async fn run_step(
                 )
                 .await?
                 {
-                    total.input_tokens += usage.input_tokens;
-                    total.output_tokens += usage.output_tokens;
+                    *total += usage;
                     continue;
                 }
                 return Err(overflow_error(&err));

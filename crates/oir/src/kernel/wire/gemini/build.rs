@@ -149,13 +149,15 @@ pub fn build_request(
     }
     if model.caps.reasoning {
         let mut thinking = json!({"includeThoughts": true});
-        if model.caps.efforts.is_empty() {
+        if model.caps.efforts.is_empty() && model.caps.thinking_level_map.is_empty() {
             // Gemini 2.5 family: dynamic thinking budget.
             thinking["thinkingBudget"] = json!(-1);
         } else {
             // Gemini 3+: discrete effort levels (enum names, uppercase).
             let effort = resolve_effort(model, &opts.effort);
-            thinking["thinkingLevel"] = json!(effort.to_ascii_uppercase());
+            if !effort.is_empty() {
+                thinking["thinkingLevel"] = json!(effort.to_ascii_uppercase());
+            }
         }
         body["generationConfig"]["thinkingConfig"] = thinking;
     }

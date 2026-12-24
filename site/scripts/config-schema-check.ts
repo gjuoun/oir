@@ -102,6 +102,28 @@ const negatives: [string, unknown][] = [
   ["removed key auto_mode", { auto_mode: true }],
   ["removed top-level base_url", { base_url: "https://x.test/v1" }],
   ["max_steps string type", { max_steps: "5" }],
+  ["model input audio", { models: { m: { provider: "p", input: ["audio"] } } }],
+  ["model input empty", { models: { m: { provider: "p", input: [] } } }],
+  ["model maxTokens zero", { models: { m: { provider: "p", maxTokens: 0 } } }],
+  ["model contextWindow string", { models: { m: { provider: "p", contextWindow: "big" } } }],
+  ["model cost input negative", { models: { m: { provider: "p", cost: { input: -1 } } } }],
+  ["model cost output string", { models: { m: { provider: "p", cost: { output: "x" } } } }],
+  [
+    "model thinkingLevelMap empty value",
+    { models: { m: { provider: "p", thinkingLevelMap: { medium: "" } } } },
+  ],
+  [
+    "model thinkingLevelMap unknown level",
+    { models: { m: { provider: "p", thinkingLevelMap: { weird: "x" } } } },
+  ],
+  [
+    "model compat maxTokensField unknown",
+    { models: { m: { provider: "p", compat: { maxTokensField: "max_tokens_x" } } } },
+  ],
+  [
+    "model compat supportsDeveloperRole string",
+    { models: { m: { provider: "p", compat: { supportsDeveloperRole: "yes" } } } },
+  ],
 ];
 
 for (const [label, value] of negatives) {
@@ -126,10 +148,23 @@ const full = {
   models: {
     m: {
       provider: "p1",
+      name: "Model One",
       reasoning: true,
       efforts: ["low", "high"],
       fast: "service_tier",
       fast_tier: "priority",
+      contextWindow: 200000,
+      maxTokens: 16384,
+      input: ["text", "image"],
+      cost: { input: 2, output: 6, cacheRead: 0.25, cacheWrite: 0.5 },
+      thinkingLevelMap: { low: "low", medium: "high", high: null, xhigh: "max" },
+      compat: {
+        maxTokensField: "max_completion_tokens",
+        supportsDeveloperRole: true,
+        supportsReasoningEffort: false,
+        supportsUsageInStreaming: false,
+        supportsStrictMode: true,
+      },
     },
     m2: { provider: "p2", reasoning: false, fast: "speed" },
   },
@@ -194,6 +229,38 @@ const positives: [string, unknown][] = [
   ["config with unknown extra keys", extras],
   ["fast boolean", { fast: true, subagents: false }],
   ["mode alias read_only", { mode: "read_only" }],
+  [
+    "model with pi-aligned fields",
+    {
+      models: {
+        m: {
+          provider: "p",
+          name: "Flash",
+          contextWindow: 128000,
+          maxTokens: 16384,
+          input: ["text", "image"],
+          cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 },
+          thinkingLevelMap: {
+            off: null,
+            minimal: "min",
+            low: "low",
+            medium: "medium",
+            high: "high",
+            xhigh: "max",
+            max: "max",
+          },
+          compat: {
+            maxTokensField: "max_tokens",
+            supportsDeveloperRole: false,
+            supportsReasoningEffort: true,
+            supportsUsageInStreaming: true,
+            supportsStrictMode: false,
+            futureCompatKey: true,
+          },
+        },
+      },
+    },
+  ],
 ];
 
 for (const [label, value] of positives) {

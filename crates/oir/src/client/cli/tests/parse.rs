@@ -2,7 +2,7 @@ use clap::Parser as _;
 use std::path::PathBuf;
 
 use super::super::args::{Cli, OutputFormat, validate_cli_conflicts};
-use super::super::prompt::{assemble_prompt, read_prompt_file};
+use super::super::prompt::{assemble_prompt, assemble_prompt_parts, read_prompt_file};
 use crate::kernel::config;
 use crate::kernel::types::PermissionMode;
 
@@ -173,6 +173,8 @@ fn cli_prompt_file_and_attachments() {
         image_path.to_str().expect("utf8 path"),
     ])
     .expect("parse");
+    let parts = assemble_prompt_parts(&cli).expect("assemble parts");
+    assert_eq!(parts.image_count, 1);
     let assembled = assemble_prompt(&cli).expect("assemble");
     assert!(assembled.contains("NOTES-1"), "{assembled}");
     assert!(

@@ -239,18 +239,7 @@ impl AnthropicParser {
 
     fn merge_usage(&mut self, usage: Option<&serde_json::Value>) {
         let Some(usage) = usage else { return };
-        if let Some(v) = usage
-            .get("input_tokens")
-            .and_then(serde_json::Value::as_u64)
-        {
-            self.usage.input_tokens = v;
-        }
-        if let Some(v) = usage
-            .get("output_tokens")
-            .and_then(serde_json::Value::as_u64)
-        {
-            self.usage.output_tokens = v;
-        }
+        crate::kernel::wire::usage::apply_anthropic(&mut self.usage, usage);
     }
 
     pub fn finish(self) -> Result<StreamResult, WireError> {

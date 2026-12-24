@@ -20,7 +20,7 @@ fn config_m2_keys_parse_and_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_steps, 200);
     assert_eq!(cfg.max_tokens, 0);
-    assert_eq!(cfg.compact_threshold, 400_000);
+    assert_eq!(cfg.compact_threshold, 0);
     assert_eq!(cfg.bash_timeout_ms, 120_000);
     assert_eq!(cfg.write_roots, [] as [std::path::PathBuf; 0]);
     assert_eq!(cfg.effort, "high");
@@ -161,7 +161,7 @@ fn config_compact_threshold() {
     let cli = CliOverrides::default();
 
     let cfg = load_with(&cwd, &cli, &env).unwrap();
-    assert_eq!(cfg.compact_threshold, 400_000, "default threshold");
+    assert_eq!(cfg.compact_threshold, 0, "default threshold is unset (0)");
 
     write(
         &xdg_config.join("oir").join("config.json"),

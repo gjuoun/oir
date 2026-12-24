@@ -4,6 +4,7 @@ pub mod codemode;
 pub mod commands;
 pub mod config;
 pub mod context;
+pub mod cost;
 pub mod dispatch;
 pub mod gate;
 pub mod hooks;

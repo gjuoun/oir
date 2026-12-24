@@ -149,6 +149,24 @@ pub(super) fn nonneg_u32(path: &Path, key: &str, value: &Value) -> Result<u32, C
     })
 }
 
+pub(super) fn nonneg_f64_value(path: &Path, key: &str, value: &Value) -> Result<f64, ConfigError> {
+    let Some(n) = value.as_f64() else {
+        return Err(ConfigError::InvalidType {
+            path: path.to_path_buf(),
+            key: key.to_string(),
+            expected: "a number",
+        });
+    };
+    if !n.is_finite() || n < 0.0 {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: key.to_string(),
+            message: format!("{key} must be a non-negative finite number"),
+        });
+    }
+    Ok(n)
+}
+
 pub(super) fn string_list(
     path: &Path,
     key: &str,

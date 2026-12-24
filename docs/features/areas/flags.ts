@@ -36,10 +36,10 @@ export const flags = area("flags", {
 	}),
 	image: feature({
 		status: "partial",
-		does: "flag --image（可重复）：只校验可读非空，以 [image attached: <path>] 文本占位；缺图片 content block，留后续卡",
-		ui: [CLI, "crates/oir/src/client/cli/prompt.rs"],
+		does: "flag --image（可重复）：校验可读非空并按模型 input 能力校验（不支持 image 的模型发请求前报错），仍以 [image attached: <path>] 文本占位；缺图片 content block，留后续卡",
+		ui: [CLI, "crates/oir/src/client/cli/prompt.rs", "crates/oir/src/client/cli/turn.rs"],
 		fields: ["oi: src/main.zig", "flag: --image"],
-		expect: "cargo test -p oir cli::tests::parse → --image 空文件报错、可重复累积断言绿",
+		expect: "cargo test -p oir config_bind_image_input → 文本模型报 does not accept image input、视觉模型放行；cli::tests::parse 空文件/累积断言绿",
 	}),
 	file: feature({
 		status: "done",

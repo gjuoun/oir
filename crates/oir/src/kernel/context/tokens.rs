@@ -214,6 +214,18 @@ pub fn limit(threshold: i64, window: i64, max_output: u32) -> i64 {
     n.max(1)
 }
 
+/// Effective compaction threshold: an explicit `configured` value (>0) is
+/// the cap; when unset (0) the model's `window` drives the default. Both
+/// pass through `limit` so the window still holds the response. With no
+/// configured value and no window (0), compaction stays disabled (0).
+pub fn effective_threshold(configured: i64, window: i64, max_output: u32) -> i64 {
+    if configured <= 0 && window <= 0 {
+        return 0;
+    }
+    let base = if configured > 0 { configured } else { window };
+    limit(base, window, max_output)
+}
+
 /// Estimate the visible context size on a path. With a compaction, the
 /// summary message plus the events replayed from `keep_from`; otherwise
 /// the anchored estimate of the whole path.

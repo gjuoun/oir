@@ -139,6 +139,7 @@ async fn live_magpie_codemode() {
         max_steps: 5,
         max_tokens: 2000,
         compact_threshold: context::DEFAULT_COMPACT_THRESHOLD_TOKENS,
+        context_window: 0,
         hooks: Vec::new(),
         system_prompt: None,
         command: None,

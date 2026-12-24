@@ -48,6 +48,7 @@ mod suite {
                 efforts: vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()],
                 fast: FastMode::None,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let medium = WireOptions {
@@ -81,6 +82,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::None,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let fast = WireOptions {
@@ -100,6 +102,48 @@ mod suite {
         muted.caps = ModelCaps::default();
         let body = body_of(&muted, &medium);
         assert!(body["generationConfig"].get("thinkingConfig").is_none());
+    }
+
+    #[test]
+    fn config_bind_thinking_level_map_gemini_uppercase() {
+        use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, ThinkingLevelMap, WireApi};
+        use crate::kernel::llm::Request;
+        use crate::kernel::wire::WireOptions;
+        use std::collections::BTreeMap;
+
+        let req = Request {
+            model: "gemini-3.1-pro".to_owned(),
+            system: None,
+            messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
+            tools: Vec::new(),
+            max_tokens: 128,
+        };
+        let levels: BTreeMap<String, Option<String>> =
+            [("medium".to_owned(), Some("high".to_owned()))]
+                .into_iter()
+                .collect();
+        let spec = ModelSpec {
+            id: "gemini-3.1-pro".to_owned(),
+            wire: WireApi::Gemini,
+            base_url: "https://generativelanguage.googleapis.com/v1beta".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps {
+                reasoning: true,
+                thinking_level_map: ThinkingLevelMap { levels },
+                ..ModelCaps::default()
+            },
+        };
+        let opts = WireOptions {
+            effort: "medium".to_owned(),
+            ..WireOptions::default()
+        };
+        let built = super::build_request(&spec, "k", &req, &opts).expect("builds");
+        let body: serde_json::Value = serde_json::from_slice(&built.body).expect("JSON body");
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+            json!("HIGH"),
+            "mapped value is uppercased on the Gemini wire"
+        );
     }
 
     #[test]

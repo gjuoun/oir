@@ -111,15 +111,22 @@ pub fn build_request(
     if let Some(system) = req.system.as_deref().filter(|s| !s.is_empty())
         && let Some(arr) = messages.as_array_mut()
     {
-        arr.insert(0, json!({"role": "system", "content": system}));
+        let role = if model.caps.compat.supports_developer_role {
+            "developer"
+        } else {
+            "system"
+        };
+        arr.insert(0, json!({"role": role, "content": system}));
     }
     let mut body = json!({
         "model": model.id,
         "stream": true,
-        "stream_options": {"include_usage": true},
-        "max_tokens": req.max_tokens,
         "messages": messages,
     });
+    if model.caps.compat.supports_usage_in_streaming {
+        body["stream_options"] = json!({"include_usage": true});
+    }
+    body[model.caps.compat.max_tokens_field.as_str()] = json!(req.max_tokens);
     if !req.tools.is_empty() {
         body["tools"] = json!(
             req.tools
@@ -141,7 +148,7 @@ pub fn build_request(
             body["prompt_cache_retention"] = json!("24h");
         }
     }
-    if model.caps.reasoning {
+    if model.caps.reasoning && model.caps.compat.supports_reasoning_effort {
         let effort = resolve_effort(model, &opts.effort);
         if !effort.is_empty() {
             body["reasoning_effort"] = json!(effort);
