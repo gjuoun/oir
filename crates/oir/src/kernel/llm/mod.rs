@@ -1,10 +1,9 @@
 //! LLM supervisor: request to streamed deltas to result (owner: OIR-14 / M1-T3).
 //!
 //! Callback contract: stream() takes an FnMut(StreamDelta) callback that
-//! runs on the task driving stream(); the kernel should forward deltas
+//! runs on the task driving stream_with(); the kernel should forward deltas
 //! into its mpsc channel from that callback (answers Q1). The supervisor
-//! resolves the model via catalog, reads the credential via secrets
-//! (spawn_blocking), dispatches on WireApi, drives transport, forwards
+//! takes a resolved ModelSpec (from config) with its credential, dispatches on WireApi, drives transport, forwards
 //! parser deltas, emits a final Done delta, and retries at most 8 times
 //! on retryable errors only before any output delta.
 //!
@@ -15,7 +14,6 @@ use std::time::Duration;
 
 use crate::kernel::catalog::{CatalogError, ModelSpec};
 use crate::kernel::config::PromptCache;
-use crate::kernel::secrets::SecretError;
 use crate::kernel::transport::TransportError;
 use crate::kernel::wire::WireError;
 
@@ -27,13 +25,12 @@ mod tests;
 mod types;
 
 pub use retry::{MAX_ATTEMPTS, RetryPolicy, retry_delay_ms};
-pub use stream::{StreamOptions, stream, stream_with};
+pub use stream::{StreamOptions, stream_with};
 pub use types::{Request, StreamDelta, StreamResult, ToolCallAccum, ToolDef, Usage};
 
 #[derive(Debug, Clone)]
 pub enum LlmError {
     Catalog(CatalogError),
-    Secret(SecretError),
     MissingCredential(String),
     Transport(TransportError),
     Wire(WireError),

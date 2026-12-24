@@ -2,7 +2,6 @@ use std::io::Write as _;
 use std::path::Path;
 
 use crate::kernel::agent;
-use crate::kernel::catalog;
 use crate::kernel::config::Config;
 use crate::kernel::dispatch;
 use crate::kernel::llm::{StreamOptions, Usage};
@@ -37,16 +36,24 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
     let sid = ensure_session(&mut store, cfg)?;
     // Kernel-open skills snapshot (prompt injection; expand uses it too).
     let skills_reg = load_skills(cfg);
-    let session_model = cfg
-        .model
-        .clone()
-        .unwrap_or_else(|| "group/flash".to_owned());
     let command_set = load_command_set(cfg);
     let prepared = prepare_command_prompt(&command_set, prompt);
-    let (model, model_warning) = select_turn_model(&session_model, prepared.model.as_deref());
+    let (model_opt, model_warning) = select_turn_model(cfg, prepared.model.as_deref());
     if let Some(warning) = model_warning {
         eprintln!("{warning}");
     }
+    let Some(model) = model_opt else {
+        let known = cfg.known_model_ids();
+        return Err(if known.is_empty() {
+            "no model configured: set `model` in config.json or pass -m (no models are configured)"
+                .to_string()
+        } else {
+            format!(
+                "no model configured: set `model` in config.json or pass -m with one of the configured models ({})",
+                known.join(", ")
+            )
+        });
+    };
     let opts = stream_options(cfg, &model, &sid)?;
     let gate = dispatch::load_gate_ctx(&cfg.cwd, cfg.mode)?.with_write_roots(&cfg.write_roots);
     let tool_ctx = ToolCtx {
@@ -182,24 +189,15 @@ pub(super) fn limit_params(cfg: &Config) -> (usize, u32) {
 }
 
 fn stream_options(cfg: &Config, model: &str, sid: &str) -> Result<StreamOptions, String> {
-    let base = StreamOptions {
+    let spec = cfg.resolve_model(model).map_err(|e| e.to_string())?;
+    Ok(StreamOptions {
+        spec: Some(spec),
         effort: cfg.effort.clone(),
         fast: cfg.fast,
         prompt_cache: cfg.prompt_cache,
         cache_key: sid.to_owned(),
         ..StreamOptions::default()
-    };
-    match &cfg.base_url {
-        Some(url) => {
-            let mut spec = catalog::resolve(model).map_err(|e| e.to_string())?;
-            spec.base_url = url.clone();
-            Ok(StreamOptions {
-                spec: Some(spec),
-                ..base
-            })
-        }
-        None => Ok(base),
-    }
+    })
 }
 
 /// Resolve the target session (answers Q3, oi semantics): a pinned

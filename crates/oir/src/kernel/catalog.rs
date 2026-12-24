@@ -1,7 +1,8 @@
-//! Model catalog (owner: OIR-14 / M1-T3).
+//! Model catalog (owner: OIR-14 / M1-T3, OIR-65).
 //!
-//! In-memory, small: maps a model id to a ModelSpec (wire API, base URL,
-//! keychain secret name). No remote cache or provider-file parsing in M1.
+//! A ModelSpec is produced only by explicit config (Config::resolve_model):
+//! a configured model id maps to a configured provider (api, base_url,
+//! credential) plus per-model caps. There is no id-prefix guessing.
 
 use std::fmt;
 use std::str::FromStr;
@@ -22,7 +23,7 @@ pub enum WireApi {
 impl WireApi {
     pub fn as_str(self) -> &'static str {
         match self {
-            WireApi::Completions => "completions",
+            WireApi::Completions => "openai-compatible",
             WireApi::Anthropic => "anthropic",
             WireApi::Responses => "responses",
             WireApi::Gemini => "gemini",
@@ -45,15 +46,21 @@ impl FromStr for WireApi {
 
     fn from_str(s: &str) -> Result<Self, CatalogError> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "completions" | "openai" | "openai-compatible" | "openai_compatible" => {
-                Ok(WireApi::Completions)
-            }
-            "anthropic" | "messages" => Ok(WireApi::Anthropic),
+            "openai-compatible" => Ok(WireApi::Completions),
+            "anthropic" => Ok(WireApi::Anthropic),
             "responses" => Ok(WireApi::Responses),
             "gemini" => Ok(WireApi::Gemini),
             other => Err(CatalogError::UnknownWireApi(other.to_owned())),
         }
     }
+}
+
+/// Provider credential: a literal key or a reference to an env var read
+/// at request time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credential {
+    ApiKey(String),
+    ApiKeyEnv(String),
 }
 
 /// How a model's fast tier is requested on its wire API (oi FastMode).
@@ -62,215 +69,130 @@ pub enum FastMode {
     /// No fast tier is sent.
     #[default]
     None,
-    /// Anthropic Messages: `"speed": "fast"`.
+    /// Anthropic Messages: "speed": "fast".
     Speed,
-    /// OpenAI-style APIs: `"service_tier": <tier>`.
+    /// OpenAI-style APIs: "service_tier": <tier>.
     ServiceTier,
 }
 
-/// Minimal model capabilities (oir has no models.json). The conservative
-/// default sends nothing beyond the base request.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+impl FastMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "speed" => Some(FastMode::Speed),
+            "service_tier" => Some(FastMode::ServiceTier),
+            "none" => Some(FastMode::None),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FastMode::Speed => "speed",
+            FastMode::ServiceTier => "service_tier",
+            FastMode::None => "none",
+        }
+    }
+}
+
+/// Minimal model capabilities from config (oir has no models.json).
+/// The default sends nothing beyond the base request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelCaps {
     /// Whether reasoning options (effort / thinking) apply.
     pub reasoning: bool,
     /// Accepted effort levels (empty = accept the configured effort as-is).
-    pub efforts: &'static [&'static str],
+    pub efforts: Vec<String>,
     pub fast: FastMode,
-    /// Service tier for `FastMode::ServiceTier` ("priority" when empty).
-    pub fast_tier: &'static str,
+    /// Service tier for FastMode::ServiceTier ("priority" when empty).
+    pub fast_tier: String,
 }
 
-const fn caps(
-    reasoning: bool,
-    efforts: &'static [&'static str],
-    fast: FastMode,
-    fast_tier: &'static str,
-) -> ModelCaps {
-    ModelCaps {
-        reasoning,
-        efforts,
-        fast,
-        fast_tier,
-    }
-}
-
-const CAPS_ANTHROPIC: ModelCaps = caps(true, &[], FastMode::Speed, "");
-// Magpie/slash: reasoning yes, no fast tier (a gateway can reject an unknown
-// service_tier; answers Q2).
-const CAPS_MAGPIE: ModelCaps = caps(true, &[], FastMode::None, "");
-const CAPS_RESPONSES: ModelCaps = caps(true, &[], FastMode::ServiceTier, "priority");
-const CAPS_GEMINI3: ModelCaps = caps(true, &["low", "medium", "high"], FastMode::None, "");
-const CAPS_GEMINI25: ModelCaps = caps(true, &[], FastMode::None, "");
-
-/// One resolvable model.
+/// One resolvable model (built from explicit provider/model config).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSpec {
     pub id: String,
     pub wire: WireApi,
     pub base_url: String,
-    /// Keychain account name for this model's credential (service oi).
-    pub secret_name: String,
+    pub credential: Credential,
     /// Capability gates for effort / fast / thinking options.
     pub caps: ModelCaps,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
-    UnknownModel(String),
+    UnknownModel { id: String, known: Vec<String> },
+    UnknownProvider { model: String, provider: String },
     UnknownWireApi(String),
 }
 
 impl fmt::Display for CatalogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CatalogError::UnknownModel(id) => write!(f, "unknown model: {id}"),
-            CatalogError::UnknownWireApi(s) => write!(f, "unknown wire api: {s}"),
+            CatalogError::UnknownModel { id, known } => {
+                if known.is_empty() {
+                    write!(f, "unknown model: {id} (no models configured)")
+                } else {
+                    write!(
+                        f,
+                        "unknown model: {id} (configured models: {})",
+                        known.join(", ")
+                    )
+                }
+            }
+            CatalogError::UnknownProvider { model, provider } => {
+                write!(f, "model {model} references unknown provider: {provider}")
+            }
+            CatalogError::UnknownWireApi(s) => write!(
+                f,
+                "unknown wire api: {s} (expected one of openai-compatible, anthropic, responses, gemini)"
+            ),
         }
     }
 }
 
 impl std::error::Error for CatalogError {}
 
-/// Resolve a model id to its spec.
-///
-/// - claude-*: Anthropic Messages API, secret anthropic.
-/// - any magpie-hosted id (group/flash, deepseek/deepseek-flash, ...): the
-///   magpie completions gateway, secret magpie. Checked before the bare
-///   gpt-/gemini- prefixes below, so devin/gpt-* and google/models/gemini-*
-///   stay magpie Completions.
-/// - gpt-*, o1*, o3*, o4*, codex*: OpenAI Responses API, secret openai.
-/// - gemini-*: Google Gemini API, secret gemini.
-pub fn resolve(model: &str) -> Result<ModelSpec, CatalogError> {
-    let id = model.trim();
-    if id.starts_with("claude-") {
-        return Ok(ModelSpec {
-            id: id.to_owned(),
-            wire: WireApi::Anthropic,
-            base_url: "https://api.anthropic.com/v1".to_owned(),
-            secret_name: "anthropic".to_owned(),
-            caps: CAPS_ANTHROPIC,
-        });
-    }
-    if id == "group/flash" || id.contains('/') {
-        return Ok(ModelSpec {
-            id: id.to_owned(),
-            wire: WireApi::Completions,
-            base_url: "http://qinglong:3425/v1".to_owned(),
-            secret_name: "magpie".to_owned(),
-            caps: CAPS_MAGPIE,
-        });
-    }
-    if id.starts_with("gpt-")
-        || id.starts_with("o1")
-        || id.starts_with("o3")
-        || id.starts_with("o4")
-        || id.starts_with("codex")
-    {
-        return Ok(ModelSpec {
-            id: id.to_owned(),
-            wire: WireApi::Responses,
-            base_url: "https://api.openai.com/v1".to_owned(),
-            secret_name: "openai".to_owned(),
-            caps: CAPS_RESPONSES,
-        });
-    }
-    if id.starts_with("gemini-") {
-        let caps = if id.starts_with("gemini-3") {
-            CAPS_GEMINI3
-        } else {
-            CAPS_GEMINI25
-        };
-        return Ok(ModelSpec {
-            id: id.to_owned(),
-            wire: WireApi::Gemini,
-            base_url: "https://generativelanguage.googleapis.com/v1beta".to_owned(),
-            secret_name: "gemini".to_owned(),
-            caps,
-        });
-    }
-    Err(CatalogError::UnknownModel(id.to_owned()))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CatalogError, WireApi, resolve};
+    use super::{CatalogError, FastMode, WireApi};
 
     #[test]
-    fn catalog_resolve_magpie() {
-        let spec = resolve("group/flash").expect("magpie resolves");
-        assert_eq!(spec.id, "group/flash");
-        assert_eq!(spec.wire, WireApi::Completions);
-        assert_eq!(spec.wire.as_str(), "completions");
-        assert_eq!(spec.base_url, "http://qinglong:3425/v1");
-        assert_eq!(spec.secret_name, "magpie");
-    }
-
-    #[test]
-    fn catalog_resolve_anthropic() {
-        let spec = resolve("claude-sonnet-4-5").expect("claude resolves");
-        assert_eq!(spec.id, "claude-sonnet-4-5");
-        assert_eq!(spec.wire, WireApi::Anthropic);
-        assert_eq!(spec.wire.as_str(), "anthropic");
-        assert_eq!(spec.base_url, "https://api.anthropic.com/v1");
-        assert_eq!(spec.secret_name, "anthropic");
-    }
-
-    #[test]
-    fn catalog_resolve_magpie_model_id() {
-        let spec = resolve("deepseek/deepseek-flash").expect("magpie model id resolves");
-        assert_eq!(spec.id, "deepseek/deepseek-flash");
-        assert_eq!(spec.wire, WireApi::Completions);
-        assert_eq!(spec.base_url, "http://qinglong:3425/v1");
-        assert_eq!(spec.secret_name, "magpie");
-    }
-
-    #[test]
-    fn catalog_resolve_responses() {
-        for id in ["gpt-5", "o1-mini", "o3", "o4-mini", "codex-1"] {
-            let spec = resolve(id).expect("responses model resolves");
-            assert_eq!(spec.id, id);
-            assert_eq!(spec.wire, WireApi::Responses, "{id}");
-            assert_eq!(spec.wire.as_str(), "responses");
-            assert_eq!(spec.base_url, "https://api.openai.com/v1");
-            assert_eq!(spec.secret_name, "openai");
-        }
-    }
-
-    #[test]
-    fn catalog_resolve_gemini() {
-        let spec = resolve("gemini-2.5-pro").expect("gemini resolves");
-        assert_eq!(spec.id, "gemini-2.5-pro");
-        assert_eq!(spec.wire, WireApi::Gemini);
-        assert_eq!(spec.wire.as_str(), "gemini");
+    fn wire_api_parse_accepts_only_canonical_names() {
         assert_eq!(
-            spec.base_url,
-            "https://generativelanguage.googleapis.com/v1beta"
+            WireApi::parse("openai-compatible"),
+            Some(WireApi::Completions)
         );
-        assert_eq!(spec.secret_name, "gemini");
-    }
-
-    #[test]
-    fn catalog_resolve_magpie_slash_before_gpt_gemini_prefixes() {
-        for id in ["devin/gpt-6-2-astra", "google/models/gemini-3.8-flash"] {
-            let spec = resolve(id).expect("magpie slash id resolves");
-            assert_eq!(spec.id, id);
-            assert_eq!(spec.wire, WireApi::Completions, "{id} stays magpie");
-            assert_eq!(spec.base_url, "http://qinglong:3425/v1");
-            assert_eq!(spec.secret_name, "magpie");
-        }
-    }
-
-    #[test]
-    fn catalog_resolve_unknown_model_errors() {
-        assert_eq!(
-            resolve("bogus-model"),
-            Err(CatalogError::UnknownModel("bogus-model".to_owned()))
-        );
-        assert_eq!(WireApi::parse("completions"), Some(WireApi::Completions));
-        assert_eq!(WireApi::parse("anthropic"), Some(WireApi::Anthropic));
+        assert_eq!(WireApi::parse(" Anthropic "), Some(WireApi::Anthropic));
         assert_eq!(WireApi::parse("responses"), Some(WireApi::Responses));
         assert_eq!(WireApi::parse("gemini"), Some(WireApi::Gemini));
+        assert_eq!(WireApi::parse("completions"), None);
+        assert_eq!(WireApi::parse("openai"), None);
         assert_eq!(WireApi::parse("bogus"), None);
+        assert_eq!(WireApi::Completions.as_str(), "openai-compatible");
+        let err = CatalogError::UnknownWireApi("bogus".to_owned()).to_string();
+        assert!(err.contains("openai-compatible"), "{err}");
+        assert!(err.contains("anthropic"), "{err}");
+        assert!(err.contains("responses"), "{err}");
+        assert!(err.contains("gemini"), "{err}");
+    }
+
+    #[test]
+    fn fast_mode_parse_values() {
+        assert_eq!(FastMode::parse("speed"), Some(FastMode::Speed));
+        assert_eq!(FastMode::parse("service_tier"), Some(FastMode::ServiceTier));
+        assert_eq!(FastMode::parse("none"), Some(FastMode::None));
+        assert_eq!(FastMode::parse("bogus"), None);
+    }
+
+    #[test]
+    fn unknown_model_error_lists_known() {
+        let err = CatalogError::UnknownModel {
+            id: "bogus-model".to_owned(),
+            known: vec!["group/flash".to_owned(), "gpt-5".to_owned()],
+        }
+        .to_string();
+        assert!(err.contains("bogus-model"), "{err}");
+        assert!(err.contains("group/flash"), "{err}");
+        assert!(err.contains("gpt-5"), "{err}");
     }
 }

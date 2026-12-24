@@ -1,14 +1,18 @@
 use std::path::{Component, Path, PathBuf};
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use super::hooks::hooks_value;
+use super::providers::{parse_models, parse_providers};
 use super::skills::apply_skills;
 use super::types::{Config, ConfigError, PromptCache};
 use super::values::{
     bool_value, mode_value, nonneg_u32, positive_i64_value, string_list, string_value,
     subagents_value, u8_value, u32_value,
 };
+use crate::kernel::mcp;
 
 /// Applies known keys from one config object; unknown keys are ignored.
 pub(super) fn apply_json(
@@ -16,12 +20,17 @@ pub(super) fn apply_json(
     path: &Path,
     obj: &Map<String, Value>,
     trusted: bool,
+    env: &BTreeMap<String, String>,
 ) -> Result<(), ConfigError> {
     if let Some(value) = obj.get("model") {
         cfg.model = Some(string_value(path, "model", value)?);
     }
-    if let Some(value) = obj.get("base_url") {
-        cfg.base_url = Some(string_value(path, "base_url", value)?);
+    if obj.contains_key("base_url") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "base_url".to_string(),
+            message: "the `base_url` key was removed: base_url now belongs to a provider; set providers.<name>.base_url instead".to_string(),
+        });
     }
     if obj.contains_key("db") {
         return Err(ConfigError::InvalidValue {
@@ -124,15 +133,19 @@ pub(super) fn apply_json(
         })?;
     }
     if let Some(value) = obj.get("providers") {
-        let map = value.as_object().ok_or_else(|| ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: "providers".to_string(),
-            expected: "an object",
-        })?;
-        let dst = cfg.providers.get_or_insert_with(Map::new);
-        for (k, v) in map {
-            dst.insert(k.clone(), v.clone());
-        }
+        cfg.providers.extend(parse_providers(path, value)?);
+    }
+    if let Some(value) = obj.get("models") {
+        cfg.models.extend(parse_models(path, value)?);
+    }
+    if let Some(value) = obj.get("mcp") {
+        let servers =
+            mcp::parse_mcp_value(value, env).map_err(|message| ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: "mcp".to_string(),
+                message,
+            })?;
+        cfg.mcp_servers.extend(servers);
     }
     if let Some(value) = obj.get("subagents") {
         cfg.subagents = subagents_value(path, value)?;

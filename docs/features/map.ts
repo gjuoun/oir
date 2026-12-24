@@ -79,7 +79,7 @@ const build = area("构建", {
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
 		fields: ["oi: docs/architecture.md"],
-		expect: "bash scripts/check.sh → 每 stage ok、ok test: 246 passed、末行 gate ok",
+		expect: "bash scripts/check.sh → 每 stage ok、ok test: 265 passed、末行 gate ok",
 	}),
 });
 

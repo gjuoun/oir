@@ -16,35 +16,37 @@ fn mcp_config_loads_config_and_project_dirs() {
     let env = BTreeMap::from([("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string())]);
     let cli = CliOverrides::default();
 
-    // Missing mcp.json files -> no servers.
+    // Missing mcp key -> no servers.
     let cfg = load_with(&cwd, &cli, &env).unwrap();
     assert_eq!(cfg.mcp_servers, []);
 
+    // mcp lives in config.json now (user layer, then project layer).
     write(
-        &cfg_dir.join("mcp.json"),
-        r#"{"servers":{"user":{"command":"u","args":["-x"]}}}"#,
+        &cfg_dir.join("config.json"),
+        r#"{"mcp":{"servers":{"user":{"command":"u","args":["-x"]}}}}"#,
     );
     write(
-        &cwd.join(".oir").join("mcp.json"),
-        r#"{"mcpServers":{"proj":{"url":"https://example.com/mcp"}}}"#,
+        &cwd.join(".oir").join("config.json"),
+        r#"{"mcp":{"mcpServers":{"proj":{"url":"https://example.com/mcp"}}}}"#,
     );
     let cfg = load_with(&cwd, &cli, &env).unwrap();
     let names: Vec<&str> = cfg.mcp_servers.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["user", "proj"], "{:?}", cfg.mcp_servers);
 
-    // A bad project mcp.json is a hard error naming the file.
-    write(&cwd.join(".oir").join("mcp.json"), "{not json");
-    let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
-    assert!(err.contains("mcp.json"), "{err}");
+    // A separate legacy mcp file file is ignored.
+    write(&cfg_dir.join(concat!("mcp", ".json")), "{not json");
+    let cfg = load_with(&cwd, &cli, &env).unwrap();
+    assert_eq!(cfg.mcp_servers.len(), 2);
 
-    // A bad server definition names the server and the file.
+    // A bad server definition names the server, the mcp key, and the file.
     write(
-        &cwd.join(".oir").join("mcp.json"),
-        r#"{"servers":{"bad_name":{"command":"x"}}}"#,
+        &cwd.join(".oir").join("config.json"),
+        r#"{"mcp":{"servers":{"bad_name":{"command":"x"}}}}"#,
     );
     let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
     assert!(err.contains("bad_name"), "{err}");
-    assert!(err.contains("mcp.json"), "{err}");
+    assert!(err.contains("mcp"), "{err}");
+    assert!(err.contains(".oir/config.json"), "{err}");
 }
 
 #[test]
@@ -139,11 +141,6 @@ fn hooks_config_accumulates_layers_with_trusted() {
         &cwd.join(".oir").join("config.json"),
         r#"{"hooks": {"stop": ["project-cmd"]}}"#,
     );
-    write(
-        &xdg_config.join("oir").join("projects.json"),
-        &serde_json::json!({ cwd.display().to_string(): {"hooks": {"stop": ["projects-cmd"]}} })
-            .to_string(),
-    );
     let cfg = load_with(&cwd, &CliOverrides::default(), &env).unwrap();
     let stops: Vec<(&str, bool)> = cfg
         .hooks
@@ -151,12 +148,5 @@ fn hooks_config_accumulates_layers_with_trusted() {
         .filter(|h| h.event == HookEvent::Stop)
         .map(|h| (h.command.as_str(), h.trusted))
         .collect();
-    assert_eq!(
-        stops,
-        vec![
-            ("user-cmd", true),
-            ("project-cmd", false),
-            ("projects-cmd", true)
-        ]
-    );
+    assert_eq!(stops, vec![("user-cmd", true), ("project-cmd", false)]);
 }

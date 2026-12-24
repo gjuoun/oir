@@ -16,7 +16,7 @@ section: config
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
 | `-p, --print <PROMPT>`         | headless 运行一次 Turn 并打印结果。                                                                 |
 | `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，空文件报错；与 `-p`、位置参数互斥。                   |
-| `-m, --model <ID>`             | 覆盖模型（优先于 config 与 `OIR_MODEL`）。                                                          |
+| `-m, --model <ID>`             | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。               |
 | `-s, --session <ID>`           | 恢复指定会话；id 不存在报错 `no session <id>`。                                                     |
 | `-c, --continue`               | 继续当前目录最近的会话，没有则新建。                                                                |
 | `--read-only`                  | 只读权限模式：拒绝写、shell 与 MCP；与 `-y` / `--yolo` 互斥。                                       |

@@ -1,8 +1,5 @@
-use std::collections::BTreeMap;
-#[cfg(test)]
-use std::path::Path;
-
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// One configured MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +22,7 @@ pub enum McpTransport {
     },
 }
 
-/// Parses an mcp.json document value with an explicit environment map.
+/// Parses the config.json mcp-key value with an explicit environment map.
 pub(crate) fn parse_mcp_value(
     value: &Value,
     env: &BTreeMap<String, String>,
@@ -47,32 +44,6 @@ pub(crate) fn parse_mcp_value(
         out.push(cfg);
     }
     Ok(out)
-}
-
-/// Parses an mcp.json document with an explicit environment map.
-#[cfg(test)]
-pub(crate) fn parse_mcp_json(
-    path: &Path,
-    text: &str,
-    env: &BTreeMap<String, String>,
-) -> Result<Vec<McpServerConfig>, String> {
-    let value: Value = serde_json::from_str(text)
-        .map_err(|err| format!("{}: invalid JSON: {err}", path.display()))?;
-    parse_mcp_value(&value, env).map_err(|message| format!("{}: {message}", path.display()))
-}
-
-/// Reads an mcp.json file; a missing file means no servers.
-#[cfg(test)]
-pub(crate) fn load_mcp_json(
-    path: &Path,
-    env: &BTreeMap<String, String>,
-) -> Result<Vec<McpServerConfig>, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(format!("{}: {err}", path.display())),
-    };
-    parse_mcp_json(path, &text, env)
 }
 
 /// Validates one server definition (oi `addServer`).

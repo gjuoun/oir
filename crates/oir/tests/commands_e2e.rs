@@ -31,7 +31,6 @@ impl TempTree {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("cfg/commands")).expect("cfg commands");
         fs::create_dir_all(root.join("work/.oir/commands")).expect("work commands");
-        fs::write(root.join("cfg/secrets.json"), "{\"magpie\":\"test-key\"}\n").expect("secrets");
         Self { root }
     }
 
@@ -173,14 +172,20 @@ struct RunOutcome {
 }
 
 fn run_oir(tree: &TempTree, server: &MockServer, prompt: &str) -> RunOutcome {
+    let base_url = format!("http://127.0.0.1:{}/v1", server.port);
+    let cfg = serde_json::json!({
+        "model": "group/flash",
+        "providers": {"magpie": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"}},
+        "models": {
+            "group/flash": {"provider": "magpie"},
+            "group/pinned": {"provider": "magpie"}
+        }
+    });
+    tree.write("cfg/config.json", &cfg.to_string());
     let output = Command::new(env!("CARGO_BIN_EXE_oir"))
         .args(["-p", prompt])
         .current_dir(tree.work())
         .env("OIR_CONFIG_DIR", tree.cfg())
-        .env(
-            "OIR_BASE_URL",
-            format!("http://127.0.0.1:{}/v1", server.port),
-        )
         .env("XDG_CONFIG_HOME", tree.root.join("xdg"))
         .env("XDG_DATA_HOME", tree.root.join("data"))
         .stdin(Stdio::null())
@@ -193,13 +198,12 @@ fn run_oir(tree: &TempTree, server: &MockServer, prompt: &str) -> RunOutcome {
     }
 }
 
-fn assert_sent(tree: &TempTree, server: &MockServer, outcome: &RunOutcome, expected: &str) {
+fn assert_sent(server: &MockServer, outcome: &RunOutcome, expected: &str) {
     assert!(
         outcome.success,
         "oir failed; stdout: {} stderr: {}",
         outcome.stdout, outcome.stderr
     );
-    let _ = tree;
     let body = server.last_body().unwrap_or_else(|| {
         panic!(
             "no request reached the mock provider; stderr: {}",
@@ -221,12 +225,7 @@ fn commands_e2e_user_layer_expands() {
     );
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "/foo bar baz");
-    assert_sent(
-        &tree,
-        &server,
-        &outcome,
-        "USER-FOO all=[bar baz] first=[bar]",
-    );
+    assert_sent(&server, &outcome, "USER-FOO all=[bar baz] first=[bar]");
 }
 
 #[test]
@@ -242,7 +241,7 @@ fn commands_e2e_project_layer_overrides_user() {
     );
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "/foo bar baz");
-    assert_sent(&tree, &server, &outcome, "PROJECT-FOO all=[bar baz]");
+    assert_sent(&server, &outcome, "PROJECT-FOO all=[bar baz]");
     let body = server.last_body().expect("body");
     assert!(
         !body.contains("USER-FOO"),
@@ -259,7 +258,7 @@ fn commands_e2e_nested_name_expands() {
     );
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "/git:commit -m wip");
-    assert_sent(&tree, &server, &outcome, "GIT-COMMIT args=[-m wip]");
+    assert_sent(&server, &outcome, "GIT-COMMIT args=[-m wip]");
 }
 
 #[test]
@@ -267,7 +266,7 @@ fn commands_e2e_unknown_name_sent_verbatim() {
     let tree = TempTree::new("unknown");
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "/nope keep me");
-    assert_sent(&tree, &server, &outcome, "/nope keep me");
+    assert_sent(&server, &outcome, "/nope keep me");
 }
 
 #[test]
@@ -275,7 +274,7 @@ fn commands_e2e_double_slash_sent_verbatim() {
     let tree = TempTree::new("double-slash");
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "//not-a-command");
-    assert_sent(&tree, &server, &outcome, "//not-a-command");
+    assert_sent(&server, &outcome, "//not-a-command");
 }
 
 #[test]
@@ -287,7 +286,7 @@ fn commands_e2e_model_pin_in_request_body() {
     );
     let server = MockServer::start();
     let outcome = run_oir(&tree, &server, "/pin");
-    assert_sent(&tree, &server, &outcome, "PINNED-MARKER");
+    assert_sent(&server, &outcome, "PINNED-MARKER");
     let body = server.last_body().expect("body");
     assert!(
         body.contains("\"model\":\"group/pinned\""),

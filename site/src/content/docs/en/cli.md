@@ -16,7 +16,7 @@ section: config
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-p, --print <PROMPT>`         | Headless run of one Turn, printing the result.                                                                                                                       |
 | `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors; mutually exclusive with `-p` and positional arguments.                         |
-| `-m, --model <ID>`             | Overrides the model (takes precedence over config and `OIR_MODEL`).                                                                                                  |
+| `-m, --model <ID>`             | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                            |
 | `-s, --session <ID>`           | Resumes the given session; a missing id errors with `no session <id>`.                                                                                               |
 | `-c, --continue`               | Continues the latest session for the current directory, or creates one if none exists.                                                                               |
 | `--read-only`                  | Read-only permission mode: rejects writes, shell and MCP; mutually exclusive with `-y` / `--yolo`.                                                                   |

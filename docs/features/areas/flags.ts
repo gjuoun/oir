@@ -94,7 +94,7 @@ export const flags = area("flags", {
 	}),
 	model: feature({
 		status: "done",
-		does: "flag -m/--model：覆盖模型（优先于 config 与 OIR_MODEL）",
+		does: "flag -m/--model：从已配置 models 中选择模型（优先于 config model，未知 id 报错列出已配置 id）",
 		ui: CLI,
 		api: 'long = "model"',
 		fields: ["oi: src/main.zig"],

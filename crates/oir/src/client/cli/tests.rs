@@ -26,7 +26,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
     Config {
         cwd,
         model: None,
-        base_url: None,
         db,
         mode: PermissionMode::Ask,
         session,
@@ -40,7 +39,8 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         fast: false,
         no_save: false,
         output_format: "text".to_owned(),
-        providers: None,
+        providers: std::collections::BTreeMap::new(),
+        models: std::collections::BTreeMap::new(),
         prompt_cache: crate::kernel::config::PromptCache::default(),
         subagents: crate::kernel::config::Subagents::On,
         subagent_max_parallel: 6,

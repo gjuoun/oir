@@ -9,7 +9,8 @@ fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn parse(text: &str, env: &BTreeMap<String, String>) -> Result<Vec<McpServerConfig>, String> {
-    parse_mcp_json(Path::new("/tmp/mcp.json"), text, env)
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    parse_mcp_value(&value, env)
 }
 
 pub(crate) const FIXTURE_PY: &str = r#"import json, os, sys

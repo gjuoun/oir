@@ -60,7 +60,7 @@ pub struct Cli {
     #[arg(short = 'p', long = "print", value_name = "PROMPT")]
     pub prompt: Option<String>,
 
-    /// Model id (overrides config and OIR_MODEL)
+    /// Model id (must name a configured model; overrides config model)
     #[arg(short = 'm', long = "model", value_name = "MODEL")]
     pub model: Option<String>,
 

@@ -63,7 +63,7 @@ pub struct WireOptions {
 
 /// Clamp the configured effort to what the model accepts (oi
 /// `Model.effort`): "" means do not send the field.
-pub fn resolve_effort<'a>(model: &ModelSpec, want: &'a str) -> &'a str {
+pub fn resolve_effort<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
     const ORDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
     if !model.caps.reasoning {
         return "";
@@ -71,22 +71,22 @@ pub fn resolve_effort<'a>(model: &ModelSpec, want: &'a str) -> &'a str {
     if model.caps.efforts.is_empty() {
         return want;
     }
-    if model.caps.efforts.contains(&want) {
+    if model.caps.efforts.iter().any(|e| e == want) {
         return want;
     }
     let rank = |s: &str| ORDER.iter().position(|o| *o == s);
     let want_rank = rank(want);
     let mut best: Option<&str> = None;
     let mut best_rank: Option<usize> = None;
-    for effort in model.caps.efforts {
+    for effort in &model.caps.efforts {
         let Some(r) = rank(effort) else { continue };
         let within = want_rank.is_some_and(|w| r <= w);
         if within && best_rank.is_none_or(|b| r > b) {
-            best = Some(effort);
+            best = Some(effort.as_str());
             best_rank = Some(r);
         }
     }
-    best.unwrap_or(model.caps.efforts[0])
+    best.unwrap_or(&model.caps.efforts[0])
 }
 
 /// Fast tier value to send ("priority" when unset, oi `fastTier`).
@@ -94,7 +94,7 @@ pub fn fast_tier(model: &ModelSpec) -> &str {
     if model.caps.fast_tier.is_empty() {
         "priority"
     } else {
-        model.caps.fast_tier
+        &model.caps.fast_tier
     }
 }
 
@@ -150,14 +150,14 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::{WireKind, select};
-    use crate::kernel::catalog::{ModelCaps, ModelSpec, WireApi};
+    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
 
     fn spec(id: &str, wire: WireApi) -> ModelSpec {
         ModelSpec {
             id: id.to_owned(),
             wire,
             base_url: String::new(),
-            secret_name: String::new(),
+            credential: Credential::ApiKey(String::new()),
             caps: ModelCaps::default(),
         }
     }
@@ -198,20 +198,38 @@ mod tests {
     #[test]
     fn config_bind_catalog_caps() {
         use super::{fast_tier, resolve_effort};
-        use crate::kernel::catalog::{FastMode, ModelCaps, resolve};
+        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec};
+
+        fn with_caps(id: &str, caps: ModelCaps) -> ModelSpec {
+            ModelSpec {
+                id: id.to_owned(),
+                wire: WireApi::Completions,
+                base_url: String::new(),
+                credential: Credential::ApiKey(String::new()),
+                caps,
+            }
+        }
+        fn caps(fast: FastMode, efforts: &[&str]) -> ModelCaps {
+            ModelCaps {
+                reasoning: true,
+                efforts: efforts.iter().map(|s| (*s).to_owned()).collect(),
+                fast,
+                fast_tier: "priority".to_owned(),
+            }
+        }
 
         let default = ModelCaps::default();
         assert!(!default.reasoning);
-        assert_eq!(default.efforts, &[] as &[&str]);
+        assert_eq!(default.efforts, [] as [String; 0]);
         assert_eq!(default.fast, FastMode::None);
         assert_eq!(default.fast_tier, "");
 
-        let claude = resolve("claude-sonnet-4-5").expect("claude");
+        let claude = with_caps("claude-sonnet-4-5", caps(FastMode::Speed, &[]));
         assert!(claude.caps.reasoning);
-        assert_eq!(claude.caps.efforts, &[] as &[&str]);
+        assert_eq!(claude.caps.efforts, [] as [String; 0]);
         assert_eq!(claude.caps.fast, FastMode::Speed);
 
-        let magpie = resolve("group/flash").expect("magpie");
+        let magpie = with_caps("group/flash", caps(FastMode::None, &[]));
         assert!(magpie.caps.reasoning);
         assert_eq!(
             magpie.caps.fast,
@@ -219,12 +237,15 @@ mod tests {
             "magpie must not send fast"
         );
 
-        let gpt = resolve("gpt-5").expect("gpt");
+        let gpt = with_caps("gpt-5", caps(FastMode::ServiceTier, &[]));
         assert!(gpt.caps.reasoning);
         assert_eq!(gpt.caps.fast, FastMode::ServiceTier);
         assert_eq!(fast_tier(&gpt), "priority");
 
-        let gemini3 = resolve("gemini-3.1-pro").expect("gemini3");
+        let gemini3 = with_caps(
+            "gemini-3.1-pro",
+            caps(FastMode::None, &["low", "medium", "high"]),
+        );
         assert!(gemini3.caps.reasoning);
         assert_eq!(gemini3.caps.efforts, ["low", "medium", "high"]);
         assert_eq!(gemini3.caps.fast, FastMode::None);
@@ -233,9 +254,9 @@ mod tests {
         assert_eq!(resolve_effort(&gemini3, "max"), "high");
         assert_eq!(resolve_effort(&gemini3, "bogus"), "low");
 
-        let gemini25 = resolve("gemini-2.5-pro").expect("gemini25");
+        let gemini25 = with_caps("gemini-2.5-pro", caps(FastMode::None, &[]));
         assert!(gemini25.caps.reasoning);
-        assert_eq!(gemini25.caps.efforts, &[] as &[&str]);
+        assert_eq!(gemini25.caps.efforts, [] as [String; 0]);
         assert_eq!(resolve_effort(&gemini25, "low"), "low");
     }
 }
