@@ -22,6 +22,7 @@
         "@astrojs/check": "^0.9.11",
         "@astrojs/markdown-satteri": "^0.5.1",
         "@biomejs/biome": "^2.2.0",
+        "ajv": "8.20.0",
         "typescript": "^5.9.0",
       },
     },

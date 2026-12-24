@@ -1,0 +1,409 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oir.qqntt.com/schema/config.schema.json",
+  "title": "oir configuration (config.json)",
+  "description": "JSON Schema for oir's config.json. Unknown keys are ignored; the removed keys db, budget_usd, auto_mode and top-level base_url are rejected.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor schema reference; oir ignores this key. Set it to https://oir.qqntt.com/schema/config.schema.json for autocomplete and validation."
+    },
+    "model": {
+      "type": "string",
+      "description": "Default model id; must match an entry in models."
+    },
+    "providers": {
+      "type": "object",
+      "description": "Named provider endpoints keyed by provider name.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["api", "base_url"],
+        "properties": {
+          "api": {
+            "enum": ["openai-compatible", "anthropic", "responses", "gemini"],
+            "description": "Wire API used by this provider."
+          },
+          "base_url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provider endpoint base URL."
+          },
+          "api_key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Credential written directly in config."
+          },
+          "api_key_env": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the environment variable holding the credential."
+          }
+        },
+        "oneOf": [
+          {
+            "required": ["api_key"],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "required": ["api_key_env"],
+            "properties": {
+              "api_key_env": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    "models": {
+      "type": "object",
+      "description": "Named model ids keyed by model id; each binds to a provider.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["provider"],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provider name; must be defined in providers."
+          },
+          "reasoning": {
+            "type": "boolean",
+            "description": "Whether reasoning options apply to this model."
+          },
+          "efforts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Accepted effort levels; empty accepts the configured effort."
+          },
+          "fast": {
+            "enum": ["speed", "service_tier", "none"],
+            "description": "How fast mode is sent for this model."
+          },
+          "fast_tier": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Service tier value sent when fast is service_tier."
+          }
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "description": "MCP server declarations under servers or mcpServers.",
+      "additionalProperties": true,
+      "properties": {
+        "servers": {
+          "$ref": "#/$defs/mcpServers"
+        },
+        "mcpServers": {
+          "$ref": "#/$defs/mcpServers"
+        }
+      }
+    },
+    "permission_mode": {
+      "$ref": "#/$defs/permissionMode"
+    },
+    "mode": {
+      "$ref": "#/$defs/permissionMode"
+    },
+    "session": {
+      "type": "string",
+      "description": "Session id to pin."
+    },
+    "continue_last": {
+      "type": "boolean",
+      "description": "Continue the most recent session."
+    },
+    "max_steps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Per-Turn step cap."
+    },
+    "max_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Single-output token cap; 0 falls back to the default."
+    },
+    "compact_threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Compaction threshold in tokens."
+    },
+    "bash_timeout_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Default bash timeout in milliseconds."
+    },
+    "write_roots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Additional writable root directories."
+    },
+    "effort": {
+      "enum": ["low", "medium", "high", "xhigh", "max"],
+      "description": "Reasoning effort."
+    },
+    "fast": {
+      "description": "Fast mode: boolean or on/true/off/false.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": ["on", "true", "off", "false"]
+        }
+      ]
+    },
+    "prompt_cache": {
+      "enum": ["5m", "1h", "off"],
+      "description": "Prompt cache retention."
+    },
+    "subagents": {
+      "description": "Subagent availability: boolean or on/explicit/off.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": ["on", "explicit", "off"]
+        }
+      ]
+    },
+    "subagent_max_parallel": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "description": "Maximum parallel subagents."
+    },
+    "subagent_max_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Maximum subagent nesting depth."
+    },
+    "hooks": {
+      "type": "object",
+      "description": "Lifecycle hooks grouped by event name.",
+      "additionalProperties": false,
+      "properties": {
+        "session_start": {
+          "$ref": "#/$defs/hookList"
+        },
+        "user_prompt": {
+          "$ref": "#/$defs/hookList"
+        },
+        "before_tool": {
+          "$ref": "#/$defs/hookList"
+        },
+        "after_tool": {
+          "$ref": "#/$defs/hookList"
+        },
+        "stop": {
+          "$ref": "#/$defs/hookList"
+        },
+        "notification": {
+          "$ref": "#/$defs/hookList"
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "description": "Skill discovery settings.",
+      "additionalProperties": true,
+      "properties": {
+        "shared_roots": {
+          "type": "boolean"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "description": "Permission allow/ask/deny rule lists.",
+      "additionalProperties": true,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ask": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "db": false,
+    "budget_usd": false,
+    "auto_mode": false,
+    "base_url": false
+  },
+  "$defs": {
+    "permissionMode": {
+      "enum": ["ask", "auto", "yolo", "read-only", "readonly", "read_only"],
+      "description": "Permission mode."
+    },
+    "mcpServers": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/mcpServer"
+      }
+    },
+    "mcpServer": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Executable for a stdio server."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Endpoint URL for an HTTP server."
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Arguments for the stdio command."
+        },
+        "env": {
+          "$ref": "#/$defs/mcpRefs"
+        },
+        "headers": {
+          "$ref": "#/$defs/mcpRefs"
+        },
+        "type": {
+          "not": {
+            "const": "sse"
+          }
+        },
+        "transport": {
+          "not": {
+            "const": "sse"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["command"],
+          "properties": {
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "headers": false
+          }
+        },
+        {
+          "required": ["url"],
+          "properties": {
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "env": false
+          }
+        }
+      ]
+    },
+    "mcpRefs": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/mcpRef"
+      }
+    },
+    "mcpRef": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "required": ["env"],
+          "additionalProperties": true,
+          "properties": {
+            "env": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "hookList": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["command"],
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1
+              },
+              "matcher": {
+                "type": "string"
+              },
+              "timeout_ms": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

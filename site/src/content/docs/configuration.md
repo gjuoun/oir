@@ -27,6 +27,19 @@ oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server
 
 `mcp` 键的值就是 MCP server 列表 (顶层 `servers` 或 `mcpServers`)，见 [MCP](/zh/docs/mcp/)。
 
+## JSON Schema
+
+`config.json` 的 JSON Schema 托管在 <https://oir.qqntt.com/schema/config.schema.json>。在 `config.json` 顶层写 `"$schema"` 后，编辑器会按 draft 2020-12 为该文件提供补全与校验：
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash"
+}
+```
+
+`$schema` 键本身会被 oir 忽略，不影响运行行为；schema 只描述 JSON 结构，model 与 provider 的对应关系、环境变量是否存在等仍在启动或请求时检查。
+
 ## 合并优先级
 
 从低到高：

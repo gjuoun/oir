@@ -27,6 +27,19 @@ Each layer has exactly one config file:
 
 The `mcp` key holds the MCP server list (top-level `servers` or `mcpServers`); see [MCP](/docs/mcp/).
 
+## JSON Schema
+
+The JSON Schema for `config.json` is hosted at <https://oir.qqntt.com/schema/config.schema.json>. Add `"$schema"` at the top level of `config.json` and editors autocomplete and validate the file as draft 2020-12:
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash"
+}
+```
+
+The `$schema` key itself is ignored by oir and does not change runtime behavior; the schema only describes the JSON structure, so model/provider references and environment values are still checked at startup or request time.
+
 ## Merge precedence
 
 From lowest to highest:
