@@ -71,10 +71,6 @@
 
   .prose :not(pre) > code {
     font-family: var(--font-mono);
-    font-variation-settings:
-      "MONO" 1,
-      "CASL" 0,
-      "CRSV" 0.5;
     font-variant-ligatures: none;
     font-size: 0.9em;
     background: var(--bf-neutral-5);
@@ -87,10 +83,6 @@
 
   .prose pre {
     font-family: var(--font-mono);
-    font-variation-settings:
-      "MONO" 1,
-      "CASL" 0,
-      "CRSV" 0.5;
     font-variant-ligatures: none;
     font-size: 0.88rem;
     line-height: 1.6;
@@ -105,7 +97,6 @@
 
   .prose pre code {
     font-family: inherit;
-    font-variation-settings: inherit;
     background: none;
     border: 0;
     padding: 0;
