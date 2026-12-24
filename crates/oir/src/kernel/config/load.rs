@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::kernel::context;
 use crate::kernel::types::PermissionMode;
 
 use super::apply::apply_json;
@@ -35,7 +34,7 @@ pub(super) fn load_with(
         continue_last: false,
         max_steps: 200,
         max_tokens: 0,
-        compact_threshold: context::DEFAULT_COMPACT_THRESHOLD_TOKENS,
+        compact_threshold: 0,
         bash_timeout_ms: 120_000,
         write_roots: Vec::new(),
         effort: "high".to_owned(),

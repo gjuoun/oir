@@ -96,6 +96,7 @@ pub(super) fn prepare_agent_call(
             max_steps: profile.max_steps.min(params.max_steps),
             max_tokens: params.max_tokens,
             compact_threshold: params.compact_threshold,
+            context_window: params.context_window,
             hooks: params.hooks.clone(),
             system_prompt: params.system_prompt.clone(),
             command: None,
@@ -188,7 +189,7 @@ pub(super) async fn drain_background(
                 "cancelled",
                 "cancelled: parent turn cancelled before the agent ran",
                 "",
-                &json!({"input_tokens": 0, "output_tokens": 0}),
+                &json!({"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}),
             );
             store.append(
                 parent_sid,
@@ -216,7 +217,7 @@ pub(super) async fn drain_background(
             &out.status,
             &out.content,
             "",
-            &json!({"input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens}),
+            &json!({"input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cache_read_tokens": out.usage.cache_read_tokens, "cache_write_tokens": out.usage.cache_write_tokens}),
         );
         store.append(
             parent_sid,

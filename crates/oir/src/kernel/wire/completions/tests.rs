@@ -79,6 +79,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::None,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let req = Request {
@@ -101,6 +102,7 @@ mod suite {
             efforts: vec![],
             fast: FastMode::ServiceTier,
             fast_tier: "priority".to_owned(),
+            ..ModelCaps::default()
         };
         let opts = WireOptions {
             effort: "low".to_owned(),
@@ -148,6 +150,69 @@ mod suite {
     }
 
     #[test]
+    fn config_bind_wire_compat_completions() {
+        use crate::kernel::catalog::{
+            Compat, Credential, MaxTokensField, ModelCaps, ModelSpec, WireApi,
+        };
+        use crate::kernel::llm::Request;
+        use crate::kernel::wire::WireOptions;
+
+        let req = Request {
+            model: "group/flash".to_owned(),
+            system: Some("sys".to_owned()),
+            messages: serde_json::json!([
+                {"role": "user", "content": [{"type": "text", "text": "hi"}]}
+            ]),
+            tools: Vec::new(),
+            max_tokens: 512,
+        };
+        let body_of = |compat: Compat| {
+            let spec = ModelSpec {
+                id: "group/flash".to_owned(),
+                wire: WireApi::Completions,
+                base_url: "http://x/v1".to_owned(),
+                credential: Credential::ApiKey("k".to_owned()),
+                caps: ModelCaps {
+                    reasoning: true,
+                    compat,
+                    ..ModelCaps::default()
+                },
+            };
+            let opts = WireOptions {
+                effort: "low".to_owned(),
+                ..WireOptions::default()
+            };
+            let built = super::build_request(&spec, "k", &req, &opts).expect("builds");
+            serde_json::from_slice::<serde_json::Value>(&built.body).expect("JSON body")
+        };
+
+        // Defaults: max_tokens, system role, reasoning_effort, stream_options.
+        let body = body_of(Compat::default());
+        assert_eq!(body["max_tokens"], serde_json::json!(512));
+        assert!(body.get("max_completion_tokens").is_none());
+        assert_eq!(body["messages"][0]["role"], serde_json::json!("system"));
+        assert_eq!(body["reasoning_effort"], serde_json::json!("low"));
+        assert_eq!(
+            body["stream_options"]["include_usage"],
+            serde_json::json!(true)
+        );
+
+        // All four switches flipped.
+        let body = body_of(Compat {
+            max_tokens_field: MaxTokensField::MaxCompletionTokens,
+            supports_developer_role: true,
+            supports_reasoning_effort: false,
+            supports_usage_in_streaming: false,
+            supports_strict_mode: false,
+        });
+        assert_eq!(body["max_completion_tokens"], serde_json::json!(512));
+        assert!(body.get("max_tokens").is_none(), "{body}");
+        assert_eq!(body["messages"][0]["role"], serde_json::json!("developer"));
+        assert!(body.get("reasoning_effort").is_none(), "{body}");
+        assert!(body.get("stream_options").is_none(), "{body}");
+    }
+
+    #[test]
     fn wire_completions_build_request_shape() {
         use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
         use crate::kernel::llm::{Request, ToolDef};
@@ -162,6 +227,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::None,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let req = Request {

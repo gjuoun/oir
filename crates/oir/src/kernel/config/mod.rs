@@ -20,6 +20,7 @@
 mod apply;
 mod hooks;
 mod load;
+mod models;
 pub(crate) mod providers;
 pub(crate) mod resolve;
 mod skills;

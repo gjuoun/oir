@@ -7,6 +7,9 @@
 use std::fmt;
 use std::str::FromStr;
 
+mod caps;
+pub use caps::*;
+
 /// Wire API a model speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WireApi {
@@ -94,21 +97,8 @@ impl FastMode {
     }
 }
 
-/// Minimal model capabilities from config (oir has no models.json).
-/// The default sends nothing beyond the base request.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ModelCaps {
-    /// Whether reasoning options (effort / thinking) apply.
-    pub reasoning: bool,
-    /// Accepted effort levels (empty = accept the configured effort as-is).
-    pub efforts: Vec<String>,
-    pub fast: FastMode,
-    /// Service tier for FastMode::ServiceTier ("priority" when empty).
-    pub fast_tier: String,
-}
-
 /// One resolvable model (built from explicit provider/model config).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ModelSpec {
     pub id: String,
     pub wire: WireApi,

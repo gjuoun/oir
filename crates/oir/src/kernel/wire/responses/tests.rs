@@ -36,6 +36,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::ServiceTier,
                 fast_tier: "priority".to_owned(),
+                ..ModelCaps::default()
             },
         };
         let req = Request {
@@ -90,6 +91,45 @@ mod suite {
         assert!(body.get("reasoning").is_none());
         assert!(body.get("service_tier").is_none());
         assert_eq!(body["prompt_cache_key"], json!("sess"));
+    }
+
+    #[test]
+    fn config_bind_wire_compat_responses_strict() {
+        use crate::kernel::catalog::{Compat, Credential, ModelCaps, ModelSpec, WireApi};
+        use crate::kernel::llm::{Request, ToolDef};
+        use crate::kernel::wire::WireOptions;
+
+        let req = Request {
+            model: "gpt-5".to_owned(),
+            system: None,
+            messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
+            tools: vec![ToolDef::new(
+                "get_weather",
+                "weather",
+                json!({"type": "object"}),
+            )],
+            max_tokens: 128,
+        };
+        let body_of = |strict: bool| {
+            let spec = ModelSpec {
+                id: "gpt-5".to_owned(),
+                wire: WireApi::Responses,
+                base_url: "https://api.openai.com/v1".to_owned(),
+                credential: Credential::ApiKey("k".to_owned()),
+                caps: ModelCaps {
+                    compat: Compat {
+                        supports_strict_mode: strict,
+                        ..Compat::default()
+                    },
+                    ..ModelCaps::default()
+                },
+            };
+            let built =
+                super::build_request(&spec, "k", &req, &WireOptions::default()).expect("builds");
+            serde_json::from_slice::<serde_json::Value>(&built.body).expect("JSON body")
+        };
+        assert_eq!(body_of(false)["tools"][0]["strict"], json!(false));
+        assert_eq!(body_of(true)["tools"][0]["strict"], json!(true));
     }
 
     #[test]

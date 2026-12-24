@@ -66,6 +66,8 @@ fn read_attached_file(path: &Path) -> Result<String, String> {
 pub(super) struct PromptParts {
     pub(super) prefix: String,
     pub(super) base: String,
+    /// Number of --image attachments (validated against model input caps).
+    pub(super) image_count: usize,
 }
 
 impl PromptParts {
@@ -114,6 +116,7 @@ pub(super) fn prepare_command_prompt(
     let text = PromptParts {
         prefix: parts.prefix.clone(),
         base: base_text.clone(),
+        image_count: parts.image_count,
     }
     .joined();
     PreparedCommandPrompt {
@@ -175,6 +178,7 @@ pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {
     Ok(PromptParts {
         prefix: blocks.join("\n"),
         base,
+        image_count: cli.image.len(),
     })
 }
 

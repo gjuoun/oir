@@ -53,22 +53,22 @@ oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server
 
 ## `config.json` 主要配置键
 
-| 键                                                           | 默认 / 取值                                                                                                                |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `model`                                                      | 默认模型 id，必须是 `models` 里已配置的 id；`-m` 可覆盖选择。未配置任何模型且未设置 `model` / `-m` 时报错并列出已配置 id。 |
-| `providers`                                                  | provider 声明表：`api` (四值，见 [模型与 Provider](/zh/docs/models/))、`base_url`、`api_key` 或 `api_key_env` 二选一。     |
-| `models`                                                     | 模型声明表：`provider` 必填且必须已定义；可选 `reasoning` / `efforts` / `fast` / `fast_tier` 能力。                        |
-| `mcp`                                                        | MCP server 列表 (顶层 `servers` 或 `mcpServers`)，跨层累加，见 [MCP](/zh/docs/mcp/)。                                      |
-| `permission_mode` (别名 `mode`)                              | `ask` (默认) / `auto` / `yolo` / `read-only`。                                                                             |
-| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关 (对应 `-s` / `-c`)。                                                                            |
-| `max_steps` / `max_tokens`                                   | 每 Turn 步数上限 200；单次输出上限 0 表示回退 64,000。                                                                     |
-| `compact_threshold`                                          | 压缩阈值，默认 400,000 tokens。                                                                                            |
-| `bash_timeout_ms`                                            | bash 默认超时，默认 120,000。                                                                                              |
-| `write_roots`                                                | 追加可写根目录 (写根默认 cwd)。                                                                                            |
-| `effort` / `fast` / `prompt_cache`                           | 推理强度 (默认 `high`)、fast 模式 (默认 `false`)、prompt 缓存 `5m` (默认) / `1h` / `off`。                                 |
-| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (默认) / `explicit` / `off`；并行 6；深度 1。                                                                         |
-| `hooks` / `skills`                                           | 生命周期 hook 与 skill 发现设置，见 [Hooks](/zh/docs/hooks/) 与 [commands 与 skills](/zh/docs/prompts/)。                  |
-| `permissions`                                                | `allow` / `ask` / `deny` 规则列表，见 [权限](/zh/docs/permissions/)。                                                      |
+| 键                                                           | 默认 / 取值                                                                                                                                                                                                                             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`                                                      | 默认模型 id，必须是 `models` 里已配置的 id；`-m` 可覆盖选择。未配置任何模型且未设置 `model` / `-m` 时报错并列出已配置 id。                                                                                                              |
+| `providers`                                                  | provider 声明表：`api` (四值，见 [模型与 Provider](/zh/docs/models/))、`base_url`、`api_key` 或 `api_key_env` 二选一。                                                                                                                  |
+| `models`                                                     | 模型声明表：`provider` 必填且必须已定义；可选 `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat` 能力，见 [模型与 Provider](/zh/docs/models/)。 |
+| `mcp`                                                        | MCP server 列表 (顶层 `servers` 或 `mcpServers`)，跨层累加，见 [MCP](/zh/docs/mcp/)。                                                                                                                                                   |
+| `permission_mode` (别名 `mode`)                              | `ask` (默认) / `auto` / `yolo` / `read-only`。                                                                                                                                                                                          |
+| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关 (对应 `-s` / `-c`)。                                                                                                                                                                                         |
+| `max_steps` / `max_tokens`                                   | 每 Turn 步数上限 200；单次输出上限 0 表示回退模型 `maxTokens`（默认 16,384）。                                                                                                                                                          |
+| `compact_threshold`                                          | 压缩阈值，未设时按模型 `contextWindow` 推导（默认窗口 128,000）；显式值为上限。                                                                                                                                                         |
+| `bash_timeout_ms`                                            | bash 默认超时，默认 120,000。                                                                                                                                                                                                           |
+| `write_roots`                                                | 追加可写根目录 (写根默认 cwd)。                                                                                                                                                                                                         |
+| `effort` / `fast` / `prompt_cache`                           | 推理强度 (默认 `high`)、fast 模式 (默认 `false`)、prompt 缓存 `5m` (默认) / `1h` / `off`。                                                                                                                                              |
+| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (默认) / `explicit` / `off`；并行 6；深度 1。                                                                                                                                                                                      |
+| `hooks` / `skills`                                           | 生命周期 hook 与 skill 发现设置，见 [Hooks](/zh/docs/hooks/) 与 [commands 与 skills](/zh/docs/prompts/)。                                                                                                                               |
+| `permissions`                                                | `allow` / `ask` / `deny` 规则列表，见 [权限](/zh/docs/permissions/)。                                                                                                                                                                   |
 
 - `db`、`budget_usd` 与 `auto_mode` 已删除，顶层 `base_url` 也已退休 (base URL 归 provider)：`config.json` 里出现任意一个都会直接报配置错误并点名该键。
 - 未知键会被忽略；类型错误或非法取值 (如未知 `permission_mode`、未知 provider 的 `api`、模型指向未定义的 provider) 同样报配置错误并点名文件与键。

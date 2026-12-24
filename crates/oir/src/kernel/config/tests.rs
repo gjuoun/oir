@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod integrations;
 mod m2_keys;
+mod models;
 mod precedence;
 mod providers;
 mod skills;

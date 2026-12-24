@@ -140,7 +140,7 @@ pub fn build_request(
                     "name": t.name,
                     "description": t.description,
                     "parameters": t.input_schema,
-                    "strict": false,
+                    "strict": model.caps.compat.supports_strict_mode,
                 }))
                 .collect::<Vec<_>>()
         );

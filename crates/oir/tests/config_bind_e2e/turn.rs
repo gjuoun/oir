@@ -32,7 +32,7 @@ fn config_bind_turn_e2e_max_steps_max_tokens() {
     assert_eq!(result["stop_reason"], json!("max_steps"), "{result}");
     assert_eq!(result["steps"], json!(1), "{result}");
 
-    // Unset max_tokens falls back to the oi 64_000 default.
+    // Unset max_tokens falls back to the model's maxTokens (default 16384).
     tree.write(
         "cfg/config.json",
         r#"{"model":"group/flash","max_steps":1}"#,
@@ -50,5 +50,5 @@ fn config_bind_turn_e2e_max_steps_max_tokens() {
     assert_eq!(server.request_count(), 1);
     let body = server.last_body().expect("request body");
     let sent: serde_json::Value = serde_json::from_str(&body).expect("request json");
-    assert_eq!(sent["max_tokens"], json!(64000), "body: {body}");
+    assert_eq!(sent["max_tokens"], json!(16384), "body: {body}");
 }

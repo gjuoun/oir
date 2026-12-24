@@ -90,17 +90,7 @@ impl GeminiParser {
             self.done = true;
         }
         if let Some(u) = value.get("usageMetadata") {
-            self.usage.input_tokens = u
-                .get("promptTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            self.usage.output_tokens = u
-                .get("candidatesTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0)
-                + u.get("thoughtsTokenCount")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
+            crate::kernel::wire::usage::apply_gemini(&mut self.usage, u);
         }
         let Some(candidates) = value.get("candidates").and_then(Value::as_array) else {
             return Ok(deltas);

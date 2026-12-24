@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::kernel::agent;
 use crate::kernel::config::Config;
+use crate::kernel::cost;
 use crate::kernel::dispatch;
 use crate::kernel::llm::{StreamOptions, Usage};
 use crate::kernel::mcp;
@@ -16,7 +17,7 @@ use crate::tools::ToolCtx;
 use super::prompt::{PromptParts, load_command_set, prepare_command_prompt, select_turn_model};
 use super::run::{load_skills, prompt_section_for};
 
-pub(super) use super::events::{result_json_line, stream_event_line};
+pub(super) use super::events::{ResultMeta, result_json_line, stream_event_line};
 
 /// Map resolved config sub-agent keys into turn limits.
 pub(super) fn turn_limits(cfg: &Config) -> subagent::Limits {
@@ -54,7 +55,10 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
             )
         });
     };
-    let opts = stream_options(cfg, &model, &sid)?;
+    let spec = cfg.resolve_model(&model).map_err(|e| e.to_string())?;
+    check_image_input(&model, &spec.caps, prompt.image_count)?;
+    let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
+    let opts = stream_options(cfg, &spec, &sid);
     let gate = dispatch::load_gate_ctx(&cfg.cwd, cfg.mode)?.with_write_roots(&cfg.write_roots);
     let tool_ctx = ToolCtx {
         cwd: cfg.cwd.clone(),
@@ -68,12 +72,13 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
     };
     let result_model = model.clone();
     let scope = Scope::root();
-    let (max_steps, max_tokens) = limit_params(cfg);
+    let (max_steps, max_tokens) = limit_params(cfg, &spec.caps);
     let params = TurnParams {
         model,
         max_steps,
         max_tokens,
         compact_threshold: cfg.compact_threshold,
+        context_window: spec.caps.context_window,
         hooks: cfg.hooks.clone(),
         system_prompt: Some(agent::system_prompt_with_skills(&prompt_section_for(
             cfg,
@@ -115,6 +120,7 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
         prefix: prompt.prefix.clone(),
         base: skills::expand_slash(&skills_reg, &cfg.cwd, &prepared.base)
             .unwrap_or_else(|| prepared.base.clone()),
+        image_count: prompt.image_count,
     }
     .joined();
     let outcome = turn::run_turn_with_events_mcp(
@@ -136,17 +142,23 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
     match outcome {
         Err(e) => {
             if !is_text {
+                let usage = Usage::default();
+                let meta = ResultMeta {
+                    model: &result_model,
+                    model_name: &model_name,
+                    cost: cost::compute(&usage, &spec.caps.cost),
+                };
                 println!(
                     "{}",
                     result_json_line(
                         &sid,
-                        &result_model,
+                        &meta,
                         None,
                         true,
                         Some(&e.to_string()),
                         &accumulated.borrow(),
                         0,
-                        &Usage::default(),
+                        &usage,
                     )
                 );
             }
@@ -156,11 +168,16 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
             if is_text {
                 println!();
             } else {
+                let meta = ResultMeta {
+                    model: &result_model,
+                    model_name: &model_name,
+                    cost: cost::compute(&outcome.usage, &spec.caps.cost),
+                };
                 println!(
                     "{}",
                     result_json_line(
                         &sid,
-                        &result_model,
+                        &meta,
                         outcome.stop_reason.as_deref(),
                         false,
                         None,
@@ -176,28 +193,47 @@ pub(super) async fn run_turn_cli(cfg: &Config, prompt: &PromptParts) -> Result<(
 }
 
 /// Turn limits from resolved config: `max_steps` as configured (config
-/// default 200) and `max_tokens` falling back to the oi 64_000 default when
-/// unset (0).
-pub(super) fn limit_params(cfg: &Config) -> (usize, u32) {
+/// default 200) and `max_tokens` falling back to the model's `maxTokens`
+/// (default 16384) when the global `max_tokens` is unset (0). An explicit
+/// global `max_tokens` still wins.
+pub(super) fn limit_params(cfg: &Config, caps: &crate::kernel::catalog::ModelCaps) -> (usize, u32) {
     let max_steps = usize::try_from(cfg.max_steps).unwrap_or(usize::MAX);
-    let max_tokens = if cfg.max_tokens == 0 {
-        64_000
-    } else {
+    let max_tokens = if cfg.max_tokens != 0 {
         cfg.max_tokens
+    } else {
+        caps.max_tokens
     };
     (max_steps, max_tokens)
 }
 
-fn stream_options(cfg: &Config, model: &str, sid: &str) -> Result<StreamOptions, String> {
-    let spec = cfg.resolve_model(model).map_err(|e| e.to_string())?;
-    Ok(StreamOptions {
-        spec: Some(spec),
+/// Reject --image attachments when the resolved model does not declare
+/// image input capability, before any request reaches the provider.
+pub(super) fn check_image_input(
+    model: &str,
+    caps: &crate::kernel::catalog::ModelCaps,
+    image_count: usize,
+) -> Result<(), String> {
+    if image_count > 0 && !caps.accepts_image() {
+        return Err(format!(
+            "model {model} does not accept image input (add \"image\" to models.{model}.input)"
+        ));
+    }
+    Ok(())
+}
+
+fn stream_options(
+    cfg: &Config,
+    spec: &crate::kernel::catalog::ModelSpec,
+    sid: &str,
+) -> StreamOptions {
+    StreamOptions {
+        spec: Some(spec.clone()),
         effort: cfg.effort.clone(),
         fast: cfg.fast,
         prompt_cache: cfg.prompt_cache,
         cache_key: sid.to_owned(),
         ..StreamOptions::default()
-    })
+    }
 }
 
 /// Resolve the target session (answers Q3, oi semantics): a pinned

@@ -89,18 +89,7 @@ impl CompletionsParser {
             return Err(wire);
         }
         if let Some(usage) = value.get("usage").filter(|u| u.is_object()) {
-            if let Some(v) = usage.get("prompt_tokens").and_then(Value::as_u64) {
-                self.usage.input_tokens = v;
-            }
-            if let Some(v) = usage.get("input_tokens").and_then(Value::as_u64) {
-                self.usage.input_tokens = v;
-            }
-            if let Some(v) = usage.get("completion_tokens").and_then(Value::as_u64) {
-                self.usage.output_tokens = v;
-            }
-            if let Some(v) = usage.get("output_tokens").and_then(Value::as_u64) {
-                self.usage.output_tokens = v;
-            }
+            crate::kernel::wire::usage::apply_completions(&mut self.usage, usage);
         }
         let Some(choices) = value.get("choices").and_then(Value::as_array) else {
             return Ok(deltas);

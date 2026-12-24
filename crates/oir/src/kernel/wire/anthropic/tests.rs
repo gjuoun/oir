@@ -107,6 +107,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::Speed,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let req = Request {
@@ -186,6 +187,7 @@ mod suite {
                 efforts: vec![],
                 fast: FastMode::Speed,
                 fast_tier: String::new(),
+                ..ModelCaps::default()
             },
         };
         let req = Request {

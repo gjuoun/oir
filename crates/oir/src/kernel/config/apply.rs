@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::hooks::hooks_value;
-use super::providers::{parse_models, parse_providers};
+use super::models::parse_models;
+use super::providers::parse_providers;
 use super::skills::apply_skills;
 use super::types::{Config, ConfigError, PromptCache};
 use super::values::{

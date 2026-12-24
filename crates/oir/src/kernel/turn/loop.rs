@@ -111,8 +111,7 @@ pub(super) async fn loop_impl(
             &mut overflows,
         )
         .await?;
-        total.input_tokens += result.usage.input_tokens;
-        total.output_tokens += result.usage.output_tokens;
+        total += result.usage;
         store.append(
             sid,
             kind::ASSISTANT,

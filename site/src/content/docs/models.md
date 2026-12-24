@@ -1,7 +1,7 @@
 ---
 
 title: 模型与 Provider
-description: 显式 provider 与 model 配置、四个 api 值、凭据、effort/fast/prompt_cache 与重试策略。
+description: 显式 provider 与 model 配置、四个 api 值、凭据、模型能力字段、effort/fast/prompt_cache 与重试策略。
 order: 4
 section: runtime
 ---
@@ -31,7 +31,23 @@ section: runtime
     }
   },
   "models": {
-    "group/flash": { "provider": "magpie", "reasoning": true },
+    "group/flash": {
+      "provider": "magpie",
+      "name": "Flash",
+      "reasoning": true,
+      "efforts": ["low", "high"],
+      "contextWindow": 200000,
+      "maxTokens": 16384,
+      "input": ["text", "image"],
+      "cost": { "input": 2, "output": 6, "cacheRead": 0.25, "cacheWrite": 0 },
+      "thinkingLevelMap": { "low": "low", "medium": "high", "high": null, "xhigh": "max" },
+      "compat": {
+        "maxTokensField": "max_completion_tokens",
+        "supportsDeveloperRole": true,
+        "supportsReasoningEffort": false,
+        "supportsUsageInStreaming": false
+      }
+    },
     "deepseek/deepseek-v4.1-flash-fast": { "provider": "magpie" }
   }
 }
@@ -39,7 +55,25 @@ section: runtime
 
 - `providers.<name>.api` 必填，只能是 `openai-compatible`、`anthropic`、`responses`、`gemini` 四个值之一，其他值报错并列出四个合法值。`base_url` 必填且非空；旧的顶层 `base_url` 键已删除，出现时报错并指向 provider 的 `base_url`。
 - `models.<id>.provider` 必填，必须指向已定义的 provider，否则报错。模型解析顺序：配置的 `model` 或 `-m/--model` 选择一个已配置的模型 id → `models[id]` → 对应 provider 的 api、base_url、凭据与能力。未知模型报错并列出全部已配置的模型 id；两者都没设置时报 `no model configured` 并列出已配置 id，没有隐式默认模型。模型 id 本身不再按前缀猜测接入方式。
-- 模型能力写在 `models.<id>` 里：`reasoning`（bool，默认 `true`）、`efforts`（字符串数组，默认空，表示接受配置的 effort）、`fast`（`"speed"` / `"service_tier"` / `"none"`，默认 `none`）、`fast_tier`（字符串，默认 `priority`，`service_tier` 时发送）。
+- 模型能力写在 `models.<id>` 里：`reasoning`（bool，默认 `true`）、`efforts`（字符串数组，默认空，表示接受配置的 effort）、`fast`（`"speed"` / `"service_tier"` / `"none"`，默认 `none`）、`fast_tier`（字符串，默认 `priority`，`service_tier` 时发送）；其余字段见下一节。
+
+## 模型能力字段
+
+`models.<id>` 的其余字段与 pi 的模型字段同名，每个字段都会影响运行行为：
+
+| 字段               | 默认       | 运行时效果                                                                                                                                                                                            |
+| ------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`             | 模型 id    | 显示名；`--output-format json` 的 `result.model_name` 使用它，未配置时回退模型 id。                                                                                                                   |
+| `contextWindow`    | `128000`   | 上下文窗口（tokens）。`compact_threshold` 未显式配置时，压缩阈值按 `(contextWindow - max(maxTokens, 8192)) × 85%` 计算（预留不超过窗口的 1/4）；显式 `compact_threshold` 是上限，窗口更小时会被压低。 |
+| `maxTokens`        | `16384`    | 该模型的输出上限（tokens）。全局 `max_tokens` 为 `0`（未设）时使用它；显式 `max_tokens` 仍优先。                                                                                                      |
+| `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`。带 `--image` 时要求包含 `image`，否则在发请求前报错退出。                                                                                                        |
+| `cost`             | 全 `0`     | 每百万 token 的美元单价：`input` / `output` / `cacheRead` / `cacheWrite`。按 usage（含缓存 token）计算成本，写入 json result 的 `cost`。                                                              |
+| `thinkingLevelMap` | 空         | 把 oir 的 effort 档映射成 provider 实际发送的值；字符串 = 发送该值，`null` = 隐藏该档。                                                                                                               |
+| `compat`           | 见下       | wire 兼容开关，只影响对应 wire 的请求字段。                                                                                                                                                           |
+
+- `cost` 与 json result：`--output-format json` 的 result 始终带 `cost: {input, output, cacheRead, cacheWrite, total}`（USD，未配置 `cost` 时全为 `0`）；usage 里的 `input_tokens` 不含缓存 token，缓存读写分别记在 `cache_read_tokens` / `cache_write_tokens`。
+- `thinkingLevelMap`：非空时优先于 `efforts`（`efforts` 仅作兼容回退）。`low` / `medium` / `high` 缺省视为恒等可用，`xhigh` / `max` 缺省视为不支持（只有显式映射为字符串才可选），任一档为 `null` 即隐藏。所选 effort 不可用时向下取最近可用档，没有更小档则取最小可用档，全部隐藏则不发送。`off` / `minimal` 键可解析但不参与 oir 的五个 effort 档。Gemini 发送时把结果转为大写。
+- `compat` 五个开关：`maxTokensField`（`max_tokens` 默认 / `max_completion_tokens`）、`supportsDeveloperRole`（默认 `false`，为 `true` 时 system 消息用 `developer` 角色）、`supportsReasoningEffort`（默认 `true`，为 `false` 时不发 `reasoning_effort`）、`supportsUsageInStreaming`（默认 `true`，为 `false` 时不发 `stream_options`）只作用于 OpenAI Completions；`supportsStrictMode`（默认 `false`，为 `true` 时工具项带 `strict: true`）只作用于 OpenAI Responses。未知 compat 键忽略。
 
 四家 wire API 的行为：
 
@@ -61,7 +95,7 @@ section: runtime
 
 ## effort、fast 与 prompt_cache
 
-- `effort`：`low` / `medium` / `high` / `xhigh` / `max`，由配置键 `effort` 或 `--effort` 设置；按所选模型在 `models` 里声明的能力下发（Anthropic `output_config`、Responses `reasoning.effort`、Completions `reasoning_effort`；模型 `reasoning` 为 `false` 时不发）。`efforts` 声明了接受列表时按列表钳制。
+- `effort`：`low` / `medium` / `high` / `xhigh` / `max`，由配置键 `effort` 或 `--effort` 设置；按所选模型在 `models` 里声明的能力下发（Anthropic `output_config`、Responses `reasoning.effort`、Completions `reasoning_effort`；模型 `reasoning` 为 `false` 时不发）。`thinkingLevelMap` 优先于 `efforts`；`efforts` 声明了接受列表时按列表钳制。
 - `fast`：配置键 `fast` 或 `--fast`，再按模型能力的 `fast` 下发。Anthropic 的 `speed` 模型发 `speed: "fast"`；Responses 与 Completions 的 `service_tier` 模型发 `service_tier`（取 `fast_tier`，默认 `priority`）；`none` 模型不发任何 fast 字段。
 - `prompt_cache`：`5m`（默认）/ `1h` / `off`。Anthropic 在 system 上放 `cache_control` ephemeral（`1h` 带 ttl 1h，`off` 不放）；Responses/Completions 发 `prompt_cache_key`（取 cache key 首行截 64 字符），`1h` 时同时发 `prompt_cache_retention=24h`。
 

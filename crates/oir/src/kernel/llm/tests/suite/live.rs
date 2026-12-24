@@ -49,6 +49,7 @@ mod suite {
                             efforts: vec![],
                             fast: crate::kernel::catalog::FastMode::None,
                             fast_tier: String::new(),
+                            ..crate::kernel::catalog::ModelCaps::default()
                         },
                     }),
                     ..crate::kernel::llm::StreamOptions::default()

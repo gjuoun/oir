@@ -157,6 +157,21 @@ fn context_limit_reduces_to_window() {
 }
 
 #[test]
+fn context_effective_threshold() {
+    // No configured threshold and no window: compaction disabled.
+    assert_eq!(effective_threshold(0, 0, 16_384), 0);
+    // Default model: contextWindow 128000, maxTokens 16384 -> 94873.
+    assert_eq!(effective_threshold(0, 128_000, 16_384), 94_873);
+    // Tiny model: window 1000, maxTokens 200 -> reserve 250 -> 637.
+    assert_eq!(effective_threshold(0, 1_000, 200), 637);
+    // Explicit threshold is used as-is when no window is known.
+    assert_eq!(effective_threshold(200, 0, 16_384), 200);
+    // Explicit threshold is a cap: a smaller window lowers it.
+    assert_eq!(effective_threshold(200, 1_000, 200), 200);
+    assert_eq!(effective_threshold(900, 1_000, 200), 637);
+}
+
+#[test]
 fn context_compaction_request_cached_keeps_prefix() {
     let path = vec![
         ev_id("u1", kind::USER, r#"{"text":"hi"}"#),

@@ -5,7 +5,7 @@ use super::super::args::Cli;
 use super::super::prompt::{
     PromptParts, assemble_prompt_parts, prepare_command_prompt, select_turn_model,
 };
-use super::super::turn::limit_params;
+use super::super::turn::{check_image_input, limit_params};
 use super::{cfg_for, commands_wiring_foo_set};
 use crate::kernel::turn::{self, TurnParams};
 
@@ -15,6 +15,7 @@ fn commands_wiring_expand_records_command_in_payload() {
     let parts = PromptParts {
         prefix: String::new(),
         base: "/foo bar baz".to_owned(),
+        image_count: 0,
     };
     let prepared = prepare_command_prompt(&set, &parts);
     assert_eq!(prepared.text, "EXPANDED [bar baz] bar");
@@ -28,6 +29,7 @@ fn commands_wiring_expand_records_command_in_payload() {
         max_steps: 1,
         max_tokens: 1,
         compact_threshold: 0,
+        context_window: 0,
         hooks: Vec::new(),
         system_prompt: None,
         command: prepared.command.clone(),
@@ -43,12 +45,45 @@ fn config_bind_turn_params_reads_limits() {
         None,
         false,
     );
-    assert_eq!(limit_params(&cfg), (200, 64_000));
+    let default_caps = crate::kernel::catalog::ModelCaps::default();
+    assert_eq!(limit_params(&cfg, &default_caps), (200, 16_384));
+
+    // Model maxTokens overrides the default when global max_tokens is unset.
+    let mut model_caps = default_caps.clone();
+    model_caps.max_tokens = 512;
+    assert_eq!(limit_params(&cfg, &model_caps), (200, 512));
+
+    // Explicit global max_tokens wins over the model maxTokens.
     cfg.max_steps = 1;
     cfg.max_tokens = 1234;
-    assert_eq!(limit_params(&cfg), (1, 1234));
+    assert_eq!(limit_params(&cfg, &model_caps), (1, 1234));
+
+    // Unset global max_tokens falls back to the model maxTokens again.
     cfg.max_tokens = 0;
-    assert_eq!(limit_params(&cfg), (1, 64_000));
+    assert_eq!(limit_params(&cfg, &model_caps), (1, 512));
+    assert_eq!(limit_params(&cfg, &default_caps), (1, 16_384));
+}
+
+#[test]
+fn config_bind_image_input() {
+    use crate::kernel::catalog::{InputModality, ModelCaps};
+
+    let text_only = ModelCaps::default();
+    let err = check_image_input("group/flash", &text_only, 1).unwrap_err();
+    assert!(
+        err.contains("does not accept image input"),
+        "text model error: {err}"
+    );
+    assert!(err.contains("models.group/flash.input"), "{err}");
+
+    let vision = ModelCaps {
+        input: vec![InputModality::Text, InputModality::Image],
+        ..ModelCaps::default()
+    };
+    assert!(check_image_input("vision", &vision, 1).is_ok());
+
+    // No --image attachment: text-only models are unaffected.
+    assert!(check_image_input("group/flash", &text_only, 0).is_ok());
 }
 
 #[test]
@@ -57,6 +92,7 @@ fn commands_wiring_no_expansion_keeps_payload_byte_identical() {
     let parts = PromptParts {
         prefix: String::new(),
         base: "/nope keep me".to_owned(),
+        image_count: 0,
     };
     let prepared = prepare_command_prompt(&set, &parts);
     assert_eq!(prepared.text, "/nope keep me");

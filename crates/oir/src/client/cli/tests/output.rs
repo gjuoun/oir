@@ -1,8 +1,11 @@
 use serde_json::{Value, json};
 
-use super::super::turn::{ensure_session, result_json_line, stream_event_line, turn_limits};
+use super::super::turn::{
+    ResultMeta, ensure_session, result_json_line, stream_event_line, turn_limits,
+};
 use super::cfg_for;
 use crate::kernel::config::{self, CliOverrides};
+use crate::kernel::cost::{self, CostBreakdown};
 use crate::kernel::llm::Usage;
 use crate::kernel::store::{SessionOptions, Store};
 use crate::kernel::subagent;
@@ -13,10 +16,16 @@ fn cli_output_json_shapes() {
     let usage = Usage {
         input_tokens: 3,
         output_tokens: 2,
+        ..Usage::default()
+    };
+    let meta = ResultMeta {
+        model: "group/flash",
+        model_name: "group/flash",
+        cost: CostBreakdown::default(),
     };
     let line = result_json_line(
         "sess-1",
-        "group/flash",
+        &meta,
         Some("stop"),
         false,
         None,
@@ -28,6 +37,7 @@ fn cli_output_json_shapes() {
     assert_eq!(value["type"], "result");
     assert_eq!(value["session_id"], "sess-1");
     assert_eq!(value["model"], "group/flash");
+    assert_eq!(value["model_name"], "group/flash");
     assert_eq!(value["stop_reason"], "stop");
     assert_eq!(value["is_error"], false);
     assert_eq!(value["error"], Value::Null);
@@ -35,6 +45,12 @@ fn cli_output_json_shapes() {
     assert_eq!(value["steps"], 1);
     assert_eq!(value["usage"]["input_tokens"], 3);
     assert_eq!(value["usage"]["output_tokens"], 2);
+    assert_eq!(value["usage"]["cache_read_tokens"], 0);
+    assert_eq!(value["usage"]["cache_write_tokens"], 0);
+    assert_eq!(
+        value["cost"],
+        json!({"input": 0.0, "output": 0.0, "cacheRead": 0.0, "cacheWrite": 0.0, "total": 0.0})
+    );
 
     // stream-json line sequence for a text turn: text_delta then turn_end.
     let events = [
@@ -67,6 +83,43 @@ fn cli_output_json_shapes() {
     let tool_value: Value = serde_json::from_str(&tool_line).expect("tool line JSON");
     assert_eq!(tool_value["type"], "tool_call");
     assert_eq!(tool_value["input"]["path"], "a.txt");
+}
+
+#[test]
+fn config_bind_result_cost() {
+    let usage = Usage {
+        input_tokens: 500_000,
+        output_tokens: 1_000_000,
+        cache_read_tokens: 500_000,
+        cache_write_tokens: 0,
+    };
+    let price = crate::kernel::catalog::Cost {
+        input: 2.0,
+        output: 6.0,
+        cache_read: 0.25,
+        cache_write: 0.0,
+    };
+    let meta = ResultMeta {
+        model: "group/flash",
+        model_name: "Flash",
+        cost: cost::compute(&usage, &price),
+    };
+    let line = result_json_line("sess-1", &meta, Some("stop"), false, None, "ok", 1, &usage);
+    let value: Value = serde_json::from_str(&line).expect("result line is JSON");
+    assert_eq!(value["model"], "group/flash");
+    assert_eq!(value["model_name"], "Flash");
+    let c = &value["cost"];
+    assert!((c["input"].as_f64().unwrap() - 1.0).abs() < 1e-9, "{c}");
+    assert!((c["output"].as_f64().unwrap() - 6.0).abs() < 1e-9, "{c}");
+    assert!(
+        (c["cacheRead"].as_f64().unwrap() - 0.125).abs() < 1e-9,
+        "{c}"
+    );
+    assert!(
+        (c["cacheWrite"].as_f64().unwrap() - 0.0).abs() < 1e-9,
+        "{c}"
+    );
+    assert!((c["total"].as_f64().unwrap() - 7.125).abs() < 1e-9, "{c}");
 }
 
 #[test]
