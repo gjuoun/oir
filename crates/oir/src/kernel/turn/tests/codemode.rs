@@ -125,10 +125,10 @@ async fn turn_codemode_blocks_read_only_write() {
 
 /// Live magpie gateway check for the codemode tool. Ignored by default;
 /// rerun with: cargo test -p oir live_magpie_codemode -- --ignored --nocapture
-/// Requires keychain item oi/magpie and network reachability to the
-/// magpie gateway. Never prints the credential.
+/// Requires a configured magpie provider (config.json) and network
+/// reachability to the magpie gateway. Never prints the credential.
 #[tokio::test]
-#[ignore = "live magpie gateway; requires keychain oi/magpie and network"]
+#[ignore = "live magpie gateway; requires configured magpie provider and network"]
 async fn live_magpie_codemode() {
     let mut fx = fixture("live-codemode");
     std::fs::write(fx.dir.join("seed.txt"), "hello from live codemode\n").expect("seed file");

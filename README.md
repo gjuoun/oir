@@ -15,16 +15,14 @@ oir 是 oi 的 Rust 原生单二进制 coding agent（Rust-native coding agent r
 
 ## 配置面
 
-配置目录按 `$OIR_CONFIG_DIR` → `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir` 解析，`oir.db` 也位于该目录。共 6 个配置文件/凭据回退：
+配置目录按 `$OIR_CONFIG_DIR` → `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir` 解析，`oir.db` 也位于该目录。共 2 层配置文件：
 
 1. `<config dir>/config.json` — 用户配置（trusted）。
 2. `<cwd>/.oir/config.json` — 项目配置（untrusted）。
-3. `<config dir>/projects.json` — 按 cwd 索引的项目配置条目。
-4. `<config dir>/mcp.json` — 用户 MCP server 配置。
-5. `<cwd>/.oir/mcp.json` — 项目 MCP server 配置，追加在用户配置之后。
-6. `secrets.json` 回退 — `$OIR_CONFIG_DIR/secrets.json`，否则 `$XDG_DATA_HOME/oir/secrets.json`，否则 `$HOME/.local/share/oir/secrets.json`；macOS 会先查 keychain。
 
-合并优先级为默认值 → 用户配置 → 项目配置 → `projects.json` 条目 → 环境变量（`OIR_MODEL`、`OIR_BASE_URL`、`OIR_PERMISSION_MODE`）→ CLI flags。`--no-save` 使用内存库 `:memory:`，不能与 `-c` 或 `-s` 同时使用。
+provider、model 与 MCP server 都声明在同一个 `config.json` 里：`providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`）、`base_url` 与 `api_key` 或 `api_key_env`；`models.<id>` 写 `provider` 与可选 caps（`reasoning` / `efforts` / `fast` / `fast_tier`）；`mcp` 键就是 MCP server 列表。模型解析不再按 id 前缀猜 wire。
+
+合并优先级为默认值 → 用户配置 → 项目配置 → CLI flags（`providers` / `models` 按 key 逐项合并，`mcp` 与 `hooks` 累加）；模型、base URL 与权限模式没有环境变量覆盖入口。`--no-save` 使用内存库 `:memory:`，不能与 `-c` 或 `-s` 同时使用。
 
 - **commands 目录**：`<config dir>/commands` 与 `<cwd>/.oir/commands`；`review.md` 对应 `/review`，子目录 `git/commit.md` 对应 `/git:commit`。
 - **skills 目录**：`~/.agents/skills`、`<config dir>/skills`、`<cwd>/.agents/skills`、`<cwd>/.oir/skills`，以及 `skills.roots` 追加目录；每个 skill 是含 `SKILL.md` 的目录，同名后者覆盖前者。

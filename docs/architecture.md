@@ -19,19 +19,18 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`system_prompt_with_skills`、`tool_defs`）。 |
-| catalog | `crates/oir/src/kernel/catalog.rs` | 模型 id → `ModelSpec`（`WireApi`、`base_url`、`secret_name`）；`resolve` 识别 claude-/magpie 斜杠 id/gpt-/gemini-，`WireApi::parse` 解析四家 wire。 |
+| catalog | `crates/oir/src/kernel/catalog.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
 | codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `Runtime`/`Context`，`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
 | commands | `crates/oir/src/kernel/commands` | 自定义 Markdown slash command 模板；`CommandSet::load` 从用户/项目目录递归加载，`expand` 替换 `$ARGUMENTS`/`$1..$9`，子目录形成 `dir:name`。 |
-| config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→projects.json→环境变量→CLI 合并，`config_dir_from` 解析配置目录，类型与逐键应用在 `types`/`apply`。 |
+| config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→CLI 合并，`config_dir_from` 解析配置目录；`providers`/`resolve` 解析显式 provider/model 声明，类型与逐键应用在 `types`/`apply`。 |
 | context | `crates/oir/src/kernel/context` | token 估算与压缩决策；`visible`/`minimal_cut`/`choose_cut`/`keep_budget` 选择保留切片，`compaction_request`/`replay_messages` 生成与回放摘要。 |
 | dispatch | `crates/oir/src/kernel/dispatch` | 工具分发；`execute_tool_use` 依次做工具解析→before_tool hooks→gate→execute→after_tool hooks，`execute_mcp_tool_use` 走 MCP，`load_gate_ctx` 读取 config 中的权限规则。 |
 | gate | `crates/oir/src/kernel/gate` | 能力门唯一权限决策点；`check` 按硬限制→规则（deny > ask > allow）→权限模式返回 `Verdict`；`GateCtx`、`canonical_path`、`is_protected`、`is_sensitive`。 |
 | hooks | `crates/oir/src/kernel/hooks` | 六个生命周期事件 session_start / user_prompt / before_tool / after_tool / stop / notification；`run_hooks` 合并 plugin 与 shell hook 答案，`notify` 触发通知事件，`HookSpec`/`HookCtx`/`HookEvent` 定义模型。 |
 | llm | `crates/oir/src/kernel/llm` | LLM supervisor；`stream_with` 解析模型与凭据、按 wire 构请求、驱动 transport/parser、转发 delta 并收尾；`RetryPolicy` 最多 8 次，仅在任何输出 delta 之前重试；`Request`/`StreamResult`/`ToolCallAccum`/`Usage`。 |
-| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 mcp.json，支持 stdio 与 HTTP 两种 transport，`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
+| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport，`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
 | rules | `crates/oir/src/kernel/rules` | allow/ask/deny 权限规则；`Rules::add_config`/`decide`/`decide_reviewed`，`parse` 解析 `tool` 或 `tool(spec)`，shell 复合命令逐段匹配且含命令替换不放行 allow，路径用 `globset` 匹配，`suggest` 生成“always allow”规则。 |
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
-| secrets | `crates/oir/src/kernel/secrets.rs` | 凭据查找；`get` 在 macOS 先查 keychain（service `oi`），失败回退 0600 `secrets.json`；`secrets_file_path` 解析 `$OIR_CONFIG_DIR` → `$XDG_DATA_HOME/oir` → `$HOME/.local/share/oir`；错误不回显密钥。 |
 | skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
 | subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；内置 general/explore profile、`Limits`（默认 max_parallel=6、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件。 |
@@ -88,9 +87,8 @@
 
 ## 5. 模型层
 
-- **catalog**（`crates/oir/src/kernel/catalog.rs`）：`resolve` 把模型 id 映射到 `ModelSpec`。claude-* → Anthropic Messages（`https://api.anthropic.com/v1`，secret `anthropic`）；包含斜杠的 magpie id（如 `group/flash`）→ OpenAI-compatible completions（`http://qinglong:3425/v1`，secret `magpie`）；gpt-/o1/o3/o4/codex → OpenAI Responses（`https://api.openai.com/v1`，secret `openai`）；gemini-* → Gemini（`https://generativelanguage.googleapis.com/v1beta`，secret `gemini`）。未知模型返回错误。
-- **secrets**（`crates/oir/src/kernel/secrets.rs`）：`get(name)` 在 macOS 执行 `security find-generic-password -s oi -a <name> -w`，未命中则读取 0600 `secrets.json` 回退文件；值不写日志、不进错误信息。
-- **llm supervisor**（`crates/oir/src/kernel/llm/stream.rs`）：`stream_with` 接收 canonical `Request`，通过 `StreamOptions` 允许覆盖 spec、api key 与 retry policy；解析 spec 与凭据（secrets 查找放到 blocking task），按 `WireApi` 构建请求，驱动 transport，把 SSE 事件交给对应 parser，转发 `StreamDelta`，最后发送 `Done`。`crates/oir/src/kernel/llm/retry.rs` 默认最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s，且仅在尚未输出任何 delta 时重试；错误分类包含 retryable、overflow 与 cutoff（`crates/oir/src/kernel/llm/mod.rs`）。
+- **catalog / 模型解析**（`crates/oir/src/kernel/catalog.rs`、`crates/oir/src/kernel/config/resolve.rs`）：模型只来自显式配置——`models.<id>` → `providers.<name>`（`api` 四选一、`base_url`、`api_key` 或 `api_key_env`）→ `ModelSpec` 加 per-model caps（`reasoning`/`efforts`/`fast`/`fast_tier`）。没有 id 前缀猜测表；未知 model 报错并列出已配置的 id。`api_key_env` 指向的环境变量在发请求时读取，未设置时报 `MissingCredential`。
+- **llm supervisor**（`crates/oir/src/kernel/llm/stream.rs`）：`stream_with` 接收 canonical `Request`，通过 `StreamOptions` 允许覆盖 spec、api key 与 retry policy；解析 spec 与凭据（`api_key_env` 的环境变量读取放在 blocking task），按 `WireApi` 构建请求，驱动 transport，把 SSE 事件交给对应 parser，转发 `StreamDelta`，最后发送 `Done`。`crates/oir/src/kernel/llm/retry.rs` 默认最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s，且仅在尚未输出任何 delta 时重试；错误分类包含 retryable、overflow 与 cutoff（`crates/oir/src/kernel/llm/mod.rs`）。
 - **transport**（`crates/oir/src/kernel/transport/post.rs`、`crates/oir/src/kernel/transport/sse.rs`）：reqwest 流式 POST 逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
 - **wire 四家**（`crates/oir/src/kernel/wire`）：
   - `crates/oir/src/kernel/wire/anthropic`：Anthropic Messages 请求构建与 SSE 解析，API version 常量 `2026-10-21`。
@@ -100,20 +98,18 @@
 
 ## 6. 配置面
 
-配置目录解析顺序：`$OIR_CONFIG_DIR`（非空；设置但目录不存在时报错）→ `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir`。`config.json`、`projects.json`、`mcp.json` 与 `oir.db` 均以该目录为基准；若三个变量都不可用，数据库路径退化为相对路径 `oir/oir.db`。
+配置目录解析顺序：`$OIR_CONFIG_DIR`（非空；设置但目录不存在时报错）→ `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir`。`config.json` 与 `oir.db` 均以该目录为基准；若三个变量都不可用，数据库路径退化为相对路径 `oir/oir.db`。
 
-共有 6 个配置文件/凭据文件：
+共 2 层配置文件，provider / model / MCP server 全部声明在同一个 `config.json` 里：
 
 | # | 文件 | 说明 |
 |---|---|---|
-| 1 | `<config dir>/config.json` | 用户层配置（trusted）；permissions 规则也从这里加载。 |
+| 1 | `<config dir>/config.json` | 用户层配置（trusted）；`providers`、`models`、`mcp` 与 permissions 规则都在这里。 |
 | 2 | `<cwd>/.oir/config.json` | 项目层配置（untrusted），可覆盖普通配置键，部分 trusted-only 键会被忽略。 |
-| 3 | `<config dir>/projects.json` | 以 cwd 字符串为 key 的项目配置条目（trusted 层）。 |
-| 4 | `<config dir>/mcp.json` | 用户 MCP server 配置。 |
-| 5 | `<cwd>/.oir/mcp.json` | 项目 MCP server 配置，追加在用户 MCP 配置之后。 |
-| 6 | `secrets.json` 回退 | 0600 凭据文件；路径为 `$OIR_CONFIG_DIR/secrets.json`，否则 `$XDG_DATA_HOME/oir/secrets.json`，否则 `$HOME/.local/share/oir/secrets.json`；macOS 会先查 keychain。 |
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → `projects.json` 对应条目 → 环境变量 `OIR_MODEL`/`OIR_BASE_URL`/`OIR_PERMISSION_MODE` → CLI flags。`config.json` 支持的主要键包括 model、base_url、permission_mode（别名 mode）、max_steps、max_tokens、compact_threshold、bash_timeout_ms、write_roots、effort、fast、prompt_cache、providers、subagents、subagent_max_parallel、subagent_max_depth、hooks、skills 与 permissions（permissions 由 `crates/oir/src/kernel/dispatch/gate_ctx.rs` 读取；用户层 trusted、项目层 untrusted，坏规则会中止启动；`budget_usd` 与 `auto_mode` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+`providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
+
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型、base URL 与权限模式没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、permission_mode（别名 mode）、max_steps、max_tokens、compact_threshold、bash_timeout_ms、write_roots、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、hooks、skills 与 permissions（permissions 由 `crates/oir/src/kernel/dispatch/gate_ctx.rs` 读取；用户层 trusted、项目层 untrusted，坏规则会中止启动；`db`、`budget_usd`、`auto_mode` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
 
 **commands 目录**：`<config dir>/commands` 先加载，`<cwd>/.oir/commands` 后加载并覆盖同名命令。`review.md` → `/review`，子目录 `git/commit.md` → `/git:commit`；命令名限 `[a-z0-9_-]` 与作为子目录分隔的 `:`，`compact` 与 `skills` 为保留名；文件上限 1 MiB、目录递归深度上限 4；frontmatter 支持 description、argument-hint、model，正文模板中 `$ARGUMENTS` 为整串参数、`$1..$9` 为空白分词（引号分组），无占位符时自动追加参数。
 
