@@ -24,6 +24,9 @@ pub struct GateCtx {
     pub mode: PermissionMode,
     pub rules: Rules,
     pub write_roots: Vec<PathBuf>,
+    /// Resolved config dir (OIR-58): `OIR_CONFIG_DIR` / XDG / HOME, protected
+    /// even when it lives outside `~/.config/oir`.
+    pub config_dir: Option<PathBuf>,
 }
 
 impl GateCtx {
@@ -49,7 +52,15 @@ impl GateCtx {
             home,
             mode,
             rules: Rules::default(),
+            config_dir: None,
         }
+    }
+
+    /// Mark an explicit config directory as protected (from `OIR_CONFIG_DIR`).
+    #[must_use]
+    pub fn with_config_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.config_dir = Some(dir.into());
+        self
     }
 
     /// Append configured write roots to the implicit cwd root (oi root

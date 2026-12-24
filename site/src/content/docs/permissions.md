@@ -12,14 +12,14 @@ section: config
 
 ## 权限模式
 
-| 模式        | 读                       | 写                                                              | shell / MCP                            |
-| ----------- | ------------------------ | --------------------------------------------------------------- | -------------------------------------- |
-| `ask`       | 自动允许，但仍受规则约束 | 需询问（headless 直接返回错误工具结果）                         | 需询问                                 |
-| `auto`      | 自动允许                 | 写根内且非 protected 路径自动允许；写根外或 protected 需 Review | 返回 Review（无 reviewer，按错误处理） |
-| `yolo`      | 放行                     | 放行（硬限制与 deny 规则仍生效）                                | 放行（硬限制与 deny 规则仍生效）       |
-| `read-only` | 允许                     | 一律拒绝                                                        | 一律拒绝                               |
+| 模式        | 读                       | 写                                                     | shell / MCP                              |
+| ----------- | ------------------------ | ------------------------------------------------------ | ---------------------------------------- |
+| `ask`       | 自动允许，但仍受规则约束 | 拒绝（无交互确认，返回错误 tool result）               | 拒绝（无交互确认，返回错误 tool result） |
+| `auto`      | 自动允许                 | 写根内且非 protected 路径放行；写根外或 protected 拒绝 | 拒绝（Review，无 reviewer）              |
+| `yolo`      | 放行                     | 放行（硬限制与 deny 规则仍生效）                       | 放行（硬限制与 deny 规则仍生效）         |
+| `read-only` | 允许                     | 一律拒绝                                               | 一律拒绝                                 |
 
-headless 没有 prompter / reviewer，Ask 与 Review 都变成带原因的错误工具结果。
+**oir 只有打印模式（`-p`），没有交互审批和 auto reviewer。** Ask 与 Review 都不会停下来询问用户，而是直接返回带原因的错误工具结果，例如 `tool call blocked by the permission gate (ask): write out.txt`。
 
 ## 规则写法
 
@@ -33,15 +33,15 @@ headless 没有 prompter / reviewer，Ask 与 Review 都变成带原因的错误
 
 ## 路径保护与写根
 
-- **write_roots**：写根默认只有 cwd；配置键 `write_roots` 追加目录（相对根按 cwd 解析）。写根外的写按权限模式决策（auto 下需 Review）。
+- **write_roots**：写根默认只有 cwd；配置键 `write_roots` 追加目录（相对根按 cwd 解析）。写根外的写按权限模式决策（auto 下同样是 Review 拒绝）。
 - **规范化路径**：路径先展开 `~/`、相对 cwd，解析最长存在前缀的 realpath 后再比较，防止符号链接与 `..` 逃逸。
 - **sensitive**：`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.config/gh`、`~/.docker`、`~/.kube`、`~/.password-store`、`~/.local/share/keyrings`，以及 `id_rsa` / `id_ed25519` 与私钥 `.pem` 文件：读写都拒绝，yolo 也不能绕过。
-- **protected**：`.git` 路径、`~/.config/oi`、`~/.config/fish` 以及 `~/.bashrc`、`~/.zshrc`、`~/.gitconfig` 等 shell / git 配置文件：auto 模式下即使位于写根内也要 Review。
+- **protected**：`.git` / `.oi` / `.oir` 路径组件、`~/.config/oi`、`~/.config/oir`、`~/.config/fish`、`OIR_CONFIG_DIR` 指向的配置目录，以及 `~/.bashrc`、`~/.zshrc`、`~/.gitconfig` 等 shell / git 配置文件：auto 模式下即使位于写根内也 Review（按错误工具结果拒绝，无 reviewer）。
 
 ## 快捷 flags
 
-- `--read-only`：只读模式，与 `-y` / `--yolo` 互斥。
-- `-y, --yes`：auto 模式（审批与 auto reviewer 未实现，Review 按拒绝处理），与 `--read-only` / `--yolo` 互斥。
-- `--yolo`：yolo 模式，跳过审批，但硬限制与 deny 规则仍然生效；与 `--read-only` / `-y` 互斥。
+- `--read-only`：只读模式，拒绝写、shell 与 MCP；与 `-y` / `--yolo` 互斥。
+- `-y, --yes`：auto 模式（不是交互审批：写根内且非 protected 的写放行，写根外、protected、shell 与 MCP 返回 Review 错误）；与 `--read-only` / `--yolo` 互斥。
+- `--yolo`：yolo 模式，放行写、shell 与 MCP，但硬限制（sensitive 路径等）与 deny 规则仍然生效；与 `--read-only` / `-y` 互斥。
 
 权限相关的配置键与合并顺序见 [配置指南](/zh/docs/configuration/)，flag 全表见 [CLI 参考](/zh/docs/cli/)。

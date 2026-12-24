@@ -8,6 +8,7 @@
 
 mod bash;
 mod mock;
+mod protected;
 mod removed;
 mod turn;
 mod wire;

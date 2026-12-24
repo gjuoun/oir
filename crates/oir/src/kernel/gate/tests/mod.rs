@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+mod protected;
 use super::check::check;
 use super::ctx::GateCtx;
 use super::paths::{canonical_path, has_path_prefix};
@@ -45,6 +46,7 @@ fn make_ctx(root: &Path, mode: PermissionMode) -> GateCtx {
         home,
         mode,
         rules: Rules::default(),
+        config_dir: None,
     }
 }
 
