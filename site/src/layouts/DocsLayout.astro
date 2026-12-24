@@ -229,7 +229,7 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
       if (template instanceof HTMLTemplateElement) {
         for (const pre of document.querySelectorAll("article.prose pre")) {
           const wrap = document.createElement("div");
-          wrap.className = "relative";
+          wrap.className = "relative max-w-full min-w-0";
           pre.replaceWith(wrap);
           wrap.append(pre);
           const button = template.content.firstElementChild?.cloneNode(true);
