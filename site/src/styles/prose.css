@@ -2,6 +2,8 @@
 @layer base {
   .prose {
     max-width: 70ch;
+    min-width: 0;
+    overflow-wrap: break-word;
   }
 
   .prose h1,
@@ -42,6 +44,7 @@
     color: var(--bf-primary);
     text-decoration: underline;
     text-underline-offset: 2px;
+    overflow-wrap: anywhere;
   }
 
   .prose a:hover {
@@ -78,6 +81,8 @@
     border: 1px solid var(--bf-neutral-15);
     border-radius: 0.35rem;
     padding: 0.1em 0.35em;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .prose pre {
@@ -94,6 +99,8 @@
     border: 1px solid var(--bf-neutral-15);
     border-radius: 0.6rem;
     overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .prose pre code {
@@ -110,16 +117,30 @@
     color: var(--bf-neutral-50);
   }
 
+  /* Tables are wrapped in .table-wrap by a rehype plugin (astro.config.mjs):
+     the wrapper scrolls sideways inside the page; the page never does. */
+  .prose .table-wrap {
+    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    margin: 1em 0;
+  }
+
   .prose table {
     width: 100%;
     border-collapse: collapse;
-    margin: 1em 0;
     font-size: 0.9rem;
+  }
+
+  .prose .table-wrap table {
+    margin: 0;
   }
 
   .prose th,
   .prose td {
     text-align: left;
+    vertical-align: top;
+    overflow-wrap: break-word;
     padding: 0.5rem 0.6rem;
     border-bottom: 1px solid var(--bf-neutral-15);
   }
