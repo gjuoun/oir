@@ -144,11 +144,11 @@ export const config = area("配置键", {
 	}),
 	permissions: feature({
 		status: "partial",
-		does: "配置键 permissions：allow/ask/deny 规则列表——dispatch::load_gate_ctx 读 user/project config，规则已实现；M2 决定不做（dropped）：approvals + auto reviewer",
-		ui: ["crates/oir/src/kernel/rules/mod.rs", "crates/oir/src/kernel/dispatch/gate_ctx.rs"],
+		does: "配置键 permissions：allow/ask/deny 规则列表——dispatch::load_gate_ctx 读 user/project config；oir 只有打印模式：Ask 与 Review 都返回带原因的错误 tool result（无交互审批 / auto reviewer，M2 决定不做 dropped）；protected 覆盖 .git/.oi/.oir 组件、~/.config/oi、~/.config/oir 与 OIR_CONFIG_DIR 配置目录",
+		ui: ["crates/oir/src/kernel/rules/mod.rs", "crates/oir/src/kernel/dispatch/gate_ctx.rs", "crates/oir/src/kernel/gate/paths.rs", "crates/oir/src/kernel/gate/check.rs"],
 		api: "pub fn load_gate_ctx",
 		fields: ["oi: src/config.zig", "oi: src/rules.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir rules → allow/ask/deny 匹配用例绿",
+		expect: "cargo test -p oir kernel::gate → protected 覆盖 .oir / ~/.config/oir / OIR_CONFIG_DIR 且 auto 判 Review",
 	}),
 	hooks: feature({
 		status: "done",

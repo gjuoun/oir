@@ -141,7 +141,15 @@ pub fn check(ctx: &GateCtx, class: ToolClass, name: &str, input: &Value) -> Verd
             if !in_write_roots(ctx, &cwd, &home, &abs) {
                 return by_rules(ctx, &call, by_mode(ctx.mode), &summary, false);
             }
-            let default = if ctx.mode == PermissionMode::Auto && !is_protected(&home, &abs) {
+            let configured_dir = ctx
+                .config_dir
+                .as_deref()
+                .map(|dir| canonical_path(&cwd, &home, dir));
+            let protected = is_protected(&home, &abs)
+                || configured_dir
+                    .as_deref()
+                    .is_some_and(|dir| has_path_prefix(&abs, dir));
+            let default = if ctx.mode == PermissionMode::Auto && !protected {
                 Decision::Allow
             } else {
                 by_mode(ctx.mode)

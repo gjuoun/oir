@@ -105,6 +105,7 @@
 
   .prose pre code {
     font-family: inherit;
+    font-variation-settings: inherit;
     background: none;
     border: 0;
     padding: 0;

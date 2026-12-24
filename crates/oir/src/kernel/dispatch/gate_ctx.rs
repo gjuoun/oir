@@ -19,6 +19,9 @@ pub fn load_gate_ctx_with(
 ) -> Result<GateCtx, String> {
     let mut ctx = GateCtx::new(cwd, mode);
     if let Some(p) = user_path {
+        if let Some(dir) = p.parent() {
+            ctx = ctx.with_config_dir(dir);
+        }
         apply_permissions(&mut ctx, p, true)?;
     }
     apply_permissions(&mut ctx, project_path, false)?;

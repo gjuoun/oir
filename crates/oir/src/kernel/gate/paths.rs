@@ -124,19 +124,22 @@ pub fn is_sensitive(home: &Path, abs: &Path) -> bool {
         && abs.to_string_lossy().contains("private")
 }
 
-/// 修改会改变 oi、git 或 shell 行为的文件：auto 模式即使在写根内也要 Review。
+/// 修改会改变 oi / oir、git 或 shell 行为的文件：auto 模式即使在写根内也要 Review。
+/// 用户配置目录（`OIR_CONFIG_DIR`）另由 `GateCtx::config_dir` 判断。
 pub fn is_protected(home: &Path, abs: &Path) -> bool {
     if abs.components().any(|component| {
         matches!(component, Component::Normal(part)
-            if part == std::ffi::OsStr::new(".git") || part == std::ffi::OsStr::new(".oi"))
+            if part == ".git" || part == ".oi" || part == ".oir")
     }) {
         return true;
     }
     if home.as_os_str().is_empty() {
         return false;
     }
-    let config_home = home.join(".config").join("oi");
-    if has_path_prefix(abs, &config_home) {
+    let config_home = home.join(".config");
+    if has_path_prefix(abs, &config_home.join("oi"))
+        || has_path_prefix(abs, &config_home.join("oir"))
+    {
         return true;
     }
     if has_path_prefix(abs, &home.join(".config").join("fish")) {
