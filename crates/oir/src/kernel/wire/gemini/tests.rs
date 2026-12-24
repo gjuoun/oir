@@ -1,5 +1,6 @@
 use super::build_request;
 
+mod images;
 mod suite {
     use serde_json::json;
 

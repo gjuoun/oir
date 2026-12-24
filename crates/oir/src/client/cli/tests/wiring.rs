@@ -5,7 +5,7 @@ use super::super::args::Cli;
 use super::super::prompt::{
     PromptParts, assemble_prompt_parts, prepare_command_prompt, select_turn_model,
 };
-use super::super::turn::{check_image_input, limit_params};
+use super::super::turn::limit_params;
 use super::{cfg_for, commands_wiring_foo_set};
 use crate::kernel::turn::{self, TurnParams};
 
@@ -15,7 +15,6 @@ fn commands_wiring_expand_records_command_in_payload() {
     let parts = PromptParts {
         prefix: String::new(),
         base: "/foo bar baz".to_owned(),
-        image_count: 0,
     };
     let prepared = prepare_command_prompt(&set, &parts);
     assert_eq!(prepared.text, "EXPANDED [bar baz] bar");
@@ -65,34 +64,11 @@ fn config_bind_turn_params_reads_limits() {
 }
 
 #[test]
-fn config_bind_image_input() {
-    use crate::kernel::catalog::{InputModality, ModelCaps};
-
-    let text_only = ModelCaps::default();
-    let err = check_image_input("group/flash", &text_only, 1).unwrap_err();
-    assert!(
-        err.contains("does not accept image input"),
-        "text model error: {err}"
-    );
-    assert!(err.contains("models.group/flash.input"), "{err}");
-
-    let vision = ModelCaps {
-        input: vec![InputModality::Text, InputModality::Image],
-        ..ModelCaps::default()
-    };
-    assert!(check_image_input("vision", &vision, 1).is_ok());
-
-    // No --image attachment: text-only models are unaffected.
-    assert!(check_image_input("group/flash", &text_only, 0).is_ok());
-}
-
-#[test]
 fn commands_wiring_no_expansion_keeps_payload_byte_identical() {
     let set = commands_wiring_foo_set("group/pinned");
     let parts = PromptParts {
         prefix: String::new(),
         base: "/nope keep me".to_owned(),
-        image_count: 0,
     };
     let prepared = prepare_command_prompt(&set, &parts);
     assert_eq!(prepared.text, "/nope keep me");

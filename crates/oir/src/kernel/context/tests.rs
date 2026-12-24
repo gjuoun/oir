@@ -1,5 +1,7 @@
 use super::*;
 
+mod images;
+
 fn ev(kind: &str, payload: &str, tokens_in: i64, tokens_out: i64) -> Event {
     Event {
         id: String::new(),

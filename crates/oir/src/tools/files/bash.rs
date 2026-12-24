@@ -125,6 +125,7 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         content: format!("{text}{sep}[exit code {code}]"),
         is_error: code != 0,
         change: None,
+        images: Vec::new(),
     }
 }
 

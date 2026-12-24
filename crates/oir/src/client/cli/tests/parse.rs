@@ -88,14 +88,10 @@ fn cli_flags_conflicts_and_values() {
         "positional with --prompt-file must be rejected"
     );
 
-    // --file / --image accumulate in order.
-    let cli = Cli::try_parse_from([
-        "oir", "-p", "hi", "--file", "a.txt", "--file", "b.txt", "--image", "c.png", "--image",
-        "d.png",
-    ])
-    .unwrap();
+    // --file accumulates in order.
+    let cli =
+        Cli::try_parse_from(["oir", "-p", "hi", "--file", "a.txt", "--file", "b.txt"]).unwrap();
     assert_eq!(cli.file, [PathBuf::from("a.txt"), PathBuf::from("b.txt")]);
-    assert_eq!(cli.image, [PathBuf::from("c.png"), PathBuf::from("d.png")]);
 
     // --effort accepts the five values and rejects others; --fast parses.
     for value in ["low", "medium", "high", "xhigh", "max"] {
@@ -153,10 +149,8 @@ fn cli_prompt_file_and_attachments() {
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let prompt_path = dir.join("p.txt");
     let notes_path = dir.join("notes.txt");
-    let image_path = dir.join("img.png");
     std::fs::write(&prompt_path, "hello prompt\r\n").expect("prompt file");
     std::fs::write(&notes_path, "NOTES-1\n").expect("notes file");
-    std::fs::write(&image_path, [1u8, 2, 3]).expect("image file");
 
     assert_eq!(
         read_prompt_file(&prompt_path).expect("read prompt"),
@@ -169,12 +163,14 @@ fn cli_prompt_file_and_attachments() {
         prompt_path.to_str().expect("utf8 path"),
         "--file",
         notes_path.to_str().expect("utf8 path"),
-        "--image",
-        image_path.to_str().expect("utf8 path"),
     ])
     .expect("parse");
     let parts = assemble_prompt_parts(&cli).expect("assemble parts");
-    assert_eq!(parts.image_count, 1);
+    assert!(
+        parts.prefix.starts_with("<attached file path="),
+        "{}",
+        parts.prefix
+    );
     let assembled = assemble_prompt(&cli).expect("assemble");
     assert!(assembled.contains("NOTES-1"), "{assembled}");
     assert!(
@@ -182,10 +178,6 @@ fn cli_prompt_file_and_attachments() {
             "<attached file path=\"{}\">",
             notes_path.display()
         )),
-        "{assembled}"
-    );
-    assert!(
-        assembled.contains(&format!("[image attached: {}]", image_path.display())),
         "{assembled}"
     );
     assert!(assembled.ends_with("hello prompt"), "{assembled}");
@@ -224,19 +216,14 @@ fn cli_prompt_file_and_attachments() {
     let err = assemble_prompt(&cli).unwrap_err();
     assert!(err.contains("exceeds 1 MiB"), "{err}");
 
-    // Empty --image is rejected.
-    let empty_img = dir.join("empty.png");
-    std::fs::write(&empty_img, []).expect("empty image");
-    let cli = Cli::try_parse_from([
-        "oir",
-        "-p",
-        "hi",
-        "--image",
-        empty_img.to_str().expect("utf8 path"),
-    ])
-    .expect("parse");
-    let err = assemble_prompt(&cli).unwrap_err();
-    assert!(err.contains("is empty"), "{err}");
+    // --image is gone: clap rejects it as an unexpected argument.
+    let err = Cli::try_parse_from(["oir", "-p", "hi", "--image", "pic.png"])
+        .expect_err("--image must be an unexpected argument");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("unexpected argument"),
+        "unexpected argument: {msg}"
+    );
 
     // --file without any prompt is an error.
     let cli = Cli::try_parse_from(["oir", "--file", notes_path.to_str().expect("utf8 path")])

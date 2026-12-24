@@ -205,11 +205,11 @@ export const config = area("配置键", {
 	}),
 	input: feature({
 		status: "done",
-		does: "配置键 input：模型输入模态（text/image，默认 [text]）——--image 时按模型 input 能力校验，不支持 image 的模型在发请求前报错退出",
-		ui: [CFG, "crates/oir/src/client/cli/turn.rs", "crates/oir/src/client/cli/prompt.rs"],
+		does: "配置键 input：模型输入模态（text/image，默认 [text]）——仅元数据：照旧解析、不再用于任何能力门（图片由 read 工具的 image block 直发）",
+		ui: [CFG, "crates/oir/src/kernel/catalog/caps.rs"],
 		api: "accepts_image",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config_bind_image_input → 文本模型报 does not accept image input、视觉模型放行",
+		expect: "cargo test -p oir catalog → input 解析照旧；grep -rn check_image_input crates/oir/src → 零命中",
 	}),
 	cost: feature({
 		status: "done",

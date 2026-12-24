@@ -12,12 +12,14 @@ pub(super) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
         content,
         is_error,
         change,
+        images,
     } = out;
     if content.len() <= MAX_OUTPUT {
         return ToolOutput {
             content,
             is_error,
             change,
+            images,
         };
     }
     let dir = if let (Some(data_dir), Some(session)) = (&ctx.data_dir, &ctx.session) {
@@ -32,6 +34,7 @@ pub(super) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
             content: truncate_middle(&content, MAX_OUTPUT),
             is_error,
             change,
+            images,
         };
     }
     let (head_max, tail_max) = if tool == "bash" {
@@ -49,6 +52,7 @@ pub(super) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
         content: format!("{preview}\n{note}"),
         is_error,
         change,
+        images,
     }
 }
 

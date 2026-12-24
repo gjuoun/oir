@@ -92,10 +92,6 @@ pub struct Cli {
     #[arg(long = "output-format", value_enum, value_name = "FORMAT")]
     pub output_format: Option<OutputFormat>,
 
-    /// Attach an image file (repeatable)
-    #[arg(long = "image", value_name = "FILE")]
-    pub image: Vec<PathBuf>,
-
     /// Attach a text file (repeatable)
     #[arg(long = "file", value_name = "FILE")]
     pub file: Vec<PathBuf>,
@@ -126,9 +122,6 @@ pub(super) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     }
     if !cli.file.is_empty() && cli.prompt.is_none() && cli.prompt_file.is_none() {
         return Err("--file needs a prompt (-p or --prompt-file)".to_string());
-    }
-    if !cli.image.is_empty() && cli.prompt.is_none() && cli.prompt_file.is_none() {
-        return Err("--image needs a prompt (-p or --prompt-file)".to_string());
     }
     Ok(())
 }

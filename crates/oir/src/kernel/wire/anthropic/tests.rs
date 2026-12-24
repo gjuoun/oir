@@ -176,6 +176,55 @@ mod suite {
     }
 
     #[test]
+    fn wire_anthropic_tool_result_images_in_content() {
+        let spec = ModelSpec {
+            id: "claude-sonnet-4-5".to_owned(),
+            wire: WireApi::Anthropic,
+            base_url: "https://api.anthropic.com/v1".to_owned(),
+            credential: Credential::ApiKey("k".to_owned()),
+            caps: ModelCaps::default(),
+        };
+        let req = Request {
+            model: "claude-sonnet-4-5".to_owned(),
+            system: None,
+            messages: json!([
+                {"role": "user", "content": [{"type": "text", "text": "看这张图"}]},
+                {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "read", "input": {"path": "pic.png"}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": "[image/png image pic.png, 24 bytes, 2x1]",
+                     "images": [{"media_type": "image/png", "data": "iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB"}]},
+                    {"type": "tool_result", "tool_use_id": "toolu_2", "content": "plain text result"}
+                ]},
+            ]),
+            tools: Vec::new(),
+            max_tokens: 512,
+        };
+        let opts = WireOptions {
+            prompt_cache: crate::kernel::config::PromptCache::Off,
+            ..WireOptions::default()
+        };
+        let built = super::build_request(&spec, "test-key", &req, &opts).expect("builds");
+        let body: serde_json::Value = serde_json::from_slice(&built.body).expect("body is JSON");
+        let blocks = body["messages"][2]["content"].as_array().expect("blocks");
+        // the image-carrying result: text plus an image block in the content
+        // array, and no leftover images key
+        assert_eq!(blocks[0]["type"], json!("tool_result"));
+        assert!(blocks[0].get("images").is_none(), "{blocks:?}");
+        let parts = blocks[0]["content"].as_array().expect("content parts");
+        assert_eq!(
+            parts[0],
+            json!({"type": "text", "text": "[image/png image pic.png, 24 bytes, 2x1]"})
+        );
+        assert_eq!(
+            parts[1],
+            json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB"}})
+        );
+        // a result without images keeps the plain string content
+        assert_eq!(blocks[1]["type"], json!("tool_result"));
+        assert_eq!(blocks[1]["content"], json!("plain text result"));
+    }
+
+    #[test]
     fn wire_anthropic_build_request() {
         let spec = ModelSpec {
             id: "claude-sonnet-4-5".to_owned(),

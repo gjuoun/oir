@@ -13,7 +13,7 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file (returns numbered lines), view an image, PDF or audio file, or list a directory. Use offset/limit (1-based lines) for large files.",
+            description: "Read a text file (returns numbered lines), view an image file (png, jpeg, gif, webp, bmp, up to 5 MiB; the image is sent to you directly), or list a directory. Use offset/limit (1-based lines) for large text files.",
             schema: json!({
                 "type": "object",
                 "properties": {

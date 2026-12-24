@@ -76,6 +76,31 @@ mod suite {
         assert_eq!(store.list_sessions(10).unwrap()[0].n_events, 3);
     }
 
+    #[test]
+    fn store_persists_tool_result_images_payload() {
+        // A tool_result payload with images survives the append -> head_path
+        // round trip untouched (the rebuild reads it back later).
+        let mut store = Store::open(":memory:").unwrap();
+        let sid = store
+            .create_session("/tmp/a", SessionOptions::default())
+            .unwrap();
+        let payload = concat!(
+            r#"{"tool_use_id":"t1","name":"read","#,
+            r#""content":"[image/png image pic.png, 24 bytes, 2x1]","is_error":false,"#,
+            r#""images":[{"media_type":"image/png","data":"iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB"}]}"#
+        );
+        store
+            .append(&sid, "tool_result", payload, AppendOptions::default())
+            .unwrap();
+        let path = store.head_path(&sid).unwrap();
+        assert_eq!(path.len(), 1);
+        let v: serde_json::Value = serde_json::from_str(&path[0].payload).unwrap();
+        let images = v["images"].as_array().expect("images array");
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["media_type"], "image/png");
+        assert_eq!(images[0]["data"], "iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB");
+    }
+
     fn kinds(events: &[Event]) -> Vec<&str> {
         events.iter().map(|e| e.kind.as_str()).collect()
     }

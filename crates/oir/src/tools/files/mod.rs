@@ -2,6 +2,7 @@
 
 mod bash;
 mod capture;
+mod image;
 mod path;
 mod read;
 mod write;
