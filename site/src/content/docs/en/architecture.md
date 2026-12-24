@@ -12,13 +12,17 @@ oir ties user input, model replies and tool calls together in a Turn loop; this 
 
 ## Three layers
 
-| Layer  | Responsibility                                                                                                                         |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| client | Parses CLI arguments and config, drives a headless Turn, and emits streaming JSON events plus the final result.                        |
-| kernel | Runs the Turn loop, handles permission decisions, event storage and model requests, and integrates hooks, MCP, codemode and subagents. |
-| tools  | Provides the four built-in tools read / write / edit / bash, plus background processes and output truncation.                          |
+| Layer  | Responsibility                                                                                                                                                    |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| client | Parses CLI arguments and config, sends every headless command to a per-config-dir local daemon, and renders streaming events plus the final result as CLI output. |
+| kernel | Runs the Turn loop, handles permission decisions, event storage and model requests, and integrates hooks, MCP, codemode and subagents.                            |
+| tools  | Provides the four built-in tools read / write / edit / bash, plus background processes and output truncation.                                                     |
 
 The three layers interact only through plain data (tool call requests, tool results and tool classes); kernel and tools do not depend on client.
+
+## Default daemon mode
+
+The CLI process does not run Turns itself: every `-p` command packages its arguments and sends them to a local daemon isolated per config directory (Unix domain socket + JSON-lines). Inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). The daemon stays active while any session runs; after the last session ends it stays alive for 1 hour (overridable with `OIR_DAEMON_IDLE_MS`) before exiting cleanly and removing its socket. The first call auto-spawns the daemon; if the daemon is absent or crashes, the next call starts a fresh one.
 
 ## Turn lifecycle
 
@@ -39,7 +43,7 @@ Cancellation propagates to all child tasks and is checked at step start, while w
 
 ## Event storage
 
-Sessions are stored as an event-sourced tree in SQLite: the database lives at `<config dir>/oir.db` by default, and `--no-save` uses `:memory:`. Appending an event atomically moves head; switching branches only moves head without deleting existing events; content blobs are deduplicated by SHA-256. See [Sessions and event store](/docs/sessions/).
+Sessions are stored as an event-sourced tree in SQLite: the database lives at `<config dir>/oir.db` by default, and `--no-save` uses an independent `:memory:` store per session. Concurrent sessions share one database and serialize writes through `busy_timeout`. Appending an event atomically moves head; switching branches only moves head without deleting existing events; content blobs are deduplicated by SHA-256. See [Sessions and event store](/docs/sessions/).
 
 ## Context compaction
 

@@ -52,7 +52,7 @@ The config directory is resolved in this order:
 2. `$XDG_CONFIG_HOME/oir`
 3. `$HOME/.config/oir`
 
-`config.json` and the event store `oir.db` are both relative to that directory; when all three variables are unavailable the database falls back to the relative path `oir/oir.db`. Models and MCP servers are declared in `config.json` too:
+`config.json` and the event store `oir.db` are both relative to that directory; the local daemon's `daemon.sock`, `daemon.pid` and `daemon.log` also live there (when all three variables are unavailable the database falls back to the relative path `oir/oir.db`). Models and MCP servers are declared in `config.json` too:
 
 ```json
 {

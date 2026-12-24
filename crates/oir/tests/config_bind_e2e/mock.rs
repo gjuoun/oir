@@ -54,6 +54,12 @@ impl TempTree {
 
 impl Drop for TempTree {
     fn drop(&mut self) {
+        if let Ok(pid) = fs::read_to_string(self.cfg().join("daemon.pid")) {
+            let pid = pid.trim();
+            if !pid.is_empty() {
+                let _ = Command::new("kill").args(["-9", pid]).status();
+            }
+        }
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -128,6 +134,7 @@ pub fn run_oir_with(
         .env("OIR_CONFIG_DIR", tree.cfg())
         .env("XDG_CONFIG_HOME", tree.root().join("xdg"))
         .env("XDG_DATA_HOME", tree.root().join("data"))
+        .env("OIR_DAEMON_IDLE_MS", "300")
         .stdin(Stdio::null());
     for (k, v) in set_env {
         cmd.env(k, v);

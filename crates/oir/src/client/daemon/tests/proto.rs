@@ -1,0 +1,129 @@
+use std::collections::BTreeMap;
+
+use serde_json::json;
+
+use super::{
+    CostLine, ErrorKind, Line, Request, RunOverrides, RunPrompt, UsageLine, VERSION, decode_line,
+    decode_request, encode_line, encode_request,
+};
+
+fn roundtrip_line(line: &Line) -> Line {
+    let encoded = encode_line(line).expect("encode line");
+    assert!(
+        !encoded.contains('\n'),
+        "lines must be single-line: {encoded}"
+    );
+    decode_line(&encoded).expect("decode line")
+}
+
+#[test]
+fn proto_request_roundtrip() {
+    let mut env = BTreeMap::new();
+    env.insert("OIR_CONFIG_DIR".to_owned(), "/tmp/cfg".to_owned());
+    let req = Request::Run {
+        version: VERSION.to_owned(),
+        cwd: "/tmp/work".to_owned(),
+        overrides: RunOverrides {
+            model: Some("group/flash".to_owned()),
+            output_format: Some("json".to_owned()),
+            ..RunOverrides::default()
+        },
+        prompt: RunPrompt {
+            prefix: "pre".to_owned(),
+            base: "hello".to_owned(),
+            image_count: 0,
+        },
+        env,
+    };
+    let encoded = encode_request(&req).expect("encode request");
+    assert!(encoded.contains("\"type\":\"run\""), "{encoded}");
+    assert_eq!(decode_request(&encoded).expect("decode request"), req);
+}
+
+#[test]
+fn proto_each_line_roundtrips() {
+    let usage = UsageLine {
+        input_tokens: 3,
+        output_tokens: 2,
+        cache_read_tokens: 1,
+        cache_write_tokens: 0,
+    };
+    let cost = CostLine {
+        input: 0.0,
+        output: 0.0,
+        cache_read: 0.0,
+        cache_write: 0.0,
+        total: 0.0,
+    };
+    let lines = vec![
+        Line::TextDelta {
+            session_id: "s1".to_owned(),
+            text: "hi".to_owned(),
+        },
+        Line::ToolCall {
+            session_id: "s1".to_owned(),
+            id: "c1".to_owned(),
+            name: "read".to_owned(),
+            input: json!({"path": "a.txt"}),
+        },
+        Line::ToolResult {
+            session_id: "s1".to_owned(),
+            id: "c1".to_owned(),
+            name: "read".to_owned(),
+            content: "ok".to_owned(),
+            is_error: false,
+        },
+        Line::TurnEnd {
+            session_id: "s1".to_owned(),
+            stop_reason: Some("stop".to_owned()),
+            steps: 1,
+            usage,
+        },
+        Line::Result {
+            session_id: "s1".to_owned(),
+            model: "group/flash".to_owned(),
+            model_name: "group/flash".to_owned(),
+            stop_reason: Some("stop".to_owned()),
+            is_error: false,
+            error: None,
+            result: "hi".to_owned(),
+            steps: 1,
+            usage,
+            cost,
+        },
+        Line::Warning {
+            message: "oir: warn".to_owned(),
+        },
+        Line::Error {
+            kind: ErrorKind::Config,
+            message: "bad config".to_owned(),
+        },
+    ];
+    for line in &lines {
+        assert_eq!(&roundtrip_line(line), line);
+    }
+    let result_json: serde_json::Value =
+        serde_json::from_str(&encode_line(&lines[4]).expect("encode result")).expect("json");
+    assert_eq!(result_json["type"], "result");
+    assert_eq!(result_json["cost"]["cacheRead"], 0.0);
+}
+
+#[test]
+fn proto_rejects_unknown_type() {
+    let err = decode_line(r#"{"type":"bogus","session_id":"s"}"#).expect_err("unknown type");
+    assert!(
+        err.0.contains("bogus") || err.0.contains("unknown"),
+        "{err}"
+    );
+    let err_req = decode_request(r#"{"type":"bogus"}"#).expect_err("unknown request");
+    assert!(
+        err_req.0.contains("bogus") || err_req.0.contains("unknown"),
+        "{err_req}"
+    );
+}
+
+#[test]
+fn proto_version_constant_non_empty() {
+    assert!(!VERSION.is_empty(), "crate version must be set");
+    assert!(VERSION.chars().any(|c| c.is_ascii_digit()), "{VERSION}");
+}

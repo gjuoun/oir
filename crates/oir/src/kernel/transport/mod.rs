@@ -10,5 +10,5 @@ mod sse;
 mod tests;
 
 pub use error::{StreamRequest, TransportError, parse_retry_after_ms};
-pub use post::post_stream;
+pub use post::{post_stream, warm_client};
 pub use sse::{SseEvent, SseParser};

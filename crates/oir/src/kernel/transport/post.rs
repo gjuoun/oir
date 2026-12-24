@@ -1,6 +1,29 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
+
+static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn client_result() -> &'static Result<reqwest::Client, String> {
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Builds the shared process-level HTTP client once (daemon startup warm-up).
+pub fn warm_client() -> Result<(), String> {
+    client_result().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+fn shared_client() -> Result<&'static reqwest::Client, TransportError> {
+    client_result()
+        .as_ref()
+        .map_err(|e| TransportError::new(None, format!("client build failed: {e}"), true))
+}
 
 use super::StreamRequest;
 use super::error::{TransportError, parse_retry_after_ms, retryable_status};
@@ -34,10 +57,7 @@ pub async fn post_stream(
     cancel: &CancellationToken,
     mut on_event: impl FnMut(&SseEvent),
 ) -> Result<(), TransportError> {
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| TransportError::new(None, format!("client build failed: {e}"), true))?;
+    let client = shared_client()?;
     let mut builder = client.post(&req.url).body(req.body);
     for (name, value) in &req.headers {
         builder = builder.header(name.as_str(), value.as_str());
