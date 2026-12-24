@@ -1,0 +1,46 @@
+---
+import { site } from "../config";
+import { docHref, type Lang, type SectionKey, ui } from "../i18n";
+
+export interface DocsIndexDoc {
+  id: string;
+  data: {
+    title: string;
+    description: string;
+    order: number;
+    section: SectionKey;
+  };
+}
+
+interface Props {
+  docs: DocsIndexDoc[];
+  lang?: Lang;
+}
+
+const { docs, lang = "zh" } = Astro.props;
+const copy = ui[lang];
+const sorted = [...docs].sort((a, b) => a.data.order - b.data.order);
+const groups = site.sections
+  .map((section) => ({
+    section,
+    items: sorted.filter((doc) => doc.data.section === section),
+  }))
+  .filter((group) => group.items.length > 0);
+---
+
+<h1>{copy.docsIndex.title}</h1>
+<p>{copy.docsIndex.intro}</p>
+{
+  groups.map((group) => (
+    <section data-doc-index-section={group.section}>
+      <h2>{copy.sections[group.section]}</h2>
+      <ul>
+        {group.items.map((doc) => (
+          <li>
+            <a href={docHref(lang, doc.id)}>{doc.data.title}</a> — {doc.data.description}
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))
+}

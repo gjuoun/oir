@@ -1,13 +1,17 @@
 ---
 import { getCollection, render } from "astro:content";
+import { docHref } from "../../i18n";
 import DocsLayout from "../../layouts/DocsLayout.astro";
 
 export async function getStaticPaths() {
   const docs = await getCollection("docs");
-  return docs.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+  return docs.map((entry) => ({
+    params: { slug: entry.id },
+    props: { entry, counterpartPath: docHref("en", entry.id) },
+  }));
 }
 
-const { entry } = Astro.props;
+const { entry, counterpartPath } = Astro.props;
 const { Content, headings } = await render(entry);
 ---
 
@@ -16,6 +20,8 @@ const { Content, headings } = await render(entry);
   description={entry.data.description}
   headings={headings}
   activeSlug={entry.id}
+  lang="zh"
+  counterpartPath={counterpartPath}
 >
   <Content />
 </DocsLayout>

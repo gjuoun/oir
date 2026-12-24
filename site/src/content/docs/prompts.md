@@ -3,7 +3,7 @@
 title: commands 与 skills
 description: 自定义 slash commands、SKILL.md skills、$ARGUMENTS 展开与 /skills 列表。
 order: 9
-section: 能力
+section: capabilities
 ---
 
 # commands 与 skills

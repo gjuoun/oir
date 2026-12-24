@@ -3,7 +3,7 @@
 title: 模型与 Provider
 description: catalog 模型 id 识别、四家 wire API、凭据查找、effort/fast/prompt_cache 与重试策略。
 order: 4
-section: 运行时
+section: runtime
 ---
 
 <!-- sources: docs/architecture.md crates/oir/src/kernel/catalog.rs crates/oir/src/kernel/secrets.rs crates/oir/src/kernel/wire/mod.rs crates/oir/src/kernel/llm/retry.rs crates/oir/src/kernel/llm/stream.rs crates/oir/src/kernel/llm/mod.rs crates/oir/src/kernel/transport/post.rs crates/oir/src/kernel/config/types.rs crates/oir/src/kernel/config/apply.rs crates/oir/src/client/cli/args.rs docs/features/areas/ext.ts docs/features/areas/config.ts -->

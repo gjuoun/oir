@@ -3,7 +3,7 @@
 title: 权限
 description: 权限模式 ask / auto / yolo / read-only、allow/ask/deny 规则、shell 复合命令、write_roots 与路径保护。
 order: 12
-section: 配置与权限
+section: config
 ---
 
 # 权限

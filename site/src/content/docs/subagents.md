@@ -3,7 +3,7 @@
 title: 子 agent
 description: agent 工具、general/explore profile、fresh/fork、worktree、background 与并行/深度限制。
 order: 7
-section: 能力
+section: capabilities
 ---
 
 # 子 agent

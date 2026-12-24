@@ -3,7 +3,7 @@
 title: MCP
 description: stdio/HTTP transport、mcp.json 配置、mcp__ 工具命名、resources 与 prompts。
 order: 8
-section: 能力
+section: capabilities
 ---
 
 # MCP

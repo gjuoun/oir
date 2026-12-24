@@ -7,6 +7,7 @@ import Sidebar from "../components/Sidebar.astro";
 import Toc from "../components/Toc.astro";
 import Topbar from "../components/Topbar.astro";
 import { site } from "../config";
+import { docHref, docsIndexHref, languages, type Lang, localizePath, ui } from "../i18n";
 import "../styles/site.css";
 
 interface Props {
@@ -15,16 +16,24 @@ interface Props {
   headings?: MarkdownHeading[];
   activeSlug?: string;
   hideSidebar?: boolean;
+  lang?: Lang;
+  counterpartPath?: string;
 }
 
 const {
   title,
-  description = site.description,
+  description,
   headings = [],
   activeSlug,
   hideSidebar = false,
+  lang = "zh",
+  counterpartPath,
 } = Astro.props;
-const docs = (await getCollection("docs")).sort((a, b) => a.data.order - b.data.order);
+const copy = ui[lang];
+const pageDescription = description ?? copy.description;
+const docs = (await getCollection(lang === "en" ? "docsEn" : "docs")).sort(
+  (a, b) => a.data.order - b.data.order,
+);
 const groups = site.sections
   .map((section) => ({
     section,
@@ -36,15 +45,29 @@ const index = current ? docs.findIndex((doc) => doc.id === current.id) : -1;
 const prev = index > 0 ? docs[index - 1] : undefined;
 const next = index >= 0 && index < docs.length - 1 ? docs[index + 1] : undefined;
 const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
+const baseUrl = Astro.site ?? new URL("https://oir.qqntt.com");
+const canonicalUrl = new URL(Astro.url.pathname, baseUrl).href;
+const zhAlternateUrl = new URL(localizePath(Astro.url.pathname, "zh"), baseUrl).href;
+const enAlternateUrl = new URL(localizePath(Astro.url.pathname, "en"), baseUrl).href;
+const hasCounterpart = Boolean(counterpartPath);
 ---
 
 <!doctype html>
-<html lang="zh-CN">
+<html lang={languages[lang].htmlLang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content={description} />
+    <meta name="description" content={pageDescription} />
     <title>{pageTitle}</title>
+    {
+      hasCounterpart && (
+        <>
+          <link rel="canonical" href={canonicalUrl} />
+          <link rel="alternate" hreflang={languages.zh.htmlLang} href={zhAlternateUrl} />
+          <link rel="alternate" hreflang={languages.en.htmlLang} href={enAlternateUrl} />
+        </>
+      )
+    }
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -52,19 +75,29 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
       href="https://fonts.googleapis.com/css2?family=Recursive:slnt,wght,CASL,CRSV,MONO@-15..0,300..1000,0..1,0..1,0..1&display=swap"
     />
   </head>
-  <body class="flex min-h-screen flex-col bg-background text-foreground">
-    <Topbar />
+  <body
+    class="flex min-h-screen flex-col bg-background text-foreground"
+    data-copied={copy.copied}
+  >
+    <Topbar lang={lang} counterpartPath={counterpartPath} />
     <div class="mx-auto flex w-full max-w-[1180px] flex-1 items-start gap-10 px-6 py-8">
-      {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} />}
+      {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} lang={lang} />}
       <main class="min-w-0 flex-1">
         {
           current && (
-            <nav data-breadcrumb aria-label="面包屑" class="mb-4 text-sm text-bf-fg-muted">
-              <a href="/docs/" class="text-bf-fg-muted no-underline hover:text-foreground">
-                文档
+            <nav
+              data-breadcrumb
+              aria-label={copy.breadcrumbAria}
+              class="mb-4 text-sm text-bf-fg-muted"
+            >
+              <a
+                href={docsIndexHref(lang)}
+                class="text-bf-fg-muted no-underline hover:text-foreground"
+              >
+                {copy.docsTitle}
               </a>
               <span class="mx-2">/</span>
-              <span>{current.data.section}</span>
+              <span>{copy.sections[current.data.section]}</span>
               <span class="mx-2">/</span>
               <span class="text-foreground">{current.data.title}</span>
             </nav>
@@ -76,18 +109,20 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
               data-doc-toc
               class="mb-6 rounded-xl border border-border bg-bf-neutral-15/30 p-3 text-sm md:hidden"
             >
-              <summary class="cursor-pointer font-medium text-foreground">文档目录</summary>
+              <summary class="cursor-pointer font-medium text-foreground">
+                {copy.docTocSummary}
+              </summary>
               <div class="mt-3">
                 {groups.map((group) => (
                   <div class="mb-3 last:mb-0">
                     <p class="m-0 mb-1 font-code text-xs tracking-[0.08em] text-bf-fg-muted uppercase">
-                      {group.section}
+                      {copy.sections[group.section]}
                     </p>
                     <ul class="m-0 list-none space-y-1 p-0">
                       {group.items.map((doc) => (
                         <li>
                           <a
-                            href={`/docs/${doc.id}/`}
+                            href={docHref(lang, doc.id)}
                             aria-current={doc.id === activeSlug ? "page" : undefined}
                             class="block rounded-md px-2 py-1 text-bf-fg-muted no-underline hover:text-foreground"
                           >
@@ -107,13 +142,13 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
           current && (
             <nav
               data-prev-next
-              aria-label="上一页与下一页"
+              aria-label={copy.prevNextAria}
               class="mt-12 flex items-center justify-between gap-4 border-t border-border pt-6 text-sm"
             >
               {prev ? (
                 <a
                   data-prev
-                  href={`/docs/${prev.id}/`}
+                  href={docHref(lang, prev.id)}
                   class="text-bf-fg-muted no-underline hover:text-foreground"
                 >
                   ← {prev.data.title}
@@ -124,7 +159,7 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
               {next ? (
                 <a
                   data-next
-                  href={`/docs/${next.id}/`}
+                  href={docHref(lang, next.id)}
                   class="text-bf-fg-muted no-underline hover:text-foreground"
                 >
                   {next.data.title} →
@@ -136,12 +171,12 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
           )
         }
       </main>
-      {!hideSidebar && headings.length > 0 && <Toc headings={headings} />}
+      {!hideSidebar && headings.length > 0 && <Toc headings={headings} lang={lang} />}
     </div>
-    <Footer />
+    <Footer lang={lang} />
 
     <template id="copy-button-template">
-      <CopyButton value="" />
+      <CopyButton value="" label={copy.copy} ariaLabel={copy.copyCode} />
     </template>
 
     <script is:inline>
@@ -163,8 +198,9 @@ const pageTitle = title === site.name ? title : `${title} — ${site.name}`;
           box.remove();
         }
         const label = trigger.getAttribute("data-label") ?? "";
+        const copied = document.body.dataset.copied ?? label;
         trigger.classList.add("done");
-        if (trigger.dataset.swap !== "off" && label) trigger.textContent = "已复制";
+        if (trigger.dataset.swap !== "off" && label) trigger.textContent = copied;
         window.setTimeout(() => {
           trigger.classList.remove("done");
           if (trigger.dataset.swap !== "off" && label) trigger.textContent = label;

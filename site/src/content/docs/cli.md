@@ -3,7 +3,7 @@
 title: CLI 参考
 description: 全部 flags、输出格式、退出码与交互模式状态。
 order: 13
-section: 配置与权限
+section: config
 ---
 
 # CLI 参考

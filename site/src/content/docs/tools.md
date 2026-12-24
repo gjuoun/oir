@@ -3,7 +3,7 @@
 title: 内建工具
 description: read、write、edit、bash 与 process 的行为，以及长输出落盘。
 order: 5
-section: 能力
+section: capabilities
 ---
 
 # 内建工具
