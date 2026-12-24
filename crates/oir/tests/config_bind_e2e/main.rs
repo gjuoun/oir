@@ -10,6 +10,7 @@ mod bash;
 mod mock;
 mod models;
 mod protected;
+mod read_image;
 mod removed;
 mod turn;
 mod wire;

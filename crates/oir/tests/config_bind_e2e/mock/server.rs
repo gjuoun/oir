@@ -104,6 +104,9 @@ fn handle_conn(
     captured: &Arc<Mutex<Vec<Captured>>>,
     handler: &Handler,
 ) {
+    // Accepted sockets inherit the listener nonblocking flag on macOS;
+    // clear it so large request bodies do not fail with EAGAIN (OIR-72).
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut reader = match stream.try_clone() {
         Ok(s) => BufReader::new(s),

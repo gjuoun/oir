@@ -1,18 +1,24 @@
 use super::*;
 
-/// A png with a 2x1 IHDR: only the header matters to sniffing and dimensions.
+/// A real encoded 2x1 png: sniffing and the decode pipeline (OIR-72)
+/// need actual image bytes, not just a header.
 fn png_2x1() -> Vec<u8> {
-    let mut d = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
-    d.extend_from_slice(&[0u8; 8]);
-    d.extend_from_slice(&2u32.to_be_bytes());
-    d.extend_from_slice(&1u32.to_be_bytes());
-    d
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        2,
+        1,
+        image::Rgb([200, 30, 30]),
+    ));
+    let mut buf = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+        .expect("encode png");
+    buf
 }
 
 #[test]
 fn dispatch_tool_result_payload_carries_images() {
     let dir = temp_dir("read-image");
-    std::fs::write(dir.join("pic.png"), png_2x1()).expect("seed png");
+    let bytes = png_2x1();
+    std::fs::write(dir.join("pic.png"), &bytes).expect("seed png");
     let gate = GateCtx::new(&dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let out = execute_tool_use(
@@ -29,10 +35,17 @@ fn dispatch_tool_result_payload_carries_images() {
     let images = payload["images"].as_array().expect("images array");
     assert_eq!(images.len(), 1);
     assert_eq!(images[0]["media_type"], "image/png");
-    assert_eq!(images[0]["data"], "iVBORw0KGgoAAAAAAAAAAAAAAAIAAAAB");
+    assert!(
+        images[0]["data"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("iVBORw0KGgo"),
+        "data: {}",
+        images[0]["data"]
+    );
     assert_eq!(
-        payload["content"],
-        "[image/png image pic.png, 24 bytes, 2x1]"
+        payload["content"].as_str(),
+        Some(format!("[image/png image pic.png, {} bytes, 2x1]", bytes.len()).as_str())
     );
 }
 

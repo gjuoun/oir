@@ -47,10 +47,11 @@ pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     // Images are sniffed before the binary probe so a png reaches the model
     // as an image block instead of a binary-file error.
     if let Some(format) = super::image::sniff(&probe[..probe_len]) {
-        if size > super::image::MAX_BYTES {
-            return ToolOutput::err(format!(
-                "{p} is {size} bytes; images over 5 MiB are not sent"
-            ));
+        // Loose raw-size guard (OIR-72): oversized files are omitted as
+        // text without reading the body; the pixel guard lives in
+        // image_resize::process, before decode.
+        if size > super::image::MAX_RAW_BYTES {
+            return super::image::omitted(p, format, super::image_resize::OmitReason::Resize);
         }
         let mut data = probe[..probe_len].to_vec();
         if file.read_to_end(&mut data).is_err() {

@@ -1,11 +1,19 @@
 //! Image files read through the `read` tool: magic-byte sniffing, header
-//! dimensions, the 5 MiB cap and the base64 image block the model sees
-//! (owner: OIR-68, shapes follow oi `src/media.zig`).
+//! dimensions and the base64 image block the model sees
+//! (owner: OIR-68; processing in image_resize, OIR-72).
 
 use crate::tools::types::{ImageBlock, ToolOutput};
 
-/// The largest image accepted (decoded bytes), the strictest provider limit.
-pub(crate) const MAX_BYTES: u64 = 5 * 1024 * 1024;
+/// pi resize limits (OIR-72): the sent image must fit 2000x2000 with a
+/// base64 body strictly below 4.5 MiB (headroom under provider caps).
+pub(crate) const MAX_BASE64_BYTES: usize = 4 * 1024 * 1024 + 512 * 1024;
+pub(crate) const MAX_W: u32 = 2000;
+pub(crate) const MAX_H: u32 = 2000;
+pub(crate) const JPEG_QUALITY: u8 = 80;
+/// Loose pre-read guards (OIR-72 answers): beyond these the image is
+/// omitted as text without reading or decoding it.
+pub(crate) const MAX_RAW_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_PIXELS: u64 = 40_000_000;
 
 const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -20,7 +28,7 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    fn media_type(self) -> &'static str {
+    pub(crate) fn media_type(self) -> &'static str {
         match self {
             Format::Png => "image/png",
             Format::Jpeg => "image/jpeg",
@@ -35,10 +43,19 @@ impl Format {
 /// when the data is not a supported image. BMP also validates its header
 /// fields so plain text starting with "BM" stays text.
 pub(crate) fn sniff(data: &[u8]) -> Option<Format> {
-    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some(Format::Png)
-    } else if data.starts_with(b"\xff\xd8\xff") {
-        Some(Format::Jpeg)
+    if data.starts_with(b"\xff\xd8\xff") {
+        // pi mime.js: a 0xF7 marker byte after SOI is not a supported jpeg.
+        if data.get(3) == Some(&0xF7) {
+            None
+        } else {
+            Some(Format::Jpeg)
+        }
+    } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        if is_png(data) && !is_animated_png(data) {
+            Some(Format::Png)
+        } else {
+            None
+        }
     } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
         Some(Format::Gif)
     } else if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
@@ -50,29 +67,82 @@ pub(crate) fn sniff(data: &[u8]) -> Option<Format> {
     }
 }
 
-/// The tool result for an image file: the `[image/... image <path>, <N>
-/// bytes, <W>x<H>]` text line plus the base64 image block. Dimensions are
-/// omitted when the header is too short to read them.
-pub(crate) fn output(p: &str, format: Format, data: &[u8]) -> ToolOutput {
-    let dims = dimensions(format, data);
-    let dims_text = match dims {
-        Some((w, h)) => format!(", {w}x{h}"),
-        None => String::new(),
-    };
+/// pi isPng: a well-formed IHDR length/type right after the signature.
+fn is_png(d: &[u8]) -> bool {
+    d.len() >= 16 && be32(&d[8..12]) == 13 && &d[12..16] == b"IHDR"
+}
+
+/// pi isAnimatedPng: an acTL chunk before the first IDAT chunk. The
+/// walk is bounded by the slice the caller already read (the sniff probe).
+fn is_animated_png(d: &[u8]) -> bool {
+    let mut offset = 8usize;
+    while offset + 8 <= d.len() {
+        let chunk_len = be32(&d[offset..offset + 4]) as usize;
+        let chunk_type = &d[offset + 4..offset + 8];
+        if chunk_type == b"acTL" {
+            return true;
+        }
+        if chunk_type == b"IDAT" {
+            return false;
+        }
+        let next = offset
+            .checked_add(8)
+            .and_then(|v| v.checked_add(chunk_len))
+            .and_then(|v| v.checked_add(4));
+        match next {
+            Some(n) if n > offset && n <= d.len() => offset = n,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The text-only tool result when an image is omitted (pi wording).
+pub(crate) fn omitted(
+    _p: &str,
+    format: Format,
+    reason: super::image_resize::OmitReason,
+) -> ToolOutput {
     ToolOutput {
         content: format!(
-            "[{} image {}, {} bytes{}]",
+            "Read image file [{}]\n{}",
             format.media_type(),
-            p,
-            data.len(),
-            dims_text
+            reason.line()
         ),
         is_error: false,
         change: None,
-        images: vec![ImageBlock {
-            media_type: format.media_type().to_owned(),
-            data: base64(data),
-        }],
+        images: Vec::new(),
+    }
+}
+
+/// The tool result for a sniffed image: process it pi-style (OIR-72) and
+/// send the first line describing the sent image, plus any hint lines,
+/// with the single base64 image block. Omitted images are text-only.
+pub(crate) fn output(p: &str, format: Format, data: &[u8]) -> ToolOutput {
+    match super::image_resize::process(format, data) {
+        super::image_resize::Outcome::Send {
+            media_type,
+            data: bytes,
+            displayed,
+            hints,
+        } => {
+            let (w, h) = displayed;
+            let mut content = format!("[{media_type} image {p}, {} bytes, {w}x{h}]", bytes.len());
+            for hint in &hints {
+                content.push('\n');
+                content.push_str(hint);
+            }
+            ToolOutput {
+                content,
+                is_error: false,
+                change: None,
+                images: vec![ImageBlock {
+                    media_type: media_type.to_owned(),
+                    data: base64(&bytes),
+                }],
+            }
+        }
+        super::image_resize::Outcome::Omit { reason } => omitted(p, format, reason),
     }
 }
 
@@ -108,116 +178,24 @@ fn is_bmp(d: &[u8]) -> bool {
     planes == 1 && matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32)
 }
 
-/// Pixel dimensions from the image header, when they can be read.
-fn dimensions(format: Format, d: &[u8]) -> Option<(u32, u32)> {
-    match format {
-        Format::Png => {
-            if d.len() < 24 {
-                return None;
-            }
-            Some((be32(&d[16..20]), be32(&d[20..24])))
-        }
-        Format::Gif => {
-            if d.len() < 10 {
-                return None;
-            }
-            Some((u32::from(le16(&d[6..8])), u32::from(le16(&d[8..10]))))
-        }
-        Format::Jpeg => jpeg_dimensions(d),
-        Format::Webp => webp_dimensions(d),
-        Format::Bmp => {
-            if d.len() < 26 {
-                return None;
-            }
-            if le32(&d[14..18]) == 12 {
-                // BITMAPCOREHEADER: two u16 fields
-                Some((u32::from(le16(&d[18..20])), u32::from(le16(&d[20..22]))))
-            } else {
-                let height = i32::from_le_bytes([d[22], d[23], d[24], d[25]]);
-                Some((le32(&d[18..22]), height.unsigned_abs()))
-            }
-        }
-    }
-}
-
-fn jpeg_dimensions(d: &[u8]) -> Option<(u32, u32)> {
-    // Walk the marker segments to the first start-of-frame.
-    let mut i = 2usize;
-    while i + 4 <= d.len() {
-        if d[i] != 0xFF {
-            return None;
-        }
-        let marker = d[i + 1];
-        if marker == 0xFF {
-            i += 1;
-            continue;
-        }
-        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
-            i += 2;
-            continue;
-        }
-        let len = u32::from(be16(&d[i + 2..i + 4]));
-        let sof = (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
-        if sof {
-            if i + 9 > d.len() {
-                return None;
-            }
-            return Some((
-                u32::from(be16(&d[i + 7..i + 9])),
-                u32::from(be16(&d[i + 5..i + 7])),
-            ));
-        }
-        if len < 2 {
-            return None;
-        }
-        i += 2 + len as usize;
-    }
-    None
-}
-
-fn webp_dimensions(d: &[u8]) -> Option<(u32, u32)> {
-    if d.len() < 30 {
-        return None;
-    }
-    match &d[12..16] {
-        b"VP8X" => {
-            let w = 1 + (u32::from(d[24]) | u32::from(d[25]) << 8 | u32::from(d[26]) << 16);
-            let h = 1 + (u32::from(d[27]) | u32::from(d[28]) << 8 | u32::from(d[29]) << 16);
-            Some((w, h))
-        }
-        b"VP8 " => Some((
-            u32::from(le16(&d[26..28]) & 0x3FFF),
-            u32::from(le16(&d[28..30]) & 0x3FFF),
-        )),
-        b"VP8L" => {
-            let b = &d[21..25];
-            let w = 1 + (u32::from(b[0]) | u32::from(b[1] & 0x3F) << 8);
-            let h =
-                1 + (u32::from(b[1] >> 6) | u32::from(b[2]) << 2 | u32::from(b[3] & 0x0F) << 10);
-            Some((w, h))
-        }
-        _ => None,
-    }
-}
-
-fn be16(b: &[u8]) -> u16 {
+pub(crate) fn be16(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
 
-fn be32(b: &[u8]) -> u32 {
+pub(crate) fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
-fn le16(b: &[u8]) -> u16 {
+pub(crate) fn le16(b: &[u8]) -> u16 {
     u16::from_le_bytes([b[0], b[1]])
 }
 
-fn le32(b: &[u8]) -> u32 {
+pub(crate) fn le32(b: &[u8]) -> u32 {
     u32::from_le_bytes([b[0], b[1], b[2], b[3]])
 }
 
 /// Standard base64 with padding (RFC 4648).
-fn base64(data: &[u8]) -> String {
+pub(crate) fn base64(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let mut n = u32::from(chunk[0]) << 16;

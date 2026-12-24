@@ -13,11 +13,11 @@ const NOT_SUNK = "rg -n \"<name>\" crates/oir/src/tools → 零命中（未下�
 export const tools = area("工具", {
 	read: feature({
 		status: "done",
-		does: "工具 read：读文本（offset/limit）/列目录/看图（png/jpeg/gif/webp/bmp ≤5 MiB，以 image block 发给模型；四家 wire 承载，重放保留）",
-		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/specs.rs"],
+		does: "工具 read：读文本（offset/limit）/列目录/看图（png/jpeg/gif/webp/bmp，pi 管线：bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样发、否则 PNG/JPEG 候选缩放；超限/守卫走 omit 文本；以 image block 发给模型，四家 wire 承载，重放保留）",
+		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/tools/files/image_meta.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
 		fields: ["oi: src/tools.zig", "oi: src/media.zig"],
-		expect: "cargo test -p oir tools::tests::read_image → png/jpeg/gif/webp/bmp、超 5 MiB 与二进制非图片用例绿",
+		expect: "cargo test -p oir tools::tests::read_image → png/jpeg/gif/webp/bmp、缩放/转换/omit/EXIF 与二进制非图片用例绿；bash scripts/oir-read-image-e2e.sh → 真二进制 e2e 绿",
 	}),
 	write: feature({
 		status: "done",
