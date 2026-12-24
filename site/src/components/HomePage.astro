@@ -28,21 +28,6 @@ const home = copy.home;
 </section>
 
 <section class="border-b border-border py-10">
-  <h2 class="m-0 text-2xl font-bold text-foreground">{home.statsHeading}</h2>
-  <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-    {
-      home.stats.map((item) => (
-        <div class="rounded-xl border border-border bg-bf-neutral-15/30 p-4">
-          <p class="m-0 font-display text-2xl font-bold text-foreground">{item.value}</p>
-          <p class="m-0 mt-1 text-sm font-medium text-foreground">{item.label}</p>
-          <p class="m-0 mt-1 font-code text-xs text-bf-fg-muted">{item.detail}</p>
-        </div>
-      ))
-    }
-  </div>
-</section>
-
-<section class="border-b border-border py-10">
   <h2 class="m-0 text-2xl font-bold text-foreground">{home.quickStartHeading}</h2>
   <pre
     class="mt-4 rounded-xl border border-border bg-bf-neutral-15/30 p-4 font-code text-sm text-foreground"

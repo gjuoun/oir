@@ -20,12 +20,6 @@ export interface NavItem {
   href: string;
 }
 
-export interface HomeStat {
-  value: string;
-  label: string;
-  detail: string;
-}
-
 export interface HomeHighlight {
   title: string;
   body: string;
@@ -37,8 +31,6 @@ export interface HomeCopy {
   lead: string;
   primaryCta: string;
   repoCta: string;
-  statsHeading: string;
-  stats: HomeStat[];
   quickStartHeading: string;
   quickStartCode: string;
   quickStartNote: {
@@ -77,21 +69,6 @@ export interface UiCopy {
   docsIndex: DocsIndexCopy;
 }
 
-const zhStats: HomeStat[] = [
-  { value: "4.6 MB", label: "release 单二进制", detail: "4,591,536 B（strip 后）" },
-  {
-    value: "12.1 MB",
-    label: "RSS 中位",
-    detail: "vs pi-headless 184.8 MB（15.3×，e2e 报告）",
-  },
-  { value: "260 tests", label: "测试", detail: "单元测试与端到端检查" },
-  {
-    value: "4 家 wire API",
-    label: "wire API",
-    detail: "Anthropic / Completions / Responses / Gemini",
-  },
-];
-
 const zhHighlights: HomeHighlight[] = [
   {
     title: "单二进制",
@@ -99,7 +76,7 @@ const zhHighlights: HomeHighlight[] = [
     links: [{ label: "快速开始", href: "/docs/getting-started/" }],
   },
   {
-    title: "4 内建工具 + codemode + MCP",
+    title: "内建工具 + codemode + MCP",
     body: "read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用单独过权限决策；MCP 工具以 mcp__<server>__<tool> 暴露。",
     links: [
       { label: "内建工具", href: "/docs/tools/" },
@@ -109,7 +86,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "权限决策与 hooks",
-    body: "deny > ask > allow 规则覆盖权限模式，六个生命周期 hook 可阻断或改写工具调用。",
+    body: "deny > ask > allow 规则覆盖权限模式，生命周期 hook 可阻断或改写工具调用。",
     links: [
       { label: "权限", href: "/docs/permissions/" },
       { label: "Hooks", href: "/docs/hooks/" },
@@ -122,17 +99,6 @@ const zhHighlights: HomeHighlight[] = [
   },
 ];
 
-const enStats: HomeStat[] = [
-  { value: "4.6 MB", label: "release single binary", detail: "4,591,536 B (stripped)" },
-  { value: "12.1 MB", label: "median RSS", detail: "vs pi-headless 184.8 MB (15.3×, e2e report)" },
-  { value: "260 tests", label: "tests", detail: "unit tests and end-to-end checks" },
-  {
-    value: "4 wire APIs",
-    label: "wire APIs",
-    detail: "Anthropic / Completions / Responses / Gemini",
-  },
-];
-
 const enHighlights: HomeHighlight[] = [
   {
     title: "Single binary",
@@ -140,7 +106,7 @@ const enHighlights: HomeHighlight[] = [
     links: [{ label: "Quick start", href: "/docs/getting-started/" }],
   },
   {
-    title: "4 built-in tools + codemode + MCP",
+    title: "Built-in tools + codemode + MCP",
     body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with a separate permission decision on every inner call; MCP tools are exposed as mcp__<server>__<tool>.",
     links: [
       { label: "Built-in tools", href: "/docs/tools/" },
@@ -150,7 +116,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Permission decisions and hooks",
-    body: "deny > ask > allow rules override the permission mode, and six lifecycle hooks can block or rewrite tool calls.",
+    body: "deny > ask > allow rules override the permission mode, and lifecycle hooks can block or rewrite tool calls.",
     links: [
       { label: "Permissions", href: "/docs/permissions/" },
       { label: "Hooks", href: "/docs/hooks/" },
@@ -165,7 +131,7 @@ const enHighlights: HomeHighlight[] = [
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
-    tagline: "oi 的 Rust 原生复刻 / 单二进制 coding agent",
+    tagline: "好用易用的 print mode coding agent",
     description: "oir 官方文档站：快速开始、运行时、能力与配置权限。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
@@ -186,11 +152,9 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "一个 4.6 MB 的单二进制：4 个内建工具 + codemode 沙箱 + MCP，配权限 gate、hooks、skills 与 commands。",
+      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配权限 gate、hooks、skills 与 commands。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
-      statsHeading: "数字",
-      stats: zhStats,
       quickStartHeading: "快速开始",
       quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"`,
       quickStartNote: {
@@ -210,7 +174,7 @@ export const ui: Record<Lang, UiCopy> = {
     },
   },
   en: {
-    tagline: "A Rust-native reimplementation of oi / a single-binary coding agent",
+    tagline: "An easy-to-use coding agent for the print mode.",
     description:
       "The official oir documentation site: quick start, runtime, capabilities, and configuration & permissions.",
     nav: [{ label: "Docs", href: "/docs/" }],
@@ -232,11 +196,9 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "A single 4.6 MB binary: 4 built-in tools + a codemode sandbox + MCP, with a permission gate, hooks, skills and commands.",
+      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, with a permission gate, hooks, skills and commands.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
-      statsHeading: "Numbers",
-      stats: enStats,
       quickStartHeading: "Quick start",
       quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"`,
       quickStartNote: {
