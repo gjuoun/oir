@@ -1,0 +1,19 @@
+---
+import { getCollection } from "astro:content";
+import DocsIndex from "../../../components/DocsIndex.astro";
+import { type Lang, localizePath, ui } from "../../../i18n";
+import DocsLayout from "../../../layouts/DocsLayout.astro";
+
+const lang: Lang = "en";
+const copy = ui[lang];
+const docs = await getCollection("docsEn");
+---
+
+<DocsLayout
+  title={copy.docsIndex.title}
+  description={copy.docsIndex.description}
+  lang={lang}
+  counterpartPath={localizePath("/docs/", "zh")}
+>
+  <DocsIndex docs={docs} lang={lang} />
+</DocsLayout>

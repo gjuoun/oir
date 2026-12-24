@@ -1,13 +1,24 @@
 ---
-import type { CollectionEntry } from "astro:content";
 import { site } from "../config";
+import { docHref, type Lang, type SectionKey, ui } from "../i18n";
 
-interface Props {
-  docs: CollectionEntry<"docs">[];
-  activeSlug?: string;
+export interface SidebarDoc {
+  id: string;
+  data: {
+    title: string;
+    order: number;
+    section: SectionKey;
+  };
 }
 
-const { docs, activeSlug } = Astro.props;
+interface Props {
+  docs: SidebarDoc[];
+  activeSlug?: string;
+  lang?: Lang;
+}
+
+const { docs, activeSlug, lang = "zh" } = Astro.props;
+const copy = ui[lang];
 const groups = site.sections
   .map((section) => ({
     section,
@@ -18,7 +29,7 @@ const groups = site.sections
   .filter((group) => group.items.length > 0);
 ---
 
-<nav data-sidebar aria-label="文档导航" class="hidden w-52 shrink-0 md:block">
+<nav data-sidebar aria-label={copy.sidebarAria} class="hidden w-52 shrink-0 md:block">
   {
     groups.map((group) => (
       <div class="mb-5">
@@ -26,13 +37,13 @@ const groups = site.sections
           data-sidebar-section={group.section}
           class="m-0 mb-1 px-2 font-code text-xs tracking-[0.08em] text-bf-fg-muted uppercase"
         >
-          {group.section}
+          {copy.sections[group.section]}
         </p>
         <ul class="m-0 list-none space-y-1 p-0 text-sm">
           {group.items.map((doc) => (
             <li>
               <a
-                href={`/docs/${doc.id}/`}
+                href={docHref(lang, doc.id)}
                 aria-current={doc.id === activeSlug ? "page" : undefined}
                 class:list={[
                   "block rounded-md px-2 py-1 no-underline transition-colors",

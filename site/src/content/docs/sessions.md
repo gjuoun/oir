@@ -3,7 +3,7 @@
 title: 会话与事件存储
 description: SQLite 事件溯源 store、append/head/path、set_head、-s/--session、-c/--continue、--no-save 与压缩阈值。
 order: 3
-section: 运行时
+section: runtime
 ---
 
 <!-- sources: docs/architecture.md crates/oir/src/kernel/store/schema.rs crates/oir/src/kernel/store/open.rs crates/oir/src/kernel/store/events.rs crates/oir/src/kernel/store/sessions.rs crates/oir/src/kernel/store/blobs.rs crates/oir/src/client/cli/args.rs crates/oir/src/kernel/config/types.rs crates/oir/src/kernel/context/tokens.rs docs/features/areas/session.ts docs/features/areas/flags.ts -->

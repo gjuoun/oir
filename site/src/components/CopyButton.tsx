@@ -6,16 +6,22 @@ import { BGButton } from "./bg/button";
 export interface CopyButtonProps extends React.ComponentProps<"button"> {
   value: string;
   label?: string;
+  ariaLabel?: string;
 }
 
-export function CopyButton({ value, label = "复制", ...props }: CopyButtonProps) {
+export function CopyButton({
+  value,
+  label = "复制",
+  ariaLabel = "复制代码",
+  ...props
+}: CopyButtonProps) {
   return (
     <BGButton
       tone="copy"
       data-copy={value}
       data-swap="on"
       data-label={label}
-      aria-label="复制代码"
+      aria-label={ariaLabel}
       {...props}
     >
       {label}

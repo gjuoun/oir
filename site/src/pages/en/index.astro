@@ -1,0 +1,19 @@
+---
+import HomePage from "../../components/HomePage.astro";
+import { site } from "../../config";
+import { type Lang, localizePath, ui } from "../../i18n";
+import DocsLayout from "../../layouts/DocsLayout.astro";
+
+const lang: Lang = "en";
+const copy = ui[lang];
+---
+
+<DocsLayout
+  title={site.name}
+  description={copy.description}
+  hideSidebar
+  lang={lang}
+  counterpartPath={localizePath("/", "zh")}
+>
+  <HomePage lang={lang} />
+</DocsLayout>

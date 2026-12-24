@@ -1,0 +1,81 @@
+---
+import { site } from "../config";
+import { docHref, type Lang, localizePath, ui } from "../i18n";
+import { BGButton } from "./bg/button";
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = "zh" } = Astro.props;
+const copy = ui[lang];
+const home = copy.home;
+---
+
+<section class="border-b border-border pb-10">
+  <p class="font-code text-sm tracking-[0.08em] text-bf-fg-muted uppercase">
+    {home.eyebrow}
+  </p>
+  <h1 class="mt-3 text-5xl font-bold tracking-tight text-foreground">{site.name}</h1>
+  <p class="mt-3 text-xl text-bf-fg-muted">{copy.tagline}</p>
+  <p class="mt-4 max-w-2xl text-base text-foreground">
+    {home.lead}
+  </p>
+  <div class="mt-6 flex flex-wrap items-center gap-3">
+    <BGButton tone="glow" href={docHref(lang, "getting-started")}>{home.primaryCta}</BGButton>
+    <BGButton tone="ghost" href={site.repo}>{home.repoCta}</BGButton>
+  </div>
+</section>
+
+<section class="border-b border-border py-10">
+  <h2 class="m-0 text-2xl font-bold text-foreground">{home.statsHeading}</h2>
+  <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {
+      home.stats.map((item) => (
+        <div class="rounded-xl border border-border bg-bf-neutral-15/30 p-4">
+          <p class="m-0 font-display text-2xl font-bold text-foreground">{item.value}</p>
+          <p class="m-0 mt-1 text-sm font-medium text-foreground">{item.label}</p>
+          <p class="m-0 mt-1 font-code text-xs text-bf-fg-muted">{item.detail}</p>
+        </div>
+      ))
+    }
+  </div>
+</section>
+
+<section class="border-b border-border py-10">
+  <h2 class="m-0 text-2xl font-bold text-foreground">{home.quickStartHeading}</h2>
+  <pre
+    class="mt-4 rounded-xl border border-border bg-bf-neutral-15/30 p-4 font-code text-sm text-foreground"
+  ><code>{home.quickStartCode}</code></pre>
+  <p class="mt-3 text-sm text-bf-fg-muted">
+    {home.quickStartNote.before}<a href={docHref(lang, "getting-started")}
+      >{home.quickStartNote.linkOne}</a
+    >{home.quickStartNote.joiner}<a href={docHref(lang, "configuration")}
+      >{home.quickStartNote.linkTwo}</a
+    >{home.quickStartNote.after}
+  </p>
+</section>
+
+<section class="border-b border-border py-10">
+  <h2 class="m-0 text-2xl font-bold text-foreground">{home.highlightsHeading}</h2>
+  <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+    {
+      home.highlights.map((item) => (
+        <div class="rounded-xl border border-border p-4">
+          <h3 class="m-0 text-base font-semibold text-foreground">{item.title}</h3>
+          <p class="m-0 mt-2 text-sm text-bf-fg-muted">{item.body}</p>
+          <p class="m-0 mt-3 flex flex-wrap gap-3 text-sm">
+            {item.links.map((link) => (
+              <a
+                href={localizePath(link.href, lang)}
+                class="text-bf-primary no-underline hover:underline"
+              >
+                {link.label}
+              </a>
+            ))}
+          </p>
+        </div>
+      ))
+    }
+  </div>
+</section>

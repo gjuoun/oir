@@ -1,22 +1,45 @@
 ---
 import { site } from "../config";
+import { homeHref, type Lang, languages, otherLang, ui } from "../i18n";
 import { BGButton } from "./bg/button";
+
+interface Props {
+  lang?: Lang;
+  counterpartPath?: string;
+}
+
+const { lang = "zh", counterpartPath } = Astro.props;
+const copy = ui[lang];
+const counterpart = otherLang(lang);
 ---
 
 <header data-topbar class="border-b border-border bg-bf-neutral-5/70">
   <div class="mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-6 py-3">
     <a
-      href="/"
+      href={homeHref(lang)}
       class="font-display text-lg font-bold tracking-tight text-foreground no-underline"
       >{site.name}</a
     >
     <div class="flex items-center gap-3">
       {
-        site.nav.map((item) => (
+        copy.nav.map((item) => (
           <a href={item.href} class="text-sm text-bf-fg-muted no-underline hover:text-bf-primary">
             {item.label}
           </a>
         ))
+      }
+      {
+        counterpartPath && (
+          <a
+            data-lang-switch
+            href={counterpartPath}
+            lang={languages[counterpart].htmlLang}
+            aria-label={copy.switchLanguage}
+            class="text-sm text-bf-fg-muted no-underline hover:text-bf-primary"
+          >
+            {languages[counterpart].label}
+          </a>
+        )
       }
       <BGButton tone="nav" href={site.repo}>GitHub</BGButton>
     </div>

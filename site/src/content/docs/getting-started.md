@@ -3,7 +3,7 @@
 title: 快速开始
 description: 用 curl 一键安装 oir（或从源码构建）、解析配置目录、运行 headless prompt 与本地门禁。
 order: 1
-section: 开始
+section: start
 ---
 
 # 快速开始

@@ -3,7 +3,7 @@
 title: 配置指南
 description: 配置目录、6 个配置文件、合并优先级、环境变量、config.json 主要配置键与 --no-save 约束。
 order: 11
-section: 配置与权限
+section: config
 ---
 
 # 配置指南

@@ -1,6 +1,13 @@
 ---
 import { site } from "../config";
+import { type Lang, ui } from "../i18n";
 
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = "zh" } = Astro.props;
+const copy = ui[lang];
 const year = new Date().getFullYear();
 ---
 
@@ -8,9 +15,9 @@ const year = new Date().getFullYear();
   <div
     class="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-2 px-6 py-6 text-sm text-bf-fg-muted"
   >
-    <p class="m-0 max-w-none">{site.name} — {site.tagline}</p>
+    <p class="m-0 max-w-none">{site.name} — {copy.tagline}</p>
     <p class="m-0">
-      © {year} · <a href={site.repo} class="text-bf-primary">源码</a>
+      © {year} · <a href={site.repo} class="text-bf-primary">{copy.footerSource}</a>
     </p>
   </div>
 </footer>

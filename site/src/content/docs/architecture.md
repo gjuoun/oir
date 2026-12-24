@@ -3,7 +3,7 @@
 title: 架构概览
 description: 三层模块、Turn 状态机、codemode 与上下文压缩、权限与门禁的概览。
 order: 2
-section: 运行时
+section: runtime
 ---
 
 # 架构

@@ -3,7 +3,7 @@
 title: codemode 沙箱
 description: rquickjs 沙箱、64 MiB 堆 / 60 s 墙钟、tools 调用与权限 gate。
 order: 6
-section: 能力
+section: capabilities
 ---
 
 # codemode 沙箱
