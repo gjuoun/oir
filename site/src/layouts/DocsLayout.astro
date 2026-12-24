@@ -1,7 +1,6 @@
 ---
 import type { MarkdownHeading } from "astro";
 import { getCollection } from "astro:content";
-import { CopyButton } from "../components/CopyButton";
 import Footer from "../components/Footer.astro";
 import Sidebar from "../components/Sidebar.astro";
 import Toc from "../components/Toc.astro";
@@ -73,10 +72,7 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
     {lang === "en" && counterpartPath && <Fragment set:html={redirectScript} />}
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/OpenSans-latin.woff2" />
   </head>
-  <body
-    class="flex min-h-screen flex-col bg-background text-foreground"
-    data-copied={copy.copied}
-  >
+  <body class="flex min-h-screen flex-col bg-background text-foreground">
     <Topbar lang={lang} counterpartPath={counterpartPath} />
     <div class="mx-auto flex w-full max-w-[1180px] flex-1 items-start gap-10 px-6 py-8">
       {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} lang={lang} />}
@@ -173,10 +169,6 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
     </div>
     <Footer lang={lang} />
 
-    <template id="copy-button-template">
-      <CopyButton value="" label={copy.copy} ariaLabel={copy.copyCode} />
-    </template>
-
     <script is:inline>
       // Remember the language a visitor picked via the top-bar switch so later visits do not auto-jump.
       document.addEventListener("click", (event) => {
@@ -191,49 +183,6 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
           // Storage can be unavailable; the link still navigates normally.
         }
       });
-
-      // Copy anything carrying data-copy; buttons with data-swap="on" flip to "copied" for 1.5s.
-      document.addEventListener("click", async (event) => {
-        const target = event.target;
-        const trigger = target instanceof Element ? target.closest("[data-copy]") : null;
-        if (!trigger) return;
-        event.preventDefault();
-        const value = trigger.getAttribute("data-copy") ?? "";
-        try {
-          await navigator.clipboard.writeText(value);
-        } catch {
-          const box = document.createElement("textarea");
-          box.value = value;
-          document.body.append(box);
-          box.select();
-          document.execCommand("copy");
-          box.remove();
-        }
-        const label = trigger.getAttribute("data-label") ?? "";
-        const copied = document.body.dataset.copied ?? label;
-        trigger.classList.add("done");
-        if (trigger.dataset.swap !== "off" && label) trigger.textContent = copied;
-        window.setTimeout(() => {
-          trigger.classList.remove("done");
-          if (trigger.dataset.swap !== "off" && label) trigger.textContent = label;
-        }, 1500);
-      });
-
-      // Give every rendered code block a copy pill cloned from the static template.
-      const template = document.getElementById("copy-button-template");
-      if (template instanceof HTMLTemplateElement) {
-        for (const pre of document.querySelectorAll("article.prose pre")) {
-          const wrap = document.createElement("div");
-          wrap.className = "relative max-w-full min-w-0";
-          pre.replaceWith(wrap);
-          wrap.append(pre);
-          const button = template.content.firstElementChild?.cloneNode(true);
-          if (!(button instanceof HTMLElement)) continue;
-          button.setAttribute("data-copy", pre.textContent ?? "");
-          button.classList.add("absolute", "top-2", "right-2");
-          wrap.append(button);
-        }
-      }
     </script>
   </body>
 </html>

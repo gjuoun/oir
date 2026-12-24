@@ -87,9 +87,9 @@
     font-size: 0.88rem;
     line-height: 1.6;
     margin: 1rem 0;
-    padding: 1rem 1.1rem;
+    padding: 1rem;
     border: 1px solid var(--bf-neutral-15);
-    border-radius: 0.6rem;
+    border-radius: var(--radius-lg);
     overflow-x: auto;
     max-width: 100%;
     min-width: 0;

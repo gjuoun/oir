@@ -23,7 +23,7 @@ const counterpart = otherLang(lang);
     <div class="flex items-center gap-3">
       {
         copy.nav.map((item) => (
-          <a href={item.href} class="text-sm text-bf-fg-muted no-underline hover:text-bf-primary">
+          <a href={item.href} class="inline-flex h-9 items-center text-sm text-bf-fg-muted no-underline hover:text-bf-primary">
             {item.label}
           </a>
         ))
@@ -36,7 +36,7 @@ const counterpart = otherLang(lang);
             href={counterpartPath}
             lang={languages[counterpart].htmlLang}
             aria-label={copy.switchLanguage}
-            class="text-sm text-bf-fg-muted no-underline hover:text-bf-primary"
+            class="inline-flex h-9 items-center text-sm text-bf-fg-muted no-underline hover:text-bf-primary"
           >
             {languages[counterpart].label}
           </a>
