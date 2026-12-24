@@ -16,6 +16,7 @@ section: runtime
 
 ```json
 {
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
   "model": "group/flash",
   "providers": {
     "magpie": {

@@ -1,0 +1,212 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import Ajv2020 from "ajv/dist/2020";
+
+const SITE_ROOT = join(import.meta.dir, "..");
+const SCHEMA_PATH = join(SITE_ROOT, "public", "schema", "config.schema.json");
+const DOCS_ROOT = join(SITE_ROOT, "src", "content", "docs");
+
+interface DocExample {
+  file: string;
+  line: number;
+  value: unknown;
+}
+
+function markdownFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...markdownFiles(full));
+    else if (entry.name.endsWith(".md")) out.push(full);
+  }
+  return out.sort();
+}
+
+function extractJsonExamples(file: string): DocExample[] {
+  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  const out: DocExample[] = [];
+  let start = -1;
+  let buf: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (start < 0) {
+      if (line.trimStart().startsWith("```json")) {
+        start = i + 1;
+        buf = [];
+      }
+      continue;
+    }
+    if (line.trimStart().startsWith("```")) {
+      const text = buf.join("\n");
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch (err) {
+        throw new Error(`${relative(SITE_ROOT, file)}:${start + 1}: invalid JSON example (${err})`);
+      }
+      out.push({ file: relative(SITE_ROOT, file), line: start + 1, value });
+      start = -1;
+      buf = [];
+      continue;
+    }
+    buf.push(line);
+  }
+  if (start >= 0) {
+    throw new Error(`${relative(SITE_ROOT, file)}:${start + 1}: unclosed json block`);
+  }
+  return out;
+}
+
+const schema = JSON.parse(readFileSync(SCHEMA_PATH, "utf8")) as object;
+const ajv = new Ajv2020({ strict: true, allErrors: true });
+const validate = ajv.compile(schema);
+
+const failures: string[] = [];
+
+const examples = markdownFiles(DOCS_ROOT).flatMap(extractJsonExamples);
+if (examples.length === 0) failures.push("no JSON examples extracted from docs");
+for (const ex of examples) {
+  if (!validate(ex.value)) {
+    failures.push(
+      `${ex.file}:${ex.line}: doc JSON example failed schema: ${ajv.errorsText(validate.errors)}`,
+    );
+  }
+}
+
+const provider = {
+  api: "openai-compatible",
+  base_url: "https://api.example.test/v1",
+  api_key_env: "EXAMPLE_API_KEY",
+};
+
+const negatives: [string, unknown][] = [
+  ["provider missing api", { providers: { p: { base_url: "https://x.test", api_key: "k" } } }],
+  [
+    "unknown api openai",
+    { providers: { p: { api: "openai", base_url: "https://x.test", api_key: "k" } } },
+  ],
+  [
+    "both api_key and api_key_env",
+    { providers: { p: { ...provider, api_key: "k", api_key_env: "K" } } },
+  ],
+  [
+    "neither api_key nor api_key_env",
+    { providers: { p: { api: "anthropic", base_url: "https://x.test" } } },
+  ],
+  ["model missing provider", { models: { m: { reasoning: true } } }],
+  ["effort ultra", { effort: "ultra" }],
+  ["prompt_cache 2h", { prompt_cache: "2h" }],
+  ["permission_mode nope", { permission_mode: "nope" }],
+  ["removed key db", { db: "oir.db" }],
+  ["removed key budget_usd", { budget_usd: 10 }],
+  ["removed key auto_mode", { auto_mode: true }],
+  ["removed top-level base_url", { base_url: "https://x.test/v1" }],
+  ["max_steps string type", { max_steps: "5" }],
+];
+
+for (const [label, value] of negatives) {
+  if (validate(value)) failures.push(`negative case passed but must fail: ${label}`);
+}
+
+const minimal = {
+  model: "m",
+  providers: { p: { api: "anthropic", base_url: "https://api.anthropic.com/v1", api_key: "k" } },
+  models: { m: { provider: "p" } },
+};
+
+const full = {
+  $schema: "https://oir.qqntt.com/schema/config.schema.json",
+  model: "m",
+  providers: {
+    p1: { api: "openai-compatible", base_url: "https://a.test/v1", api_key: "k" },
+    p2: { api: "anthropic", base_url: "https://b.test/v1", api_key_env: "B_KEY" },
+    p3: { api: "responses", base_url: "https://c.test/v1", api_key: "k" },
+    p4: { api: "gemini", base_url: "https://d.test/v1", api_key_env: "D_KEY" },
+  },
+  models: {
+    m: {
+      provider: "p1",
+      reasoning: true,
+      efforts: ["low", "high"],
+      fast: "service_tier",
+      fast_tier: "priority",
+    },
+    m2: { provider: "p2", reasoning: false, fast: "speed" },
+  },
+  mcp: {
+    servers: {
+      "local-tools": {
+        command: "npx",
+        args: ["-y", "some-mcp"],
+        env: { TOKEN: "literal", KEY: { env: "MCP_KEY" } },
+      },
+    },
+    mcpServers: {
+      "remote-1": {
+        url: "https://mcp.example.test/mcp",
+        headers: { Authorization: "Bearer literal", "X-Key": { env: "MCP_KEY" } },
+        type: "http",
+      },
+    },
+  },
+  permission_mode: "read-only",
+  mode: "readonly",
+  session: "sess-1",
+  continue_last: false,
+  max_steps: 200,
+  max_tokens: 0,
+  compact_threshold: 400000,
+  bash_timeout_ms: 120000,
+  write_roots: ["tmp", "/var/tmp/work"],
+  effort: "high",
+  fast: "on",
+  prompt_cache: "1h",
+  subagents: "explicit",
+  subagent_max_parallel: 6,
+  subagent_max_depth: 1,
+  hooks: {
+    session_start: ["echo start"],
+    user_prompt: [{ command: "echo prompt", matcher: "*", timeout_ms: 5000 }],
+    before_tool: [{ command: "./guard.sh", matcher: "bash|write" }],
+    after_tool: ["echo done"],
+    stop: [{ command: "./stop.sh" }],
+    notification: ["echo note"],
+  },
+  skills: { shared_roots: false, exclude: ["hidden"], roots: ["skills/local"] },
+  permissions: { allow: ["read"], ask: ["bash(npm test)"], deny: ["bash(rm *)"] },
+};
+
+const extras = {
+  unknown_top: { nested: true },
+  providers: { p: { ...provider, custom_provider_field: 1 } },
+  models: { m: { provider: "p", custom_model_field: "x" } },
+  mcp: {
+    servers: {
+      s: { command: "tool", custom_server_field: true },
+    },
+  },
+  permissions: { allow: ["read"], custom_permission_field: "x" },
+};
+
+const positives: [string, unknown][] = [
+  ["minimal config", minimal],
+  ["full-key config", full],
+  ["config with unknown extra keys", extras],
+  ["fast boolean", { fast: true, subagents: false }],
+  ["mode alias read_only", { mode: "read_only" }],
+];
+
+for (const [label, value] of positives) {
+  if (!validate(value)) {
+    failures.push(`positive case failed schema: ${label}: ${ajv.errorsText(validate.errors)}`);
+  }
+}
+
+if (failures.length > 0) {
+  for (const line of failures) console.error(`FAIL: ${line}`);
+  process.exit(1);
+}
+
+console.log(
+  `ok: config schema — schema compiles; ${examples.length} doc examples pass; ${negatives.length} negatives rejected; ${positives.length} positives accepted`,
+);

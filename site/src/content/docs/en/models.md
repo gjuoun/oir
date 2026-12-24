@@ -16,6 +16,7 @@ All model and endpoint config lives in one `config.json` file (see [Configuratio
 
 ```json
 {
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
   "model": "group/flash",
   "providers": {
     "magpie": {

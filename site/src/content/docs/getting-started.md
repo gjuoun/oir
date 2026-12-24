@@ -56,6 +56,7 @@ OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "只读检查 README.md"
 
 ```json
 {
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
   "model": "group/flash",
   "providers": {
     "magpie": {
