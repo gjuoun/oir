@@ -1,0 +1,29 @@
+---
+import type { MarkdownHeading } from "astro";
+
+interface Props {
+  headings: MarkdownHeading[];
+}
+
+const { headings } = Astro.props;
+const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
+---
+
+<aside data-toc class="hidden w-52 shrink-0 min-[1100px]:block">
+  <nav aria-label="本页目录" class="sticky top-6">
+    <p class="mb-2 font-code text-[0.7rem] tracking-[0.08em] text-bf-fg-muted uppercase">
+      本页目录
+    </p>
+    <ul class="m-0 list-none space-y-1 p-0 text-sm">
+      {
+        items.map((heading) => (
+          <li class={heading.depth === 3 ? "pl-3" : ""}>
+            <a href={`#${heading.slug}`} class="text-bf-fg-muted no-underline hover:text-bf-primary">
+              {heading.text}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</aside>

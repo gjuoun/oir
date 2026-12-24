@@ -1,0 +1,62 @@
+// docs/features/areas/session.ts — 「session」7 行（原 docs/feature-map.md 表）。
+// key 由 area 前缀派生：session-<segment>。
+import { makeDsl } from "@gjuoun/domain-ts";
+import { STATUSES } from "../status.ts";
+
+const { area, feature } = makeDsl(STATUSES);
+
+export const session = area("session", {
+	store: feature({
+		status: "done",
+		does: "SQLite event tree：sessions/events/blobs/projects schema 与原子 append；set_head 在分支上移动 head",
+		ui: ["crates/oir/src/kernel/store/mod.rs", "crates/oir/src/kernel/store/schema.rs", "crates/oir/src/kernel/store/events.rs"],
+		api: "CREATE TABLE IF NOT EXISTS events",
+		fields: ["oi: src/Store.zig", "oi: src/sqlite.zig"],
+		expect: "cargo test -p oir store → schema/open/events/sessions/blobs 测试绿",
+	}),
+	views: feature({
+		status: "gap",
+		does: "sessions/log 视图（会话列表与事件树输出）——M2 决定不做（dropped）",
+		at: "crate::client::commands（计划；M2 决定不做 dropped）",
+		fields: ["oi: src/cli/commands.zig", "oi: src/checkpoint.zig"],
+		expect: "oir sessions / oir log → clap 报 unexpected argument（无子命令）",
+	}),
+	rewind: feature({
+		status: "gap",
+		does: "rewind：setHead 移动分支 + 按 tool_result 文件快照还原——M2 决定不做（dropped）；store 已有 set_head 分支原语",
+		ui: "crates/oir/src/kernel/store/events.rs",
+		api: "fn set_head",
+		at: "crate::kernel::rewind（计划；M2 决定不做 dropped）",
+		fields: ["oi: src/rewind.zig"],
+		expect: "rg -n 'fn set_head' crates/oir/src/kernel/store/events.rs → 1 行；oir rewind → unexpected argument",
+	}),
+	checkpoint: feature({
+		status: "gap",
+		does: "checkpoint：会话树、子会话与 blob 的 JSON 导出/导入——M2 决定不做（dropped）",
+		at: "crate::kernel::checkpoint（计划；M2 决定不做 dropped）",
+		fields: ["oi: src/checkpoint.zig"],
+		expect: "oir checkpoint → clap 报 unexpected argument（无子命令）",
+	}),
+	replay: feature({
+		status: "gap",
+		does: "replay：回放录制的模型请求用于测试",
+		at: "crate::kernel::replay（计划）",
+		fields: ["oi: src/replay.zig"],
+		expect: "rg -n 'fn replay\\(|struct Replay|mod replay' crates/oir/src → 零命中（无会话回放模块）",
+	}),
+	compaction: feature({
+		status: "done",
+		does: "compaction：摘要事件 + keep_from 保留最近消息；cutoff/overflow 重试",
+		ui: ["crates/oir/src/kernel/context/mod.rs", "crates/oir/src/kernel/turn/compact.rs"],
+		api: "keep_from",
+		fields: ["oi: src/context.zig", "oi: src/agent.zig"],
+		expect: "cargo test -p oir compaction → summary/keep_from/cutoff 重试测试绿",
+	}),
+	title: feature({
+		status: "todo",
+		does: "title：按首轮对话生成并持久化会话标题",
+		at: "crate::kernel::title（计划）",
+		fields: ["oi: src/title.zig"],
+		expect: "rg -n 'TITLE' crates/oir/src/kernel/types.rs → 仅事件名字典项，无按首轮对话生成标题的逻辑",
+	}),
+});

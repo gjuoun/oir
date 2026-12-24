@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / check / features / lines300 / boundary.
+#
+# Usage: bash scripts/check.sh [stage ...]
+#   stages: fmt clippy test check features lines300 boundary   (default: all, in this order)
+# Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
+# stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
+#
+# lines300: every crates/**/*.rs file (including tests) must be <= 300 lines.
+# boundary: crates/oir/src/kernel and crates/oir/src/tools must not
+#   reference crate::client.
+# features: the feature map (H1-T9 / OIR-47). docs/features/map.ts is the single
+#   source (there is no generated markdown view), so the stage runs:
+#     bun run features:check   domain-ts structure gate (status/does/expect/pointers)
+#     bun run features:drift   domain-ts pointer gate (ui files, api literals in repo)
+#     scripts/feature-gate.ts  the repo's own gate: ui/api/flag/oi pointers outside docs/
+#                             + node floor (113) and the 8 required areas;
+#                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
+#     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts
+#   `bun run features` renders the map to stdout on demand (no file).
+#   The old notebook-side featuremap gate (the m0 arch check's `--stage featuremap`)
+#   is retired (H1-T9): this stage is the repo's only feature-map gate, and the repo
+#   no longer references that script.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
+cd "$ROOT" || exit 1
+
+STAGES=("$@")
+if [ ${#STAGES[@]} -eq 0 ]; then
+  STAGES=(fmt clippy test check features lines300 boundary)
+fi
+
+want() {
+  local s
+  for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && return 0; done
+  return 1
+}
+
+fail=0
+LOG="$(mktemp)" || exit 1
+trap 'rm -f "$LOG"' EXIT
+
+run_stage() {
+  local stage="$1"; shift
+  echo "== $stage =="
+  if "$@" >"$LOG" 2>&1; then
+    if [ "$stage" = "test" ]; then
+      local n
+      n="$(grep -Eo 'test result: ok\. [0-9]+ passed' "$LOG" | awk '{s+=$4} END {print s+0}')"
+      echo "ok test: $n passed"
+    else
+      echo "ok $stage"
+    fi
+  else
+    echo "FAIL $stage"
+    tail -30 "$LOG"
+    fail=1
+  fi
+}
+
+if want fmt; then run_stage fmt cargo fmt --check; fi
+if want clippy; then run_stage clippy cargo clippy -p oir --all-targets -- -D warnings; fi
+if want test; then run_stage test cargo test -p oir; fi
+if want check; then run_stage check cargo check --workspace; fi
+
+if want features; then
+  echo "== features =="
+  if [ ! -d node_modules ]; then
+    echo "FAIL features (node_modules missing: run bun install)"
+    fail=1
+  else
+    feat_fail=0
+    feat_run() {
+      local name="$1"; shift
+      if "$@" >"$LOG" 2>&1; then
+        echo "  ok $name"
+      else
+        echo "  FAIL $name"
+        tail -30 "$LOG"
+        feat_fail=1
+      fi
+    }
+    feat_run "features:check" bun run --silent features:check
+    feat_run "features:drift" bun run --silent features:drift
+    feat_run "feature-gate" bun run scripts/feature-gate.ts . 113 build,session,cli,flags,tools,config,ext,sandbox
+    feat_run "typecheck" bun run --silent typecheck
+    if [ "$feat_fail" -eq 0 ]; then echo "ok features"; else echo "FAIL features"; fail=1; fi
+  fi
+fi
+
+if want lines300; then
+  echo "== lines300 =="
+  count=0
+  max=0
+  over=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    n="$(wc -l < "$f" | tr -d ' ')"
+    count=$((count + 1))
+    if [ "$n" -gt "$max" ]; then max=$n; fi
+    if [ "$n" -gt 300 ]; then
+      echo "FAIL over300: $f ($n lines > 300)"
+      over=1
+    fi
+  done < <(find crates -type f -name '*.rs' | sort)
+  if [ "$over" -eq 1 ]; then
+    echo "FAIL lines300"
+    fail=1
+  else
+    echo "ok lines300: $count files, max $max lines"
+  fi
+fi
+
+if want boundary; then
+  echo "== boundary =="
+  grep -rn --include='*.rs' 'crate::client' crates/oir/src/kernel crates/oir/src/tools >"$LOG" 2>&1
+  rc=$?
+  if [ "$rc" -eq 1 ]; then
+    echo "ok boundary"
+  elif [ "$rc" -eq 0 ]; then
+    cat "$LOG"
+    echo "FAIL boundary"
+    fail=1
+  else
+    cat "$LOG"
+    echo "FAIL boundary"
+    fail=1
+  fi
+fi
+
+# Unknown stages fail the gate instead of being silently skipped.
+for s in "${STAGES[@]}"; do
+  case "$s" in
+    fmt|clippy|test|check|features|lines300|boundary) ;;
+    *) echo "FAIL $s (unknown stage)"; fail=1 ;;
+  esac
+done
+
+if [ "$fail" -eq 0 ]; then
+  echo "gate ok"
+else
+  echo "gate FAILED"
+fi
+exit "$fail"

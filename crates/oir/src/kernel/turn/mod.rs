@@ -1,0 +1,62 @@
+//! Turn state machine (owner: OIR-16 / M1-T5, wave 2).
+//!
+//! Minimal headless loop (architecture §2 collapsed to one async
+//! fn): append user event, then per step rebuild messages from the
+//! store head path, stream the model (text deltas forwarded to the
+//! caller's sink), append the assistant event, dispatch any tool_use
+//! calls sequentially through the gate, append one tool_result event
+//! per call, and repeat until the model answers without tool calls
+//! or max_steps is spent. The loop owns &mut Store on the caller's
+//! current_thread runtime; no LocalSet and no parallel scheduling in
+//! M1 (answers Q1). Context over-threshold is measured but takes no
+//! compaction action in M1 (answers Q2).
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::kernel::agent;
+use crate::kernel::codemode;
+use crate::kernel::config::Subagents;
+use crate::kernel::context;
+use crate::kernel::dispatch;
+use crate::kernel::gate::{self, GateCtx};
+use crate::kernel::hooks::{self, HookEvent, HookSpec};
+use crate::kernel::llm::{
+    LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with,
+};
+use crate::kernel::mcp::{self, Supervisor};
+use crate::kernel::store::{AppendOptions, Store, StoreError};
+use crate::kernel::subagent::{self, Limits};
+use crate::kernel::types::{Decision, PermissionMode, ToolClass, kind};
+use crate::tools::{ToolCtx, ToolOutput};
+
+mod compact;
+mod entry;
+mod hooks_notice;
+mod output_cut;
+mod pre_hooks;
+mod setup;
+mod step;
+mod stop_hooks;
+mod tool_calls;
+#[path = "loop.rs"]
+mod turn_loop;
+#[path = "subagent.rs"]
+mod turn_subagent;
+
+pub(crate) use entry::run_child_boxed;
+pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
+pub use setup::{
+    DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, TurnParams, user_event_payload,
+};
+pub(crate) use setup::{TurnSetup, tool_defs_for};
+
+use turn_loop::loop_impl;
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,52 @@
+---
+import type { CollectionEntry } from "astro:content";
+import { site } from "../config";
+
+interface Props {
+  docs: CollectionEntry<"docs">[];
+  activeSlug?: string;
+}
+
+const { docs, activeSlug } = Astro.props;
+const groups = site.sections
+  .map((section) => ({
+    section,
+    items: docs
+      .filter((doc) => doc.data.section === section)
+      .sort((a, b) => a.data.order - b.data.order),
+  }))
+  .filter((group) => group.items.length > 0);
+---
+
+<nav data-sidebar aria-label="文档导航" class="hidden w-52 shrink-0 md:block">
+  {
+    groups.map((group) => (
+      <div class="mb-5">
+        <p
+          data-sidebar-section={group.section}
+          class="m-0 mb-1 px-2 font-code text-xs tracking-[0.08em] text-bf-fg-muted uppercase"
+        >
+          {group.section}
+        </p>
+        <ul class="m-0 list-none space-y-1 p-0 text-sm">
+          {group.items.map((doc) => (
+            <li>
+              <a
+                href={`/docs/${doc.id}/`}
+                aria-current={doc.id === activeSlug ? "page" : undefined}
+                class:list={[
+                  "block rounded-md px-2 py-1 no-underline transition-colors",
+                  doc.id === activeSlug
+                    ? "bg-bf-neutral-15 font-medium text-foreground"
+                    : "text-bf-fg-muted hover:text-foreground",
+                ]}
+              >
+                {doc.data.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+</nav>

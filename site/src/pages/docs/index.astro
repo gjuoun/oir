@@ -1,0 +1,32 @@
+---
+import { getCollection } from "astro:content";
+import { site } from "../../config";
+import DocsLayout from "../../layouts/DocsLayout.astro";
+
+const docs = (await getCollection("docs")).sort((a, b) => a.data.order - b.data.order);
+const groups = site.sections
+  .map((section) => ({
+    section,
+    items: docs.filter((doc) => doc.data.section === section),
+  }))
+  .filter((group) => group.items.length > 0);
+---
+
+<DocsLayout title="文档" description="oir 文档索引：开始、运行时、能力与配置权限四章。">
+  <h1>文档</h1>
+  <p>oir 文档按四章组织：开始 → 运行时 → 能力 → 配置与权限。</p>
+  {
+    groups.map((group) => (
+      <section data-doc-index-section={group.section}>
+        <h2>{group.section}</h2>
+        <ul>
+          {group.items.map((doc) => (
+            <li>
+              <a href={`/docs/${doc.id}/`}>{doc.data.title}</a> — {doc.data.description}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+</DocsLayout>

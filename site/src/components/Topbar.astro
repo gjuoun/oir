@@ -1,0 +1,24 @@
+---
+import { site } from "../config";
+import { BGButton } from "./bg/button";
+---
+
+<header data-topbar class="border-b border-border bg-bf-neutral-5/70">
+  <div class="mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-6 py-3">
+    <a
+      href="/"
+      class="font-display text-lg font-bold tracking-tight text-foreground no-underline"
+      >{site.name}</a
+    >
+    <div class="flex items-center gap-3">
+      {
+        site.nav.map((item) => (
+          <a href={item.href} class="text-sm text-bf-fg-muted no-underline hover:text-bf-primary">
+            {item.label}
+          </a>
+        ))
+      }
+      <BGButton tone="nav" href={site.repo}>GitHub</BGButton>
+    </div>
+  </div>
+</header>

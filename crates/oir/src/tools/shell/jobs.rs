@@ -1,0 +1,205 @@
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command as ProcessCommand, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
+use std::time::Instant;
+
+use crate::tools::files::{Capture, exit_code};
+
+const MAX_JOBS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum JobStatus {
+    Running,
+    Completed { exit_code: i32 },
+    Killed { exit_code: i32 },
+}
+
+impl JobStatus {
+    pub(super) fn label(&self) -> String {
+        match self {
+            JobStatus::Running => "running".to_string(),
+            JobStatus::Completed { exit_code } => format!("completed (exit {exit_code})"),
+            JobStatus::Killed { .. } => "killed".to_string(),
+        }
+    }
+    fn is_finished(&self) -> bool {
+        !matches!(self, JobStatus::Running)
+    }
+    fn exit_code(&self) -> Option<i32> {
+        match self {
+            JobStatus::Running => None,
+            JobStatus::Completed { exit_code } | JobStatus::Killed { exit_code } => {
+                Some(*exit_code)
+            }
+        }
+    }
+}
+
+pub(super) struct Job {
+    pub(super) id: String,
+    pub(super) pid: u32,
+    pub(super) command: String,
+    pub(super) owner: Option<String>,
+    pub(super) started: Instant,
+    pub(super) status: JobStatus,
+    pub(super) output: Arc<Mutex<Capture>>,
+    pub(super) kill_requested: Arc<AtomicBool>,
+    pub(super) notified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletedJob {
+    pub id: String,
+    pub command: String,
+    pub exit_code: Option<i32>,
+    pub status_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobHandle {
+    pub id: String,
+    pub pid: u32,
+}
+
+pub(super) struct Registry {
+    pub(super) jobs: Vec<Job>,
+    pub(super) next: u64,
+}
+
+pub(super) fn registry() -> &'static Mutex<Registry> {
+    static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        Mutex::new(Registry {
+            jobs: Vec::new(),
+            next: 1,
+        })
+    })
+}
+
+pub fn spawn_background(
+    command: &str,
+    cwd: &Path,
+    owner_session: Option<String>,
+) -> Result<JobHandle, String> {
+    let shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/bin/sh".to_string());
+    let mut cmd = ProcessCommand::new("/bin/sh");
+    cmd.arg("-c")
+        .arg("exec 2>&1; exec \"$1\" -c \"$2\"")
+        .arg("oir-shell")
+        .arg(&shell)
+        .arg(command)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|err| format!("failed to start shell: {err}"))?;
+    let pid = child.id();
+    let stdout = child.stdout.take();
+    let output = Arc::new(Mutex::new(Capture::default()));
+    let kill_requested = Arc::new(AtomicBool::new(false));
+    let id = {
+        let mut reg = registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if reg.jobs.len() >= MAX_JOBS {
+            if let Some(pos) = reg.jobs.iter().position(|j| j.status.is_finished()) {
+                reg.jobs.remove(pos);
+            } else {
+                return Err(format!("too many background jobs (max {MAX_JOBS})"));
+            }
+        }
+        let id = format!("j{}", reg.next);
+        reg.next += 1;
+        reg.jobs.push(Job {
+            id: id.clone(),
+            pid,
+            command: command.to_string(),
+            owner: owner_session,
+            started: Instant::now(),
+            status: JobStatus::Running,
+            output: output.clone(),
+            kill_requested: kill_requested.clone(),
+            notified: false,
+        });
+        id
+    };
+    let reader_output = output.clone();
+    let reader = thread::spawn(move || {
+        if let Some(mut stdout) = stdout {
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                match stdout.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if let Ok(mut capture) = reader_output.lock() {
+                            capture.add(&buf[..n]);
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        }
+    });
+    let waiter_id = id.clone();
+    thread::spawn(move || {
+        let status = child.wait().ok();
+        let code = exit_code(status);
+        let _ = reader.join();
+        let killed = kill_requested.load(Ordering::SeqCst);
+        if let Ok(mut reg) = registry().lock()
+            && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == waiter_id)
+        {
+            job.status = if killed {
+                JobStatus::Killed { exit_code: code }
+            } else {
+                JobStatus::Completed { exit_code: code }
+            };
+        }
+    });
+    Ok(JobHandle { id, pid })
+}
+
+pub(super) fn first_line(s: &str) -> &str {
+    s.lines().next().unwrap_or("")
+}
+
+pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
+    let mut reg = registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut done = Vec::new();
+    for job in &mut reg.jobs {
+        if job.notified || !job.status.is_finished() {
+            continue;
+        }
+        let belongs = match owner {
+            Some(want) => job.owner.as_deref() == Some(want),
+            None => job.owner.is_none(),
+        };
+        if !belongs {
+            continue;
+        }
+        job.notified = true;
+        done.push(CompletedJob {
+            id: job.id.clone(),
+            command: first_line(&job.command).to_string(),
+            exit_code: job.status.exit_code(),
+            status_label: job.status.label(),
+        });
+    }
+    done
+}

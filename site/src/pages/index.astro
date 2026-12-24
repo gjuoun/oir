@@ -1,0 +1,121 @@
+---
+import { BGButton } from "../components/bg/button";
+import { site } from "../config";
+import DocsLayout from "../layouts/DocsLayout.astro";
+
+const stats = [
+  { value: "4.6 MB", label: "release 单二进制", detail: "4,591,536 B（strip 后）" },
+  {
+    value: "12.1 MB",
+    label: "RSS 中位",
+    detail: "vs pi-headless 184.8 MB（15.3×，e2e 报告）",
+  },
+  { value: "260 tests", label: "cargo test", detail: "bash scripts/check.sh test" },
+  {
+    value: "4 家 wire API",
+    label: "wire API",
+    detail: "Anthropic / Completions / Responses / Gemini · crates/oir/src/kernel/wire",
+  },
+];
+
+const highlights = [
+  {
+    title: "单二进制",
+    body: "cargo build --release 产出 strip 后的单个二进制，无运行时依赖。",
+    links: [{ label: "快速开始", href: "/docs/getting-started/" }],
+  },
+  {
+    title: "4 内建工具 + codemode + MCP",
+    body: "read / write / edit / bash 与后台 process；codemode 在 rquickjs 沙箱内运行 async JavaScript，每次内层调用单独过权限 gate；MCP 工具以 mcp__<server>__<tool> 暴露。",
+    links: [
+      { label: "内建工具", href: "/docs/tools/" },
+      { label: "codemode", href: "/docs/codemode/" },
+      { label: "MCP", href: "/docs/mcp/" },
+    ],
+  },
+  {
+    title: "权限 gate 与 hooks",
+    body: "deny > ask > allow 规则覆盖权限模式，六个生命周期 hook 可阻断或改写工具调用。",
+    links: [
+      { label: "权限", href: "/docs/permissions/" },
+      { label: "Hooks", href: "/docs/hooks/" },
+    ],
+  },
+  {
+    title: "事件溯源 store",
+    body: "SQLite 事件树保存每个 Turn；set_head 只移动 head（分支原语），从不删除事件；--no-save 使用内存库。",
+    links: [{ label: "会话与事件存储", href: "/docs/sessions/" }],
+  },
+];
+---
+
+<DocsLayout title={site.name} description={site.description} hideSidebar>
+  <section class="border-b border-border pb-10">
+    <p class="font-code text-sm tracking-[0.08em] text-bf-fg-muted uppercase">
+      Rust-native coding agent runtime
+    </p>
+    <h1 class="mt-3 text-5xl font-bold tracking-tight text-foreground">{site.name}</h1>
+    <p class="mt-3 text-xl text-bf-fg-muted">{site.tagline}</p>
+    <p class="mt-4 max-w-2xl text-base text-foreground">
+      一个 4.6 MB 的单二进制：4 个内建工具 + codemode 沙箱 + MCP，配权限 gate、hooks、skills 与 commands。
+    </p>
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+      <a
+        href="/docs/getting-started/"
+        class="rounded-full bg-bf-primary px-5 py-2 text-sm font-semibold text-ink-on-bright no-underline hover:bg-bf-primary-light"
+        >快速开始</a
+      >
+      <BGButton tone="ghost" href={site.repo}>GitHub 仓库</BGButton>
+    </div>
+  </section>
+
+  <section class="border-b border-border py-10">
+    <h2 class="m-0 text-2xl font-bold text-foreground">数字</h2>
+    <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {
+        stats.map((item) => (
+          <div class="rounded-xl border border-border bg-bf-neutral-15/30 p-4">
+            <p class="m-0 font-display text-2xl font-bold text-foreground">{item.value}</p>
+            <p class="m-0 mt-1 text-sm font-medium text-foreground">{item.label}</p>
+            <p class="m-0 mt-1 font-code text-xs text-bf-fg-muted">{item.detail}</p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="border-b border-border py-10">
+    <h2 class="m-0 text-2xl font-bold text-foreground">快速开始</h2>
+    <pre
+      class="mt-4 rounded-xl border border-border bg-bf-neutral-15/30 p-4 font-code text-sm text-foreground"
+    ><code>{`cargo build --release
+OIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"`}</code></pre
+    >
+    <p class="mt-3 text-sm text-bf-fg-muted">
+      需要本机 Rust 工具链；完整说明见 <a href="/docs/getting-started/">快速开始</a> 与 <a
+        href="/docs/configuration/">配置</a
+      >。
+    </p>
+  </section>
+
+  <section class="border-b border-border py-10">
+    <h2 class="m-0 text-2xl font-bold text-foreground">特性亮点</h2>
+    <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {
+        highlights.map((item) => (
+          <div class="rounded-xl border border-border p-4">
+            <h3 class="m-0 text-base font-semibold text-foreground">{item.title}</h3>
+            <p class="m-0 mt-2 text-sm text-bf-fg-muted">{item.body}</p>
+            <p class="m-0 mt-3 flex flex-wrap gap-3 text-sm">
+              {item.links.map((link) => (
+                <a href={link.href} class="text-bf-primary no-underline hover:underline">
+                  {link.label}
+                </a>
+              ))}
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+</DocsLayout>

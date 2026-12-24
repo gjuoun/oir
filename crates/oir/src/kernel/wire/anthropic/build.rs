@@ -1,0 +1,78 @@
+use serde_json::json;
+
+use super::api_version;
+use crate::kernel::catalog::{FastMode, ModelSpec};
+use crate::kernel::config::PromptCache;
+use crate::kernel::llm::Request;
+use crate::kernel::wire::{WireError, WireOptions, WireRequest, resolve_effort};
+
+fn cache_marker(prompt_cache: PromptCache) -> serde_json::Value {
+    let mut marker = json!({"type": "ephemeral"});
+    if prompt_cache == PromptCache::OneHour {
+        marker["ttl"] = json!("1h");
+    }
+    marker
+}
+
+/// Build POST {base_url}/messages with stream=true.
+pub fn build_request(
+    model: &ModelSpec,
+    key: &str,
+    req: &Request,
+    opts: &WireOptions,
+) -> Result<WireRequest, WireError> {
+    let mut body = json!({
+        "model": model.id,
+        "max_tokens": req.max_tokens,
+        "stream": true,
+        "messages": req.messages,
+    });
+    if let Some(system) = req.system.as_deref().filter(|s| !s.is_empty()) {
+        if opts.prompt_cache == PromptCache::Off {
+            body["system"] = json!(system);
+        } else {
+            // Explicit breakpoint on the static prefix (system prompt) plus
+            // the automatic tail breakpoint, matching oi.
+            let marker = cache_marker(opts.prompt_cache);
+            body["system"] = json!([{
+                "type": "text",
+                "text": system,
+                "cache_control": marker.clone(),
+            }]);
+            body["cache_control"] = marker;
+        }
+    }
+    if model.caps.reasoning {
+        let effort = resolve_effort(model, &opts.effort);
+        if !effort.is_empty() {
+            body["output_config"] = json!({"effort": effort});
+        }
+    }
+    if opts.fast && model.caps.fast == FastMode::Speed {
+        body["speed"] = json!("fast");
+    }
+    if !req.tools.is_empty() {
+        body["tools"] = json!(
+            req.tools
+                .iter()
+                .map(|t| json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema,
+                }))
+                .collect::<Vec<_>>()
+        );
+    }
+    let bytes = serde_json::to_vec(&body)
+        .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
+    Ok(WireRequest {
+        url: format!("{}/messages", model.base_url.trim_end_matches('/')),
+        headers: vec![
+            ("content-type".to_owned(), "application/json".to_owned()),
+            ("accept".to_owned(), "text/event-stream".to_owned()),
+            ("anthropic-version".to_owned(), api_version.to_owned()),
+            ("x-api-key".to_owned(), key.to_owned()),
+        ],
+        body: bytes,
+    })
+}

@@ -1,0 +1,10 @@
+/* Tailwind v4 entry for the docs template. Colour values live only in ./bigface/tokens.css;
+   theme.css is the structural Bigface theme (token names, shadcn mapping, font-code). The page is
+   light-only: <html> never carries .dark. */
+@import "tailwindcss";
+@import "./bigface/reset-palette.css";
+@import "./bigface/theme.css";
+@import "./bigface/tokens.css";
+@import "./prose.css";
+
+@source "../";
