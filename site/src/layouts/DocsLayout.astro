@@ -71,12 +71,7 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
       )
     }
     {lang === "en" && counterpartPath && <Fragment set:html={redirectScript} />}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Recursive:slnt,wght,CASL,CRSV,MONO@-15..0,300..1000,0..1,0..1,0..1&display=swap"
-    />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/OpenSans-latin.woff2" />
   </head>
   <body
     class="flex min-h-screen flex-col bg-background text-foreground"

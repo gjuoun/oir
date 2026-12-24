@@ -2,6 +2,7 @@
    theme.css is the structural Bigface theme (token names, shadcn mapping, font-code). The page is
    light-only: <html> never carries .dark. */
 @import "tailwindcss";
+@import "./fonts.css";
 @import "./bigface/reset-palette.css";
 @import "./bigface/theme.css";
 @import "./bigface/tokens.css";
