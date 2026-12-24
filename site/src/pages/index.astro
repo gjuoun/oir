@@ -4,7 +4,7 @@ import { site } from "../config";
 import { type Lang, localizePath, ui } from "../i18n";
 import DocsLayout from "../layouts/DocsLayout.astro";
 
-const lang: Lang = "zh";
+const lang: Lang = "en";
 const copy = ui[lang];
 ---
 
@@ -13,7 +13,7 @@ const copy = ui[lang];
   description={copy.description}
   hideSidebar
   lang={lang}
-  counterpartPath={localizePath("/", "en")}
+  counterpartPath={localizePath("/", "zh")}
 >
   <HomePage lang={lang} />
 </DocsLayout>

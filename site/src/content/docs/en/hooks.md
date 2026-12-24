@@ -23,7 +23,7 @@ Hooks run external commands at fixed points in the Turn loop, using exit codes o
 
 ## Config shape
 
-The `hooks` config key is an object grouped by event name whose values are lists for that event; each entry is either a command string or a `{ command, matcher?, timeout_ms? }` object (`crates/oir/src/kernel/config/hooks.rs`):
+The `hooks` config key is an object grouped by event name whose values are lists for that event; each entry is either a command string or a `{ command, matcher?, timeout_ms? }` object:
 
 ```json
 {
@@ -43,6 +43,6 @@ The `hooks` config key is an object grouped by event name whose values are lists
 - **exit 0**: success; when stdout is not JSON, on `session_start` / `user_prompt` it acts as `context`. JSON answer fields may contain `context`, `block` / `deny`, `input`, `content`, `append`, `continue`, and answers from multiple hooks are merged in order.
 - **exit 2**: block — `before_tool` records `deny`, `user_prompt` records `block`, `stop` records `continue` (handing stderr back to the model to keep working), and `after_tool` records `append`.
 - Other exit codes are recorded as a notice and ignored.
-- `user_prompt` `block` rewinds head and ends the Turn; `context` is injected as a context event. `stop` `continue` is allowed at most 8 consecutive times. Under headless, Ask / Review have no approval channel and return an error tool_result directly.
+- `user_prompt` `block` rewinds head and ends the Turn; `context` is injected as a context event. `stop` `continue` is allowed at most 8 consecutive times. Under headless, Ask / Review have no approval channel and return an error tool result directly.
 
-Hook execution works alongside the [Turn state machine](/en/docs/architecture/) and the [permission gate](/en/docs/permissions/).
+Hook execution works alongside the [Turn lifecycle](/docs/architecture/) and the [permission gate](/docs/permissions/).
