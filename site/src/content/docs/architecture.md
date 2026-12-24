@@ -12,13 +12,17 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 三层职责
 
-| 层     | 职责                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------ |
-| client | 解析 CLI 参数与配置，驱动 headless Turn，并输出流式 JSON 事件与最终结果。                  |
-| kernel | 运行 Turn 循环，处理权限决策、事件存储与模型请求，并接入 hooks、MCP、codemode 与子 agent。 |
-| tools  | 提供四个内建工具 read / write / edit / bash，负责后台进程与输出截断。                      |
+| 层     | 职责                                                                                                              |
+| ------ | ----------------------------------------------------------------------------------------------------------------- |
+| client | 解析 CLI 参数与配置，把每条 headless 命令发给按配置目录隔离的本地 daemon，并把流式事件与最终结果渲染成 CLI 输出。 |
+| kernel | 运行 Turn 循环，处理权限决策、事件存储与模型请求，并接入 hooks、MCP、codemode 与子 agent。                        |
+| tools  | 提供四个内建工具 read / write / edit / bash，负责后台进程与输出截断。                                             |
 
 三层只通过纯数据（工具调用请求、工具结果、工具分类）交互；kernel 与 tools 不依赖 client。
+
+## 默认 daemon 模式
+
+CLI 进程本身不跑 Turn：每条 `-p` 命令把参数打包发给按配置目录隔离的本地 daemon（Unix domain socket + JSON-lines），daemon 内每个会话并发运行并共享进程资源（tokio runtime、HTTP client、工具注册表、可执行页）。daemon 只要有 session 在跑就保持活跃；最后一个 session 结束后再保活 1 小时（可用 `OIR_DAEMON_IDLE_MS` 覆盖）才干净退出并删除 socket。首次调用会自动拉起 daemon；daemon 不在或崩溃后下次调用重新拉起。
 
 ## Turn 生命周期
 
@@ -39,7 +43,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 事件存储
 
-会话以事件溯源树保存在 SQLite：数据库默认位于 `<配置目录>/oir.db`，`--no-save` 使用 `:memory:`。追加事件会原子移动 head；切换分支只移动 head，不删除已有事件；内容 blob 按 SHA-256 去重。详见 [会话与事件存储](/zh/docs/sessions/)。
+会话以事件溯源树保存在 SQLite：数据库默认位于 `<配置目录>/oir.db`，`--no-save` 使用 `:memory:`（每个会话各自独立）。多个 session 共享同一个库并通过 `busy_timeout` 串行化写入。追加事件会原子移动 head；切换分支只移动 head，不删除已有事件；内容 blob 按 SHA-256 去重。详见 [会话与事件存储](/zh/docs/sessions/)。
 
 ## 上下文压缩
 

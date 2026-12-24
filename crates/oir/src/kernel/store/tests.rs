@@ -42,6 +42,24 @@ mod suite {
     }
 
     #[test]
+    fn store_busy_timeout_is_5000() {
+        let path = temp_db("busy_timeout");
+        let store = Store::open(&path).unwrap();
+        let timeout: i64 = store
+            .conn
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(timeout, 5000);
+        let cache: i64 = store
+            .conn
+            .query_row("PRAGMA cache_size", [], |row| row.get(0))
+            .unwrap();
+        assert!((-64..0).contains(&cache), "cache_size={cache}");
+        drop(store);
+        remove_db(&path);
+    }
+
+    #[test]
     fn store_open_migrates_and_is_idempotent() {
         let path = temp_db("open");
         {

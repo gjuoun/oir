@@ -14,8 +14,8 @@ pub fn load(cwd: &Path, cli: &CliOverrides) -> Result<Config, ConfigError> {
     load_with(cwd, cli, &env)
 }
 
-/// Loads configuration against an explicit environment map (testable seam).
-pub(super) fn load_with(
+/// Loads configuration against an explicit environment map (daemon seam).
+pub fn load_with(
     cwd: &Path,
     cli: &CliOverrides,
     env: &BTreeMap<String, String>,

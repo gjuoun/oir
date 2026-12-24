@@ -9,6 +9,19 @@ const { area, feature } = makeDsl(STATUSES);
 const NO_SUBCOMMAND = "oir <name> → clap 报 unexpected argument（无子命令）";
 
 export const cli = area("CLI 命令", {
+	daemon: feature({
+		status: "done",
+		does: "默认 daemon 模式：每条 oir -p 发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源）；首次调用自动拉起与版本不一致重建，最后 session 结束后 1 小时 idle debounce 退出（OIR_DAEMON_IDLE_MS 覆盖）",
+		ui: [
+			"crates/oir/src/client/daemon/server.rs",
+			"crates/oir/src/client/daemon/client.rs",
+			"crates/oir/src/client/daemon/paths.rs",
+			"crates/oir/src/client/daemon/idle.rs",
+		],
+		api: "__daemon",
+		fields: ["oi: src/main.zig"],
+		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；rg -n '\"__daemon\"' crates/oir/src/client/cli/run.rs → 命中",
+	}),
 	"sub-sessions": feature({
 		status: "gap",
 		does: "子命令 sessions（列出当前目录会话）——M2 决定不做（dropped）",

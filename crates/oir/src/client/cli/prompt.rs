@@ -63,13 +63,13 @@ fn read_attached_file(path: &Path) -> Result<String, String> {
 /// Command expansion applies to the base only, so --file attachments
 /// stay prepended next to an expanded command prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PromptParts {
-    pub(super) prefix: String,
-    pub(super) base: String,
+pub(crate) struct PromptParts {
+    pub(crate) prefix: String,
+    pub(crate) base: String,
 }
 
 impl PromptParts {
-    pub(super) fn joined(&self) -> String {
+    pub(crate) fn joined(&self) -> String {
         if self.prefix.is_empty() {
             self.base.clone()
         } else {
@@ -79,28 +79,24 @@ impl PromptParts {
 }
 
 /// Load the custom command set once for a headless run. Load problems
-/// are warnings on stderr, never a hard error.
-pub(super) fn load_command_set(cfg: &Config) -> commands::CommandSet {
+/// stay in the returned warnings (callers surface them as warning lines).
+pub(crate) fn load_command_set(cfg: &Config) -> commands::CommandSet {
     let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-    let set = commands::CommandSet::load(config::config_dir_from(&env).as_deref(), &cfg.cwd);
-    for warning in &set.warnings {
-        eprintln!("oir: {warning}");
-    }
-    set
+    commands::CommandSet::load(config::config_dir_from(&env).as_deref(), &cfg.cwd)
 }
 
 /// A prompt after command expansion: full text (attachments included),
 /// the typed command when expanded, and its pinned model when set.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PreparedCommandPrompt {
-    pub(super) text: String,
+pub(crate) struct PreparedCommandPrompt {
+    pub(crate) text: String,
     /// Command-expanded base without the attachment prefix (skills input).
-    pub(super) base: String,
-    pub(super) command: Option<String>,
-    pub(super) model: Option<String>,
+    pub(crate) base: String,
+    pub(crate) command: Option<String>,
+    pub(crate) model: Option<String>,
 }
 
-pub(super) fn prepare_command_prompt(
+pub(crate) fn prepare_command_prompt(
     set: &commands::CommandSet,
     parts: &PromptParts,
 ) -> PreparedCommandPrompt {
@@ -127,7 +123,7 @@ pub(super) fn prepare_command_prompt(
 /// Pick this turn's model: the command pin when it names a configured
 /// model, otherwise the session model plus a one-line warning. `None`
 /// means neither is configured (caller reports no model configured).
-pub(super) fn select_turn_model(
+pub(crate) fn select_turn_model(
     cfg: &Config,
     pinned: Option<&str>,
 ) -> (Option<String>, Option<String>) {
