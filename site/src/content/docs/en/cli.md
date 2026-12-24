@@ -8,11 +8,9 @@ section: config
 
 # CLI reference
 
-`oir` parses clap flags, loads config and runs a single headless Turn; there are no subcommands, and interactive mode is not wired up yet.
+`oir` parses CLI arguments, loads config and runs a single headless Turn; there are no subcommands, and interactive mode is not wired up yet.
 
 ## Flags
-
-Defined in `crates/oir/src/client/cli/args.rs`:
 
 | Flag                           | Notes                                                                                                                                                                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,9 +28,9 @@ Defined in `crates/oir/src/client/cli/args.rs`:
 | `--no-save`                    | Uses the in-memory event store `:memory:`; cannot be combined with `-c` or `-s`.                                                                                     |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                       |
 | `--fast`                       | Fast mode.                                                                                                                                                           |
-| `-h, --help` / `-v, --version` | clap-generated help and version (`oir 0.0.1`).                                                                                                                       |
+| `-h, --help` / `-v, --version` | Auto-generated help and version (`oir 0.0.1`).                                                                                                                       |
 
-`--db` is removed (OIR-30): passing it exits with an argument error; unimplemented flags such as `--no-net`, `--write-root` and `--plugin` do not exist either, and clap reports an unexpected argument.
+`--db` is removed (OIR-30): passing it exits with an argument error; unimplemented flags such as `--no-net`, `--write-root` and `--plugin` do not exist either, and report an unexpected argument.
 
 Each `--file` attachment is prepended to the prompt as an `<attached file path="...">...</attached>` block, with `--image` placeholders after them; attachment prefixes do not participate in command / skill expansion.
 
@@ -40,16 +38,16 @@ Each `--file` attachment is prepended to the prompt as an `<attached file path="
 
 - `text` (default): streams model text, newline at the end; errors go to stderr (`oir: <msg>`).
 - `json`: after the run finishes, prints one line of result JSON: `type`, `session_id`, `model`, `stop_reason`, `is_error`, `error`, `result`, `steps`, `usage`.
-- `stream-json`: one line of JSON per Turn event (`text_delta` / `tool_call` / `tool_result` / `turn_end`), then one line of result JSON at the end (`crates/oir/src/client/cli/events.rs`).
+- `stream-json`: one line of JSON per Turn event (`text_delta` / `tool_call` / `tool_result` / `turn_end`), then one line of result JSON at the end.
 
 ## Exit codes
 
-| Exit code | Meaning                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 0         | Success (including `--help` / `--version` and `-p "/skills"`).                                                                 |
-| 2         | Config / argument error: clap parse failure, conflicting flags, config load failure, entering interactive mode with no prompt. |
-| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first).                          |
+| Exit code | Meaning                                                                                                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Success (including `--help` / `--version` and `-p "/skills"`).                                                                     |
+| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt. |
+| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first).                              |
 
 Interactive mode is not wired up yet: without `-p` or `--prompt-file` it prints `oir: interactive mode not wired yet (use -p <prompt>)` and exits with code 2.
 
-For config keys overridden by flags see [Configuration guide](/en/docs/configuration/), and for permission mode details see [Permissions](/en/docs/permissions/).
+For config keys overridden by flags see [Configuration guide](/docs/configuration/), and for permission mode details see [Permissions](/docs/permissions/).

@@ -4,16 +4,16 @@ import DocsIndex from "../../../components/DocsIndex.astro";
 import { type Lang, localizePath, ui } from "../../../i18n";
 import DocsLayout from "../../../layouts/DocsLayout.astro";
 
-const lang: Lang = "en";
+const lang: Lang = "zh";
 const copy = ui[lang];
-const docs = await getCollection("docsEn");
+const docs = await getCollection("docs");
 ---
 
 <DocsLayout
   title={copy.docsIndex.title}
   description={copy.docsIndex.description}
   lang={lang}
-  counterpartPath={localizePath("/docs/", "zh")}
+  counterpartPath={localizePath("/docs/", "en")}
 >
   <DocsIndex docs={docs} lang={lang} />
 </DocsLayout>

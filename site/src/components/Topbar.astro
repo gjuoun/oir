@@ -32,6 +32,7 @@ const counterpart = otherLang(lang);
         counterpartPath && (
           <a
             data-lang-switch
+            data-lang={counterpart}
             href={counterpartPath}
             lang={languages[counterpart].htmlLang}
             aria-label={copy.switchLanguage}

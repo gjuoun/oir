@@ -50,6 +50,7 @@ const canonicalUrl = new URL(Astro.url.pathname, baseUrl).href;
 const zhAlternateUrl = new URL(localizePath(Astro.url.pathname, "zh"), baseUrl).href;
 const enAlternateUrl = new URL(localizePath(Astro.url.pathname, "en"), baseUrl).href;
 const hasCounterpart = Boolean(counterpartPath);
+const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n    if (localStorage.getItem("oir-lang") !== null) return;\n    const preferred = navigator.languages?.[0] ?? navigator.language;\n    if (preferred && preferred.toLowerCase().startsWith("zh")) {\n      location.replace(${JSON.stringify(counterpartPath ?? "")});\n    }\n  } catch {\n    // Blocked storage or unavailable navigation still leaves the English page readable.\n  }\n})();\n</script>\n`;
 ---
 
 <!doctype html>
@@ -65,9 +66,11 @@ const hasCounterpart = Boolean(counterpartPath);
           <link rel="canonical" href={canonicalUrl} />
           <link rel="alternate" hreflang={languages.zh.htmlLang} href={zhAlternateUrl} />
           <link rel="alternate" hreflang={languages.en.htmlLang} href={enAlternateUrl} />
+          <link rel="alternate" hreflang="x-default" href={enAlternateUrl} />
         </>
       )
     }
+    {lang === "en" && counterpartPath && <Fragment set:html={redirectScript} />}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -180,6 +183,20 @@ const hasCounterpart = Boolean(counterpartPath);
     </template>
 
     <script is:inline>
+      // Remember the language a visitor picked via the top-bar switch so later visits do not auto-jump.
+      document.addEventListener("click", (event) => {
+        const target = event.target;
+        const trigger = target instanceof Element ? target.closest("[data-lang-switch]") : null;
+        if (!trigger) return;
+        const picked = trigger.getAttribute("data-lang");
+        if (!picked) return;
+        try {
+          localStorage.setItem("oir-lang", picked);
+        } catch {
+          // Storage can be unavailable; the link still navigates normally.
+        }
+      });
+
       // Copy anything carrying data-copy; buttons with data-swap="on" flip to "copied" for 1.5s.
       document.addEventListener("click", async (event) => {
         const target = event.target;

@@ -4,10 +4,10 @@ import { docHref } from "../../../i18n";
 import DocsLayout from "../../../layouts/DocsLayout.astro";
 
 export async function getStaticPaths() {
-  const docs = await getCollection("docsEn");
+  const docs = await getCollection("docs");
   return docs.map((entry) => ({
     params: { slug: entry.id },
-    props: { entry, counterpartPath: docHref("zh", entry.id) },
+    props: { entry, counterpartPath: docHref("en", entry.id) },
   }));
 }
 
@@ -20,7 +20,7 @@ const { Content, headings } = await render(entry);
   description={entry.data.description}
   headings={headings}
   activeSlug={entry.id}
-  lang="en"
+  lang="zh"
   counterpartPath={counterpartPath}
 >
   <Content />

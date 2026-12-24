@@ -5,7 +5,7 @@ export interface LanguageMeta {
   label: string;
 }
 
-/** Supported site languages; zh is unprefixed, en lives under /en/. */
+/** Supported site languages; en is unprefixed, zh lives under /zh/. */
 export const languages: Record<Lang, LanguageMeta> = {
   zh: { htmlLang: "zh-CN", label: "中文" },
   en: { htmlLang: "en", label: "English" },
@@ -87,23 +87,23 @@ const zhStats: HomeStat[] = [
     label: "RSS 中位",
     detail: "vs pi-headless 184.8 MB（15.3×，e2e 报告）",
   },
-  { value: "260 tests", label: "cargo test", detail: "bash scripts/check.sh test" },
+  { value: "260 tests", label: "测试", detail: "单元测试与端到端检查" },
   {
     value: "4 家 wire API",
     label: "wire API",
-    detail: "Anthropic / Completions / Responses / Gemini · crates/oir/src/kernel/wire",
+    detail: "Anthropic / Completions / Responses / Gemini",
   },
 ];
 
 const zhHighlights: HomeHighlight[] = [
   {
     title: "单二进制",
-    body: "cargo build --release 产出 strip 后的单个二进制，无运行时依赖。",
+    body: "curl 安装脚本会安装 strip 后的单个二进制，无运行时依赖。",
     links: [{ label: "快速开始", href: "/docs/getting-started/" }],
   },
   {
     title: "4 内建工具 + codemode + MCP",
-    body: "read / write / edit / bash 与后台 process；codemode 在 rquickjs 沙箱内运行 async JavaScript，每次内层调用单独过权限 gate；MCP 工具以 mcp__<server>__<tool> 暴露。",
+    body: "read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用单独过权限决策；MCP 工具以 mcp__<server>__<tool> 暴露。",
     links: [
       { label: "内建工具", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -111,7 +111,7 @@ const zhHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "权限 gate 与 hooks",
+    title: "权限决策与 hooks",
     body: "deny > ask > allow 规则覆盖权限模式，六个生命周期 hook 可阻断或改写工具调用。",
     links: [
       { label: "权限", href: "/docs/permissions/" },
@@ -120,7 +120,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "事件溯源 store",
-    body: "SQLite 事件树保存每个 Turn；set_head 只移动 head（分支原语），从不删除事件；--no-save 使用内存库。",
+    body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件；--no-save 使用内存库。",
     links: [{ label: "会话与事件存储", href: "/docs/sessions/" }],
   },
 ];
@@ -128,23 +128,23 @@ const zhHighlights: HomeHighlight[] = [
 const enStats: HomeStat[] = [
   { value: "4.6 MB", label: "release single binary", detail: "4,591,536 B (stripped)" },
   { value: "12.1 MB", label: "median RSS", detail: "vs pi-headless 184.8 MB (15.3×, e2e report)" },
-  { value: "260 tests", label: "cargo test", detail: "bash scripts/check.sh test" },
+  { value: "260 tests", label: "tests", detail: "unit tests and end-to-end checks" },
   {
     value: "4 wire APIs",
     label: "wire APIs",
-    detail: "Anthropic / Completions / Responses / Gemini · crates/oir/src/kernel/wire",
+    detail: "Anthropic / Completions / Responses / Gemini",
   },
 ];
 
 const enHighlights: HomeHighlight[] = [
   {
     title: "Single binary",
-    body: "cargo build --release produces a single stripped binary with no runtime dependencies.",
+    body: "The curl installer installs a single stripped binary with no runtime dependencies.",
     links: [{ label: "Quick start", href: "/docs/getting-started/" }],
   },
   {
     title: "4 built-in tools + codemode + MCP",
-    body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside an rquickjs sandbox with a separate permission gate on every inner call; MCP tools are exposed as mcp__<server>__<tool>.",
+    body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with a separate permission decision on every inner call; MCP tools are exposed as mcp__<server>__<tool>.",
     links: [
       { label: "Built-in tools", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -152,7 +152,7 @@ const enHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "Permission gate and hooks",
+    title: "Permission decisions and hooks",
     body: "deny > ask > allow rules override the permission mode, and six lifecycle hooks can block or rewrite tool calls.",
     links: [
       { label: "Permissions", href: "/docs/permissions/" },
@@ -161,7 +161,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Event-sourced store",
-    body: "A SQLite event tree keeps every Turn; set_head only moves the head (the branching primitive) and never deletes events; --no-save uses an in-memory database.",
+    body: "A SQLite event tree keeps every Turn; branching only moves the head and never deletes events; --no-save uses an in-memory database.",
     links: [{ label: "Sessions and event store", href: "/docs/sessions/" }],
   },
 ];
@@ -170,7 +170,7 @@ export const ui: Record<Lang, UiCopy> = {
   zh: {
     tagline: "oi 的 Rust 原生复刻 / 单二进制 coding agent",
     description: "oir 官方文档站：快速开始、运行时、能力与配置权限。",
-    nav: [{ label: "文档", href: "/docs/" }],
+    nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     sections: {
       start: "开始",
@@ -198,9 +198,9 @@ export const ui: Record<Lang, UiCopy> = {
       statsHeading: "数字",
       stats: zhStats,
       quickStartHeading: "快速开始",
-      quickStartCode: `cargo build --release\nOIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"`,
+      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"`,
       quickStartNote: {
-        before: "需要本机 Rust 工具链；完整说明见 ",
+        before: "无需 Rust 工具链；完整说明见 ",
         linkOne: "快速开始",
         joiner: " 与 ",
         linkTwo: "配置",
@@ -219,7 +219,7 @@ export const ui: Record<Lang, UiCopy> = {
     tagline: "A Rust-native reimplementation of oi / a single-binary coding agent",
     description:
       "The official oir documentation site: quick start, runtime, capabilities, and configuration & permissions.",
-    nav: [{ label: "Docs", href: "/en/docs/" }],
+    nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     sections: {
       start: "Start",
@@ -247,9 +247,9 @@ export const ui: Record<Lang, UiCopy> = {
       statsHeading: "Numbers",
       stats: enStats,
       quickStartHeading: "Quick start",
-      quickStartCode: `cargo build --release\nOIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"`,
+      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"`,
       quickStartNote: {
-        before: "Requires a local Rust toolchain; see ",
+        before: "No Rust toolchain needed; see ",
         linkOne: "Quick start",
         joiner: " and ",
         linkTwo: "Configuration",
@@ -272,17 +272,17 @@ export function otherLang(lang: Lang): Lang {
   return lang === "zh" ? "en" : "zh";
 }
 
-/** Strip the /en prefix so every path maps to its canonical (zh) form. */
+/** Strip the /zh prefix so every path maps to its canonical (en) form. */
 export function canonicalPath(path: string): string {
-  if (path === "/en" || path === "/en/") return "/";
-  if (path.startsWith("/en/")) return path.slice(3);
+  if (path === "/zh" || path === "/zh/") return "/";
+  if (path.startsWith("/zh/")) return path.slice(3);
   return path;
 }
 
 export function localizePath(path: string, lang: Lang): string {
   const canonical = canonicalPath(path);
-  if (lang === "zh") return canonical;
-  return canonical === "/" ? "/en/" : `/en${canonical}`;
+  if (lang === "en") return canonical;
+  return canonical === "/" ? "/zh/" : `/zh${canonical}`;
 }
 
 export function counterpartPath(path: string, lang: Lang): string {
