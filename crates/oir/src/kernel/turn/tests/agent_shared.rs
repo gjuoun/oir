@@ -27,9 +27,13 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     )
     .await
     .expect("prepare worker");
+    assert_eq!(prep.setup.base_system.as_ref(), "BASE-SHARED");
+    assert!(prep.setup.system.starts_with("BASE-SHARED\n\n<codemode>"));
     assert!(
-        Arc::ptr_eq(&prep.setup.system, &parent_setup.base_system),
-        "worker without output_schema shares the base system Arc"
+        !prep
+            .setup
+            .system
+            .contains("Your final message must be a single JSON value")
     );
     assert!(
         Arc::ptr_eq(&prep.params.hooks, &hooks),
@@ -73,7 +77,7 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
 }
 
 #[test]
-fn worker_tool_defs_shared_arc_is_root_minus_agent() {
+fn worker_tool_defs_shared_arc_is_codemode_only() {
     let defs1 = worker_tool_defs();
     let defs2 = worker_tool_defs();
     assert!(
@@ -81,18 +85,10 @@ fn worker_tool_defs_shared_arc_is_root_minus_agent() {
         "worker defs are process-shared"
     );
     let names: Vec<&str> = defs1.iter().map(|d| d.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["read", "write", "edit", "bash", "process", "codemode"]
-    );
+    assert_eq!(names, ["codemode"]);
     let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     let root_names: Vec<String> = tool_defs_for(&root).into_iter().map(|d| d.name).collect();
-    assert_eq!(
-        root_names,
-        [
-            "read", "write", "edit", "bash", "process", "agent", "codemode"
-        ]
-    );
+    assert_eq!(root_names, ["codemode"]);
     let child = TurnSetup::worker(
         None,
         1,

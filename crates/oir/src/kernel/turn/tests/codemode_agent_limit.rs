@@ -17,7 +17,7 @@ const MARKERS: [&str; 4] = ["job0", "job1", "job2", "job3"];
 
 type MockServer = (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>);
 
-/// Parent requests (`agent` in the tool list) get the codemode call then
+/// Parent requests (carrying the parent prompt) get the codemode call then
 /// the final answer; child requests get a delayed report tagged by the
 /// task marker found in the request body, tracking active/max counters.
 fn limit_mock(script: &'static str, metrics: Arc<Metrics>) -> MockServer {
@@ -25,7 +25,7 @@ fn limit_mock(script: &'static str, metrics: Arc<Metrics>) -> MockServer {
         move |body: String| -> Pin<Box<dyn Future<Output = Vec<u8>> + Send>> {
             let metrics = metrics.clone();
             Box::pin(async move {
-                if body.contains("\"name\":\"agent\"") {
+                if body.contains("run all jobs") {
                     let n = metrics.parent_reqs.fetch_add(1, Ordering::SeqCst);
                     return if n == 0 {
                         codemode_sse("call_cm_lim", script)

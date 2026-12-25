@@ -7,6 +7,7 @@
 #![cfg_attr(test, allow(clippy::mem_forget))]
 
 mod bash;
+mod codemode;
 mod mock;
 mod models;
 #[cfg(feature = "image")]

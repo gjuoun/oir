@@ -4,8 +4,8 @@ use std::process::Command;
 use serde_json::json;
 
 use super::mock::{
-    MockServer, TempTree, agent_parameters, completions_text, completions_tool_call,
-    last_json_line, last_tool_content, message_texts, run_oir, system_text, tool_names,
+    MockServer, TempTree, completions_text, completions_tool_call, last_json_line,
+    last_tool_content, message_texts, run_oir, system_text, tool_names,
 };
 
 fn assert_ok_result(out: &super::mock::RunOutcome) {
@@ -47,25 +47,20 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let reqs = server.requests();
     assert_eq!(reqs.len(), 3, "parent+child+parent requests");
     let (parent1, child, parent2) = (&reqs[0].body, &reqs[1].body, &reqs[2].body);
-    assert_eq!(
-        system_text(child),
-        system_text(parent1),
-        "child shares the parent's system prompt"
-    );
-    let child_tools = tool_names(child);
+    let parent_system = system_text(parent1);
+    let child_system = system_text(child);
+    assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
-        !child_tools.contains(&"agent".to_owned()),
-        "child tools omit agent: {child_tools:?}"
+        parent_system.contains("agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>"),
+        "parent section advertises agent: {parent_system}"
     );
-    assert!(child_tools.contains(&"read".to_owned()), "{child_tools:?}");
+    assert!(child_system.contains("<codemode>"), "{child_system}");
     assert!(
-        child_tools.contains(&"codemode".to_owned()),
-        "{child_tools:?}"
+        !child_system.contains("agent(task: string"),
+        "child section omits agent: {child_system}"
     );
-    let params = agent_parameters(parent1);
-    assert!(params["properties"].get("type").is_none(), "{params}");
-    assert!(params["properties"].get("task").is_some(), "{params}");
-    assert!(tool_names(parent1).contains(&"agent".to_owned()));
+    assert_eq!(tool_names(parent1), ["codemode"]);
+    assert_eq!(tool_names(child), ["codemode"]);
     assert!(
         message_texts(parent2).contains("CHILD REPORT"),
         "parent sees the child report: {}",
