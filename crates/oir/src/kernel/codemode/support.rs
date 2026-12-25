@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Instant;
 
 use rquickjs::CaughtError;
@@ -12,10 +10,6 @@ use crate::tools::ToolOutput;
 /// (see the SAFETY note in `execute`): JS host functions must look
 /// `'static` to the higher-ranked `Ctx` rquickjs hands out.
 pub(super) type ErasedCall = &'static mut dyn FnMut(&str, &serde_json::Value) -> ToolOutput;
-
-/// Shared handle to one [`ErasedCall`]: the `Fn` host closures call
-/// through the `RefCell`, which serializes them.
-pub(super) type Bridge = Rc<RefCell<ErasedCall>>;
 
 /// Host-side state shared with the JS sandbox through `Rc<RefCell<..>>`;
 /// the JS host functions are plain `Fn` closures holding clones.

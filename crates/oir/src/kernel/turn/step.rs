@@ -48,6 +48,7 @@ pub(super) async fn run_step(
             Some(ci) => context::replay_messages(&events, &events[ci].payload),
             None => agent::build_messages(&events),
         };
+        drop(events);
         let req = Request {
             model: params.model.clone(),
             system: Some(setup.system.to_string()),

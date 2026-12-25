@@ -16,6 +16,26 @@ pub struct TransportError {
     pub retry_after_ms: Option<u64>,
 }
 
+impl TransportError {
+    pub(super) fn cancelled() -> Self {
+        Self {
+            status: None,
+            message: "cancelled".to_owned(),
+            retryable: false,
+            retry_after_ms: None,
+        }
+    }
+
+    pub(super) fn new(status: Option<u16>, message: String, retryable: bool) -> Self {
+        Self {
+            status,
+            message,
+            retryable,
+            retry_after_ms: None,
+        }
+    }
+}
+
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.status {
