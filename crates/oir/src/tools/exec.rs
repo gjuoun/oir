@@ -19,9 +19,6 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
             "the agent tool runs through the turn loop (it spawns a child session); it cannot run as a direct tool call",
         ),
         "codemode" => ToolOutput::err("codemode must be invoked through the turn loop"),
-        "list_mcp_resources" | "read_mcp_resource" => ToolOutput::err(
-            "MCP resource tools run through the turn loop (they need the MCP supervisor)",
-        ),
         other => ToolOutput::err(format!(
             "unknown tool `{other}`; available: read, write, edit, bash, process, agent, codemode"
         )),

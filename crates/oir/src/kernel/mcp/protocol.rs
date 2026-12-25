@@ -41,15 +41,6 @@ impl std::fmt::Display for RequestError {
     }
 }
 
-/// Built-in tool names for MCP resources (oi `plane.zig`).
-pub const LIST_RESOURCES_TOOL: &str = "list_mcp_resources";
-pub const READ_RESOURCE_TOOL: &str = "read_mcp_resource";
-
-/// True for the MCP resource tool names.
-pub fn is_resource_tool_name(name: &str) -> bool {
-    name == LIST_RESOURCES_TOOL || name == READ_RESOURCE_TOOL
-}
-
 /// True for names in the MCP tool namespace (`mcp__...`).
 pub fn is_mcp_tool_name(name: &str) -> bool {
     name.starts_with("mcp__")

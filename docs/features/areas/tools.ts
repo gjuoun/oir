@@ -1,6 +1,6 @@
-// docs/features/areas/tools.ts — 「工具」16 行（原 docs/feature-map.md 表）。
-// M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent/codemode
-// 与 M3 的两个 MCP 资源工具；其余 gap（不下沉 / M2 决定不做 dropped）。
+// docs/features/areas/tools.ts — 「工具」行（原 docs/feature-map.md 表）。
+// M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent/codemode；
+// 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import { STATUSES } from "../status.ts";
 
@@ -123,21 +123,5 @@ export const tools = area("工具", {
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
 		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent 用例绿",
-	}),
-	"list-mcp-resources": feature({
-		status: "done",
-		does: "工具 list_mcp_resources：列出 MCP 资源（有 MCP server 连接时才出现；Meta 分类；server 可选）",
-		ui: ["crates/oir/src/kernel/mcp/mod.rs", "crates/oir/src/kernel/dispatch/mod.rs"],
-		api: "list_mcp_resources",
-		fields: ["oi: src/plane/plane.zig"],
-		expect: "cargo test -p oir mcp → resources 用例绿",
-	}),
-	"read-mcp-resource": feature({
-		status: "done",
-		does: "工具 read_mcp_resource：读取 MCP 资源（contents[].text 渲染，blob 命名回退；server+uri 必填）",
-		ui: ["crates/oir/src/kernel/mcp/mod.rs", "crates/oir/src/kernel/mcp/render.rs"],
-		api: "read_mcp_resource",
-		fields: ["oi: src/plane/plane.zig"],
-		expect: "cargo test -p oir mcp → read_mcp_resource 渲染用例绿",
 	}),
 });

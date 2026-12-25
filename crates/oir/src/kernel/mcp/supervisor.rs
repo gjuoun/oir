@@ -4,10 +4,7 @@ use serde_json::{Value, json};
 
 use super::config::McpServerConfig;
 use super::protocol::{CALL_TIMEOUT, LIST_TIMEOUT, McpCallResult, McpToolDef, RequestError};
-use super::render::{
-    render_prompt, render_prompt_list, render_resource_contents, render_resource_list,
-    render_tool_result,
-};
+use super::render::{render_prompt, render_prompt_list, render_tool_result};
 use super::rpc::connect_server;
 use super::transport::Server;
 
@@ -109,58 +106,6 @@ impl Supervisor {
         conn.request(method, params, LIST_TIMEOUT)
             .await
             .map_err(|err| format!("MCP server {server}: {err}"))
-    }
-
-    /// resources/list for one server, or every server advertising resources.
-    pub async fn list_resources(&self, server: Option<&str>) -> Result<String, String> {
-        if let Some(name) = server {
-            let Some(srv) = self.server(name) else {
-                return Err(format!("unknown MCP server \"{name}\""));
-            };
-            if !srv.caps.resources {
-                return Err(format!("MCP server {name} does not provide resources"));
-            }
-            let listed = self
-                .server_request(name, "resources/list", json!({}))
-                .await?;
-            return Ok(render_resource_list(&[(name.to_owned(), listed)]));
-        }
-        let mut listed = Vec::new();
-        let mut errors = Vec::new();
-        for srv in &self.servers {
-            if !srv.caps.resources {
-                continue;
-            }
-            match self
-                .server_request(&srv.name, "resources/list", json!({}))
-                .await
-            {
-                Ok(value) => listed.push((srv.name.clone(), value)),
-                Err(err) => errors.push(err),
-            }
-        }
-        if listed.is_empty() && errors.is_empty() {
-            return Ok("No resources.\n".to_owned());
-        }
-        let mut out = render_resource_list(&listed);
-        if !errors.is_empty() {
-            out.push_str(&format!("note: {}\n", errors.join("; ")));
-        }
-        Ok(out)
-    }
-
-    /// resources/read for one URI.
-    pub async fn read_resource(&self, server: &str, uri: &str) -> Result<String, String> {
-        let Some(srv) = self.server(server) else {
-            return Err(format!("unknown MCP server \"{server}\""));
-        };
-        if !srv.caps.resources {
-            return Err(format!("MCP server {server} does not provide resources"));
-        }
-        let result = self
-            .server_request(server, "resources/read", json!({"uri": uri}))
-            .await?;
-        Ok(render_resource_contents(&result))
     }
 
     /// prompts/list across every server advertising prompts.

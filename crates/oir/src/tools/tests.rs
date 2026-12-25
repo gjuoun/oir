@@ -62,8 +62,6 @@ async fn tools_specs_in_order() {
         ("process", vec!["action"]),
         ("agent", vec!["task"]),
         ("codemode", vec!["code"]),
-        ("list_mcp_resources", vec![]),
-        ("read_mcp_resource", vec!["server", "uri"]),
     ];
     assert_eq!(list.len(), expected.len());
     for (spec, (name, required)) in list.iter().zip(expected) {

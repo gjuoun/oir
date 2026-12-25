@@ -35,4 +35,4 @@ When a local tool's output exceeds 30,000 bytes, the full result is saved to a f
 
 ## Dispatch
 
-The advertised tool surface is read / write / edit / bash / process / agent / codemode / list_mcp_resources / read_mcp_resource; agent, codemode and MCP tools are dispatched by the Turn loop, and calling the local tool execution entry directly returns a hint error. All tool calls dispatch directly (no permission gate); a `before_tool` hook can still deny or rewrite a call, see [Hooks](/docs/hooks/).
+The advertised tool surface is read / write / edit / bash / process / agent / codemode; agent, codemode and MCP tools are dispatched by the Turn loop, and calling the local tool execution entry directly returns a hint error. All tool calls dispatch directly (no permission gate); a `before_tool` hook can still deny or rewrite a call, see [Hooks](/docs/hooks/).
