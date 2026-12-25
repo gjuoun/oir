@@ -126,8 +126,8 @@ fn success_envelope(out: &ToolOutput) -> String {
 }
 
 /// Register __host_call(name, inputJson) -> Promise<string>: resolves to a
-/// JSON envelope {"content": ...} or {"error": ...}; the prelude throws
-/// on the error envelope.
+/// JSON envelope {"content": ...} or {"error": ...}; the prelude turns
+/// the error envelope into an `error: ...` string result (never throws).
 fn register_call(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
     let slot = slot.clone();
     let call = Function::new(

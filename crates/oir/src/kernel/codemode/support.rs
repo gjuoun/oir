@@ -32,12 +32,12 @@ pub(super) const PRELUDE: &str = r#"(function () {
   globalThis.ALL_TOOLS = Object.freeze([]);
   const invoke = async (name, input) => {
     const res = JSON.parse(await __host_call(String(name), JSON.stringify(input ?? {})));
-    if (res.error !== undefined) throw new Error(res.error);
+    if (res.error !== undefined) return `error: ${res.error}`;
     return res.content;
   };
   const invokeAgent = async (input) => {
     const res = JSON.parse(await __host_agent(JSON.stringify(input ?? {})));
-    if (res.error !== undefined) throw new Error(res.error);
+    if (res.error !== undefined) return `error: ${res.error}`;
     return res.content;
   };
   globalThis.tools = new Proxy(Object.create(null), {

@@ -134,12 +134,12 @@ async fn turn_media_read_text_only_model_errors() {
     assert_eq!(seen.len(), 2, "no media request for a text-only model");
     drop(seen);
     let payload = tool_result(&fx.store, &fx.sid);
-    assert_eq!(payload["is_error"], true, "{payload}");
+    assert_eq!(payload["is_error"], false, "{payload}");
     assert!(
         payload["content"]
             .as_str()
             .unwrap_or_default()
-            .contains("model group/flash does not accept image input"),
+            .contains("error: model group/flash does not accept image input"),
         "{}",
         payload["content"]
     );
