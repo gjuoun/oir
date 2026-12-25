@@ -95,3 +95,69 @@ fn bundle_hooks_reflect_config_change() {
     assert_eq!(b2.hooks[0].command, "echo new-longer-command");
     assert_eq!(b1.hooks[0].command, "echo old", "old bundle unaffected");
 }
+
+#[test]
+fn bundle_append_system_prompt_follows_config_and_file() {
+    let root = temp_dir("append");
+    let cfg_dir = root.join("cfg");
+    let work = root.join("work");
+    for d in [&cfg_dir, &work] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    write_config(&cfg_dir, "true");
+    let base = std::fs::read_to_string(cfg_dir.join("config.json")).unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&base).unwrap();
+    v["append_system_prompt_file"] = serde_json::json!("persona.md");
+    std::fs::write(cfg_dir.join("config.json"), v.to_string()).unwrap();
+    let persona = cfg_dir.join("persona.md");
+    std::fs::write(&persona, "PERSONA-ONE").unwrap();
+    let env = BTreeMap::from([
+        ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
+        ("HOME".to_string(), root.join("home").display().to_string()),
+    ]);
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert_eq!(cfg1.append_system_prompt.as_deref(), Some("PERSONA-ONE"));
+    let b1 = shared.bundle(&cfg1, &env);
+    assert_eq!(
+        b1.append_system_prompt.as_deref(),
+        Some("PERSONA-ONE"),
+        "bundle carries the append separately"
+    );
+    assert!(
+        b1.system_prompt.starts_with("You are oir"),
+        "base prompt unchanged: {}",
+        b1.system_prompt
+    );
+    assert!(
+        !b1.system_prompt.contains("PERSONA-ONE"),
+        "base must not include the append (children inherit the base)"
+    );
+
+    // Editing the append file alone (config.json untouched; different length
+    // so the metadata fingerprint changes on coarse-mtime filesystems) must
+    // miss both the Config and the Bundle cache.
+    std::fs::write(&persona, "PERSONA-TWO-LONGER").unwrap();
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(
+        !Arc::ptr_eq(&cfg1, &cfg2),
+        "config cache keyed on the append file too"
+    );
+    assert_eq!(
+        cfg2.append_system_prompt.as_deref(),
+        Some("PERSONA-TWO-LONGER")
+    );
+    let b2 = shared.bundle(&cfg2, &env);
+    assert!(
+        !Arc::ptr_eq(&b1, &b2),
+        "bundle rebuilt on append file change"
+    );
+    assert_eq!(
+        b2.append_system_prompt.as_deref(),
+        Some("PERSONA-TWO-LONGER")
+    );
+}

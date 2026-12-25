@@ -1,7 +1,8 @@
 use super::*;
 
-/// Per-turn setup state. Root turns use root; worker children inherit
-/// the shared base system prompt and carry depth+1.
+/// Per-turn setup state. Root turns use root (base + optional root-only
+/// append); worker children inherit the shared base system prompt — never
+/// the append — and carry depth+1.
 #[derive(Debug, Clone)]
 pub(crate) struct TurnSetup {
     pub system: Arc<str>,
@@ -21,14 +22,21 @@ impl TurnSetup {
         limits: Limits,
         subagents: Subagents,
         system_prompt: Option<&Arc<str>>,
+        append: Option<&Arc<str>>,
     ) -> TurnSetup {
         let can_spawn = limits.can_spawn(subagents, 0);
         let base_system = match system_prompt {
             Some(p) => p.clone(),
             None => Arc::from(agent::system_prompt()),
         };
+        // Root-only append (config append_system_prompt): an empty append
+        // keeps `system` byte-identical to the base Arc.
+        let system = match append {
+            Some(a) if !a.is_empty() => Arc::from(format!("{base_system}\n\n{a}")),
+            _ => base_system.clone(),
+        };
         TurnSetup {
-            system: base_system.clone(),
+            system,
             base_system,
             can_spawn,
             depth: 0,
@@ -161,6 +169,9 @@ pub struct TurnParams {
     pub hooks: Arc<Vec<HookSpec>>,
     /// Root system prompt override (base incl. skills); None = default.
     pub system_prompt: Option<Arc<str>>,
+    /// Text appended after the base in the root system prompt only (config
+    /// `append_system_prompt`); worker children never see it.
+    pub append_system_prompt: Option<Arc<str>>,
     /// The slash command as typed ("/foo bar"), when the prompt was a
     /// custom-command expansion; recorded in the user event payload.
     pub command: Option<String>,

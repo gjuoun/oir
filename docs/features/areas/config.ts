@@ -195,6 +195,15 @@ export const config = area("配置键", {
 		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
 	}),
+	"append-system-prompt": feature({
+		status: "done",
+		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble + skills 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + 空行 + append（空则字节不变），worker 用 base_system 不含 append",
+		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/bundle.rs"],
+		api: "pub append_system_prompt: Option<String>",
+		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
+		expect: "bash oir-test.sh append → test ok（root 请求 system 含 append、child 请求不含；缺省与现状字节一致）",
+		see: ["config-subagents"],
+	}),
 	"context-window": feature({
 		status: "done",
 		does: "配置键 contextWindow：模型上下文窗口（默认 128000）——与 maxTokens 经 context::threshold 推导压缩阈值（OIR-79：预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%），窗口 0 不压缩",

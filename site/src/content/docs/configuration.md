@@ -67,10 +67,29 @@ oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server
 | `effort` / `fast` / `prompt_cache`                           | 推理强度 (默认 `high`)、fast 模式 (默认 `false`)、prompt 缓存 `5m` (默认) / `1h` / `off`。                                                                                                                                              |
 | `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (默认) / `explicit` / `off`；并行 20；深度 1。                                                                                                                                                                                     |
 | `hooks` / `skills`                                           | 生命周期 hook 与 skill 发现设置，见 [Hooks](/zh/docs/hooks/) 与 [commands 与 skills](/zh/docs/prompts/)。                                                                                                                               |
+| `append_system_prompt` / `append_system_prompt_file`         | 追加到 **root 会话** system prompt 末尾（preamble + skills 之后）的文本，见下节；不透传 subagents。                                                                                                                                     |
 | `permissions`                                                | `allow` / `ask` / `deny` 规则列表，见 [权限](/zh/docs/permissions/)。                                                                                                                                                                   |
 
 - `db`、`budget_usd`、`auto_mode` 与 `compact_threshold` 已删除（`compact_threshold` 见 OIR-79：压缩阈值改由模型 `contextWindow` 与 `maxTokens` 推导），顶层 `base_url` 也已退休 (base URL 归 provider)：`config.json` 里出现任意一个都会直接报配置错误并点名该键。
 - 未知键会被忽略；类型错误或非法取值 (如未知 `permission_mode`、未知 provider 的 `api`、模型指向未定义的 provider) 同样报配置错误并点名文件与键。
 - `--no-save` 把事件库切到内存 `:memory:` (不落盘)，不能与 `-c/--continue` 或 `-s/--session` 同时使用。
+
+## 追加 system prompt
+
+harness 可以把一段固定文本追加到 **root 会话** system prompt 的末尾（preamble 与 skills 段之后），逐字追加、不改写 preamble 本身。两种写法二选一：
+
+- `append_system_prompt`：内联字符串。
+- `append_system_prompt_file`：文件路径；相对路径以 `config.json` 所在目录（配置目录）为基准，绝对路径原样使用。
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "append_system_prompt_file": "persona.md"
+}
+```
+
+两个键同时出现在同一个 `config.json` 里、或文件读不到，都直接报配置错误并点名该键与文件；空字符串等同于未设置。**只接受用户层配置**：项目层（`<cwd>/.oir/config.json`，不受信）设置这两个键会报配置错误。
+
+追加的文本**只进 root 会话**：`agent` 工具派生的子 agent 仍只拿到共享的 base system prompt（preamble + skills），不含这段追加，见 [子 agent](/zh/docs/subagents/)。
 
 commands 与 skills 的目录搜索规则已移到 [commands 与 skills](/zh/docs/prompts/)；全部命令行 flag 见 [CLI 参考](/zh/docs/cli/)。

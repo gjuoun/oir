@@ -161,6 +161,8 @@ pub(super) fn spawn_agent(
             context_window: params.context_window,
             hooks: params.hooks.clone(),
             system_prompt: params.system_prompt.clone(),
+            // Root-only: the child setup is built from base_system above.
+            append_system_prompt: None,
             command: None,
         },
         tool_ctx: ToolCtx {

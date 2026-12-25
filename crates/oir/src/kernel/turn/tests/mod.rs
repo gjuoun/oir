@@ -38,6 +38,7 @@ mod agent_shared;
 mod agent_support;
 #[path = "agent.rs"]
 mod agent_tests;
+mod append_prompt;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
     let mut buf: Vec<u8> = Vec::new();
@@ -227,6 +228,7 @@ fn params(max_steps: usize) -> TurnParams {
         context_window: 0,
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
+        append_system_prompt: None,
         command: None,
     }
 }

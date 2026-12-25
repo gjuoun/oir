@@ -152,6 +152,7 @@ pub(crate) async fn run_session(
         context_window: spec.caps.context_window,
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
+        append_system_prompt: bundle.append_system_prompt.clone(),
         command: prepared.command.clone(),
     };
     let is_text = cfg.output_format == "text";

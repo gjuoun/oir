@@ -49,6 +49,7 @@ pub fn load_with(
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         skills: SkillsConfig::default(),
+        append_system_prompt: None,
     };
 
     // 1. User config: <config dir>/config.json.
