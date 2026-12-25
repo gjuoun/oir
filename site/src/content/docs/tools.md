@@ -17,7 +17,7 @@ section: capabilities
 | `read`    | 读文本（支持 offset/limit）或列目录；图片文件（png/jpeg/gif/webp/bmp）报错并指向 `media_read`。                                                                                                                                        |
 | `media_read` | 看图片（png/jpeg/gif/webp/bmp，pi 管线处理）并回答问题：发一次新的模型请求（图片 block + query），返回模型文本回答；query 可选（默认 "Describe this image."）；非图片报错。 |
 | `write`   | 创建或覆盖文件，自动建父目录。                                                                                                           |
-| `edit`    | 精确替换文本，默认要求唯一匹配（可选 `replace_all`）。                                                                                   |
+| `edit`    | 按 `edits: [{old_string, new_string}, …]` 数组精确替换文本：每条 old_string 唯一命中、区间互不重叠、空 new_string 删除、全有或全无。 |
 | `bash`    | 在 cwd 内执行 shell；同步返回，或 `background: true` 立即返回后台 job 句柄。                                                             |
 | `process` | 管理后台任务：`action` 取 `list` / `status` / `kill`。                                                                                   |
 

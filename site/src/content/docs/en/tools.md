@@ -17,7 +17,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / w
 | `read`    | Reads text (supports offset/limit) or lists a directory; an image file (png/jpeg/gif/webp/bmp) errors out and points at `media_read`.                                                                                                                                            |
 | `media_read` | Looks at an image (png/jpeg/gif/webp/bmp, pi pipeline) and answers a question: one fresh model request (image block + query) returns the model's text answer; query is optional (default "Describe this image."); non-images error out. |
 | `write`   | Creates or overwrites a file, creating parent directories automatically.                                                                                                                |
-| `edit`    | Replaces text exactly, requiring a unique match by default (optional `replace_all`).                                                                                                    |
+| `edit`    | Replaces exact substrings with an `edits: [{old_string, new_string}, …]` array: each old_string must match once, ranges must not overlap, an empty new_string deletes, and all edits apply atomically. |
 | `bash`    | Runs a shell inside cwd; returns synchronously, or with `background: true` returns a background job handle immediately.                                                                 |
 | `process` | Manages background jobs: `action` is `list` / `status` / `kill`.                                                                                                                        |
 

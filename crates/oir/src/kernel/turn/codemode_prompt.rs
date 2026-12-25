@@ -14,7 +14,7 @@ returning a Promise that resolves to the tool's string result; batch independent
 /// (heading + description + fenced TS declaration) per reachable tool, and
 /// a name-only overflow line after the byte budget is spent.
 pub(crate) fn section(defs: &[ToolDef]) -> String {
-    let mut out = format!("<codemode>\n{PREAMBLE}\n");
+    let mut out = format!("<codemode>\n{PREAMBLE}\n{}\n", codemode::BLOCKS_NOTE);
     let mut used = out.len() + "</codemode>".len();
     let blocks = codemode::documented_declarations(defs);
     let mut omitted: Vec<&str> = Vec::new();
@@ -75,6 +75,9 @@ mod tests {
             "</codemode>",
             "The codemode tool is the only tool declared to you.",
             "Promise.all",
+            "// __block.<name>",
+            "blocks.<name>.path",
+            "declare const blocks: Record<string, { name: string; text: string; path: string }>;",
             "read(path: string, limit?: number, offset?: number): Promise<string>",
             "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
             "mcp__slim__tools_search($name: string, query?: string): Promise<string>",
@@ -91,6 +94,11 @@ mod tests {
             );
         }
         assert!(!rendered.contains("Signatures omitted for length:"));
+        assert!(
+            rendered.len() <= SECTION_MAX_BYTES,
+            "section {} bytes over budget {SECTION_MAX_BYTES}",
+            rendered.len()
+        );
         let forbidden = concat!("all", "Settled");
         assert!(
             !rendered.contains(forbidden),

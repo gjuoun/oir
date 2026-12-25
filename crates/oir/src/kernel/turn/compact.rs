@@ -186,7 +186,17 @@ pub(super) async fn codemode_result(
     });
     let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, opts, cancel, slots);
     let tools_json = codemode::all_tools_json(&setup.reachable_defs());
-    let out = codemode::execute(code, &tools_json, limits, cancel, call_tool, host.hook()).await;
+    let session = tool_ctx.session.as_deref().unwrap_or("default");
+    let out = codemode::execute(
+        code,
+        session,
+        &tools_json,
+        limits,
+        cancel,
+        call_tool,
+        host.hook(),
+    )
+    .await;
     // Background children started inside the script join the parent turn's
     // queue and are drained (and reported) at the next step boundary.
     pending_background.extend(host.take_background());
