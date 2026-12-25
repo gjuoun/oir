@@ -44,7 +44,7 @@ pub fn load_with(
         models: BTreeMap::new(),
         prompt_cache: PromptCache::FiveMinutes,
         subagents: Subagents::On,
-        subagent_max_parallel: 6,
+        subagent_max_parallel: 20,
         subagent_max_depth: 1,
         mcp_servers: Vec::new(),
         hooks: Vec::new(),

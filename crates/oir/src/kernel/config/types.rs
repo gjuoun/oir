@@ -101,7 +101,7 @@ pub struct Config {
     pub prompt_cache: PromptCache,
     /// Sub-agent spawning (`subagents` key; oi default `on`).
     pub subagents: Subagents,
-    /// Max sub-agents running at once (`subagent_max_parallel`, default 6).
+    /// Max sub-agents running at once (`subagent_max_parallel`, default 20).
     pub subagent_max_parallel: u32,
     /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
     pub subagent_max_depth: u8,

@@ -17,7 +17,7 @@ fn config_subagent_keys_defaults_and_overrides() {
 
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.subagents, Subagents::On);
-    assert_eq!(cfg.subagent_max_parallel, 6);
+    assert_eq!(cfg.subagent_max_parallel, 20);
     assert_eq!(cfg.subagent_max_depth, 1);
     write(
         &cwd.join(".oir").join("config.json"),

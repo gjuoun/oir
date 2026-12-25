@@ -181,7 +181,7 @@ export const config = area("配置键", {
 	}),
 	"subagent-max-parallel": feature({
 		status: "done",
-		does: "配置键 subagent_max_parallel：子 agent 并行上限（6），Limits::from_config 读取",
+		does: "配置键 subagent_max_parallel：子 agent 并行上限（20），Limits::from_config 读取",
 		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
 		api: "pub subagent_max_parallel: u32",
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
