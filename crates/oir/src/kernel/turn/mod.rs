@@ -35,6 +35,8 @@ use crate::kernel::subagent::{self, Limits};
 use crate::kernel::types::{Decision, ToolClass, kind};
 use crate::tools::{ToolCtx, ToolOutput};
 
+mod agent_host;
+mod agent_slots;
 mod compact;
 mod entry;
 mod hooks_notice;
@@ -49,7 +51,7 @@ mod turn_loop;
 #[path = "subagent.rs"]
 mod turn_subagent;
 
-pub(crate) use entry::run_child_boxed;
+pub(crate) use entry::{run_child_boxed, warm_codemode};
 pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;

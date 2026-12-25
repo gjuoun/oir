@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
-use super::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits, execute};
+use super::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits, execute, unavailable_agent};
 use crate::tools::ToolOutput;
 
 fn no_tool_calls() -> impl FnMut(&str, &serde_json::Value) -> ToolOutput {
@@ -12,8 +12,8 @@ fn no_tool_calls() -> impl FnMut(&str, &serde_json::Value) -> ToolOutput {
     }
 }
 
-#[test]
-fn codemode_default_limits() {
+#[tokio::test]
+async fn codemode_default_limits() {
     assert_eq!(DEFAULT_MEMORY_LIMIT_BYTES, 64 * 1024 * 1024);
     assert_eq!(DEFAULT_TIMEOUT_MS, 60_000);
     let limits = Limits::default();
@@ -24,7 +24,7 @@ fn codemode_default_limits() {
     let cancel = CancellationToken::new();
     let mut no_calls = no_tool_calls();
     for script in ["", "   ", "\n\t"] {
-        let out = execute(script, &limits, &cancel, &mut no_calls);
+        let out = execute(script, &limits, &cancel, &mut no_calls, unavailable_agent()).await;
         assert!(out.is_error, "{script:?} must be an error");
         assert!(
             out.content.contains("code is required"),
@@ -34,8 +34,8 @@ fn codemode_default_limits() {
     }
 }
 
-#[test]
-fn codemode_script_text_console_return() {
+#[tokio::test]
+async fn codemode_script_text_console_return() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
     let mut no_calls = no_tool_calls();
@@ -44,7 +44,9 @@ fn codemode_script_text_console_return() {
         &limits,
         &cancel,
         &mut no_calls,
-    );
+        unavailable_agent(),
+    )
+    .await;
     assert!(!out.is_error, "{}", out.content);
     for needle in [
         "line1 {\"a\":1}",
@@ -66,13 +68,15 @@ fn codemode_script_text_console_return() {
         &limits,
         &cancel,
         &mut boom_calls,
-    );
+        unavailable_agent(),
+    )
+    .await;
     assert!(boom.is_error, "{}", boom.content);
     assert!(boom.content.contains("boom"), "{}", boom.content);
 }
 
-#[test]
-fn codemode_tools_read_image_is_text_only() {
+#[tokio::test]
+async fn codemode_tools_read_image_is_text_only() {
     // Q2 default: tools.read on an image returns the text line to the
     // script and does not throw; the base64 data never reaches JS.
     let dir: PathBuf =
@@ -99,7 +103,9 @@ fn codemode_tools_read_image_is_text_only() {
         &limits,
         &cancel,
         &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
-    );
+        unavailable_agent(),
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "image read must not throw: {}", out.content);
     assert!(
@@ -117,8 +123,8 @@ fn codemode_tools_read_image_is_text_only() {
     );
 }
 
-#[test]
-fn codemode_tools_read_return() {
+#[tokio::test]
+async fn codemode_tools_read_return() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("oir-codemode-tools-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -135,7 +141,9 @@ fn codemode_tools_read_return() {
         &limits,
         &cancel,
         &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
-    );
+        unavailable_agent(),
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("hello from seed"), "{}", out.content);
@@ -151,8 +159,8 @@ fn codemode_tools_read_return() {
     );
 }
 
-#[test]
-fn codemode_bash_background_and_process() {
+#[tokio::test]
+async fn codemode_bash_background_and_process() {
     let dir: PathBuf = std::env::temp_dir().join(format!("oir-codemode-bg-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -178,7 +186,9 @@ fn codemode_bash_background_and_process() {
         &limits,
         &cancel,
         &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
-    );
+        unavailable_agent(),
+    )
+    .await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("[job j"), "{}", out.content);
@@ -192,8 +202,8 @@ fn codemode_bash_background_and_process() {
     );
 }
 
-#[test]
-fn codemode_limits_memory() {
+#[tokio::test]
+async fn codemode_limits_memory() {
     let limits = Limits {
         memory_limit_bytes: 8 * 1024 * 1024,
         timeout_ms: 5_000,
@@ -205,13 +215,15 @@ fn codemode_limits_memory() {
         &limits,
         &cancel,
         &mut no_calls,
-    );
+        unavailable_agent(),
+    )
+    .await;
     assert!(out.is_error, "{}", out.content);
     assert!(out.content.contains("out of memory"), "{}", out.content);
 }
 
-#[test]
-fn codemode_limits_timeout() {
+#[tokio::test]
+async fn codemode_limits_timeout() {
     let limits = Limits {
         memory_limit_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
         timeout_ms: 50,
@@ -219,7 +231,14 @@ fn codemode_limits_timeout() {
     let cancel = CancellationToken::new();
     let mut no_calls = no_tool_calls();
     let started = Instant::now();
-    let out = execute("while (true) {}", &limits, &cancel, &mut no_calls);
+    let out = execute(
+        "while (true) {}",
+        &limits,
+        &cancel,
+        &mut no_calls,
+        unavailable_agent(),
+    )
+    .await;
     let elapsed = started.elapsed();
     assert!(out.is_error, "{}", out.content);
     assert!(
@@ -230,8 +249,8 @@ fn codemode_limits_timeout() {
     assert!(elapsed < Duration::from_secs(2), "elapsed {elapsed:?}");
 }
 
-#[test]
-fn codemode_limits_cancel() {
+#[tokio::test]
+async fn codemode_limits_cancel() {
     let limits = Limits {
         memory_limit_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
         timeout_ms: 5_000,
@@ -244,7 +263,14 @@ fn codemode_limits_cancel() {
     });
     let mut no_calls = no_tool_calls();
     let started = Instant::now();
-    let out = execute("while (true) {}", &limits, &cancel, &mut no_calls);
+    let out = execute(
+        "while (true) {}",
+        &limits,
+        &cancel,
+        &mut no_calls,
+        unavailable_agent(),
+    )
+    .await;
     let elapsed = started.elapsed();
     let _ = thread.join();
     assert!(out.is_error, "{}", out.content);

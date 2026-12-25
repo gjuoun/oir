@@ -36,7 +36,7 @@ Each Turn advances serially on the current thread, executing tool calls one by o
    - Write the result as an `assistant` event and record usage.
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
    - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, drain background work, emit `TurnEnd` and finish.
-   - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` passes the permission gate on the outside and then gates every inner call individually; MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
+   - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` passes the permission gate on the outside and then gates every inner call individually (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
 4. **Steps exhausted**: drain background work, fire the `turn_end` notification, and end with `max_steps`.
 
 Cancellation propagates to all child tasks and is checked at step start, while waiting for or reading the model stream, and before tool execution.
@@ -51,7 +51,7 @@ The compaction trigger derives from the model's `contextWindow` and `maxTokens` 
 
 ## codemode sandbox
 
-Each codemode call creates a fresh JavaScript runtime, with a default 64 MiB heap and 60 s wall-clock timeout. Scripts can access `console`, `text(v)`, the full tool list and the `tools` proxy; the outer call passes the permission gate first, and every inner tool call passes the gate again individually.
+Each codemode call creates a fresh JavaScript runtime, with a default 64 MiB heap and 60 s wall-clock timeout. Scripts can access `console`, `text(v)`, the full tool list and the `tools` proxy; the outer call passes the permission gate first, and every inner tool call passes the gate again individually. `tools.agent(input)` returns a Promise that can be awaited or fanned out with `Promise.all`; ordinary tools stay on the synchronous fast path, concurrency is bounded by `subagent_max_parallel` (FIFO queueing beyond it), and time spent waiting on a subagent does not consume the script's 60-second budget.
 
 ## Model calls
 

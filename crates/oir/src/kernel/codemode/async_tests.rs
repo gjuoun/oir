@@ -1,0 +1,157 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+use super::{AgentHook, Limits, execute};
+use crate::tools::ToolOutput;
+
+fn no_tool_calls() -> impl FnMut(&str, &Value) -> ToolOutput {
+    |name: &str, _input: &Value| -> ToolOutput {
+        panic!("no sync inner tool call expected, got {name}")
+    }
+}
+
+fn no_agent() -> AgentHook {
+    Rc::new(|_input: &Value| Box::pin(async { ToolOutput::err("agent not expected") }))
+}
+
+#[tokio::test]
+async fn codemode_async_promise_all_concurrent_in_order() {
+    let active = Rc::new(Cell::new(0i32));
+    let max = Rc::new(Cell::new(0i32));
+    let hook: AgentHook = {
+        let active = active.clone();
+        let max = max.clone();
+        Rc::new(move |input: &Value| {
+            let active = active.clone();
+            let max = max.clone();
+            let n = input.get("n").and_then(Value::as_i64).unwrap_or(0);
+            Box::pin(async move {
+                active.set(active.get() + 1);
+                if active.get() > max.get() {
+                    max.set(active.get());
+                }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                active.set(active.get() - 1);
+                ToolOutput::ok(format!("r{n}"))
+            })
+        })
+    };
+    let limits = Limits::default();
+    let cancel = CancellationToken::new();
+    let out = execute(
+        "const rs = await Promise.all([1,2,3].map(n => tools.agent({ task: 't', n }))); return rs.join(',');",
+        &limits,
+        &cancel,
+        &mut no_tool_calls(),
+        hook,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.contains("r1,r2,r3"), "{}", out.content);
+    assert_eq!(max.get(), 3, "three agent promises ran concurrently");
+}
+
+#[tokio::test]
+async fn codemode_async_agent_error_rejects_and_catches() {
+    let hook: AgentHook =
+        Rc::new(|_input: &Value| Box::pin(async { ToolOutput::err("agent gate blocked: nope") }));
+    let limits = Limits::default();
+    let cancel = CancellationToken::new();
+    let out = execute(
+        "try { await tools.agent({ task: 'x' }); return 'no-error'; } catch (e) { return 'caught:' + e.message; }",
+        &limits,
+        &cancel,
+        &mut no_tool_calls(),
+        hook,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("caught:agent gate blocked: nope"),
+        "{}",
+        out.content
+    );
+}
+
+#[tokio::test]
+async fn codemode_async_deadline_defers_for_slow_agent() {
+    let hook: AgentHook = Rc::new(|_input: &Value| {
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            ToolOutput::ok("slow-child-done")
+        })
+    });
+    let limits = Limits {
+        memory_limit_bytes: super::DEFAULT_MEMORY_LIMIT_BYTES,
+        timeout_ms: 50,
+    };
+    let cancel = CancellationToken::new();
+    let out = execute(
+        "return await tools.agent({ task: 'slow' });",
+        &limits,
+        &cancel,
+        &mut no_tool_calls(),
+        hook,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.contains("slow-child-done"), "{}", out.content);
+}
+
+#[tokio::test]
+async fn codemode_async_cpu_spin_still_times_out() {
+    let limits = Limits {
+        memory_limit_bytes: super::DEFAULT_MEMORY_LIMIT_BYTES,
+        timeout_ms: 50,
+    };
+    let cancel = CancellationToken::new();
+    let started = Instant::now();
+    let out = execute(
+        "while (true) {}",
+        &limits,
+        &cancel,
+        &mut no_tool_calls(),
+        no_agent(),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert!(out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("timed out after 50 ms"),
+        "{}",
+        out.content
+    );
+    assert!(elapsed < Duration::from_secs(2), "elapsed {elapsed:?}");
+}
+
+#[tokio::test]
+async fn codemode_async_tools_call_agent_uses_bridge() {
+    let hook: AgentHook = Rc::new(|input: &Value| {
+        let task = input
+            .get("task")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        Box::pin(async move { ToolOutput::ok(format!("via-call:{task}")) })
+    });
+    let limits = Limits::default();
+    let cancel = CancellationToken::new();
+    let out = execute(
+        "const a = await tools.call('agent', { task: 'hello' }); const b = await tools.agent({ task: 'world' }); return a + '|' + b;",
+        &limits,
+        &cancel,
+        &mut no_tool_calls(),
+        hook,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("via-call:hello|via-call:world"),
+        "{}",
+        out.content
+    );
+}

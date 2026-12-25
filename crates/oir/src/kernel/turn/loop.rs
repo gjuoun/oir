@@ -1,3 +1,4 @@
+use super::agent_slots::AgentSlots;
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -38,6 +39,8 @@ pub(super) async fn loop_impl(
     let mut cutoffs: u32 = 0;
     let mut stop_continues: u32 = 0;
     let mut pending_background: Vec<PreparedAgent> = Vec::new();
+    // One FIFO slot pool per turn for codemode inner foreground agents.
+    let slots = AgentSlots::new(setup.limits.max_parallel);
     let emit_events = setup.emit_events;
     let hook_ctx = hooks::HookCtx {
         cwd: &tool_ctx.cwd,
@@ -193,6 +196,7 @@ pub(super) async fn loop_impl(
             cancel,
             on_event,
             &mut pending_background,
+            &slots,
         )
         .await?;
     }

@@ -1,4 +1,7 @@
+use super::agent_host::AgentHost;
+use super::agent_slots::AgentSlots;
 use super::setup::tokens;
+use super::turn_subagent::PreparedAgent;
 use super::*;
 
 pub(super) fn overflow_error(err: &LlmError) -> TurnError {
@@ -110,16 +113,26 @@ fn decision_label(d: Decision) -> &'static str {
 
 /// Execute one codemode tool_use: gate the outer Meta call here, then run
 /// the script with every inner tools.<name> call dispatched through
-/// dispatch::execute_tool_use so each one passes the gate on its own. Only
-/// this outer tool_result is persisted; inner calls stay inside the script.
-pub(super) fn codemode_result(
+/// dispatch::execute_tool_use (ordinary tools) or AgentHost (tools.agent)
+/// so each one passes the gate on its own. Only this outer tool_result is
+/// persisted; inner calls stay inside the script.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn codemode_result(
+    store: &Store,
+    sid: &str,
     id: &str,
     input: &Value,
     gate: &GateCtx,
     tool_ctx: &ToolCtx,
+    params: &TurnParams,
+    setup: &TurnSetup,
+    opts: &StreamOptions,
     cancel: &CancellationToken,
-    hook_specs: &[crate::kernel::hooks::HookSpec],
+    pending_background: &mut Vec<PreparedAgent>,
+    slots: &AgentSlots,
+    limits: &codemode::Limits,
 ) -> dispatch::ToolResultPayload {
+    let hook_specs = &params.hooks;
     let error = |content: String| dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),
         name: "codemode".to_owned(),
@@ -148,31 +161,33 @@ pub(super) fn codemode_result(
             decision_label(verdict.decision)
         ));
     }
-    let out = codemode::execute(
-        code,
-        &codemode::Limits::default(),
-        cancel,
-        &mut |name: &str, inner_input: &Value| -> ToolOutput {
-            if name == "codemode" {
-                return ToolOutput::err("codemode cannot call itself");
-            }
-            let inner = dispatch::execute_tool_use(
-                "__codemode_inner__",
-                name,
-                inner_input,
-                gate,
-                tool_ctx,
-                hook_specs,
-                cancel,
-            );
-            ToolOutput {
-                content: inner.content,
-                is_error: inner.is_error,
-                change: None,
-                images: Vec::new(),
-            }
-        },
+    let mut call_tool = |name: &str, inner_input: &Value| -> ToolOutput {
+        if name == "codemode" {
+            return ToolOutput::err("codemode cannot call itself");
+        }
+        let inner = dispatch::execute_tool_use(
+            "__codemode_inner__",
+            name,
+            inner_input,
+            gate,
+            tool_ctx,
+            hook_specs,
+            cancel,
+        );
+        ToolOutput {
+            content: inner.content,
+            is_error: inner.is_error,
+            change: None,
+            images: Vec::new(),
+        }
+    };
+    let host = AgentHost::new(
+        store, sid, id, params, gate, tool_ctx, setup, opts, cancel, slots,
     );
+    let out = codemode::execute(code, limits, cancel, &mut call_tool, host.hook()).await;
+    // Background children started inside the script join the parent turn's
+    // queue and are drained (and reported) at the next step boundary.
+    pending_background.extend(host.take_background());
     dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),
         name: "codemode".to_owned(),

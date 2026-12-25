@@ -36,7 +36,7 @@ CLI 进程本身不跑 Turn：每条 `-p` 命令把参数打包发给按配置�
    - 把结果写成 `assistant` 事件并记录 usage。
    - 模型因 `max_tokens` 截断时，未完成的工具调用写成“未执行”错误结果；连续 3 次截断即以 `max_tokens` 结束，否则注入续写提示进入下一步。
    - 没有工具调用时运行 stop hooks（连续上限 8）；没有 `continue` 则回收后台工作、发出 `TurnEnd` 并结束。
-   - 有工具调用时逐个执行并写入工具结果：`agent` 递归运行子 agent；`codemode` 外层先过权限决策，脚本内每次调用再单独过权限决策；MCP 工具名为 `mcp__<server>__<tool>`；其余交给内建工具。
+   - 有工具调用时逐个执行并写入工具结果：`agent` 递归运行子 agent；`codemode` 外层先过权限决策，脚本内每次调用再单独过权限决策（脚本里的 `await tools.agent(...)` 会异步运行子 agent，并发受 `subagent_max_parallel` 限制，等待时不消耗脚本超时预算）；MCP 工具名为 `mcp__<server>__<tool>`；其余交给内建工具。
 4. **步骤上限用尽**：回收后台工作、触发 `turn_end` 通知，并以 `max_steps` 结束。
 
 取消信号会传播到所有子任务，并在步骤开始、等待或读取模型流以及工具执行前检查。
@@ -51,7 +51,7 @@ CLI 进程本身不跑 Turn：每条 `-p` 命令把参数打包发给按配置�
 
 ## codemode 沙箱
 
-codemode 每次调用都新建独立 JavaScript 运行时，默认堆内存 64 MiB、墙钟超时 60 秒。脚本里可以访问 `console`、`text(v)`、全部工具列表与 `tools` 代理；外层调用先过权限决策，脚本内每次工具调用再单独过权限决策。
+codemode 每次调用都新建独立 JavaScript 运行时，默认堆内存 64 MiB、墙钟超时 60 秒。脚本里可以访问 `console`、`text(v)`、全部工具列表与 `tools` 代理；外层调用先过权限决策，脚本内每次工具调用再单独过权限决策。`tools.agent(input)` 返回 Promise，可以 `await` 或用 `Promise.all` 并发；普通工具仍走同步快路径，并发受 `subagent_max_parallel` 限制（超限 FIFO 排队），等待子 agent 的时间不消耗脚本的 60 秒预算。
 
 ## 模型调用
 

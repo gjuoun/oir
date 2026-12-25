@@ -19,6 +19,7 @@ section: capabilities
 - **background**：子 agent 先入队，不阻塞当前 step；step 边界按并行上限（FIFO）启动排队任务，完成后把报告以 `agent_report` 事件追加到父会话。
 - **worktree**：在 `<data dir>/worktrees/<repo>/<child_id>` 下用 `git worktree add -q -b oir/<child_id> <path> <HEAD>` 创建隔离工作区，子 agent 的 cwd 指向该 worktree。
 - 前台子 agent 在当前 Turn 循环里递归运行，只把最终报告作为本次 `agent` 调用的结果回传父 Turn。
+- **在 codemode 里调用**：脚本里 `await tools.agent(input)` 返回 Promise，可用 `Promise.all` 并发；并发受 `subagent_max_parallel` 限制（超限 FIFO 排队），等待子 agent 的时间顺延脚本的 60 秒预算。
 
 ## 内置 worker
 
