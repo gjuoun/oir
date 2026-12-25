@@ -194,6 +194,7 @@ pub(crate) async fn warm_codemode() {
         };
         let params = TurnParams {
             model: "warmup".to_owned(),
+            media_read: std::collections::BTreeMap::new(),
             max_steps: 1,
             max_tokens: 1,
             context_window: 0,

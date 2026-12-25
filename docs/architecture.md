@@ -42,10 +42,10 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | mod | `crates/oir/src/tools/mod.rs` | 工具注册表公开 API：`specs` 按稳定顺序返回内建工具描述，`execute` 执行本地工具并按需截断/落盘输出；共享 `ToolSpec`/`ToolOutput`/`ToolCtx`/`FileChange`。 |
-| files | `crates/oir/src/tools/files` | read（文本按行、目录列表）、write（创建/覆盖并建父目录）、edit（精确替换，默认要求唯一匹配）、bash（cwd 内执行、合并 stdout/stderr、超时杀进程组）；路径解析、输出捕获与大文本快照。 |
+| files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（精确替换，默认要求唯一匹配）、bash（cwd 内执行、合并 stdout/stderr、超时杀进程组）；路径解析、输出捕获与大文本快照。 |
 | shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed；process 支持 list/status/kill。 |
 
-`tools::specs` 广告的工具面为 read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（30,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
+`tools::specs` 广告的工具面为 read/media_read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（30,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
 
 ### 2.3 client
 
@@ -107,7 +107,7 @@
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、bash_timeout_ms、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth 与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、bash_timeout_ms、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
 
 
 
@@ -115,11 +115,11 @@
 
 ### codemode
 
-`crates/oir/src/kernel/codemode` 使用 rquickjs（quickjs-ng，`futures` feature）。每次调用 `execute` 都新建一个 `AsyncRuntime` 与 `AsyncContext`，无法在调用间保留 JS 状态。JS prelude 暴露 `console`（映射到日志）、`text(v)`、`ALL_TOOLS`（内建工具名与描述）以及 `tools` 代理：普通 `tools.<name>(input)` 与 `tools.call(name, input)` 走同步 `__host_call` 宿主桥；`tools.agent(input)` 与 `tools.call("agent", input)` 走 `__host_agent` 异步桥并返回 Promise（`crates/oir/src/kernel/codemode/bridge.rs`）。脚本被包进 async IIFE，因此 top-level `await` 与 `return` 可用，并由 `Promise::into_future` 驱动微任务。`tools.<name>` 与 `tools.agent` 在产生图片时以 `{content, images:[{media_type,data}]}` envelope 回脚本，prelude 转成 ToolResult union（无图保持 string）；脚本 `return` 或 `inspect(value)` 带回 image-bearing 值（`{text, images}` 或 image 数组）时，图片经 `__host_image` 收集进 `ToolOutput.images`，text 非空才进文本行。
+`crates/oir/src/kernel/codemode` 使用 rquickjs（quickjs-ng，`futures` feature）。每次调用 `execute` 都新建一个 `AsyncRuntime` 与 `AsyncContext`，无法在调用间保留 JS 状态。JS prelude 暴露 `console`（映射到日志）、`text(v)`、`ALL_TOOLS`（内建工具名与描述）以及 `tools` 代理：普通 `tools.<name>(input)` 与 `tools.call(name, input)` 走同步 `__host_call` 宿主桥；`tools.agent(input)` 与 `tools.call("agent", input)` 走 `__host_agent` 异步桥并返回 Promise（`crates/oir/src/kernel/codemode/bridge.rs`）。脚本被包进 async IIFE，因此 top-level `await` 与 `return` 可用，并由 `Promise::into_future` 驱动微任务。每次 `tools.<name>` 调用都以 `{"content": ...}` envelope 回脚本（OIR-108：所有工具结果都是 string）；脚本内 `tools.media_read` 由 turn 循环特判拦截（`crates/oir/src/kernel/turn/media_read.rs`）：数据半读图得 image block，选模型（config `media_read.image` 专用模型，否则会话模型；`caps.accepts_image()` 为 false 报错 string），再发一次新的模型请求（user 消息 = 图片 block + query 文本），把模型文本回答作为工具结果返回，永不带图。
 
 - 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。异步 `tools.agent` 等 child 的时长在结算时加回 deadline，不消耗脚本自己的 60 s 预算；CPU 死循环仍按剩余 deadline 中断。
 - 持久化：脚本内每次 `tools.<name>` 调用直接走 `dispatch::execute_tool_use`（无权限 gate，before_tool hook 可介入）；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`）；默认 background：立即返回 ack，并在 step 边界由既有 `drain_background` 追加 `agent_report`；显式 `background: false` 才等待并只回传最终报告。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
-- 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示。image-bearing 的 return/`inspect(value)` 图片走 `ToolOutput.images`，不进文本行。
+- 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示。
 - system prompt 拼装：root turn 依次为 base preamble → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt` → `<cwd>`（本次 turn 的工作目录绝对路径，取自 `ToolCtx.cwd`，放末尾因为 cwd 可能变动、不扰动前缀缓存）；`<cwd>` 与 `<rules>` 仅 root 有，worker 子会话仍是 base → worker `<codemode>` 段；同一 turn 内各段字节稳定，保持 prompt cache 前缀。
 
 ### compact

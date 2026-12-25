@@ -14,7 +14,8 @@ section: capabilities
 
 | 工具      | 行为                                                                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `read`    | 读文本（支持 offset/limit）、列目录，或看图片（png/jpeg/gif/webp/bmp，自动处理至 2000×2000、base64 <4.5 MiB，以 image block 发给模型）。 |
+| `read`    | 读文本（支持 offset/limit）或列目录；图片文件（png/jpeg/gif/webp/bmp）报错并指向 `media_read`。                                                                                                                                        |
+| `media_read` | 看图片（png/jpeg/gif/webp/bmp，pi 管线处理）并回答问题：发一次新的模型请求（图片 block + query），返回模型文本回答；query 可选（默认 "Describe this image."）；非图片报错。 |
 | `write`   | 创建或覆盖文件，自动建父目录。                                                                                                           |
 | `edit`    | 精确替换文本，默认要求唯一匹配（可选 `replace_all`）。                                                                                   |
 | `bash`    | 在 cwd 内执行 shell；同步返回，或 `background: true` 立即返回后台 job 句柄。                                                             |
@@ -22,7 +23,7 @@ section: capabilities
 
 ## 图片读取
 
-`read` 读到图片文件（png / jpeg / gif / webp / bmp）时不按二进制拒绝，而是把图片以 image block 发给模型，处理管线与 pi 对齐：先按 magic bytes 嗅探，animated png 与 jpeg 的 0xF7 标记会被拒（落回二进制文件错误）；bmp 转成 png，EXIF orientation 先应用转正；已经在 2000×2000 内且 base64 小于 4.5 MiB 的图片原样发送，否则按比例用 Lanczos3 缩到 2000×2000 内，再在 PNG 与 JPEG（质量 80/85/70/55/40）候选里选第一个 base64 小于 4.5 MiB 的，尺寸按 ×0.75 递缩到 1×1；仍放不下、原始文件超过 32 MiB、或像素超过 4000 万时，只回文本 `Read image file [<mime>]` 加一行 omit 说明，不附 image block。文本第一行 `[image/<格式> image <路径>, <字节数>, <宽>x<高>]` 描述的是实际发出的图片，格式转换与发生缩放时后面追加 hint 行（转换说明、原图/显示尺寸与坐标换算倍数）。图片随 tool_result 存进会话、重放不丢；压缩摘要只保留文本。四家 wire 都会把 tool_result 的图片带给 provider：Anthropic 放在 tool_result content 数组，Completions 以 data URL 的 image_url part 跟在 tool 消息后，Responses 放进 function_call_output 的 parts，Gemini 以 inlineData 跟在 functionResponse 后。codemode 脚本里的 `tools.read` 读图只返回文本，不暴露 base64 数据。
+`media_read` 读到图片文件（png / jpeg / gif / webp / bmp）时按 magic bytes 嗅探（animated png 与 jpeg 的 0xF7 标记视为非图片报错），处理管线与 pi 对齐：bmp 转成 png，EXIF orientation 先应用转正；已经在 2000×2000 内且 base64 小于 4.5 MiB 的图片原样发送，否则按比例用 Lanczos3 缩到 2000×2000 内，再在 PNG 与 JPEG（质量 80/85/70/55/40）候选里选第一个 base64 小于 4.5 MiB 的，尺寸按 ×0.75 递缩到 1×1；仍放不下、原始文件超过 32 MiB、或像素超过 4000 万时报错。然后以一次新的模型请求（user 消息 = 图片 block + query 文本，query 缺省 "Describe this image."）得到文本回答并作为工具结果返回；工具结果永远是 string，不携带 image block。模型选择：config `media_read.image` 专用模型，否则会话模型；所选模型 `input` 不含 image 时报错 string（`model <id> does not accept image input`）。四家 wire 都能在 user 消息里承载 image block：Anthropic 原样传递 canonical image block，Completions 转 data URL 的 image_url part，Responses 转 input_image，Gemini 转 inlineData。`read` 读到图片文件直接报错 `x.png is an image file; use media_read`，普通 binary 仍是原来的 binary-file 错误。
 
 ## 后台任务
 

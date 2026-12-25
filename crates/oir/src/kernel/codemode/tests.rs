@@ -76,10 +76,9 @@ async fn codemode_script_text_console_return() {
 }
 
 #[tokio::test]
-async fn codemode_tools_read_image_returns_union_images() {
-    // tools.read on an image resolves to {text, images} in the script;
-    // returning it surfaces the image in ToolOutput.images while the
-    // text content stays the one-line summary (no base64 in content).
+async fn codemode_tools_read_image_rejects_and_points_to_media_read() {
+    // tools.read on an image is an error (OIR-108): the script sees the
+    // message through the thrown bridge error, not a {text, images} value.
     let dir: PathBuf =
         std::env::temp_dir().join(format!("oir-codemode-image-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -109,12 +108,10 @@ async fn codemode_tools_read_image_returns_union_images() {
     )
     .await;
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(!out.is_error, "image read must not throw: {}", out.content);
+    assert!(out.is_error, "image read must reject: {}", out.content);
     assert!(
-        out.content.contains(&format!(
-            "[image/png image pic.png, {} bytes, 2x1]",
-            png.len()
-        )),
+        out.content
+            .contains("pic.png is an image file; use media_read"),
         "{}",
         out.content
     );
@@ -123,13 +120,7 @@ async fn codemode_tools_read_image_returns_union_images() {
         "base64 must stay out of the text content: {}",
         out.content
     );
-    assert_eq!(out.images.len(), 1, "{}", out.content);
-    assert_eq!(out.images[0].media_type, "image/png");
-    assert!(
-        out.images[0].data.starts_with("iVBORw0KGgo"),
-        "image data: {}",
-        out.images[0].data
-    );
+    assert!(out.images.is_empty(), "{}", out.content);
 }
 
 #[tokio::test]

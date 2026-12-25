@@ -39,6 +39,7 @@ pub fn load_with(
         providers: BTreeMap::new(),
         models: BTreeMap::new(),
         prompt_cache: PromptCache::FiveMinutes,
+        media_read: BTreeMap::new(),
         subagents: Subagents::On,
         subagent_max_parallel: 20,
         subagent_max_depth: 1,

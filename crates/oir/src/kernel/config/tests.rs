@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod append_prompt;
 mod integrations;
 mod m2_keys;
+mod media_read;
 mod models;
 mod precedence;
 mod providers;

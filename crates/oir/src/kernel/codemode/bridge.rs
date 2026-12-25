@@ -107,48 +107,17 @@ pub(super) fn register_all(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> 
         .set("__host_text", host_text)
         .map_err(|e| format!("set __host_text: {e}"))?;
 
-    register_image(ctx, slot)?;
     register_call(ctx, slot)?;
     register_agent(ctx, slot)
-}
-
-/// Register __host_image(json): push the validated images in a JSON array
-/// of {"media_type","data"} (or {"mimeType","data"}) onto the run's state.
-/// Invalid payloads and entries are skipped, never thrown into the script.
-fn register_image(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
-    let image_slot = slot.clone();
-    let host_image = Function::new(
-        ctx.clone(),
-        move |payload: String| -> rquickjs::Result<()> {
-            if let Some(host) = active(&image_slot) {
-                super::support::push_images(&mut host.state.borrow_mut(), &payload);
-            }
-            Ok(())
-        },
-    )
-    .map_err(|e| format!("register __host_image: {e}"))?;
-    ctx.globals()
-        .set("__host_image", host_image)
-        .map_err(|e| format!("set __host_image: {e}"))
 }
 
 fn error_envelope(msg: &str) -> String {
     json!({ "error": msg }).to_string()
 }
 
-/// Success envelope {"content": ...}, plus "images" only when the tool
-/// produced images (the no-image shape stays exactly as before).
+/// The success envelope {"content": ...}: every tool result is a string.
 fn success_envelope(out: &ToolOutput) -> String {
-    if out.images.is_empty() {
-        json!({ "content": out.content }).to_string()
-    } else {
-        let images: Vec<Json> = out
-            .images
-            .iter()
-            .map(|image| json!({ "media_type": image.media_type, "data": image.data }))
-            .collect();
-        json!({ "content": out.content, "images": images }).to_string()
-    }
+    json!({ "content": out.content }).to_string()
 }
 
 /// Register __host_call(name, inputJson) -> Promise<string>: resolves to a

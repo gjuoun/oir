@@ -7,7 +7,7 @@ use crate::kernel::subagent;
 
 use super::ToolSpec;
 
-/// The seven built-in tools, in the order they are advertised to the model
+/// The eight built-in tools, in the order they are advertised to the model
 /// (the tool list is the front of the cached prefix and must not change
 /// mid-session).
 pub fn specs() -> Vec<ToolSpec> {
@@ -19,13 +19,25 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file (returns numbered lines), view an image file (png, jpeg, gif, webp, bmp; resized to fit 2000x2000 and a 4.5 MiB base64 body, then sent to you directly), or list a directory. Use offset/limit (1-based lines) for large text files.",
+            description: "Read a text file (returns numbered lines) or list a directory. Use offset/limit (1-based lines) for large text files. For image files use media_read.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
                     "offset": {"type": "integer"},
                     "limit": {"type": "integer"}
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolSpec {
+            name: "media_read",
+            description: "Look at an image file (png, jpeg, gif, webp, bmp) and answer a question about it: a fresh model request carries the image plus your query and this tool returns the model's text answer. The query is optional (default: describe the image). Images only; other media types are an error.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "query": {"type": "string"}
                 },
                 "required": ["path"]
             }),
