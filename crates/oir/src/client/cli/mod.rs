@@ -16,6 +16,5 @@ mod turn;
 pub use args::{Cli, Effort, OutputFormat};
 pub use run::run;
 
-pub(crate) use prompt::{PromptParts, load_command_set, prepare_command_prompt, select_turn_model};
-pub(crate) use run::{load_skills, prompt_section_for};
+pub(crate) use prompt::{PromptParts, prepare_command_prompt, select_turn_model};
 pub(crate) use turn::{ensure_session, limit_params, turn_limits};

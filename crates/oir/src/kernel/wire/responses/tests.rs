@@ -44,7 +44,7 @@ mod suite {
             model: "gpt-5".to_owned(),
             system: Some("sys".to_owned()),
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 128,
         };
         let body_of = |spec: &crate::kernel::catalog::ModelSpec, opts: &WireOptions| {
@@ -104,11 +104,11 @@ mod suite {
             model: "gpt-5".to_owned(),
             system: None,
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: vec![ToolDef::new(
+            tools: std::sync::Arc::new(vec![ToolDef::new(
                 "get_weather",
                 "weather",
                 json!({"type": "object"}),
-            )],
+            )]),
             max_tokens: 128,
         };
         let body_of = |strict: bool| {
@@ -147,11 +147,11 @@ mod suite {
                 ]},
                 {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "sunny", "is_error": true}]},
             ]),
-            tools: vec![ToolDef::new(
+            tools: std::sync::Arc::new(vec![ToolDef::new(
                 "get_weather",
                 "Get weather.",
                 json!({"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}),
-            )],
+            )]),
             max_tokens: 512,
         };
         let built = super::build_request(&spec(), "test-key", &req, &WireOptions::default())

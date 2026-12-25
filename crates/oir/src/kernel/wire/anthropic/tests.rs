@@ -114,7 +114,7 @@ mod suite {
             model: "claude-sonnet-4-5".to_owned(),
             system: Some("sys".to_owned()),
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 128,
         };
         let body_of = |opts: &WireOptions, spec: &crate::kernel::catalog::ModelSpec| {
@@ -196,7 +196,7 @@ mod suite {
                     {"type": "tool_result", "tool_use_id": "toolu_2", "content": "plain text result"}
                 ]},
             ]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 512,
         };
         let opts = WireOptions {
@@ -246,11 +246,11 @@ mod suite {
                 {"role": "user", "content": [{"type": "text", "text": "Weather in Paris?"}]},
                 {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"}}]},
             ]),
-            tools: vec![ToolDef::new(
+            tools: std::sync::Arc::new(vec![ToolDef::new(
                 "get_weather",
                 "Get the current weather for a city.",
                 json!({"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}),
-            )],
+            )]),
             max_tokens: 512,
         };
         let opts = WireOptions {

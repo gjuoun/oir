@@ -30,7 +30,7 @@ mod suite {
             model: "gemini-3.1-pro".to_owned(),
             system: Some("sys".to_owned()),
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 128,
         };
         let body_of = |spec: &crate::kernel::catalog::ModelSpec, opts: &WireOptions| {
@@ -116,7 +116,7 @@ mod suite {
             model: "gemini-3.1-pro".to_owned(),
             system: None,
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 128,
         };
         let levels: BTreeMap<String, Option<String>> =
@@ -172,7 +172,7 @@ mod suite {
                     {"type": "tool_result", "tool_use_id": "unknown", "content": "oops", "is_error": true}
                 ]},
             ]),
-            tools: vec![ToolDef::new("get_weather", "Get weather.", schema)],
+            tools: std::sync::Arc::new(vec![ToolDef::new("get_weather", "Get weather.", schema)]),
             max_tokens: 512,
         };
         let built = super::build_request(&spec(), "test-key", &req, &WireOptions::default())

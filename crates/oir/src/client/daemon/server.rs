@@ -19,6 +19,7 @@ use super::idle::{IdleTracker, idle_ms_from_map, wait_idle};
 use super::paths::DaemonPaths;
 use super::proto::{self, ErrorKind, Line, Request, VERSION};
 use super::session::run_session;
+use super::shared::Shared;
 
 const MAX_LOG_BYTES: u64 = 1 << 20;
 const BIND_RETRIES: usize = 3;
@@ -118,7 +119,8 @@ async fn run_daemon() -> ExitCode {
     if let Err(e) = crate::kernel::transport::warm_client() {
         append_log(&paths.log, &format!("http client warmup failed: {e}"));
     }
-    warm_shared(&env);
+    let shared = Arc::new(Shared::default());
+    warm_shared(&shared, &env);
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
         let _ = std::fs::remove_file(&paths.socket);
@@ -147,8 +149,9 @@ async fn run_daemon() -> ExitCode {
                         let tracker = tracker.clone();
                         let shutdown = shutdown.clone();
                         let log = paths.log.clone();
+                        let shared = shared.clone();
                         tokio::task::spawn_local(async move {
-                            handle_connection(stream, tracker, shutdown, log).await;
+                            handle_connection(stream, tracker, shutdown, log, shared).await;
                         });
                     }
                     Err(e) => append_log(&paths.log, &format!("accept failed: {e}")),
@@ -165,24 +168,16 @@ async fn run_daemon() -> ExitCode {
 
 /// Pre-initializes shared process resources before the first session so the
 /// daemon baseline already covers one-time allocations (not per-session cost).
-fn warm_shared(env: &BTreeMap<String, String>) {
+fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
     let overrides = config::CliOverrides::default();
-    let Ok(cfg) = config::load_with(&cwd, &overrides, env) else {
+    let Ok(cfg) = shared.config(&cwd, &overrides, env) else {
         return;
     };
     let _ = crate::kernel::store::Store::open(":memory:");
-    let reg = crate::client::cli::load_skills(&cfg);
-    let dir = config::config_dir_from(env);
-    let _ = crate::kernel::commands::CommandSet::load(dir.as_deref(), &cwd);
-    let home = std::env::var_os("HOME").map_or_default(std::path::PathBuf::from);
-    let sys = crate::kernel::agent::system_prompt_with_skills(&reg.prompt_section(&cwd, &home));
-    let _ = crate::kernel::dispatch::load_gate_ctx(&cwd, cfg.mode);
-    let _ = crate::tools::specs();
-    let _ = crate::kernel::agent::tool_defs();
-    let _ = serde_json::to_string(&sys);
+    shared.warm(&cfg, env);
 }
 
 /// Resolves when the client closes its side of the socket.
@@ -203,9 +198,12 @@ async fn handle_connection(
     tracker: Arc<IdleTracker>,
     shutdown: Rc<Notify>,
     log_path: PathBuf,
+    shared: Arc<Shared>,
 ) {
     let (read_half, mut write_half) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
+    // Small buffer (OIR-73): the request line is read once; an 8 KiB
+    // BufReader per concurrent session costs measurable peak RSS.
+    let mut reader = BufReader::with_capacity(1024, read_half);
     let mut line = String::new();
     match reader.read_line(&mut line).await {
         Ok(0) | Err(_) => return,
@@ -225,6 +223,7 @@ async fn handle_connection(
             return;
         }
     };
+    drop(line);
     let Request::Run {
         version,
         cwd,
@@ -247,7 +246,7 @@ async fn handle_connection(
         return;
     }
     let _guard = tracker.enter();
-    let cfg = match config::load_with(Path::new(&cwd), &overrides.to_cli(), &env) {
+    let cfg = match shared.config(Path::new(&cwd), &overrides.to_cli(), &env) {
         Ok(cfg) => cfg,
         Err(e) => {
             let _ = send_line(
@@ -261,6 +260,7 @@ async fn handle_connection(
             return;
         }
     };
+    drop(env);
     let prompt = PromptParts {
         prefix: prompt.prefix,
         base: prompt.base,
@@ -280,7 +280,7 @@ async fn handle_connection(
         }
     };
     {
-        let session = run_session(&cfg, &prompt, &mut emit);
+        let session = run_session(&cfg, &shared, &prompt, &mut emit);
         tokio::pin!(session);
         let closed = wait_disconnect(&mut reader);
         tokio::pin!(closed);

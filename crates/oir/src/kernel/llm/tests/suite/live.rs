@@ -17,7 +17,7 @@ mod suite {
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "In one short sentence say you will check the weather, then call get_weather for Paris."}]}
             ]),
-            tools: vec![super::ToolDef::new(
+            tools: std::sync::Arc::new(vec![super::ToolDef::new(
                 "get_weather",
                 "Get the current weather for a city.",
                 serde_json::json!({
@@ -25,7 +25,7 @@ mod suite {
                     "properties": {"city": {"type": "string", "description": "City name"}},
                     "required": ["city"],
                 }),
-            )],
+            )]),
             max_tokens: 400,
         };
         let deltas: RefCell<Vec<super::StreamDelta>> = RefCell::new(Vec::new());

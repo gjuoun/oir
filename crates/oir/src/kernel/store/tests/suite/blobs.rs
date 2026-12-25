@@ -11,7 +11,7 @@ mod suite {
         assert_eq!(store.put_blob(b"hello").unwrap(), hello_hash);
 
         let count: i64 = store
-            .conn
+            .lock_conn()
             .query_row("SELECT COUNT(*) FROM blobs", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 1);
@@ -25,7 +25,7 @@ mod suite {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         let (size, data): (i64, Vec<u8>) = store
-            .conn
+            .lock_conn()
             .query_row(
                 "SELECT size, data FROM blobs WHERE hash = ?1",
                 params![empty_hash],

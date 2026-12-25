@@ -54,9 +54,9 @@ pub(super) async fn run_step(
         };
         let req = Request {
             model: params.model.clone(),
-            system: Some(setup.system.clone()),
+            system: Some(setup.system.to_string()),
             messages,
-            tools: tool_defs_for(setup),
+            tools: tool_defs_arc(setup),
             max_tokens: params.max_tokens,
         };
         let req_bytes = request_bytes(&req);

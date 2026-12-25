@@ -2,26 +2,22 @@
 //! canonical protocol lines (events, warnings, result, errors).
 
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::client::cli::{
-    PromptParts, ensure_session, limit_params, load_command_set, load_skills,
-    prepare_command_prompt, prompt_section_for, select_turn_model, turn_limits,
+    PromptParts, ensure_session, limit_params, prepare_command_prompt, select_turn_model,
+    turn_limits,
 };
-use crate::kernel::agent;
 use crate::kernel::catalog::ModelSpec;
 use crate::kernel::config::Config;
 use crate::kernel::cost;
-use crate::kernel::dispatch;
 use crate::kernel::llm::{StreamOptions, Usage};
-use crate::kernel::mcp;
 use crate::kernel::scope::Scope;
 use crate::kernel::skills;
-use crate::kernel::store::Store;
 use crate::kernel::turn::{self, TurnEvent, TurnParams};
 use crate::tools::ToolCtx;
 
 use super::proto::{CostLine, ErrorKind, Line, UsageLine};
+use super::shared::Shared;
 
 fn runtime_error(emit: &mut dyn FnMut(Line), message: String) {
     emit(Line::Error {
@@ -58,7 +54,12 @@ fn result_line(
 }
 
 /// Runs one headless turn, emitting canonical protocol lines to emit.
-pub(crate) async fn run_session(cfg: &Config, prompt: &PromptParts, emit: &mut dyn FnMut(Line)) {
+pub(crate) async fn run_session(
+    cfg: &Config,
+    shared: &Shared,
+    prompt: &PromptParts,
+    emit: &mut dyn FnMut(Line),
+) {
     if !cfg.no_save
         && let Some(parent) = cfg.db.parent()
         && !parent.as_os_str().is_empty()
@@ -70,7 +71,7 @@ pub(crate) async fn run_session(cfg: &Config, prompt: &PromptParts, emit: &mut d
         );
         return;
     }
-    let mut store = match Store::open(&cfg.db) {
+    let mut store = match shared.store(cfg) {
         Ok(store) => store,
         Err(e) => {
             runtime_error(
@@ -87,14 +88,16 @@ pub(crate) async fn run_session(cfg: &Config, prompt: &PromptParts, emit: &mut d
             return;
         }
     };
-    let skills_reg = load_skills(cfg);
-    let command_set = load_command_set(cfg);
+    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let bundle = shared.bundle(cfg, &env);
+    let skills_reg: &skills::Skills = &bundle.skills;
+    let command_set: &crate::kernel::commands::CommandSet = &bundle.commands;
     for warning in &command_set.warnings {
         emit(Line::Warning {
             message: format!("oir: {warning}"),
         });
     }
-    let prepared = prepare_command_prompt(&command_set, prompt);
+    let prepared = prepare_command_prompt(command_set, prompt);
     let (model_opt, model_warning) = select_turn_model(cfg, prepared.model.as_deref());
     if let Some(warning) = model_warning {
         emit(Line::Warning { message: warning });
@@ -122,13 +125,14 @@ pub(crate) async fn run_session(cfg: &Config, prompt: &PromptParts, emit: &mut d
     };
     let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
     let opts = stream_options(cfg, &spec, &sid);
-    let gate = match dispatch::load_gate_ctx(&cfg.cwd, cfg.mode) {
+    let gate = match shared.gate_base(cfg, &env) {
         Ok(gate) => gate.with_write_roots(&cfg.write_roots),
         Err(e) => {
             runtime_error(emit, e);
             return;
         }
     };
+    drop(env);
     let tool_ctx = ToolCtx {
         cwd: cfg.cwd.clone(),
         data_dir: if cfg.no_save {
@@ -148,24 +152,15 @@ pub(crate) async fn run_session(cfg: &Config, prompt: &PromptParts, emit: &mut d
         compact_threshold: cfg.compact_threshold,
         context_window: spec.caps.context_window,
         hooks: cfg.hooks.clone(),
-        system_prompt: Some(agent::system_prompt_with_skills(&prompt_section_for(
-            cfg,
-            &skills_reg,
-        ))),
+        system_prompt: Some(bundle.system_prompt.clone()),
         command: prepared.command.clone(),
     };
     let is_text = cfg.output_format == "text";
     let is_stream = cfg.output_format == "stream-json";
-    let mcp_supervisor = if cfg.mcp_servers.is_empty() {
-        None
-    } else {
-        Some(Arc::new(
-            mcp::Supervisor::connect(&cfg.mcp_servers, &cfg.cwd).await,
-        ))
-    };
+    let mcp_supervisor = shared.supervisor(cfg).await;
     let effective_prompt = PromptParts {
         prefix: prompt.prefix.clone(),
-        base: skills::expand_slash(&skills_reg, &cfg.cwd, &prepared.base)
+        base: skills::expand_slash(skills_reg, &cfg.cwd, &prepared.base)
             .unwrap_or_else(|| prepared.base.clone()),
     }
     .joined();

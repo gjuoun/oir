@@ -25,7 +25,7 @@ fn mcp_dispatch_tool_defs_include_catalog() {
         1,
         Subagents::On,
         Limits::default(),
-        &agent::system_prompt(),
+        &Arc::from(agent::system_prompt()),
     );
     child.mcp = Some(sup);
     let child_names: Vec<String> = tool_defs_for(&child).into_iter().map(|d| d.name).collect();

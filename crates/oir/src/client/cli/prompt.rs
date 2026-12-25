@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::kernel::commands;
-use crate::kernel::config::{self, Config};
+use crate::kernel::config::Config;
 
 use super::args::Cli;
 
@@ -76,13 +76,6 @@ impl PromptParts {
             format!("{}\n\n{}", self.prefix, self.base)
         }
     }
-}
-
-/// Load the custom command set once for a headless run. Load problems
-/// stay in the returned warnings (callers surface them as warning lines).
-pub(crate) fn load_command_set(cfg: &Config) -> commands::CommandSet {
-    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-    commands::CommandSet::load(config::config_dir_from(&env).as_deref(), &cfg.cwd)
 }
 
 /// A prompt after command expansion: full text (attachments included),

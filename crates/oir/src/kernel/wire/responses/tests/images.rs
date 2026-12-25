@@ -27,7 +27,7 @@ fn wire_responses_tool_result_images_in_output_parts() {
                 {"type": "tool_result", "tool_use_id": "c2", "content": "plain text result"}
             ]},
         ]),
-        tools: Vec::new(),
+        tools: std::sync::Arc::default(),
         max_tokens: 512,
     };
     let built = build_request(&spec(), "test-key", &req, &WireOptions::default()).expect("builds");

@@ -11,7 +11,8 @@ impl Store {
     pub fn put_blob(&mut self, data: &[u8]) -> Result<String, StoreError> {
         let hash = blob_hash(data);
         let size = i64::try_from(data.len()).unwrap_or(i64::MAX);
-        self.conn.execute(
+        let conn = self.lock_conn();
+        conn.execute(
             "INSERT OR IGNORE INTO blobs(hash, size, data) VALUES (?1, ?2, ?3)",
             params![hash, size, data],
         )?;
@@ -20,8 +21,8 @@ impl Store {
 
     /// Fetches a blob by its SHA-256 hex hash.
     pub fn get_blob(&self, hash: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        let data: Option<Vec<u8>> = self
-            .conn
+        let conn = self.lock_conn();
+        let data: Option<Vec<u8>> = conn
             .query_row(
                 "SELECT data FROM blobs WHERE hash = ?1",
                 params![hash],

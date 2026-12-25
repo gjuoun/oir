@@ -6,4 +6,5 @@ pub mod paths;
 pub mod proto;
 pub mod server;
 pub mod session;
+pub mod shared;
 pub mod spawn;
