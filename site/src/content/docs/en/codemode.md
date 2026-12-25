@@ -27,10 +27,11 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 ## Calling tools
 
 - Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge. One script per phase: put every independent call known at this step in that one script — do not write one script per call: `const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); text(a); text(b);` Chain dependent calls inside the script instead of ending the turn to inspect intermediates.
+- Every tool call resolves to a string: the result on success, `error: …` on failure, and the script keeps running (unlike pi, which still throws), so `Promise.all([success, failure])` yields a string for both; only the script's own `throw` fails the outer result. On seeing an `error: ` prefix, change approach instead of treating the failure string as a successful result.
 - The reachable set is every tool in the session: builtins read/media_read/write/edit/bash/process/agent plus MCP wire names (`mcp__<server>__<tool>`); with `subagents: "off"` or when spawning is unavailable, `agent` is omitted from both the section and the reachable set. `tools.media_read({path, query?})` looks at an image and answers: the image goes out with one fresh model request and the tool returns that model's text answer; the dedicated model comes from the `media_read` config key (see [Configuration](/docs/configuration/)).
 - MCP tools are callable only from scripts (e.g. `await tools.mcp__<server>__<tool>({ ... })`), through the same supervisor as a direct MCP call; they are not top-level declared but appear in the `<codemode>` section and `ALL_TOOLS`.
 - Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks still intervene for builtins.
-- codemode cannot call itself recursively; `then` is not a valid tool name either (it throws).
+- codemode cannot call itself recursively; `then` is not a valid tool name either (it returns an `error: …` string).
 - Only the outer tool result is written to the event store; inner tool results are returned to the script only.
 
 ## Raw text blocks
@@ -47,7 +48,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - Time spent waiting on a subagent does not consume the script budget (there is no wall-clock limit by default); only when a script wall clock is set is waiting time excluded, and a CPU-bound loop still times out on the remaining budget.
 - Subagent session events are isolated from the parent: the parent only gets the outer `codemode` result, and the subagent's final report goes back to the script only; the script decides how to aggregate or write files.
 - `background: true` returns a start acknowledgement immediately, and the report arrives later as a following message.
-- Permission checks, depth limits, `fork`, `worktree` and `output_schema` keep the same semantics as calling `agent` directly; with `subagents: "off"` the script gets a catchable error.
+- Permission checks, depth limits, `fork`, `worktree` and `output_schema` keep the same semantics as calling `agent` directly; with `subagents: "off"` the script gets an `error: …` string (no throw; the script continues).
 
 ## Limits and output
 

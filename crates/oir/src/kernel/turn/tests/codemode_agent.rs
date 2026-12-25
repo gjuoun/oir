@@ -55,8 +55,8 @@ async fn codemode_agent_fresh_child_report_isolated() {
 }
 
 #[tokio::test]
-async fn codemode_agent_off_and_depth_reject_in_js() {
-    let script = "try { await tools.agent({ task: 'x' }); return 'spawned'; } catch (e) { return 'caught:' + e.message; }";
+async fn codemode_agent_off_and_depth_error_string_in_js() {
+    let script = "return await tools.agent({ task: 'x' });";
     for (tag, limits, mode, needle) in [
         (
             "cm-agent-off",
@@ -91,8 +91,8 @@ async fn codemode_agent_off_and_depth_reject_in_js() {
         let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
         let content = payload["content"].as_str().unwrap_or_default();
         assert!(
-            content.contains("caught:") && content.contains(needle),
-            "{tag}: catchable JS error mentions {needle}: {content}"
+            content.contains("error:") && content.contains(needle),
+            "{tag}: error string mentions {needle}: {content}"
         );
         assert_eq!(payload["is_error"], false, "{tag}: {payload}");
         assert!(
@@ -106,7 +106,7 @@ async fn codemode_agent_off_and_depth_reject_in_js() {
 async fn codemode_agent_worker_child_cannot_spawn() {
     let agent_args =
         serde_json::to_string(&json!({ "task": "child work", "background": false })).unwrap();
-    let script = "try { await tools.agent({ task: 'nested' }); return 'spawned'; } catch (e) { return 'caught:' + e.message; }";
+    let script = "return await tools.agent({ task: 'nested' });";
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
         codemode_sse("call_cm", script),
@@ -136,7 +136,7 @@ async fn codemode_agent_worker_child_cannot_spawn() {
     let payload: serde_json::Value = serde_json::from_str(&cm.payload).unwrap();
     let content = payload["content"].as_str().unwrap_or_default();
     assert!(
-        content.contains("caught:") && content.contains("does not allow starting sub-agents"),
+        content.contains("error:") && content.contains("does not allow starting sub-agents"),
         "worker child cannot spawn: {content}"
     );
     assert!(

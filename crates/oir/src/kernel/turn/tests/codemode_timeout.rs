@@ -131,10 +131,10 @@ async fn codemode_timeout_cancel_during_child_returns_cancelled() {
         cancel,
     )
     .await;
-    assert!(payload.is_error, "{}", payload.content);
+    assert!(!payload.is_error, "{}", payload.content);
     assert!(
-        payload.content.contains("cancelled"),
-        "cancel surfaces as cancelled: {}",
+        payload.content.contains("error: cancelled"),
+        "cancel surfaces as an error string: {}",
         payload.content
     );
     assert!(
