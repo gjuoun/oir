@@ -7,7 +7,7 @@
 //! resulting promise, so top-level `await` and `return` work and every
 //! microtask runs to completion before the sandbox is torn down. Output
 //! follows oi's codemode shape: one line per console call, then one
-//! →-prefixed line per text()/return value, then a `[codemode: ...]` footer.
+//! →-prefixed line per text()/return value.
 //!
 //! Host bridge: ordinary `tools.<name>` calls and `tools.agent(input)` both
 //! return Promises backed by async host bridges (`__host_call` /

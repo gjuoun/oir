@@ -12,8 +12,6 @@ pub(super) struct State {
     pub(super) logs: Vec<String>,
     /// `text(v)` arguments and the top-level return value, in order.
     pub(super) texts: Vec<String>,
-    /// Number of inner `tools.<name>` calls.
-    pub(super) calls: usize,
 }
 
 /// JS prelude defining `fmt`, `console`, `text`, an empty `ALL_TOOLS` and
@@ -78,13 +76,8 @@ pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
 }
 
 /// oi's codemode output shape: log lines, then `→ `-prefixed text lines,
-/// the no-output placeholder, and the tool-call/heap footer.
-pub(super) fn format_output(
-    logs: &[String],
-    texts: &[String],
-    calls: usize,
-    heap_bytes: u64,
-) -> String {
+/// and the no-output placeholder.
+pub(super) fn format_output(logs: &[String], texts: &[String]) -> String {
     let mut sections: Vec<String> = Vec::new();
     if !logs.is_empty() {
         sections.push(logs.join("\n"));
@@ -93,16 +86,11 @@ pub(super) fn format_output(
         let lines: Vec<String> = texts.iter().map(|t| format!("→ {t}")).collect();
         sections.push(lines.join("\n"));
     }
-    let body = if sections.is_empty() {
+    if sections.is_empty() {
         "(no output: use console.log or return a value)".to_owned()
     } else {
         sections.join("\n")
-    };
-    let plural = if calls == 1 { "" } else { "s" };
-    format!(
-        "{body}\n[codemode: {calls} tool call{plural}, heap {} KiB]",
-        heap_bytes / 1024
-    )
+    }
 }
 
 /// The expiry message for the host bridge's cancel/deadline checks.

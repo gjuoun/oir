@@ -111,8 +111,12 @@ async fn request_carries_section() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        description.contains("Promise.allSettled"),
+        description.contains("Promise.all"),
         "codemode description: {description}"
+    );
+    assert!(
+        !description.contains("allSettled"),
+        "codemode description must not mention allSettled: {description}"
     );
     let system = system_text(&body);
     assert!(system.contains("<codemode>"), "{system}");
@@ -125,13 +129,17 @@ async fn request_carries_section() {
     );
     assert!(system.contains("<rules>"), "{system}");
     for rule in [
-        "- Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
+        "- Use codemode to batch independent tool calls (Promise.all), chain them, or filter large output, instead of many separate calls.",
         "- Be concise in your responses",
         "- Show file paths clearly when working with files",
         "- Use read to examine files instead of cat or sed.",
     ] {
         assert!(system.contains(rule), "missing rule {rule:?}: {system}");
     }
+    assert!(
+        !system.contains("allSettled"),
+        "system prompt must not mention allSettled: {system}"
+    );
     let pos = |needle: &str| {
         system
             .find(needle)

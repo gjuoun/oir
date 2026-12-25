@@ -163,7 +163,6 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
             Err(e) => return error_envelope(&format!("invalid tool arguments JSON: {e}")),
         }
     };
-    host.state.borrow_mut().calls += 1;
     let out = (host.call_tool)(name, &input).await;
     if expired(host) {
         return error_envelope(&expired_message(
@@ -228,7 +227,6 @@ async fn invoke_agent(host: &Host, input_json: &str) -> String {
             Err(e) => return error(format!("invalid tool arguments JSON: {e}")),
         }
     };
-    host.state.borrow_mut().calls += 1;
     let started = Instant::now();
     let out = (host.call_agent)(&input).await;
     // Waiting on the child does not consume the script's own budget.

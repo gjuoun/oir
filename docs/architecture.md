@@ -22,7 +22,7 @@
 |---|---|---|
 | agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`tool_defs`）。 |
 | catalog | `crates/oir/src/kernel/catalog/mod.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
-| codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `AsyncRuntime`/`AsyncContext`，普通工具走同步宿主桥、`tools.agent` 走 async 桥并顺延 deadline、并发由 `turn/agent_slots.rs` 限流；`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
+| codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `AsyncRuntime`/`AsyncContext`，普通工具走同步宿主桥、`tools.agent` 走 async 桥并顺延 deadline、并发由 `turn/agent_slots.rs` 限流；`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与输出格式化。 |
 | config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→CLI 合并，`config_dir_from` 解析配置目录；`providers`/`resolve` 解析显式 provider/model 声明，类型与逐键应用在 `types`/`apply`。 |
 | context | `crates/oir/src/kernel/context` | token 估算与压缩决策；`visible`/`minimal_cut`/`choose_cut`/`keep_budget` 选择保留切片，`compaction_request`/`replay_messages` 生成与回放摘要。 |
 | dispatch | `crates/oir/src/kernel/dispatch` | 工具分发；`execute_tool_use` 依次做工具解析→before_tool hooks→execute→after_tool hooks（无权限 gate，OIR-90），`execute_mcp_tool_use` 走 MCP。 |
@@ -119,7 +119,7 @@
 
 - 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。异步 `tools.agent` 等 child 的时长在结算时加回 deadline，不消耗脚本自己的 60 s 预算；CPU 死循环仍按剩余 deadline 中断。
 - 持久化：脚本内每次 `tools.<name>` 调用直接走 `dispatch::execute_tool_use`（无权限 gate，before_tool hook 可介入）；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`）；默认 background：立即返回 ack，并在 step 边界由既有 `drain_background` 追加 `agent_report`；显式 `background: false` 才等待并只回传最终报告。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
-- 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。
+- 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示。
 - system prompt 拼装：root turn 依次为 base preamble → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt` → `<cwd>`（本次 turn 的工作目录绝对路径，取自 `ToolCtx.cwd`，放末尾因为 cwd 可能变动、不扰动前缀缓存）；`<cwd>` 与 `<rules>` 仅 root 有，worker 子会话仍是 base → worker `<codemode>` 段；同一 turn 内各段字节稳定，保持 prompt cache 前缀。
 
 ### compact

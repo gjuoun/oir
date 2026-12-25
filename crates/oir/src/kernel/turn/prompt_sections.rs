@@ -4,7 +4,7 @@
 
 /// pi-parity rules: batch tool calls, concise replies, clear paths, read
 /// instead of cat/sed.
-pub(crate) const RULES: &str = "- Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.
+pub(crate) const RULES: &str = "- Use codemode to batch independent tool calls (Promise.all), chain them, or filter large output, instead of many separate calls.
 - Be concise in your responses
 - Show file paths clearly when working with files
 - Use read to examine files instead of cat or sed.";
