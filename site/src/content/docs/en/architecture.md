@@ -1,14 +1,14 @@
 ---
 
 title: How it works
-description: The three layers, the Turn lifecycle, event storage, context compaction, the codemode sandbox and extension surfaces.
+description: The three layers, default daemon mode and the Turn lifecycle; other topics link to their owning pages.
 order: 2
 section: runtime
 ---
 
 # How it works
 
-oir ties user input, model replies and tool calls together in a Turn loop; this page explains how the pieces cooperate conceptually, without internal code structure.
+oir ties user input, model replies and tool calls together in a Turn loop; this page explains how the pieces cooperate conceptually, without internal code structure. Details for each topic live on their owning pages and are linked rather than repeated here.
 
 ## Three layers
 
@@ -16,13 +16,13 @@ oir ties user input, model replies and tool calls together in a Turn loop; this 
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | client | Parses CLI arguments and config, sends every headless command to a per-config-dir local daemon, and renders streaming events plus the final result as CLI output. |
 | kernel | Runs the Turn loop, handles permission decisions, event storage and model requests, and integrates hooks, MCP, codemode and subagents.                            |
-| tools  | Provides the four built-in tools read / write / edit / bash, plus background processes and output truncation.                                                     |
+| tools  | Provides the five local built-in tools read / write / edit / bash / process, plus background processes and output truncation.                                     |
 
 The three layers interact only through plain data (tool call requests, tool results and tool classes); kernel and tools do not depend on client.
 
 ## Default daemon mode
 
-The CLI process does not run Turns itself: every `-p` command packages its arguments and sends them to a local daemon isolated per config directory (Unix domain socket + JSON-lines). Inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). The daemon stays active while any session runs; after the last session ends it stays alive for 1 hour (overridable with `OIR_DAEMON_IDLE_MS`) before exiting cleanly and removing its socket. The first call auto-spawns the daemon; if the daemon is absent or crashes, the next call starts a fresh one.
+The CLI process does not run Turns itself: every `-p` command sends its arguments to a local daemon isolated per config directory, and inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). Lifecycle and socket details are under Daemon mode in the [CLI reference](/docs/cli/).
 
 ## Turn lifecycle
 
@@ -43,28 +43,26 @@ Cancellation propagates to all child tasks and is checked at step start, while w
 
 ## Event storage
 
-Sessions are stored as an event-sourced tree in SQLite: the database lives at `<config dir>/oir.db` by default, and `--no-save` uses an independent `:memory:` store per session. Concurrent sessions share one database and serialize writes through `busy_timeout`. Appending an event atomically moves head; switching branches only moves head without deleting existing events; content blobs are deduplicated by SHA-256. See [Sessions and event store](/docs/sessions/).
+The event tree, branching, `--no-save` and blob deduplication rules are in [Sessions and event store](/docs/sessions/).
 
 ## Context compaction
 
-The compaction trigger derives from the model's `contextWindow` and `maxTokens` (OIR-79; no longer a config key): reserve `maxTokens` for the output, take 75% of what remains below a 512k window and 50% at or above it, floored at min(64k, 85% of the budget) and capped at 85% of the budget; an unknown window (0) disables compaction. Tokens are estimated against the most recent model reply's usage as anchor. Cached compaction reuses the system prompt, tool definitions and history and appends a compaction instruction (summary budget 32,000 tokens); on overflow it switches to condensed compaction and builds a trimmed plain-text transcript. The summary is written as a `compaction` event and replayed as `<conversation-summary>` merged with the visible history; the keep budget takes the minimum of 20,000 tokens, threshold/8 and estimate/4.
+The compaction threshold is in [Sessions and event store](/docs/sessions/) under Compaction threshold. Token estimation anchors on the latest model reply's usage; cached compaction reuses the system prompt, tool definitions and history and appends a compaction instruction (summary budget 32,000 tokens), while overflow switches to condensed compaction and builds a trimmed plain-text transcript; the summary is written as a `compaction` event and replayed as `<conversation-summary>` merged with the visible history, and the keep budget takes the minimum of 20,000 tokens, threshold/8 and estimate/4.
 
 ## codemode sandbox
 
-Each codemode call creates a fresh JavaScript runtime, with a default 64 MiB heap and 60 s wall-clock timeout. Scripts can access `console`, `text(v)`, the full tool list and the `tools` proxy; the outer call passes the permission gate first, and every inner tool call passes the gate again individually. `tools.agent(input)` returns a Promise that can be awaited or fanned out with `Promise.all`; ordinary tools stay on the synchronous fast path, concurrency is bounded by `subagent_max_parallel` (FIFO queueing beyond it), and time spent waiting on a subagent does not consume the script's 60-second budget.
+Execution model, limits and the permission gate are in the [codemode sandbox](/docs/codemode/).
 
 ## Model calls
 
-The configured model selects one of four wire APIs (anthropic, openai-compatible, responses, gemini): the model id resolves through the `models` table to its provider's api, base_url and credential, which comes from that provider's `api_key` or `api_key_env`. Streaming requests retry up to 8 times, and only before any output delta has been produced. See [Models and providers](/docs/models/).
+The four wire APIs, credentials and retry policy are in [Models and providers](/docs/models/).
 
 ## Permission decisions
 
-There is a single permission decision point: apply hard limits first (read-only rejects writes/shell/MCP; protected sensitive directories are rejected; normalized paths prevent escapes), then let rules apply deny > ask > allow over the permission mode. Writes are constrained by `write_roots` (default current directory); Ask mode auto-allows reads while writes/shell/MCP need to ask; Yolo allows everything, but hard limits and deny rules still apply. Headless has no interactive confirmer, so Ask and Review return an error tool result.
-
-Rules are written `tool` or `tool(spec)`: shell compound commands are split and checked per segment, command substitution and redirection are never allowed through allow; paths use glob matching; web_fetch supports `domain:host`.
+Permission modes, hard limits and rule syntax are in [Permissions](/docs/permissions/).
 
 ## Extension surfaces
 
-- **hooks**: six lifecycle events (`session_start` / `user_prompt` / `before_tool` / `after_tool` / `stop` / `notification`) receive stdin JSON plus environment-variable context; exit 0 is success, exit 2 blocks or continues; answers can contain context, block/deny, input, content, append and continue.
-- **MCP**: connects over stdio or HTTP, snapshots the tool catalog at startup, and supports tools, resources and prompts.
-- **skills and commands**: `SKILL.md` files are registered and expanded as slash commands; commands and skills load from the config directory and project directory.
+- **hooks** are in [Hooks](/docs/hooks/).
+- **MCP** is in [MCP](/docs/mcp/).
+- **skills and commands** are in [commands and skills](/docs/prompts/).

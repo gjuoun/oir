@@ -28,7 +28,7 @@ Every tool call passes through the single permission decision point before dispa
 - `tool` can use `*` wildcards (e.g. `mcp__github__*`).
 - Path tools `read` / `write` / `edit`: `spec` is a glob pattern expanded relative to cwd (absolute paths and `~/` supported); `*` does not cross `/`.
 - `bash`: `spec` is a command pattern where `*` matches any characters and a trailing ` *` also matches the bare prefix; compound commands (`&&`, `||`, `;`, `|`, newline) are split and checked segment by segment — allow must cover every segment, and if any segment hits deny the whole command is rejected; a command containing command substitution (`$(...)`, backticks, `<(...)`) is never allowed through allow (but can still be denied).
-- `web_fetch`: `domain:host` (including subdomains); other tools just use the tool name.
+- `web_fetch`: `domain:host` (including subdomains); the tool is not implemented (M2 dropped) and only its rule name remains in the permission gate; other tools just use the tool name.
 - Decision order is `deny > ask > allow`, overriding the permission mode default decision; rules never loosen the read-only hard limits. Auto mode ignores overly broad shell allow rules.
 
 ## Path protection and write roots
