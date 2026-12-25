@@ -6,15 +6,11 @@ use crate::kernel::llm::ToolDef;
 pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 
 const PREAMBLE: &str =
-    "The codemode tool is the only tool declared to you. Every other tool is callable
-only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)),
-every call resolves to a string: success is the result, failure is `error: …`;
-a failed call never interrupts the script (only your own throw fails it) — on
-seeing `error: `, change approach. Batch independent calls with Promise.all.
-One script per phase: put every independent call known at this step in that one script — do not write one script per call. E.g.
+    "- **Tool surface** — the codemode tool is the only tool declared to you; every other tool is callable only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)).
+- **Results** — every call resolves to a string: success is the result, failure is `error: …`; a failed call never interrupts the script (only your own throw fails it) — on seeing `error: `, change approach.
+- **Batching** — one script per phase: put every independent call known at this step in that one script (Promise.all), do not write one script per call; chain dependent calls inside the script instead of ending the turn to inspect intermediates. E.g.
 const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);
-text(a); text(b);
-Chain dependent calls inside the script instead of ending the turn to inspect intermediates.";
+text(a); text(b);";
 
 /// Render the <codemode> block: preamble prose, the blocks note, a name-only
 /// overflow line after the byte budget is spent, and one trailing types block
@@ -82,17 +78,18 @@ mod tests {
         for needle in [
             "<codemode>",
             "</codemode>",
-            "The codemode tool is the only tool declared to you.",
+            "- **Tool surface** — the codemode tool is the only tool declared to you;",
             "Promise.all",
-            "One script per phase: put every independent call known at this step in that one script",
+            "- **Batching** — one script per phase: put every independent call known at this step in that one script",
             "const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);",
             "text(a); text(b);",
-            "Chain dependent calls inside the script instead of ending the turn to inspect intermediates.",
+            "chain dependent calls inside the script instead of ending the turn to inspect intermediates.",
             "every call resolves to a string: success is the result, failure is `error: …`;",
             "a failed call never interrupts the script (only your own throw fails it)",
             "seeing `error: `, change approach.",
-            "// __block.<name>",
+            "- **Raw text blocks** — wrap lines between `// __block.<name>` and `// __end__`",
             "blocks.<name>.path",
+            "await tools.write({ path: \"notes.md\", content: blocks.notes.text });",
             "declare const blocks: Record<string, { name: string; text: string; path: string }>;",
             "Tool argument types. Call each tool with one object argument",
             "  read: (args: {\n    path: string;        // ",

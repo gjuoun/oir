@@ -14,7 +14,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 - Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)` / `tools.call(name, args)`.
 - The kernel injects the `<codemode>` section dynamically on every turn; the root system prompt order is base → `<rules>` (batch, concise, clear paths, read-not-cat) → `<codemode>` section → `append_system_prompt` (root only) → `<cwd>` (absolute working directory, last because it may change), with `<cwd>`/`<rules>` root-only; the sections are byte-stable within a session, so the prompt cache prefix is undisturbed.
-- The section no longer has per-tool `### name` sections: after the prose head there is one ```ts types block, with all tool signatures concentrated in the trailing types block (a `declare const blocks: ...` plus a single `declare const tools: { ... }`). Each tool member has a multi-line JSDoc comment above it (the tool description, wrapped at ~100 columns), and every argument field carries a trailing single-line `// <description>` aligned in columns within its object; return types are uniformly `Promise<string>` (no `ToolResult` / `JsonValue` aliases). Argument types render recursively from each schema (depth 3; deeper levels, `$ref` and `allOf` become `any`). Required fields come first in array order, optional fields follow alphabetically; arrays render as `Array<T>` and enums as literal unions; a non-object schema becomes `args: object`. Call tools with one object argument: `tools.read({ path })`.
+- The section no longer has per-tool `### name` sections: after the prose head there is one ```ts types block, with all tool signatures concentrated in the trailing types block (a `declare const blocks: ...` plus a single `declare const tools: { ... }`). Each tool member has a single-line JSDoc comment above it (`/** <description> */`), and every argument field carries a trailing single-line `// <description>` aligned in columns within its object; return types are uniformly `Promise<string>` (no `ToolResult` / `JsonValue` aliases). Argument types render recursively from each schema (depth 3; deeper levels, `$ref` and `allOf` become `any`). Required fields come first in array order, optional fields follow alphabetically; arrays render as `Array<T>` and enums as literal unions; a non-object schema becomes `args: object`. Call tools with one object argument: `tools.read({ path })`.
 - The section has a 16,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible, and they get no entry in the types block.
 - Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.all`.
 
@@ -39,6 +39,16 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - Wrap raw text between own-line `// __block.<name>` and `// __end__` markers: the block (markers included) is removed from the script, its raw lines are written to `<temp_dir>/jun-blocks-<session>/<name>`, and the script gets a `const blocks = { <name>: { name, text, path } };` global at the top.
 - Read the file path from `blocks.<name>.path` (e.g. to hand to `tools.read` / `tools.bash`); a repeated name keeps the later text and prefixes the output with a `[blocks] block "<name>" declared twice — later wins` warning.
 - An open marker with no `__end__` stays in the script untouched (no error); block names are `[A-Za-z_][A-Za-z0-9_.-]*`; `<session>` is the session id (or `default`), with any character outside `[A-Za-z0-9_.-]` replaced by `_`.
+
+For example:
+
+```ts
+// __block.notes
+line one
+line two
+// __end__
+await tools.write({ path: "notes.md", content: blocks.notes.text });
+```
 
 ## Parallel subagents
 
