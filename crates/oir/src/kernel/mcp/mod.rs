@@ -1,4 +1,5 @@
-//! MCP client: config.json mcp-key config, stdio/HTTP transports, catalog, tools, resources, prompts.
+//! MCP client: config.json mcp-key config, streamable HTTP transport only
+//! (the stdio transport was removed, OIR-90), catalog, tools, resources, prompts.
 //!
 //! Ported from oi `src/plane/mcp.zig` + `src/plane/mcp_http.zig` (legacy
 //! initialize handshake only; see docs/features/map.ts).

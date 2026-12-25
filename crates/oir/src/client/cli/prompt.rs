@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use crate::kernel::commands;
 use crate::kernel::config::Config;
 
 use super::args::Cli;
@@ -60,8 +59,6 @@ fn read_attached_file(path: &Path) -> Result<String, String> {
 }
 
 /// Effective prompt split into attachment prefix and base prompt.
-/// Command expansion applies to the base only, so --file attachments
-/// stay prepended next to an expanded command prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PromptParts {
     pub(crate) prefix: String,
@@ -78,59 +75,10 @@ impl PromptParts {
     }
 }
 
-/// A prompt after command expansion: full text (attachments included),
-/// the typed command when expanded, and its pinned model when set.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PreparedCommandPrompt {
-    pub(crate) text: String,
-    /// Command-expanded base without the attachment prefix (skills input).
-    pub(crate) base: String,
-    pub(crate) command: Option<String>,
-    pub(crate) model: Option<String>,
-}
-
-pub(crate) fn prepare_command_prompt(
-    set: &commands::CommandSet,
-    parts: &PromptParts,
-) -> PreparedCommandPrompt {
-    let (base_text, command, model) = match commands::expand(set, &parts.base) {
-        Some(expanded) => {
-            let model = (!expanded.model.is_empty()).then_some(expanded.model);
-            (expanded.text, Some(expanded.command), model)
-        }
-        None => (parts.base.clone(), None, None),
-    };
-    let text = PromptParts {
-        prefix: parts.prefix.clone(),
-        base: base_text.clone(),
-    }
-    .joined();
-    PreparedCommandPrompt {
-        text,
-        base: base_text,
-        command,
-        model,
-    }
-}
-
-/// Pick this turn's model: the command pin when it names a configured
-/// model, otherwise the session model plus a one-line warning. `None`
-/// means neither is configured (caller reports no model configured).
-pub(crate) fn select_turn_model(
-    cfg: &Config,
-    pinned: Option<&str>,
-) -> (Option<String>, Option<String>) {
-    let Some(pinned) = pinned.map(str::trim).filter(|p| !p.is_empty()) else {
-        return (cfg.model.clone(), None);
-    };
-    if cfg.models.contains_key(pinned) {
-        (Some(pinned.to_owned()), None)
-    } else {
-        (
-            cfg.model.clone(),
-            Some(format!("oir: command model {pinned} not found")),
-        )
-    }
+/// Pick this turn's model: the configured model, if any. `None`
+/// means no model is configured (caller reports it).
+pub(crate) fn select_turn_model(cfg: &Config) -> (Option<String>, Option<String>) {
+    (cfg.model.clone(), None)
 }
 
 pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {

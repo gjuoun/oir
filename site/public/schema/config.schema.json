@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://oir.qqntt.com/schema/config.schema.json",
   "title": "oir configuration (config.json)",
-  "description": "JSON Schema for oir's config.json. Unknown keys are ignored; the removed keys db, budget_usd, auto_mode and top-level base_url are rejected.",
+  "description": "JSON Schema for oir's config.json. Unknown keys are ignored; removed keys (db, budget_usd, auto_mode, compact_threshold, top-level base_url, permission_mode, mode, permissions, write_roots, skills) are rejected.",
   "type": "object",
   "additionalProperties": true,
   "not": {
@@ -225,12 +225,6 @@
         }
       }
     },
-    "permission_mode": {
-      "$ref": "#/$defs/permissionMode"
-    },
-    "mode": {
-      "$ref": "#/$defs/permissionMode"
-    },
     "session": {
       "type": "string",
       "description": "Session id to pin."
@@ -256,13 +250,6 @@
       "minimum": 0,
       "maximum": 4294967295,
       "description": "Default bash timeout in milliseconds."
-    },
-    "write_roots": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "description": "Additional writable root directories."
     },
     "effort": {
       "enum": ["low", "medium", "high", "xhigh", "max"],
@@ -331,75 +318,27 @@
         }
       }
     },
-    "skills": {
-      "type": "object",
-      "description": "Skill discovery settings.",
-      "additionalProperties": true,
-      "properties": {
-        "shared_roots": {
-          "type": "boolean"
-        },
-        "exclude": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "roots": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
-    },
     "append_system_prompt": {
       "type": "string",
-      "description": "Text appended verbatim to the root session's system prompt, after the preamble and skills. Mutually exclusive with append_system_prompt_file; never passed to subagents."
+      "description": "Text appended verbatim to the root session's system prompt, after the preamble. Mutually exclusive with append_system_prompt_file; never passed to subagents."
     },
     "append_system_prompt_file": {
       "type": "string",
       "minLength": 1,
       "description": "Path to a file whose content is appended to the root session's system prompt; relative paths resolve against the config file's directory. Mutually exclusive with append_system_prompt; never passed to subagents."
     },
-    "permissions": {
-      "type": "object",
-      "description": "Permission allow/ask/deny rule lists.",
-      "additionalProperties": true,
-      "properties": {
-        "allow": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "ask": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "deny": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      }
-    },
     "db": false,
     "budget_usd": false,
     "auto_mode": false,
     "base_url": false,
-    "compact_threshold": false
+    "compact_threshold": false,
+    "permission_mode": false,
+    "mode": false,
+    "write_roots": false,
+    "skills": false,
+    "permissions": false
   },
   "$defs": {
-    "permissionMode": {
-      "enum": ["ask", "auto", "yolo", "read-only", "readonly", "read_only"],
-      "description": "Permission mode."
-    },
     "mcpServers": {
       "type": "object",
       "propertyNames": {
@@ -413,25 +352,10 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "command": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Executable for a stdio server."
-        },
         "url": {
           "type": "string",
           "minLength": 1,
-          "description": "Endpoint URL for an HTTP server."
-        },
-        "args": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Arguments for the stdio command."
-        },
-        "env": {
-          "$ref": "#/$defs/mcpRefs"
+          "description": "Endpoint URL for an HTTP server (streamable HTTP; the only MCP transport since OIR-90)."
         },
         "headers": {
           "$ref": "#/$defs/mcpRefs"
@@ -448,16 +372,6 @@
         }
       },
       "oneOf": [
-        {
-          "required": ["command"],
-          "properties": {
-            "command": {
-              "type": "string",
-              "minLength": 1
-            },
-            "headers": false
-          }
-        },
         {
           "required": ["url"],
           "properties": {

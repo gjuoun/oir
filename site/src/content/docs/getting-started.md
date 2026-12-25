@@ -52,13 +52,11 @@ headless 模式用 `-p/--print` 传入 prompt：
 OIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"
 ```
 
-默认权限模式是 `ask`：读操作自动允许，写文件和 shell 命令会被拒绝（headless 没有交互确认）。需要写文件或跑命令时加 `-y`（auto 模式）或 `--yolo`，或在配置的 `permissions.allow` 里放行：
+工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行；`before_tool` hook 仍可否决或改写某次调用。示例：
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "把 TODO 整理成 notes.md" -y
+OIR_CONFIG_DIR=~/.config/oir oir -p "把 TODO 整理成 notes.md"
 ```
-
-模式与规则细节见 [权限](/zh/docs/permissions/)。
 
 `--no-save` 使用内存事件库 `:memory:`，不落盘；它不能与 `-c/--continue` 或 `-s/--session` 同时使用：
 

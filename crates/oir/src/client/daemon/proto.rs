@@ -34,8 +34,6 @@ pub struct RunOverrides {
     #[serde(default)]
     pub continue_last: bool,
     #[serde(default)]
-    pub mode: Option<String>,
-    #[serde(default)]
     pub effort: Option<String>,
     #[serde(default)]
     pub fast: bool,
@@ -52,7 +50,6 @@ impl RunOverrides {
             model: o.model.clone(),
             session: o.session.clone(),
             continue_last: o.continue_last,
-            mode: o.mode.map(|m| m.as_str().to_owned()),
             effort: o.effort.clone(),
             fast: o.fast,
             no_save: o.no_save,
@@ -66,10 +63,6 @@ impl RunOverrides {
             model: self.model.clone(),
             session: self.session.clone(),
             continue_last: self.continue_last,
-            mode: self
-                .mode
-                .as_deref()
-                .and_then(crate::kernel::types::PermissionMode::parse),
             effort: self.effort.clone(),
             fast: self.fast,
             no_save: self.no_save,

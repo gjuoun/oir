@@ -68,7 +68,6 @@ async fn turn_multi_step_tool_loop() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -78,7 +77,6 @@ async fn turn_multi_step_tool_loop() {
             &fx.sid,
             "read seed.txt",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -111,7 +109,7 @@ async fn turn_multi_step_tool_loop() {
 }
 
 #[tokio::test]
-async fn turn_read_only_denies_write_tool() {
+async fn turn_write_executes_without_gate() {
     let mut fx = fixture("read-only");
     let target = fx.dir.join("should-not-exist.txt");
     let args = serde_json::to_string(
@@ -130,7 +128,6 @@ async fn turn_read_only_denies_write_tool() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::ReadOnly);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -140,7 +137,6 @@ async fn turn_read_only_denies_write_tool() {
             &fx.sid,
             "write should-not-exist.txt",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -153,7 +149,10 @@ async fn turn_read_only_denies_write_tool() {
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(texts.concat(), "understood, read-only", "{texts:?}");
-    assert!(!target.exists(), "read-only write must not create the file");
+    assert!(
+        target.exists(),
+        "write must land with no permission gate (OIR-90)"
+    );
     assert_eq!(
         bodies.lock().expect("bodies").len(),
         2,
@@ -167,12 +166,7 @@ async fn turn_read_only_denies_write_tool() {
     let payload: serde_json::Value =
         serde_json::from_str(&events[2].payload).expect("tool_result payload");
     assert_eq!(payload["tool_use_id"], "call_w", "{payload}");
-    assert_eq!(payload["is_error"], true, "{payload}");
-    let content = payload["content"].as_str().unwrap_or("");
-    assert!(
-        content.contains("read-only") || content.contains("deny") || content.contains("blocked"),
-        "deny wording in tool_result: {content}"
-    );
+    assert_eq!(payload["is_error"], false, "{payload}");
 }
 
 #[tokio::test]
@@ -188,7 +182,6 @@ async fn turn_stops_at_max_steps() {
             &tool_call_sse("call_loop", "read", &args),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -198,7 +191,6 @@ async fn turn_stops_at_max_steps() {
             &fx.sid,
             "keep reading",
             &params(2),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

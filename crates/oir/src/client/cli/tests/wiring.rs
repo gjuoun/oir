@@ -1,30 +1,23 @@
 use std::sync::Arc;
 
-use clap::Parser as _;
 use serde_json::Value;
 
 use super::super::args::Cli;
-use super::super::prompt::{
-    PromptParts, assemble_prompt_parts, prepare_command_prompt, select_turn_model,
-};
+use super::super::prompt::{PromptParts, assemble_prompt_parts, select_turn_model};
 use super::super::turn::limit_params;
-use super::{cfg_for, commands_wiring_foo_set};
+use super::cfg_for;
 use crate::kernel::turn::{self, TurnParams};
 
 #[test]
-fn commands_wiring_expand_records_command_in_payload() {
-    let set = commands_wiring_foo_set("group/pinned");
+fn prompt_sent_verbatim_without_command_expansion() {
     let parts = PromptParts {
         prefix: String::new(),
         base: "/foo bar baz".to_owned(),
     };
-    let prepared = prepare_command_prompt(&set, &parts);
-    assert_eq!(prepared.text, "EXPANDED [bar baz] bar");
-    assert_eq!(prepared.command.as_deref(), Some("/foo bar baz"));
-    let payload = turn::user_event_payload(&prepared.text, prepared.command.as_deref());
+    let payload = turn::user_event_payload(&parts.joined());
     let value: Value = serde_json::from_str(&payload).expect("payload json");
-    assert_eq!(value["text"], "EXPANDED [bar baz] bar");
-    assert_eq!(value["command"], "/foo bar baz");
+    assert_eq!(value["text"], "/foo bar baz");
+    assert!(value.get("command").is_none(), "{value}");
     let params = TurnParams {
         model: "group/flash".to_owned(),
         max_steps: 1,
@@ -33,9 +26,8 @@ fn commands_wiring_expand_records_command_in_payload() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
-        command: prepared.command.clone(),
     };
-    assert_eq!(params.command.as_deref(), Some("/foo bar baz"));
+    assert_eq!(params.model, "group/flash");
 }
 
 #[test]
@@ -66,62 +58,31 @@ fn config_bind_turn_params_reads_limits() {
 }
 
 #[test]
-fn commands_wiring_no_expansion_keeps_payload_byte_identical() {
-    let set = commands_wiring_foo_set("group/pinned");
-    let parts = PromptParts {
-        prefix: String::new(),
-        base: "/nope keep me".to_owned(),
-    };
-    let prepared = prepare_command_prompt(&set, &parts);
-    assert_eq!(prepared.text, "/nope keep me");
-    assert_eq!(prepared.command, None);
-    let payload = turn::user_event_payload(&prepared.text, prepared.command.as_deref());
+fn slash_prompt_payload_is_byte_identical() {
+    let payload = turn::user_event_payload("/nope keep me");
     assert_eq!(payload, crate::kernel::agent::user_payload("/nope keep me"));
     assert_eq!(payload, "{\"text\":\"/nope keep me\"}");
 }
 
 #[test]
-fn commands_wiring_model_pin_and_fallback() {
+fn select_turn_model_returns_configured_model() {
     let mut cfg = cfg_for(
         std::path::PathBuf::from(":memory:"),
         std::path::PathBuf::from("/tmp/work"),
         None,
         false,
     );
-    cfg.model = Some("group/flash".to_owned());
-    cfg.models.insert(
-        "group/pinned".to_owned(),
-        crate::kernel::config::ModelConfig {
-            provider: "magpie".to_owned(),
-            caps: crate::kernel::catalog::ModelCaps::default(),
-        },
-    );
-    let (model, warning) = select_turn_model(&cfg, Some("group/pinned"));
-    assert_eq!(model.as_deref(), Some("group/pinned"));
-    assert_eq!(warning, None);
-
-    let (model, warning) = select_turn_model(&cfg, Some("not-a-model"));
-    assert_eq!(model.as_deref(), Some("group/flash"));
-    assert_eq!(
-        warning.as_deref(),
-        Some("oir: command model not-a-model not found")
-    );
-
-    let (model, warning) = select_turn_model(&cfg, None);
-    assert_eq!(model.as_deref(), Some("group/flash"));
-    assert_eq!(warning, None);
-
-    let (model, warning) = select_turn_model(&cfg, Some(""));
-    assert_eq!(model.as_deref(), Some("group/flash"));
-    assert_eq!(warning, None);
-
-    cfg.model = None;
-    let (model, _) = select_turn_model(&cfg, None);
+    let (model, warning) = select_turn_model(&cfg);
     assert_eq!(model, None);
+    assert_eq!(warning, None);
+    cfg.model = Some("group/flash".to_owned());
+    let (model, warning) = select_turn_model(&cfg);
+    assert_eq!(model.as_deref(), Some("group/flash"));
+    assert_eq!(warning, None);
 }
 
 #[test]
-fn commands_wiring_prompt_file_expands_through_same_call() {
+fn prompt_file_assembles_verbatim_with_attachments() {
     let dir =
         std::env::temp_dir().join(format!("oir-commands-wiring-prompt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -142,15 +103,9 @@ fn commands_wiring_prompt_file_expands_through_same_call() {
     let parts = assemble_prompt_parts(&cli).expect("assemble parts");
     assert_eq!(parts.base, "/foo from file alpha");
 
-    let set = commands_wiring_foo_set("");
-    let prepared = prepare_command_prompt(&set, &parts);
-    assert!(
-        prepared.text.contains("EXPANDED [from file alpha] from"),
-        "{}",
-        prepared.text
-    );
-    assert!(prepared.text.contains("NOTES-42"), "{}", prepared.text);
-    assert_eq!(prepared.command.as_deref(), Some("/foo from file alpha"));
+    let joined = parts.joined();
+    assert!(joined.contains("/foo from file alpha"), "{joined}");
+    assert!(joined.contains("NOTES-42"), "{joined}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

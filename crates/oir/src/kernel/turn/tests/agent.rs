@@ -117,12 +117,11 @@ async fn turn_agent_worker_inherits_parent_read_only() {
         "delegate search",
         Limits::default(),
         Subagents::On,
-        PermissionMode::ReadOnly,
     )
     .await;
     assert!(
-        !target.exists(),
-        "worker child in read-only parent denies write"
+        target.exists(),
+        "worker write lands with no permission gate (OIR-90)"
     );
     let (child_info_id, _s) = child_id_from_spawn(&fx.store, &fx.sid);
     let child_info = fx.store.get_session(&child_info_id).unwrap().unwrap();
@@ -134,12 +133,7 @@ async fn turn_agent_worker_inherits_parent_read_only() {
         .find(|e| e.kind == "tool_result")
         .expect("child tool_result");
     let payload: serde_json::Value = serde_json::from_str(&denial.payload).unwrap();
-    assert_eq!(payload["is_error"], true, "{payload}");
-    let content = payload["content"].as_str().unwrap();
-    assert!(
-        content.contains("read-only") || content.contains("deny") || content.contains("blocked"),
-        "gate denial wording: {content}"
-    );
+    assert_eq!(payload["is_error"], false, "{payload}");
     // Parent still receives the explore report.
     let parent_events = fx.store.head_path(&fx.sid).unwrap();
     assert!(

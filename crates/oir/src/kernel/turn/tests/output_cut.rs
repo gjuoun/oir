@@ -12,7 +12,6 @@ async fn turn_output_cut_retries() {
             http_response("200 OK", "content-type: text/event-stream\r\n", &done)
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -22,7 +21,6 @@ async fn turn_output_cut_retries() {
             &fx.sid,
             "hello",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -84,7 +82,6 @@ async fn turn_output_cut_stops_after_three() {
     let cut = cutoff_tool_call_sse("call_cut", "write", &args);
     let (base, bodies, server) =
         start_mock(move |_n| http_response("200 OK", "content-type: text/event-stream\r\n", &cut));
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -94,7 +91,6 @@ async fn turn_output_cut_stops_after_three() {
             &fx.sid,
             "hello",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

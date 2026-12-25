@@ -1,45 +1,28 @@
-use clap::Parser as _;
 use std::path::PathBuf;
 
 use super::super::args::{Cli, Command, OutputFormat, ServeAction, validate_cli_conflicts};
 use super::super::prompt::{assemble_prompt, assemble_prompt_parts, read_prompt_file};
 use crate::kernel::config;
-use crate::kernel::types::PermissionMode;
 
 #[test]
 fn cli_parses_flags() {
-    let cli = Cli::try_parse_from([
-        "oir", "-p", "hello", "-m", "magpie", "-s", "sess-1", "-c", "-y",
-    ])
-    .unwrap();
+    let cli =
+        Cli::try_parse_from(["oir", "-p", "hello", "-m", "magpie", "-s", "sess-1", "-c"]).unwrap();
     assert_eq!(cli.prompt.as_deref(), Some("hello"));
     assert_eq!(cli.model.as_deref(), Some("magpie"));
     assert_eq!(cli.session.as_deref(), Some("sess-1"));
     assert!(cli.continue_last);
-    assert!(cli.yes);
-    assert!(!cli.yolo);
-    assert!(!cli.read_only);
     let overrides = cli.overrides();
-    assert_eq!(overrides.mode, Some(PermissionMode::Auto));
     assert_eq!(overrides.model.as_deref(), Some("magpie"));
     assert_eq!(overrides.session.as_deref(), Some("sess-1"));
     assert!(overrides.continue_last);
 
-    // Permission-mode flags map to their modes.
-    let yolo = Cli::try_parse_from(["oir", "--yolo"]).unwrap();
-    assert_eq!(yolo.overrides().mode, Some(PermissionMode::Yolo));
-    let ro = Cli::try_parse_from(["oir", "--read-only"]).unwrap();
-    assert_eq!(ro.overrides().mode, Some(PermissionMode::ReadOnly));
-
-    // The three mode flags are mutually exclusive.
-    for args in [
-        ["oir", "--read-only", "--yes"],
-        ["oir", "--yolo", "--yes"],
-        ["oir", "--yolo", "--read-only"],
-    ] {
+    // The permission-mode flags were removed with the gate (OIR-90):
+    // every one of them is now an unexpected argument.
+    for flag in ["--yolo", "--read-only", "--yes", "-y"] {
         assert!(
-            Cli::try_parse_from(args).is_err(),
-            "expected conflict for {args:?}"
+            Cli::try_parse_from(["oir", flag]).is_err(),
+            "removed flag {flag} must not parse"
         );
     }
 }
@@ -82,7 +65,7 @@ fn cli_flags_conflicts_and_values() {
         assert!(err.contains(needle), "{args:?}: {err}");
     }
 
-    // --prompt-file with a positional argument is rejected by clap.
+    // --prompt-file with a positional argument is rejected by the parser.
     assert!(
         Cli::try_parse_from(["oir", "--prompt-file", "p.txt", "extra"]).is_err(),
         "positional with --prompt-file must be rejected"
@@ -216,7 +199,7 @@ fn cli_prompt_file_and_attachments() {
     let err = assemble_prompt(&cli).unwrap_err();
     assert!(err.contains("exceeds 1 MiB"), "{err}");
 
-    // --image is gone: clap rejects it as an unexpected argument.
+    // --image is gone: the parser rejects it as an unexpected argument.
     let err = Cli::try_parse_from(["oir", "-p", "hi", "--image", "pic.png"])
         .expect_err("--image must be an unexpected argument");
     let msg = err.to_string();

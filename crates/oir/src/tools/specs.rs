@@ -4,7 +4,6 @@ use serde_json::json;
 
 use crate::kernel::config::Subagents;
 use crate::kernel::subagent;
-use crate::kernel::types::ToolClass;
 
 use super::ToolSpec;
 
@@ -30,7 +29,6 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["path"]
             }),
-            class: ToolClass::Read,
         },
         ToolSpec {
             name: "write",
@@ -43,7 +41,6 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["path", "content"]
             }),
-            class: ToolClass::Write,
         },
         ToolSpec {
             name: "edit",
@@ -58,11 +55,10 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["path", "old_string", "new_string"]
             }),
-            class: ToolClass::Write,
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace. Returns combined stdout/stderr and the exit code. When the OS sandbox is on (see <env>), writes are limited to the workspace and temp dirs: list any other existing directory the command must write to in write_paths (the call is then reviewed like a write there). Set background: true for servers and watchers: it returns a [job <id> pid <n>] handle at once without blocking; read output with the process tool (action status) and stop it with process kill.",
+            description: "Run a shell command in the workspace. Returns combined stdout/stderr and the exit code. Set background: true for servers and watchers: it returns a [job <id> pid <n>] handle at once without blocking; read output with the process tool (action status) and stop it with process kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -80,7 +76,6 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["command"]
             }),
-            class: ToolClass::Shell,
         },
         ToolSpec {
             name: "process",
@@ -94,17 +89,15 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["action"]
             }),
-            class: ToolClass::Shell,
         },
         ToolSpec {
             name: "agent",
             description: "Delegate a self-contained task to a sub-agent (sees only the task, returns one report; parallel within a turn). Use for broad searches or independent work; do small lookups yourself. Parallel writers need disjoint files or isolation \"worktree\". background reports arrive later.",
             schema: subagent::tool_schema(Subagents::On),
-            class: ToolClass::Meta,
         },
         ToolSpec {
             name: "codemode",
-            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work, call other tools with tools.<name>(args) (e.g. const out = await tools.read({ path: \"x\" })), and hand results back with text(), console.log or return. ALL_TOOLS lists the callable tools with their descriptions. Defaults: 64 MiB heap, 60 s wall clock; every inner call is permission-gated individually.",
+            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work, call other tools with tools.<name>(args) (e.g. const out = await tools.read({ path: \"x\" })), and hand results back with text(), console.log or return. ALL_TOOLS lists the callable tools with their descriptions. Defaults: 64 MiB heap, 60 s wall clock; every inner call is dispatched individually.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -112,7 +105,6 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["code"]
             }),
-            class: ToolClass::Meta,
         },
         ToolSpec {
             name: "list_mcp_resources",
@@ -123,7 +115,6 @@ fn build_specs() -> Vec<ToolSpec> {
                     "server": {"type": "string", "description": "one server (default: all)"}
                 }
             }),
-            class: ToolClass::Meta,
         },
         ToolSpec {
             name: "read_mcp_resource",
@@ -136,7 +127,6 @@ fn build_specs() -> Vec<ToolSpec> {
                 },
                 "required": ["server", "uri"]
             }),
-            class: ToolClass::Meta,
         },
     ]
 }

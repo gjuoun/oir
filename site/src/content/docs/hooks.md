@@ -16,7 +16,7 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 | --------------- | -------------------------------- | ------------------- |
 | `session_start` | 本进程内会话的第一次 Turn        | `context`           |
 | `user_prompt`   | 模型看到用户消息之前             | `block`、`context`  |
-| `before_tool`   | 工具经过权限 gate 之前           | `deny`、`input`     |
+| `before_tool`   | 工具执行之前                     | `deny`、`input`     |
 | `after_tool`    | 工具执行后、模型看到结果之前     | `content`、`append` |
 | `stop`          | agent 准备结束 Turn 时           | `continue`          |
 | `notification`  | 审批等待或 Turn 结束（忽略答案） | —                   |
@@ -35,7 +35,7 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 
 - `timeout_ms` 默认 60,000，夹在 1,000..=1,800,000 之间。
 - `matcher` 是锚定在工具名上的 pattern：空或 `*` 匹配全部，否则按 `|` 分隔多个备选并支持 `*` 通配；非法 pattern 退化为精确相等。
-- hooks 跨配置层累加；来自项目 `.oir/config.json` 的 hook 是 untrusted，只有在 trusted allow 规则或 yolo 模式下才运行，否则跳过并记 notice。
+- hooks 跨配置层累加；所有已配置 hook（包括项目层）直接运行，没有权限审批（OIR-90 删除了 permission 系统；hook 本身仍可用 `deny` 阻断工具）。
 
 ## shell 执行与语义
 
@@ -45,4 +45,4 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 - 其他退出码记为 notice 并忽略。
 - `user_prompt` 的 `block` 会把 head 退回并结束 Turn；`context` 注入为 context 事件。`stop` 连续 `continue` 最多 8 次。headless 下 Ask / Review 没有审批通道，直接返回错误工具结果。
 
-hook 运行与 [Turn 生命周期](/zh/docs/architecture/)、[权限 gate](/zh/docs/permissions/) 配合。
+hook 运行与 [Turn 生命周期](/zh/docs/architecture/) 配合。

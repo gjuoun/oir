@@ -8,7 +8,7 @@ import { STATUSES } from "../status.ts";
 const { area, feature } = makeDsl(STATUSES);
 
 const CLI = "crates/oir/src/client/cli/args.rs";
-const NO_FLAG = "oir <flag> → clap 报 unexpected argument（flag 不存在）";
+const NO_FLAG = "oir <flag> → 报 unexpected argument（flag 不存在；手写解析器 OIR-90）";
 
 export const flags = area("flags", {
 	print: feature({
@@ -65,33 +65,33 @@ export const flags = area("flags", {
 		expect: "cargo test -p oir cli::tests::parse → --no-save 与 -c/-s 互斥断言绿",
 	}),
 	yes: feature({
-		status: "partial",
-		does: "flag -y/--yes：自动批准模式（mode=auto）已接；approvals + auto reviewer M2 决定不做（dropped），Review 按 deny",
-		ui: [CLI, "crates/oir/src/kernel/gate/mod.rs"],
-		fields: ["oi: src/main.zig", "flag: --yes"],
-		expect: "cargo test -p oir cli::tests::parse → --yes 与 --yolo/--read-only 互斥断言绿",
+		status: "gap",
+		does: "flag -y/--yes（auto 权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；工具调用不再设 gate",
+		ui: CLI,
+		fields: ["oi: src/main.zig"],
+		expect: NO_FLAG,
 	}),
 	yolo: feature({
-		status: "done",
-		does: "flag --yolo：跳过审批（mode=yolo）",
+		status: "gap",
+		does: "flag --yolo（跳过审批）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；所有工具调用直接执行",
 		ui: CLI,
-		fields: ["oi: src/main.zig", "flag: --yolo"],
-		expect: "cargo test -p oir cli::tests::parse → --yolo 解析为 PermissionMode::Yolo",
+		fields: ["oi: src/main.zig"],
+		expect: NO_FLAG,
 	}),
 	"read-only": feature({
-		status: "done",
-		does: "flag --read-only：只读模式（拒绝 write/shell/mcp 工具）；与 --yes/--yolo 互斥",
+		status: "gap",
+		does: "flag --read-only（只读权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；没有只读模式",
 		ui: CLI,
-		fields: ["oi: src/main.zig", "flag: --read-only"],
-		expect: "cargo test -p oir cli::tests::parse → --read-only 解析断言绿",
+		fields: ["oi: src/main.zig"],
+		expect: NO_FLAG,
 	}),
 	model: feature({
 		status: "done",
 		does: "flag -m/--model：从已配置 models 中选择模型（优先于 config model，未知 id 报错列出已配置 id）",
 		ui: CLI,
-		api: 'long = "model"',
+		api: '"model" =>',
 		fields: ["oi: src/main.zig"],
-		expect: 'rg -n \'long = "model"\' crates/oir/src/client/cli/args.rs → 1 行',
+		expect: 'rg -n "model" crates/oir/src/client/cli/args.rs → set_long 分支命中',
 	}),
 	effort: feature({
 		status: "done",
@@ -158,15 +158,15 @@ export const flags = area("flags", {
 	}),
 	help: feature({
 		status: "done",
-		does: "flag -h/--help：clap 自动生成帮助（name oir、about 与各 flag 说明）",
+		does: "flag -h/--help：手写帮助文本（name oir、about 与各 flag 说明，help_text）",
 		ui: CLI,
-		api: 'about = "oir — a Rust-native coding agent runtime"',
+		api: "oir — a Rust-native coding agent runtime",
 		fields: ["oi: src/main.zig"],
 		expect: "cargo run -p oir -- --help → 打印 Usage: oir [OPTIONS] 与 flag 列表",
 	}),
 	version: feature({
 		status: "done",
-		does: "flag -v/--version：打印版本（clap 读 CARGO_PKG_VERSION）",
+		does: "flag -v/--version：打印版本（手写解析器读 CARGO_PKG_VERSION（version_text））",
 		ui: "Cargo.toml",
 		api: 'version = "0.0.1"',
 		fields: ["oi: src/main.zig"],

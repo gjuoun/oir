@@ -15,7 +15,6 @@ pub(super) async fn loop_impl(
     sid: &str,
     prompt: Option<&str>,
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
     cancel: &CancellationToken,
@@ -29,7 +28,7 @@ pub(super) async fn loop_impl(
         let user_event = store.append(
             sid,
             kind::USER,
-            &user_event_payload(prompt, params.command.as_deref()),
+            &user_event_payload(prompt),
             AppendOptions::default(),
         )?;
         user_parent = Some(user_event.parent_id);
@@ -46,8 +45,6 @@ pub(super) async fn loop_impl(
         cwd: &tool_ctx.cwd,
         session_id: sid,
         cancel,
-        mode: gate.mode,
-        rules: &gate.rules,
     };
     if let Some(outcome) = run_pre_hooks(
         store,
@@ -189,7 +186,6 @@ pub(super) async fn loop_impl(
             sid,
             &result.tool_calls,
             params,
-            gate,
             tool_ctx,
             &setup,
             opts,

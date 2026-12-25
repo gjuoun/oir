@@ -32,9 +32,10 @@ async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {
 
 type HttpLog = Arc<tokio::sync::Mutex<Vec<(String, String, String)>>>;
 
-async fn start_http_mcp_mock(
+pub(crate) async fn start_http_mcp_mock(
     with_session: bool,
     force_status: Option<u16>,
+    tools_only: bool,
 ) -> (String, HttpLog, tokio::task::JoinHandle<()>) {
     use tokio::io::AsyncWriteExt as _;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -87,12 +88,19 @@ async fn start_http_mcp_mock(
 
             let (status, ctype, session_header, payload): (&str, &str, Option<&str>, String) =
             match method.as_str() {
-                "initialize" => (
-                    "200 OK",
-                    "application/json",
-                    with_session.then_some("test-session"),
-                    json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"mock","version":"1"}}}).to_string(),
-                ),
+                "initialize" => {
+                    let caps = if tools_only {
+                        json!({"tools": {}})
+                    } else {
+                        json!({"tools": {}, "resources": {}, "prompts": {}})
+                    };
+                    (
+                        "200 OK",
+                        "application/json",
+                        with_session.then_some("test-session"),
+                        json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"2025-06-18","capabilities":caps,"serverInfo":{"name":"mock","version":"1"}}}).to_string(),
+                    )
+                }
                 "notifications/initialized" => {
                     ("202 Accepted", "", None, String::new())
                 }
@@ -124,6 +132,42 @@ async fn start_http_mcp_mock(
                         )
                     }
                 }
+                "resources/list" => (
+                    "200 OK",
+                    "application/json",
+                    None,
+                    json!({"jsonrpc":"2.0","id":id,"result":{"resources":[{"uri":"echo://note","name":"note","mimeType":"text/plain"}]}}).to_string(),
+                ),
+                "resources/read" => {
+                    let uri = req
+                        .pointer("/params/uri")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    (
+                        "200 OK",
+                        "application/json",
+                        None,
+                        json!({"jsonrpc":"2.0","id":id,"result":{"contents":[{"uri":uri,"mimeType":"text/plain","text":"fixture-note"}]}}).to_string(),
+                    )
+                }
+                "prompts/list" => (
+                    "200 OK",
+                    "application/json",
+                    None,
+                    json!({"jsonrpc":"2.0","id":id,"result":{"prompts":[{"name":"greet","arguments":[{"name":"who","required":true}]}]}}).to_string(),
+                ),
+                "prompts/get" => {
+                    let who = req
+                        .pointer("/params/arguments/who")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    (
+                        "200 OK",
+                        "application/json",
+                        None,
+                        json!({"jsonrpc":"2.0","id":id,"result":{"description":"greet","messages":[{"role":"user","content":{"type":"text","text":format!("greet {who}")}}]}}).to_string(),
+                    )
+                }
                 _ => (
                     "200 OK",
                     "application/json",
@@ -149,7 +193,7 @@ async fn start_http_mcp_mock(
     (format!("http://{addr}/mcp"), log, handle)
 }
 
-fn http_config(name: &str, url: String) -> McpServerConfig {
+pub(crate) fn http_config(name: &str, url: String) -> McpServerConfig {
     McpServerConfig {
         name: name.to_owned(),
         transport: McpTransport::Http {
@@ -161,7 +205,7 @@ fn http_config(name: &str, url: String) -> McpServerConfig {
 
 #[tokio::test]
 async fn mcp_http_session_and_sse_call() {
-    let (url, log, handle) = start_http_mcp_mock(true, None).await;
+    let (url, log, handle) = start_http_mcp_mock(true, None, false).await;
     let dir = TestDir::new("http-session");
     let sup = Supervisor::connect(&[http_config("web", url)], &dir.0).await;
     let names: Vec<String> = sup
@@ -201,7 +245,7 @@ async fn mcp_http_session_and_sse_call() {
 
 #[tokio::test]
 async fn mcp_http_without_session_header() {
-    let (url, log, handle) = start_http_mcp_mock(false, None).await;
+    let (url, log, handle) = start_http_mcp_mock(false, None, false).await;
     let dir = TestDir::new("http-no-session");
     let sup = Supervisor::connect(&[http_config("web", url)], &dir.0).await;
     assert_eq!(sup.catalog().len(), 1, "{:?}", sup.catalog());
@@ -217,7 +261,7 @@ async fn mcp_http_without_session_header() {
 
 #[tokio::test]
 async fn mcp_http_errors() {
-    let (url, _log, handle) = start_http_mcp_mock(true, None).await;
+    let (url, _log, handle) = start_http_mcp_mock(true, None, false).await;
     let dir = TestDir::new("http-errors");
     let sup = Supervisor::connect(&[http_config("web", url)], &dir.0).await;
     let out = sup
@@ -232,7 +276,7 @@ async fn mcp_http_errors() {
     );
     handle.abort();
 
-    let (url401, _log2, handle2) = start_http_mcp_mock(true, Some(401)).await;
+    let (url401, _log2, handle2) = start_http_mcp_mock(true, Some(401), false).await;
     let err = connect_server(&http_config("web", url401), &dir.0)
         .await
         .err()

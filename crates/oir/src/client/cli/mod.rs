@@ -1,6 +1,6 @@
 //! CLI entry (owner: OIR-12 / M1-T1).
 //!
-//! clap flag parsing + one-shot run entry. Flags override the config layers
+//! Hand-written flag parsing + one-shot run entry. Flags override the config layers
 //! resolved by kernel::config::load.
 
 mod args;
@@ -16,5 +16,5 @@ mod turn;
 pub use args::{Cli, Effort, OutputFormat};
 pub use run::run;
 
-pub(crate) use prompt::{PromptParts, prepare_command_prompt, select_turn_model};
+pub(crate) use prompt::{PromptParts, select_turn_model};
 pub(crate) use turn::{ensure_session, limit_params, turn_limits};

@@ -21,24 +21,9 @@ type SpawnFn = fn(
 /// (foreground now, background queue in the next step).
 pub(super) struct PreparedAgent {
     pub(super) plan: subagent::SpawnPlan,
-    pub(super) gate: GateCtx,
     pub(super) tool_ctx: ToolCtx,
     pub(super) params: TurnParams,
     pub(super) setup: TurnSetup,
-}
-
-/// Child gate reuses the parent's GateCtx (mode, rules, config_dir,
-/// home, write_roots) instead of re-reading config from disk. A child
-/// whose cwd differs (worktree) adds that cwd to write_roots and moves
-/// its cwd there.
-pub(super) fn child_gate(parent: &GateCtx, cwd: &Path) -> GateCtx {
-    let target = gate::canonical_path(&parent.cwd, &parent.home, cwd);
-    let mut child = parent.clone();
-    if target != parent.cwd {
-        child = child.with_write_roots(std::slice::from_ref(&target));
-        child.cwd = target;
-    }
-    child
 }
 
 pub(super) struct PreparedOutcome {
@@ -48,20 +33,14 @@ pub(super) struct PreparedOutcome {
     usage: Usage,
 }
 
-/// Cheap validation without allocating a session or worktree: gate
-/// verdict, spawn permission (worker children cannot spawn), limits and
-/// request shape. Returns the message a rejected `agent` call surfaces.
+/// Cheap validation without allocating a session or worktree: spawn
+/// permission (worker children cannot spawn), limits and request shape.
+/// Returns the message a rejected `agent` call surfaces.
 pub(super) fn validate_agent_call(
-    call_id: &str,
+    _call_id: &str,
     input: &Value,
-    gate: &GateCtx,
     setup: &TurnSetup,
 ) -> Result<(), String> {
-    let verdict = gate::check(gate, ToolClass::Meta, subagent::TOOL_NAME, input);
-    if verdict.decision != Decision::Allow {
-        let payload = dispatch::verdict_error_payload(call_id, subagent::TOOL_NAME, &verdict);
-        return Err(payload.content);
-    }
     if !setup.can_spawn {
         let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
             Err(e) => e,
@@ -84,16 +63,15 @@ pub(super) fn prepare_agent_call(
     parent_sid: &str,
     call_id: &str,
     input: &Value,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     params: &TurnParams,
     cancel: &CancellationToken,
     setup: &TurnSetup,
 ) -> Result<PreparedAgent, String> {
     let _ = cancel;
-    validate_agent_call(call_id, input, gate, setup)?;
+    validate_agent_call(call_id, input, setup)?;
     spawn_agent(
-        store, parent_sid, call_id, input, gate, tool_ctx, params, setup, false,
+        store, parent_sid, call_id, input, tool_ctx, params, setup, false,
     )
 }
 
@@ -105,7 +83,6 @@ pub(super) fn spawn_agent(
     parent_sid: &str,
     call_id: &str,
     input: &Value,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     params: &TurnParams,
     setup: &TurnSetup,
@@ -145,7 +122,6 @@ pub(super) fn spawn_agent(
         &mut runner,
     )
     .map_err(|e| e.to_string())?;
-    let child_gate = child_gate(gate, &plan.cwd);
     let child_setup = TurnSetup::worker(
         plan.request.output_schema.as_ref(),
         setup.depth + 1,
@@ -163,7 +139,6 @@ pub(super) fn spawn_agent(
             system_prompt: params.system_prompt.clone(),
             // Root-only: the child setup is built from base_system above.
             append_system_prompt: None,
-            command: None,
         },
         tool_ctx: ToolCtx {
             cwd: plan.cwd.clone(),
@@ -172,7 +147,6 @@ pub(super) fn spawn_agent(
             bash_timeout_ms: tool_ctx.bash_timeout_ms,
         },
         plan,
-        gate: child_gate,
         setup: child_setup,
     })
 }
@@ -197,7 +171,6 @@ pub(super) async fn run_prepared_child(
         &prep.plan.child_id,
         prompt,
         &prep.params,
-        &prep.gate,
         &prep.tool_ctx,
         opts,
         &child_cancel,

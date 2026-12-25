@@ -9,11 +9,9 @@
 mod bash;
 mod mock;
 mod models;
-mod protected;
 #[cfg(feature = "image")]
 mod read_image;
 mod removed;
 mod subagent;
 mod turn;
 mod wire;
-mod write_roots;

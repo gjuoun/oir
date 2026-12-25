@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use std::collections::BTreeMap;
 
@@ -7,12 +7,8 @@ use serde_json::{Map, Value};
 use super::hooks::hooks_value;
 use super::models::parse_models;
 use super::providers::parse_providers;
-use super::skills::apply_skills;
 use super::types::{Config, ConfigError, PromptCache};
-use super::values::{
-    bool_value, mode_value, nonneg_u32, string_list, string_value, subagents_value, u8_value,
-    u32_value,
-};
+use super::values::{bool_value, nonneg_u32, string_value, subagents_value, u8_value, u32_value};
 use crate::kernel::mcp;
 
 /// Applies known keys from one config object; unknown keys are ignored.
@@ -56,7 +52,7 @@ pub(super) fn apply_json(
             path: path.to_path_buf(),
             key: "auto_mode".to_string(),
             message: "the `auto_mode` key was removed (OIR-46): the auto reviewer and approvals \
-                      are not implemented; use `permissions` rules instead"
+                      are not implemented; approvals are removed entirely (OIR-90)"
                 .to_string(),
         });
     }
@@ -75,12 +71,25 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("continue_last") {
         cfg.continue_last = bool_value(path, "continue_last", value)?;
     }
-    // `mode` is an alias; `permission_mode` is primary and wins if both are set.
-    if let Some(value) = obj.get("mode") {
-        cfg.mode = mode_value(path, "mode", value)?;
-    }
-    if let Some(value) = obj.get("permission_mode") {
-        cfg.mode = mode_value(path, "permission_mode", value)?;
+    // Removed permission keys (OIR-90): the permission system is gone
+    // (tool calls are no longer gated), so a config still carrying one of
+    // these keys fails loudly instead of silently ignoring it.
+    for key in [
+        "permission_mode",
+        "mode",
+        "permissions",
+        "write_roots",
+        "skills",
+    ] {
+        if obj.contains_key(key) {
+            return Err(ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: key.to_string(),
+                message: format!(
+                    "the `{key}` key was removed (OIR-90): tool calls are no longer gated; delete the key"
+                ),
+            });
+        }
     }
     if let Some(value) = obj.get("max_steps") {
         cfg.max_steps = nonneg_u32(path, "max_steps", value)?;
@@ -90,12 +99,6 @@ pub(super) fn apply_json(
     }
     if let Some(value) = obj.get("bash_timeout_ms") {
         cfg.bash_timeout_ms = nonneg_u32(path, "bash_timeout_ms", value)?;
-    }
-    if let Some(value) = obj.get("write_roots") {
-        cfg.write_roots = string_list(path, "write_roots", value)?
-            .into_iter()
-            .map(PathBuf::from)
-            .collect();
     }
     if let Some(value) = obj.get("effort") {
         let s = string_value(path, "effort", value)?;
@@ -166,9 +169,6 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("hooks") {
         cfg.hooks.extend(hooks_value(path, value, trusted)?);
     }
-    if let Some(value) = obj.get("skills") {
-        apply_skills(cfg, path, value, trusted)?;
-    }
     if !trusted
         && (obj.contains_key("append_system_prompt")
             || obj.contains_key("append_system_prompt_file"))
@@ -231,42 +231,4 @@ fn append_system_prompt_value(
         return Ok(None);
     };
     Ok(Some(text).filter(|t| !t.is_empty()))
-}
-
-/// Lexical check (oi isProjectSubpath): relative path resolving inside cwd.
-pub(super) fn is_project_subpath(cwd: &Path, raw: &str) -> bool {
-    if cwd.as_os_str().is_empty() || raw.is_empty() {
-        return false;
-    }
-    let raw_path = Path::new(raw);
-    if raw_path.is_absolute() || raw == "~" || raw.starts_with("~/") || raw.starts_with("~\\") {
-        return false;
-    }
-    let mut parts: Vec<std::ffi::OsString> = Vec::new();
-    for comp in cwd.components() {
-        match comp {
-            Component::Normal(s) => parts.push(s.to_os_string()),
-            Component::RootDir => parts.push(std::ffi::OsString::from("/")),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop();
-            }
-            Component::Prefix(p) => parts.push(p.as_os_str().to_os_string()),
-        }
-    }
-    let base_len = parts.len();
-    for comp in raw_path.components() {
-        match comp {
-            Component::Normal(s) => parts.push(s.to_os_string()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if parts.len() <= base_len {
-                    return false;
-                }
-                parts.pop();
-            }
-            _ => return false,
-        }
-    }
-    parts.len() >= base_len
 }

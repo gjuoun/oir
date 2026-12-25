@@ -1,33 +1,39 @@
-use clap::Parser as _;
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::process::ExitCode;
 
 use crate::client::daemon::paths::DaemonPaths;
 use crate::client::daemon::proto::{Line, VERSION};
 use crate::client::daemon::{client, spawn};
 use crate::kernel::config::{self, Config};
-use crate::kernel::skills::{self, Skills};
 
-use super::args::{Cli, Command, ServeAction, validate_cli_conflicts};
+use super::args::{
+    Cli, Command, ParseError, ServeAction, help_text, validate_cli_conflicts, version_text,
+};
 use super::prompt::{PromptParts, assemble_prompt_parts};
 use super::render::Renderer;
 
 /// Parses flags, loads config and dispatches one-shot or interactive mode.
 pub fn run() -> ExitCode {
-    // Internal daemon entry: checked before clap so no command surface changes.
+    // Internal daemon entry: checked before parsing so no command surface changes.
     if std::env::args().nth(1).as_deref() == Some("__daemon") {
         return crate::client::daemon::server::serve();
     }
-    let cli = match Cli::try_parse() {
+    let cli = match Cli::try_parse_from(std::env::args().collect::<Vec<_>>()) {
         Ok(cli) => cli,
-        Err(err) => {
-            let _ = err.print();
-            return if err.use_stderr() {
-                ExitCode::from(2)
-            } else {
-                ExitCode::SUCCESS
-            };
+        Err(ParseError::Help) => {
+            print!("{}", help_text());
+            return ExitCode::SUCCESS;
+        }
+        Err(ParseError::Version) => {
+            println!("{}", version_text());
+            return ExitCode::SUCCESS;
+        }
+        Err(ParseError::Message(msg)) => {
+            eprintln!("error: {msg}");
+            eprintln!();
+            eprintln!("Usage: oir [OPTIONS] [COMMAND]");
+            eprintln!("For more information, try '--help'.");
+            return ExitCode::from(2);
         }
     };
 
@@ -67,18 +73,6 @@ pub fn run() -> ExitCode {
     } else {
         None
     };
-
-    // Headless /skills: list without opening the store or calling the model.
-    // Built-in /skills wins over a same-named custom command (answers Q1):
-    // this branch runs before command expansion.
-    if let Some(prompt) = &prompt_text
-        && prompt.base.trim() == "/skills"
-    {
-        let reg = load_skills(&cfg);
-        print!("{}", skills::list_text(&reg));
-        let _ = std::io::stdout().flush();
-        return ExitCode::SUCCESS;
-    }
 
     if let Some(prompt) = prompt_text.as_ref() {
         run_via_daemon(&cfg, &cli, prompt)
@@ -221,10 +215,4 @@ fn run_via_daemon(cfg: &Config, cli: &Cli, prompt: &PromptParts) -> ExitCode {
         renderer.exit_code()
     };
     ExitCode::from(exit)
-}
-
-/// Load the skills registry once, as kernel open would (oi skills.load).
-pub(crate) fn load_skills(cfg: &Config) -> Skills {
-    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-    Skills::load(&cfg.skills, &cfg.cwd, &env)
 }

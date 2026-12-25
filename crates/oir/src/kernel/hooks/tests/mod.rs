@@ -6,8 +6,6 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::kernel::rules::{Effect, Rules};
-use crate::kernel::types::PermissionMode;
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 struct TempDir(PathBuf);
@@ -55,18 +53,11 @@ fn spec(event: HookEvent, command: String) -> HookSpec {
     }
 }
 
-fn ctx<'a>(
-    dir: &'a Path,
-    cancel: &'a CancellationToken,
-    mode: PermissionMode,
-    rules: &'a Rules,
-) -> HookCtx<'a> {
+fn ctx<'a>(dir: &'a Path, cancel: &'a CancellationToken) -> HookCtx<'a> {
     HookCtx {
         cwd: dir,
         session_id: "sid-test",
         cancel,
-        mode,
-        rules,
     }
 }
 

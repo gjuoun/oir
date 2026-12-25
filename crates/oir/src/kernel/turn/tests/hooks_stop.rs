@@ -18,7 +18,6 @@ async fn turn_hooks_stop_and_notify_bounds_continues() {
             &text_sse("answer"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -27,7 +26,6 @@ async fn turn_hooks_stop_and_notify_bounds_continues() {
             &fx.sid,
             "loop forever",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -62,7 +60,6 @@ async fn turn_hooks_stop_and_notify_notification_marker() {
             &text_sse("done"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -71,7 +68,6 @@ async fn turn_hooks_stop_and_notify_notification_marker() {
             &fx.sid,
             "hi",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

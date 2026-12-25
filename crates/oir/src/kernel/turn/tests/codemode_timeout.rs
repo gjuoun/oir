@@ -24,7 +24,6 @@ where
 {
     let fx = fixture(tag);
     let (base, bodies, server) = start_mock_async(handler);
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let tctx = tool_ctx(&fx.dir);
     let p = params(10);
     let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
@@ -42,7 +41,6 @@ where
         &fx.sid,
         "call_cm",
         &input,
-        &gate,
         &tctx,
         &p,
         &setup,

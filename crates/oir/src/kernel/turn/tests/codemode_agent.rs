@@ -103,60 +103,6 @@ async fn codemode_agent_off_and_depth_reject_in_js() {
 }
 
 #[tokio::test]
-async fn codemode_agent_gate_deny_rejects_in_js() {
-    let mut fx = fixture("cm-agent-gate");
-    let script = "try { await tools.agent({ task: 'x' }); return 'spawned'; } catch (e) { return 'caught:' + e.message; }";
-    let responses = Arc::new(vec![
-        codemode_sse("call_cm", script),
-        sse_resp(&text_sse("FINAL")),
-    ]);
-    let resp = responses.clone();
-    let (base, bodies, server) = start_mock(move |n| resp[(n - 1).min(resp.len() - 1)].clone());
-    let mut gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
-    let mut rule = crate::kernel::rules::parse(crate::kernel::rules::Effect::Deny, "agent")
-        .expect("deny rule");
-    rule.trusted = true;
-    gate.rules.add(rule);
-    let cancel = CancellationToken::new();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_turn(
-            &mut fx.store,
-            &fx.sid,
-            "blocked agent via codemode",
-            &params(10),
-            &gate,
-            &tool_ctx(&fx.dir),
-            &opts_for(base),
-            &cancel,
-            &mut |_t: &str| {},
-        ),
-    )
-    .await
-    .expect("no hang")
-    .expect("turn ok");
-    server.abort();
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        2,
-        "gate denial makes no child request"
-    );
-    let events = fx.store.head_path(&fx.sid).unwrap();
-    let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
-    let content = payload["content"].as_str().unwrap_or_default();
-    assert!(
-        content.contains("caught:") && content.contains("permission gate"),
-        "gate denial is catchable JS error: {content}"
-    );
-    assert_eq!(payload["is_error"], false, "{payload}");
-    assert!(
-        child_sessions(&fx.store, &fx.sid).is_empty(),
-        "gate denial creates no child session"
-    );
-}
-
-#[tokio::test]
 async fn codemode_agent_worker_child_cannot_spawn() {
     let agent_args = serde_json::to_string(&json!({ "task": "child work" })).unwrap();
     let script = "try { await tools.agent({ task: 'nested' }); return 'spawned'; } catch (e) { return 'caught:' + e.message; }";

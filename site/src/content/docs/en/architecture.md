@@ -15,10 +15,10 @@ oir ties user input, model replies and tool calls together in a Turn loop; this 
 | Layer  | Responsibility                                                                                                                                                    |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | client | Parses CLI arguments and config, sends every headless command to a per-config-dir local daemon, and renders streaming events plus the final result as CLI output. |
-| kernel | Runs the Turn loop, handles permission decisions, event storage and model requests, and integrates hooks, MCP, codemode and subagents.                            |
+| kernel | Runs the Turn loop and handles event storage and model requests, and integrates hooks, MCP, codemode and subagents.                                               |
 | tools  | Provides the five local built-in tools read / write / edit / bash / process, plus background processes and output truncation.                                     |
 
-The three layers interact only through plain data (tool call requests, tool results and tool classes); kernel and tools do not depend on client.
+The three layers interact only through plain data (tool call requests, tool results and tool specs); kernel and tools do not depend on client.
 
 ## Default daemon mode
 
@@ -36,7 +36,7 @@ Each Turn advances serially on the current thread, executing tool calls one by o
    - Write the result as an `assistant` event and record usage.
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
    - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, drain background work, emit `TurnEnd` and finish.
-   - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` passes the permission gate on the outside and then gates every inner call individually (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
+   - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` dispatches every inner call directly (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
 4. **Steps exhausted**: drain background work, fire the `turn_end` notification, and end with `max_steps`.
 
 Cancellation propagates to all child tasks and is checked at step start, while waiting for or reading the model stream, and before tool execution.
@@ -51,18 +51,13 @@ The compaction threshold is in [Sessions and event store](/docs/sessions/) under
 
 ## codemode sandbox
 
-Execution model, limits and the permission gate are in the [codemode sandbox](/docs/codemode/).
+Execution model and limits are in the [codemode sandbox](/docs/codemode/).
 
 ## Model calls
 
 The four wire APIs, credentials and retry policy are in [Models and providers](/docs/models/).
 
-## Permission decisions
-
-Permission modes, hard limits and rule syntax are in [Permissions](/docs/permissions/).
-
 ## Extension surfaces
 
 - **hooks** are in [Hooks](/docs/hooks/).
 - **MCP** is in [MCP](/docs/mcp/).
-- **skills and commands** are in [commands and skills](/docs/prompts/).

@@ -14,7 +14,6 @@ async fn turn_overflow_compacts_and_retries() {
         2 => http_response("200 OK", "content-type: text/event-stream\r\n", &summary),
         _ => http_response("200 OK", "content-type: text/event-stream\r\n", &final_text),
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -24,7 +23,6 @@ async fn turn_overflow_compacts_and_retries() {
             &fx.sid,
             "hello",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -80,7 +78,6 @@ async fn turn_overflow_gives_up_after_two() {
             http_response("200 OK", "content-type: text/event-stream\r\n", &summary)
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let err = tokio::time::timeout(
@@ -90,7 +87,6 @@ async fn turn_overflow_gives_up_after_two() {
             &fx.sid,
             "hello",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

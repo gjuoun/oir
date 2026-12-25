@@ -30,7 +30,6 @@ async fn turn_hooks_session_and_prompt_context_reaches_model() {
             &text_sse("ok"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -39,7 +38,6 @@ async fn turn_hooks_session_and_prompt_context_reaches_model() {
             &fx.sid,
             "hello",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base.clone()),
             &cancel,
@@ -75,7 +73,6 @@ async fn turn_hooks_session_and_prompt_context_reaches_model() {
             &fx.sid,
             "again",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base.clone()),
             &cancel,
@@ -115,7 +112,6 @@ async fn turn_hooks_session_and_prompt_block() {
             &text_sse("never"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut events = Vec::new();
     let outcome = tokio::time::timeout(
@@ -125,7 +121,6 @@ async fn turn_hooks_session_and_prompt_block() {
             &fx.sid,
             "blocked prompt",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -183,7 +178,6 @@ async fn turn_hooks_stop_and_notify_continue_once() {
             &text_sse("answer"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -192,7 +186,6 @@ async fn turn_hooks_stop_and_notify_continue_once() {
             &fx.sid,
             "finish this",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

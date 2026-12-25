@@ -11,11 +11,6 @@ pub struct McpServerConfig {
 /// How to reach an MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum McpTransport {
-    Stdio {
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-    },
     Http {
         url: String,
         headers: Vec<(String, String)>,
@@ -80,39 +75,14 @@ fn add_server(
                 .to_owned(),
         );
     }
-    if !command.is_empty() && !url.is_empty() {
-        return Err("use either command (stdio) or url (HTTP), not both".to_owned());
+    if kind == "stdio" || !command.is_empty() {
+        return Err(
+            "the stdio transport was removed (OIR-90): MCP servers must use streamable HTTP (set `url`)"
+                .to_owned(),
+        );
     }
-    if command.is_empty() && url.is_empty() {
-        return Err("command or url is required".to_owned());
-    }
-    if !command.is_empty() {
-        if sv.get("headers").is_some_and(|v| !v.is_null()) {
-            return Err("headers apply to HTTP servers (url); stdio servers take env".to_owned());
-        }
-        let args = match sv.get("args") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(items)) => {
-                let mut args = Vec::with_capacity(items.len());
-                for item in items {
-                    let arg = item
-                        .as_str()
-                        .ok_or_else(|| "args must be an array of strings".to_owned())?;
-                    args.push(arg.to_owned());
-                }
-                args
-            }
-            Some(_) => return Err("args must be an array of strings".to_owned()),
-        };
-        let env_refs = parse_refs(sv.get("env"), "env", env)?;
-        return Ok(McpServerConfig {
-            name: name.to_owned(),
-            transport: McpTransport::Stdio {
-                command: command.to_owned(),
-                args,
-                env: env_refs,
-            },
-        });
+    if url.is_empty() {
+        return Err("url is required (HTTP transport only)".to_owned());
     }
     let lower = url.to_ascii_lowercase();
     if !lower.starts_with("https://") && !lower.starts_with("http://") {
@@ -125,7 +95,10 @@ fn add_server(
         );
     }
     if sv.get("env").is_some_and(|v| !v.is_null()) {
-        return Err("env applies to stdio servers; HTTP servers take headers".to_owned());
+        return Err(
+            "env is not supported (the stdio transport was removed); HTTP servers take headers"
+                .to_owned(),
+        );
     }
     let headers = parse_refs(sv.get("headers"), "header", env)?;
     Ok(McpServerConfig {

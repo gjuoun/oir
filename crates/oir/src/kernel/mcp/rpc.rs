@@ -1,10 +1,8 @@
 use std::path::Path;
-use std::process::Stdio;
 #[cfg(feature = "tls")]
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::BufReader;
 
 use super::config::{McpServerConfig, McpTransport};
 use super::protocol::{
@@ -12,7 +10,7 @@ use super::protocol::{
 };
 #[cfg(feature = "tls")]
 use super::transport::HttpConn;
-use super::transport::{McpCaps, Server, ServerConn, StdioConn};
+use super::transport::{McpCaps, Server, ServerConn};
 
 #[cfg(feature = "tls")]
 pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
@@ -30,6 +28,7 @@ pub(super) fn first_line(text: &str) -> String {
     line.chars().take(300).collect()
 }
 
+#[cfg(feature = "tls")]
 pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
     if let Some(err) = msg.get("error").filter(|v| !v.is_null()) {
         let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
@@ -45,38 +44,9 @@ pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
 
 pub(super) async fn connect_server(
     cfg: &McpServerConfig,
-    cwd: &Path,
+    _cwd: &Path,
 ) -> Result<(Server, Vec<McpToolDef>), String> {
-    let mut conn = match &cfg.transport {
-        McpTransport::Stdio { command, args, env } => {
-            let mut cmd = tokio::process::Command::new(command);
-            cmd.args(args)
-                .current_dir(cwd)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .kill_on_drop(true);
-            if !env.is_empty() {
-                cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-            }
-            let mut child = cmd.spawn().map_err(|err| {
-                format!("MCP server {} cannot start ({command}): {err}", cfg.name)
-            })?;
-            let stdin = child
-                .stdin
-                .take()
-                .ok_or_else(|| format!("MCP server {}: no stdin pipe", cfg.name))?;
-            let stdout = child
-                .stdout
-                .take()
-                .ok_or_else(|| format!("MCP server {}: no stdout pipe", cfg.name))?;
-            ServerConn::Stdio(StdioConn {
-                child,
-                stdin,
-                stdout: BufReader::new(stdout),
-                next_id: 1,
-            })
-        }
+    let mut conn: ServerConn = match &cfg.transport {
         McpTransport::Http { url, headers } => {
             #[cfg(feature = "tls")]
             {

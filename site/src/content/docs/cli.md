@@ -12,7 +12,7 @@ section: config
 
 ## Daemon 模式
 
-每条 `oir -p` / `--prompt-file` 命令都经本地 daemon 执行；按配置目录隔离（不同 `OIR_CONFIG_DIR` 各自一个 daemon），通过配置目录下的 Unix domain socket 通信。`--version`、`--help` 与 `-p "/skills"` 仍在本地处理。
+每条 `oir -p` / `--prompt-file` 命令都经本地 daemon 执行；按配置目录隔离（不同 `OIR_CONFIG_DIR` 各自一个 daemon），通过配置目录下的 Unix domain socket 通信。`--version` 与 `--help` 仍在本地处理（手写解析器，退出码：帮助/版本 0、用法错误 2）。
 
 - daemon 首次调用自动拉起；后续调用复用同一进程。daemon 不在、上次被强杀留下 stale socket、或二进制升级导致版本不一致时，客户端会清理并重新拉起（版本不一致时自动重试一次）。
 - daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与版本。`serve` 不需要加载配置，只按 `OIR_CONFIG_DIR` 定位 daemon。
@@ -29,9 +29,6 @@ section: config
 | `-m, --model <ID>`             | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。         |
 | `-s, --session <ID>`           | 恢复指定会话；id 不存在报错 `no session <id>`。                                               |
 | `-c, --continue`               | 继续当前目录最近的会话，没有则新建。                                                          |
-| `--read-only`                  | 只读权限模式：拒绝写、shell 与 MCP；与 `-y` / `--yolo` 互斥。                                 |
-| `-y, --yes`                    | auto 权限模式；与 `--read-only` / `--yolo` 互斥。                                             |
-| `--yolo`                       | yolo 权限模式：跳过审批，硬限制与 deny 规则仍生效；与 `--read-only` / `-y` 互斥。             |
 | `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                      |
 | `--file <FILE>`                | 可重复；内联文本附件（单文件上限 1 MiB，拒绝含 NUL 的二进制），需要 `-p` 或 `--prompt-file`。 |
 | `--no-save`                    | 使用内存事件库 `:memory:`；不能与 `-c` 或 `-s` 同时使用。                                     |
@@ -39,9 +36,9 @@ section: config
 | `--fast`                       | fast 模式。                                                                                   |
 | `-h, --help` / `-v, --version` | 自动生成帮助与版本（`oir 0.0.1`）。                                                           |
 
-`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）：传它们会以参数错误退出；`--no-net`、`--write-root`、`--plugin` 等未实现的 flag 也不存在，会报 unexpected argument。图片不再经 CLI 附带：让模型用 `read` 工具读图片文件即可（以 image block 发给模型，见[内建工具](/zh/docs/tools/)）。
+`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传它们会以参数错误退出；`--no-net`、`--write-root`、`--plugin` 等未实现的 flag 也不存在，会报 unexpected argument。图片不再经 CLI 附带：让模型用 `read` 工具读图片文件即可（以 image block 发给模型，见[内建工具](/zh/docs/tools/)）。
 
-`--file` 的每个附件以 `<attached file path="...">...</attached>` 块前置到 prompt；附件前缀不参与 command / skill 展开。
+`--file` 的每个附件以 `<attached file path="...">...</attached>` 块前置到 prompt；附件前缀直接拼在 prompt 之前，不做任何展开（commands/skills 已删除，OIR-90）。
 
 ## 输出格式
 
@@ -53,10 +50,10 @@ section: config
 
 | 退出码 | 含义                                                                             |
 | ------ | -------------------------------------------------------------------------------- |
-| 0      | 成功（包括 `--help` / `--version` 与 `-p "/skills"`）。                          |
+| 0      | 成功（包括 `--help` / `--version`）。                                            |
 | 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、无 prompt 进入交互模式。 |
 | 1      | 运行错误：Turn 失败（非 text 格式仍先打印带 `is_error: true` 的 result JSON）。  |
 
 交互模式尚未接线：不传 `-p` 或 `--prompt-file` 时打印 `oir: interactive mode not wired yet (use -p <prompt>)` 并以退出码 2 结束。
 
-flag 覆盖的配置键见 [配置指南](/zh/docs/configuration/)，权限模式细节见 [权限](/zh/docs/permissions/)。
+flag 覆盖的配置键见 [配置指南](/zh/docs/configuration/)。

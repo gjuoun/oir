@@ -101,20 +101,10 @@ pub(super) async fn compact(
     }
 }
 
-/// Gate-decision label for error payloads (same wording as dispatch).
-fn decision_label(d: Decision) -> &'static str {
-    match d {
-        Decision::Allow => "allow",
-        Decision::Deny => "deny",
-        Decision::Ask => "ask",
-        Decision::Review => "review",
-    }
-}
-
-/// Execute one codemode tool_use: gate the outer Meta call here, then run
+/// Execute one codemode tool_use: run
 /// the script with every inner tools.<name> call dispatched through
 /// dispatch::execute_tool_use (ordinary tools) or AgentHost (tools.agent)
-/// so each one passes the gate on its own. Only this outer tool_result is
+/// Only this outer tool_result is
 /// persisted; inner calls stay inside the script.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn codemode_result(
@@ -122,7 +112,6 @@ pub(super) async fn codemode_result(
     sid: &str,
     id: &str,
     input: &Value,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     params: &TurnParams,
     setup: &TurnSetup,
@@ -147,20 +136,6 @@ pub(super) async fn codemode_result(
     else {
         return error("codemode input requires a non-empty string `code`".to_owned());
     };
-    let verdict = gate::check(gate, ToolClass::Meta, "codemode", input);
-    if verdict.decision != Decision::Allow {
-        let detail = if !verdict.reason.is_empty() {
-            verdict.reason
-        } else if !verdict.summary.is_empty() {
-            verdict.summary
-        } else {
-            "no reason given".to_owned()
-        };
-        return error(format!(
-            "tool call blocked by the permission gate ({}): {detail}",
-            decision_label(verdict.decision)
-        ));
-    }
     let mut call_tool = |name: &str, inner_input: &Value| -> ToolOutput {
         if name == "codemode" {
             return ToolOutput::err("codemode cannot call itself");
@@ -169,7 +144,6 @@ pub(super) async fn codemode_result(
             "__codemode_inner__",
             name,
             inner_input,
-            gate,
             tool_ctx,
             hook_specs,
             cancel,
@@ -181,9 +155,7 @@ pub(super) async fn codemode_result(
             images: Vec::new(),
         }
     };
-    let host = AgentHost::new(
-        store, sid, id, params, gate, tool_ctx, setup, opts, cancel, slots,
-    );
+    let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, opts, cancel, slots);
     let out = codemode::execute(code, limits, cancel, &mut call_tool, host.hook()).await;
     // Background children started inside the script join the parent turn's
     // queue and are drained (and reported) at the next step boundary.

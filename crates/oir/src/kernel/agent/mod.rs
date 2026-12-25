@@ -22,16 +22,6 @@ pub fn system_prompt() -> String {
     .to_owned()
 }
 
-/// Base system prompt plus the skills section (empty section = unchanged).
-pub fn system_prompt_with_skills(section: &str) -> String {
-    let base = system_prompt();
-    if section.is_empty() {
-        base
-    } else {
-        format!("{base}{section}")
-    }
-}
-
 /// Map the built-in tool registry to model-facing tool definitions.
 /// Order is the specs() order and must not change mid-session.
 pub fn tool_defs() -> Vec<ToolDef> {

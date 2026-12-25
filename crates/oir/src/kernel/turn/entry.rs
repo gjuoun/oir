@@ -8,7 +8,6 @@ pub async fn run_turn(
     sid: &str,
     prompt: &str,
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
     cancel: &CancellationToken,
@@ -25,7 +24,6 @@ pub async fn run_turn(
         sid,
         Some(prompt),
         params,
-        gate,
         tool_ctx,
         opts,
         cancel,
@@ -43,7 +41,6 @@ pub async fn run_turn_with_limits(
     sid: &str,
     prompt: &str,
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
     cancel: &CancellationToken,
@@ -62,7 +59,6 @@ pub async fn run_turn_with_limits(
         sid,
         Some(prompt),
         params,
-        gate,
         tool_ctx,
         opts,
         cancel,
@@ -82,7 +78,6 @@ pub async fn run_turn_with_events(
     sid: &str,
     prompt: &str,
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
     cancel: &CancellationToken,
@@ -92,7 +87,7 @@ pub async fn run_turn_with_events(
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
     run_turn_with_events_mcp(
-        store, sid, prompt, params, gate, tool_ctx, opts, cancel, limits, subagents, None, on_text,
+        store, sid, prompt, params, tool_ctx, opts, cancel, limits, subagents, None, on_text,
         on_event,
     )
     .await
@@ -106,7 +101,6 @@ pub async fn run_turn_with_events_mcp(
     sid: &str,
     prompt: &str,
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
     cancel: &CancellationToken,
@@ -128,7 +122,6 @@ pub async fn run_turn_with_events_mcp(
         sid,
         Some(prompt),
         params,
-        gate,
         tool_ctx,
         opts,
         cancel,
@@ -149,7 +142,6 @@ pub(crate) fn run_child_boxed<'a>(
     sid: &'a str,
     prompt: Option<&'a str>,
     params: &'a TurnParams,
-    gate: &'a GateCtx,
     tool_ctx: &'a ToolCtx,
     opts: &'a StreamOptions,
     cancel: &'a CancellationToken,
@@ -158,7 +150,7 @@ pub(crate) fn run_child_boxed<'a>(
     setup: TurnSetup,
 ) -> Pin<Box<dyn Future<Output = Result<TurnOutcome, TurnError>> + 'a>> {
     loop_boxed(
-        store, sid, prompt, params, gate, tool_ctx, opts, cancel, on_text, on_event, setup,
+        store, sid, prompt, params, tool_ctx, opts, cancel, on_text, on_event, setup,
     )
 }
 
@@ -168,7 +160,6 @@ fn loop_boxed<'a>(
     sid: &'a str,
     prompt: Option<&'a str>,
     params: &'a TurnParams,
-    gate: &'a GateCtx,
     tool_ctx: &'a ToolCtx,
     opts: &'a StreamOptions,
     cancel: &'a CancellationToken,
@@ -178,7 +169,7 @@ fn loop_boxed<'a>(
 ) -> Pin<Box<dyn Future<Output = Result<TurnOutcome, TurnError>> + 'a>> {
     Box::pin(async move {
         loop_impl(
-            store, sid, prompt, params, gate, tool_ctx, opts, cancel, on_text, on_event, setup,
+            store, sid, prompt, params, tool_ctx, opts, cancel, on_text, on_event, setup,
         )
         .await
     })
@@ -205,9 +196,7 @@ pub(crate) async fn warm_codemode() {
             hooks: Arc::new(Vec::new()),
             system_prompt: None,
             append_system_prompt: None,
-            command: None,
         };
-        let gate = GateCtx::new(".", crate::kernel::types::PermissionMode::Ask);
         let tool_ctx = ToolCtx::default();
         let setup = TurnSetup::root(Limits::default(), Subagents::Off, None, None);
         let opts = StreamOptions::default();
@@ -225,7 +214,6 @@ pub(crate) async fn warm_codemode() {
             &sid,
             &calls,
             &params,
-            &gate,
             &tool_ctx,
             &setup,
             &opts,

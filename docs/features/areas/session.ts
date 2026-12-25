@@ -19,7 +19,7 @@ export const session = area("session", {
 		does: "sessions/log 视图（会话列表与事件树输出）——M2 决定不做（dropped）",
 		at: "crate::client::commands（计划；M2 决定不做 dropped）",
 		fields: ["oi: src/cli/commands.zig", "oi: src/checkpoint.zig"],
-		expect: "oir sessions / oir log → clap 报 unexpected argument（无子命令）",
+		expect: "oir sessions / oir log → 报 unexpected argument（无子命令；手写解析器）",
 	}),
 	rewind: feature({
 		status: "gap",
@@ -35,7 +35,7 @@ export const session = area("session", {
 		does: "checkpoint：会话树、子会话与 blob 的 JSON 导出/导入——M2 决定不做（dropped）",
 		at: "crate::kernel::checkpoint（计划；M2 决定不做 dropped）",
 		fields: ["oi: src/checkpoint.zig"],
-		expect: "oir checkpoint → clap 报 unexpected argument（无子命令）",
+		expect: "oir checkpoint → 报 unexpected argument（无子命令；手写解析器）",
 	}),
 	replay: feature({
 		status: "gap",
