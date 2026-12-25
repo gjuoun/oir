@@ -26,7 +26,13 @@ where
     let (base, bodies, server) = start_mock_async(handler);
     let tctx = tool_ctx(&fx.dir);
     let p = params(10);
-    let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
+    let setup = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        None,
+        None,
+        Path::new("/work"),
+    );
     let opts = opts_for(base);
     let slots = AgentSlots::new(1);
     let mut pending = Vec::new();

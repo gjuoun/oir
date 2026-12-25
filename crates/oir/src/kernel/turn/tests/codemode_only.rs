@@ -35,7 +35,13 @@ fn names(setup: &TurnSetup) -> Vec<String> {
 
 #[test]
 fn only_declares_codemode_alone() {
-    let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
+    let root = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        None,
+        None,
+        Path::new("/work"),
+    );
     assert_eq!(names(&root), ["codemode"]);
     let child = TurnSetup::worker(
         None,
@@ -45,7 +51,13 @@ fn only_declares_codemode_alone() {
         &Arc::from(agent::system_prompt()),
     );
     assert_eq!(names(&child), ["codemode"]);
-    let mut with_mcp = TurnSetup::root(Limits::default(), Subagents::On, None, None);
+    let mut with_mcp = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        None,
+        None,
+        Path::new("/work"),
+    );
     with_mcp.mcp = Some(Arc::new(Supervisor::with_catalog_for_test(vec![
         McpToolDef {
             server: "echo".to_owned(),
@@ -106,6 +118,32 @@ async fn request_carries_section() {
     assert!(system.contains("<codemode>"), "{system}");
     assert!(system.contains("read(path: string"), "{system}");
     assert!(system.contains("bash(command: string"), "{system}");
+    let cwd_path = fx.dir.to_string_lossy();
+    assert!(
+        system.contains(&format!("<cwd>\n{cwd_path}\n</cwd>")),
+        "cwd section missing working dir: {system}"
+    );
+    assert!(system.contains("<rules>"), "{system}");
+    for rule in [
+        "- Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
+        "- Be concise in your responses",
+        "- Show file paths clearly when working with files",
+        "- Use read to examine files instead of cat or sed.",
+    ] {
+        assert!(system.contains(rule), "missing rule {rule:?}: {system}");
+    }
+    let pos = |needle: &str| {
+        system
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing {needle:?} in {system}"))
+    };
+    assert!(pos("You are oir") < pos("<rules>"), "{system}");
+    assert!(pos("</rules>") < pos("<codemode>"), "{system}");
+    assert!(pos("</codemode>") < pos("<cwd>"), "{system}");
+    assert!(
+        system.ends_with(&format!("<cwd>\n{cwd_path}\n</cwd>")),
+        "{system}"
+    );
 }
 
 #[tokio::test]
@@ -149,8 +187,15 @@ async fn system_stable_across_steps() {
     assert_eq!(seen.len(), 2);
     let first_body = request_json(&seen[0]);
     let second_body = request_json(&seen[1]);
+    let system = system_text(&first_body);
+    let cwd_path = fx.dir.to_string_lossy();
+    assert!(
+        system.contains(&format!("<cwd>\n{cwd_path}\n</cwd>")),
+        "{system}"
+    );
+    assert!(system.contains("<rules>"), "{system}");
     assert_eq!(
-        system_text(&first_body),
+        system,
         system_text(&second_body),
         "system bytes stable across steps"
     );

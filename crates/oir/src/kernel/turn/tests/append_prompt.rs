@@ -94,10 +94,32 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         Subagents::On,
         Some(&base),
         Some(&Arc::from("ROOT-APPEND-MARKER")),
+        &fx.dir,
     );
     let child_setup = TurnSetup::worker(None, 1, Subagents::On, Limits::default(), &base);
     assert!(root_setup.system.contains("<codemode>"));
-    assert!(root_setup.system.ends_with("\n\nROOT-APPEND-MARKER"));
+    let cwd_section = format!("<cwd>\n{}\n</cwd>", fx.dir.display());
+    assert!(
+        root_setup
+            .system
+            .ends_with(&format!("ROOT-APPEND-MARKER\n\n{cwd_section}"))
+    );
+    let sys = root_setup.system.as_ref();
+    let at = |needle: &str| {
+        sys.find(needle)
+            .unwrap_or_else(|| panic!("missing {needle}"))
+    };
+    assert!(at("BASE-WITH-SKILLS") < at("<rules>"));
+    assert!(at("</rules>") < at("<codemode>"));
+    assert!(at("</codemode>") < at("ROOT-APPEND-MARKER"));
+    assert!(at("ROOT-APPEND-MARKER") < at("<cwd>"));
+    assert!(
+        child_setup
+            .system
+            .starts_with("BASE-WITH-SKILLS\n\n<codemode>")
+    );
+    assert!(!child_setup.system.contains("<cwd>"));
+    assert!(!child_setup.system.contains("<rules>"));
     assert_eq!(
         system_of(&seen[0]),
         root_setup.system.as_ref(),
@@ -125,30 +147,31 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
 #[tokio::test]
 async fn turn_root_system_prompt_section_stable_without_append() {
     let default = agent::system_prompt();
-    let default_expected = TurnSetup::root(Limits::default(), Subagents::On, None, None).system;
     let custom_base: Arc<str> = Arc::from("BASE-WITH-SKILLS");
-    let custom_expected =
-        TurnSetup::root(Limits::default(), Subagents::On, Some(&custom_base), None).system;
-    assert!(default_expected.starts_with(&default));
-    assert!(default_expected.contains("<codemode>"));
-    for (tag, p, expected) in [
-        (
-            "append-none",
-            params_with(None, None),
-            default_expected.clone(),
-        ),
+    let empty: Arc<str> = Arc::from("");
+    for (tag, p, base, append) in [
+        ("append-none", params_with(None, None), None, None),
         (
             "append-default-base",
             params_with(None, Some("")),
-            default_expected.clone(),
+            None,
+            Some(&empty),
         ),
         (
             "append-custom-base",
             params_with(Some("BASE-WITH-SKILLS"), None),
-            custom_expected.clone(),
+            Some(&custom_base),
+            None,
         ),
     ] {
-        let (_fx, bodies, _outcome) = run_with_params(tag, vec![text_resp("OK")], "hi", &p).await;
+        let (fx, bodies, _outcome) = run_with_params(tag, vec![text_resp("OK")], "hi", &p).await;
+        let expected =
+            TurnSetup::root(Limits::default(), Subagents::On, base, append, &fx.dir).system;
+        if base.is_none() {
+            assert!(expected.starts_with(&default));
+        }
+        assert!(expected.contains("<cwd>"));
+        assert!(expected.contains("<codemode>"));
         let seen = bodies.lock().expect("bodies");
         assert_eq!(seen.len(), 1);
         assert_eq!(
@@ -167,21 +190,41 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
         Subagents::On,
         Some(&base),
         Some(&Arc::from("APPEND")),
+        Path::new("/work"),
     );
     assert!(
         with_append
             .system
-            .starts_with("BASE-WITH-SKILLS\n\n<codemode>")
+            .starts_with("BASE-WITH-SKILLS\n\n<rules>")
     );
-    assert!(with_append.system.ends_with("\n\nAPPEND"));
+    assert!(
+        with_append
+            .system
+            .ends_with("\n\nAPPEND\n\n<cwd>\n/work\n</cwd>")
+    );
+    let sys = with_append.system.as_ref();
+    let at = |needle: &str| {
+        sys.find(needle)
+            .unwrap_or_else(|| panic!("missing {needle}"))
+    };
+    assert!(at("BASE-WITH-SKILLS") < at("<rules>"));
+    assert!(at("</rules>") < at("<codemode>"));
+    assert!(at("</codemode>") < at("APPEND"));
+    assert!(at("APPEND") < at("<cwd>"));
     assert_eq!(with_append.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert!(!Arc::ptr_eq(&with_append.system, &with_append.base_system));
 
     let mut empty_systems = Vec::new();
     for empty in [None, Some(&Arc::<str>::from(""))] {
-        let setup = TurnSetup::root(Limits::default(), Subagents::On, Some(&base), empty);
+        let setup = TurnSetup::root(
+            Limits::default(),
+            Subagents::On,
+            Some(&base),
+            empty,
+            Path::new("/work"),
+        );
         assert_eq!(setup.base_system.as_ref(), "BASE-WITH-SKILLS");
-        assert!(setup.system.starts_with("BASE-WITH-SKILLS\n\n<codemode>"));
+        assert!(setup.system.starts_with("BASE-WITH-SKILLS\n\n<rules>"));
         assert!(!Arc::ptr_eq(&setup.system, &setup.base_system));
         empty_systems.push(setup.system);
     }
