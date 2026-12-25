@@ -196,9 +196,14 @@ pub(crate) async fn run_session(
         )
         .await
     };
+    let outcome = outcome
+        .map_err(|e| e.to_string())
+        .and_then(|outcome| match store.flush() {
+            Ok(()) => Ok(outcome),
+            Err(e) => Err(format!("failed to flush session events: {e}")),
+        });
     match outcome {
-        Err(e) => {
-            let message = e.to_string();
+        Err(message) => {
             if !is_text {
                 let usage = Usage::default();
                 emit(result_line(

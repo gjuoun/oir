@@ -8,7 +8,7 @@ const { area, feature } = makeDsl(STATUSES);
 export const session = area("session", {
 	store: feature({
 		status: "done",
-		does: "SQLite event tree：sessions/events/blobs/projects schema 与原子 append；set_head 在分支上移动 head；并发 session 共享 db 时 busy_timeout=5000、cache_size=-64",
+		does: "SQLite event tree：sessions/events/blobs/projects schema 与攒批 append（后台 flusher 按动态 timer min 2ms/max 50ms/cap 64 批量事务写，flush 强制落盘，读合并 pending overlay）；set_head 先 flush 再在分支上移动 head；并发 session 共享 db 时 busy_timeout=5000、cache_size=-8",
 		ui: ["crates/oir/src/kernel/store/mod.rs", "crates/oir/src/kernel/store/schema.rs", "crates/oir/src/kernel/store/events.rs"],
 		api: "CREATE TABLE IF NOT EXISTS events",
 		fields: ["oi: src/Store.zig", "oi: src/sqlite.zig"],

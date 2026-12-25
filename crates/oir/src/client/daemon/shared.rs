@@ -260,6 +260,18 @@ impl Shared {
         Ok(store)
     }
 
+    /// Flushes every shared Store before the daemon exits on idle so any
+    /// buffered pending events become durable.
+    pub(crate) fn flush_stores(&self) {
+        let stores: Vec<Store> = {
+            let state = self.lock_state();
+            state.stores.values().cloned().collect()
+        };
+        for mut store in stores {
+            let _ = store.flush();
+        }
+    }
+
     /// Pre-builds the bundle/gate for cfg so the daemon baseline covers
     /// one-time allocations (moved from server warm_shared).
     pub(crate) fn warm(&self, cfg: &Config, env: &BTreeMap<String, String>) {

@@ -4,6 +4,7 @@ mod suite {
 
     use crate::kernel::store::Store;
 
+    mod batch;
     mod blobs;
     mod events;
     mod sessions;

@@ -137,6 +137,7 @@ async fn run_daemon() -> ExitCode {
         tokio::select! {
             () = &mut idle => {
                 append_log(&paths.log, "idle exit");
+                shared.flush_stores();
                 break;
             }
             () = &mut shut => {

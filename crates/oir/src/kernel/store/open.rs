@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 
@@ -10,15 +9,14 @@ impl Store {
     /// Opens (creating) the store at path. Runs the schema DDL and then
     /// migrates PRAGMA user_version up to 4. The per-connection page
     /// cache is kept tiny (-8 = 8 KiB): the daemon shares one Store
-    /// across sessions, and a CLI store is single-session anyway.
+    /// across sessions, and a CLI store is single-session anyway. After
+    /// migration the per-Store background flusher thread is started.
     pub fn open(path: impl AsRef<Path>) -> Result<Store, StoreError> {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE;")?;
-        let store = Store {
-            conn: Arc::new(Mutex::new(conn)),
-        };
+        let store = Store::from_conn(conn);
         if let Err(err) = store.migrate() {
             let _ = store.lock_conn().execute_batch("ROLLBACK;");
             return Err(err);
@@ -26,6 +24,7 @@ impl Store {
         store
             .lock_conn()
             .execute_batch("COMMIT; PRAGMA cache_size = -8;")?;
+        store.start_flusher()?;
         Ok(store)
     }
 
