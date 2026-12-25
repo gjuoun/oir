@@ -75,6 +75,7 @@ async fn codemode_script_text_console_return() {
     assert!(boom.content.contains("boom"), "{}", boom.content);
 }
 
+#[cfg(feature = "image")]
 #[tokio::test]
 async fn codemode_tools_read_image_is_text_only() {
     // Q2 default: tools.read on an image returns the text line to the

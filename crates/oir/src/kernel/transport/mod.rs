@@ -10,6 +10,8 @@ mod sse;
 #[cfg(test)]
 mod tests;
 
-pub use error::{StreamRequest, TransportError, parse_retry_after_ms};
+#[cfg(feature = "tls")]
+pub use error::parse_retry_after_ms;
+pub use error::{StreamRequest, TransportError};
 pub use post::{post_stream, warm_client};
 pub use sse::{SseEvent, SseParser};

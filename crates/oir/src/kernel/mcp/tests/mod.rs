@@ -101,6 +101,9 @@ fn stdio_config(name: &str, script: &Path, env: Vec<(String, String)>) -> McpSer
 }
 
 mod config;
+#[cfg(feature = "tls")]
 mod http;
+#[cfg(not(feature = "tls"))]
+mod lite;
 mod resources;
 mod stdio;

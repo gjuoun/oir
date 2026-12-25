@@ -4,8 +4,12 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
-use super::protocol::{LIST_TIMEOUT, RequestError};
-use super::rpc::{http_status_error, rpc_outcome};
+#[cfg(feature = "tls")]
+use super::protocol::LIST_TIMEOUT;
+use super::protocol::RequestError;
+#[cfg(feature = "tls")]
+use super::rpc::http_status_error;
+use super::rpc::rpc_outcome;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct McpCaps {
@@ -22,6 +26,7 @@ pub(super) struct Server {
 
 pub(super) enum ServerConn {
     Stdio(StdioConn),
+    #[cfg(feature = "tls")]
     Http(HttpConn),
 }
 
@@ -34,6 +39,7 @@ impl ServerConn {
     ) -> Result<Value, RequestError> {
         match self {
             ServerConn::Stdio(conn) => conn.request(method, params, timeout).await,
+            #[cfg(feature = "tls")]
             ServerConn::Http(conn) => conn.request(method, params, timeout).await,
         }
     }
@@ -41,6 +47,7 @@ impl ServerConn {
     pub(super) async fn notify(&mut self, method: &str) -> Result<(), RequestError> {
         match self {
             ServerConn::Stdio(conn) => conn.notify(method).await,
+            #[cfg(feature = "tls")]
             ServerConn::Http(conn) => conn.notify(method).await,
         }
     }
@@ -130,6 +137,7 @@ impl StdioConn {
     }
 }
 
+#[cfg(feature = "tls")]
 pub(super) struct HttpConn {
     pub(super) client: reqwest::Client,
     pub(super) url: String,
@@ -138,6 +146,7 @@ pub(super) struct HttpConn {
     pub(super) next_id: u64,
 }
 
+#[cfg(feature = "tls")]
 impl HttpConn {
     async fn post(
         &mut self,

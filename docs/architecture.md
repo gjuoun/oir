@@ -12,6 +12,8 @@
 
 依赖方向为 `crates/oir/src/client/cli` → `crates/oir/src/kernel` → `crates/oir/src/tools`。`crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得引用 `crate::client`，由 `scripts/check.sh` 的 boundary stage 强制检查。三层之间通过 `ToolCtx`、`ToolOutput`、`ToolClass` 等纯数据类型交互。
 
+**Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls", "image"]`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）；关掉 `image` 时 `read` 把图片按 omitted 文本返回。lite 构建用 `cargo build --no-default-features`（也可只关其一：`--no-default-features --features tls` / `--features image`）。
+
 ## 2. 模块表
 
 ### 2.1 kernel
@@ -28,13 +30,13 @@
 | gate | `crates/oir/src/kernel/gate` | 能力门唯一权限决策点；`check` 按硬限制→规则（deny > ask > allow）→权限模式返回 `Verdict`；`GateCtx`、`canonical_path`、`is_protected`、`is_sensitive`。 |
 | hooks | `crates/oir/src/kernel/hooks` | 六个生命周期事件 session_start / user_prompt / before_tool / after_tool / stop / notification；`run_hooks` 合并 plugin 与 shell hook 答案，`notify` 触发通知事件，`HookSpec`/`HookCtx`/`HookEvent` 定义模型。 |
 | llm | `crates/oir/src/kernel/llm` | LLM supervisor；`stream_with` 解析模型与凭据、按 wire 构请求、驱动 transport/parser、转发 delta 并收尾；`RetryPolicy` 最多 8 次，仅在任何输出 delta 之前重试；`Request`/`StreamResult`/`ToolCallAccum`/`Usage`。 |
-| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport，`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
+| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport（HTTP 需 `tls` feature），`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
 | rules | `crates/oir/src/kernel/rules` | allow/ask/deny 权限规则；`Rules::add_config`/`decide`/`decide_reviewed`，`parse` 解析 `tool` 或 `tool(spec)`，shell 复合命令逐段匹配且含命令替换不放行 allow，路径用 `globset` 匹配，`suggest` 生成“always allow”规则。 |
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
 | skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
 | subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具与权限，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=20、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 复用父 `GateCtx` 与进程级共享的 worker tool defs。 |
-| transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 用 reqwest 流式 POST（连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
+| transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 对 http:// 走自有 http1 客户端，对 https 走 reqwest 流式 POST（`tls` feature，默认开；连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
 | turn | `crates/oir/src/kernel/turn` | Turn 状态机；入口 `run_turn`/`run_turn_with_events_mcp`，公开 `TurnParams`/`TurnOutcome`/`TurnEvent`/`TurnError`；子步骤位于 `loop`/`step`/`compact`/`pre_hooks`/`stop_hooks`/`output_cut`/`tool_calls`/`subagent`/`setup`/`entry`。 |
 | types | `crates/oir/src/kernel/types.rs` | 共享词表：`ToolClass`、`Decision`、`Verdict`、`PermissionMode`（ask/auto/yolo/read-only）与事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
 | wire | `crates/oir/src/kernel/wire` | 四家 wire adapter 的统一入口；`select` 按 `ModelSpec.wire` 选择，`build` 构造请求；具体实现在 `anthropic`、`completions`、`responses`、`gemini` 子模块。 |
