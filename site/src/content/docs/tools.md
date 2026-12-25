@@ -35,4 +35,4 @@ section: capabilities
 
 ## 分发
 
-向模型广告的工具面为 read / write / edit / bash / process / agent / codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环分发，直接调用本地工具执行入口会返回提示错误。所有工具调用直接分发执行（无权限 gate）；`before_tool` hook 可否决或改写调用，见 [Hooks](/zh/docs/hooks/)。
+向模型广告的工具面为 read / write / edit / bash / process / agent / codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环分发，直接调用本地工具执行入口会返回提示错误。所有工具调用直接分发执行（无权限 gate）；`before_tool` hook 可否决或改写调用，见 [Hooks](/zh/docs/hooks/)。`agent` 默认后台（OIR-94）：调用立即返回 ack，报告在后续 step 以 `agent_report` 送达；显式 `background: false` 才在本次调用内等待报告，详见 [子 agent](/zh/docs/subagents/)。

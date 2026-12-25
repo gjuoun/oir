@@ -6,7 +6,7 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: 'forked task marker', context: 'fork' });",
+            "return await tools.agent({ task: 'forked task marker', context: 'fork', background: false });",
         ),
         sse_resp(&text_sse("FORK REPORT")),
         sse_resp(&text_sse("DONE")),
@@ -105,7 +105,7 @@ async fn codemode_agent_ctx_worktree_isolates_child_cwd() {
     let responses = Arc::new(vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: 'wt task', isolation: 'worktree' });",
+            "return await tools.agent({ task: 'wt task', isolation: 'worktree', background: false });",
         ),
         sse_resp(&tool_call_sse("call_b", "bash", &bash_args)),
         sse_resp(&text_sse("WT REPORT")),
@@ -182,7 +182,7 @@ async fn codemode_agent_ctx_output_schema_returns_structured_report() {
         "required": ["answer"]
     });
     let script = format!(
-        "return await tools.agent({{ task: 'structured task', output_schema: {schema} }});"
+        "return await tools.agent({{ task: 'structured task', output_schema: {schema}, background: false }});"
     );
     let responses = vec![
         codemode_sse("call_cm", &script),

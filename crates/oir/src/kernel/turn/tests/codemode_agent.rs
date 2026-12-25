@@ -6,7 +6,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: \"fresh child work\" });",
+            "return await tools.agent({ task: 'fresh child work', background: false });",
         ),
         sse_resp(&text_sse("CHILD REPORT")),
         sse_resp(&text_sse("PARENT DONE")),
@@ -104,7 +104,8 @@ async fn codemode_agent_off_and_depth_reject_in_js() {
 
 #[tokio::test]
 async fn codemode_agent_worker_child_cannot_spawn() {
-    let agent_args = serde_json::to_string(&json!({ "task": "child work" })).unwrap();
+    let agent_args =
+        serde_json::to_string(&json!({ "task": "child work", "background": false })).unwrap();
     let script = "try { await tools.agent({ task: 'nested' }); return 'spawned'; } catch (e) { return 'caught:' + e.message; }";
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),

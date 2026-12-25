@@ -3,7 +3,8 @@ use super::*;
 
 #[tokio::test]
 async fn turn_agent_tool_runs_child_session_fresh() {
-    let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
+    let agent_args =
+        serde_json::to_string(&json!({"task": "find x", "background": false})).unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
         sse_resp(&text_sse("CHILD REPORT")),
@@ -101,7 +102,9 @@ async fn turn_agent_worker_inherits_parent_read_only() {
     let fx_probe = fixture("agent-readonly-probe");
     let target = fx_probe.dir.join("nope.txt");
     drop(fx_probe);
-    let agent_args = serde_json::to_string(&json!({"task": "search", "type": "explore"})).unwrap();
+    let agent_args =
+        serde_json::to_string(&json!({"task": "search", "type": "explore", "background": false}))
+            .unwrap();
     let write_args =
         serde_json::to_string(&json!({"path": target.to_string_lossy(), "content": "bad"}))
             .unwrap();
@@ -146,7 +149,8 @@ async fn turn_agent_worker_inherits_parent_read_only() {
 #[tokio::test]
 async fn turn_agent_fork_inherits_parent_history() {
     let agent_args =
-        serde_json::to_string(&json!({"task": "continue", "context": "fork"})).unwrap();
+        serde_json::to_string(&json!({"task": "continue", "context": "fork", "background": false}))
+            .unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
         sse_resp(&text_sse("FORK REPORT")),
@@ -195,4 +199,78 @@ async fn turn_agent_fork_inherits_parent_history() {
         payload["content"].as_str().unwrap().contains("FORK REPORT"),
         "{payload}"
     );
+}
+
+#[tokio::test]
+async fn turn_agent_default_background_ack_and_explicit_false_foreground() {
+    // (tag, agent input, expect background ack). No `background` input means
+    // background (OIR-94); only an explicit false runs the child inline.
+    for (tag, input, background) in [
+        ("agent-default-bg", json!({"task": "find x"}), true),
+        (
+            "agent-explicit-fg",
+            json!({"task": "find x", "background": false}),
+            false,
+        ),
+    ] {
+        let agent_args = serde_json::to_string(&input).unwrap();
+        let responses = vec![
+            sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
+            sse_resp(&text_sse("CHILD REPORT")),
+            sse_resp(&text_sse("DONE")),
+        ];
+        let (fx, bodies, outcome) =
+            run_with_responses(tag, responses, "delegate", Limits::default(), Subagents::On).await;
+        assert_eq!(outcome.steps, 2, "{tag}: {outcome:?}");
+        let seen = bodies.lock().expect("bodies").clone();
+        assert_eq!(seen.len(), 3, "{tag}: parent+child+parent requests");
+        let events = fx.store.head_path(&fx.sid).unwrap();
+        let result_ev = events
+            .iter()
+            .find(|e| e.kind == "tool_result")
+            .expect("tool_result");
+        let payload: serde_json::Value = serde_json::from_str(&result_ev.payload).unwrap();
+        assert_eq!(payload["is_error"], false, "{tag}: {payload}");
+        let content = payload["content"].as_str().unwrap_or_default();
+        let reports: Vec<_> = events.iter().filter(|e| e.kind == "agent_report").collect();
+        let spawn: serde_json::Value = serde_json::from_str(
+            &events
+                .iter()
+                .find(|e| e.kind == "agent_spawn")
+                .expect("agent_spawn")
+                .payload,
+        )
+        .unwrap();
+        assert_eq!(spawn["background"], background, "{tag}: {spawn}");
+        if background {
+            assert!(
+                content.contains("Started background agent"),
+                "{tag}: ack, not the report: {content}"
+            );
+            assert!(!content.contains("CHILD REPORT"), "{tag}: {content}");
+            assert_eq!(
+                reports.len(),
+                1,
+                "{tag}: report as agent_report: {events:?}"
+            );
+            assert!(
+                seen[2].contains("CHILD REPORT"),
+                "{tag}: next parent request carries the report: {}",
+                seen[2]
+            );
+        } else {
+            assert!(
+                content.contains("CHILD REPORT"),
+                "{tag}: foreground returns the report inline: {content}"
+            );
+            assert!(
+                !content.contains("Started background agent"),
+                "{tag}: {content}"
+            );
+            assert!(
+                reports.is_empty(),
+                "{tag}: no agent_report for a foreground child: {events:?}"
+            );
+        }
+    }
 }

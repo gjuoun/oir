@@ -35,4 +35,4 @@ When a local tool's output exceeds 30,000 bytes, the full result is saved to a f
 
 ## Dispatch
 
-The advertised tool surface is read / write / edit / bash / process / agent / codemode; agent, codemode and MCP tools are dispatched by the Turn loop, and calling the local tool execution entry directly returns a hint error. All tool calls dispatch directly (no permission gate); a `before_tool` hook can still deny or rewrite a call, see [Hooks](/docs/hooks/).
+The advertised tool surface is read / write / edit / bash / process / agent / codemode; agent, codemode and MCP tools are dispatched by the Turn loop, and calling the local tool execution entry directly returns a hint error. All tool calls dispatch directly (no permission gate); a `before_tool` hook can still deny or rewrite a call, see [Hooks](/docs/hooks/). `agent` runs in the background by default (OIR-94): the call returns an ack at once and the report arrives in a later step as an `agent_report`; pass `background: false` to wait for the report inside the call, see [Subagents](/docs/subagents/).

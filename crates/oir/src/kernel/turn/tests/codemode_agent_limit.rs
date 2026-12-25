@@ -85,7 +85,7 @@ fn codemode_content(fx: &Fixture) -> String {
 
 #[tokio::test]
 async fn codemode_agent_limit_parallel_two_queues_fifo() {
-    let script = "const rs = await Promise.all([0,1,2,3].map(i => tools.agent({ task: 'job' + i }))); return rs.join(',');";
+    let script = "const rs = await Promise.all([0,1,2,3].map(i => tools.agent({ task: 'job' + i, background: false }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2, 1).await;
@@ -116,7 +116,7 @@ async fn codemode_agent_limit_parallel_two_queues_fifo() {
 
 #[tokio::test]
 async fn codemode_agent_limit_parallel_one_serializes() {
-    let script = "const rs = await Promise.all([0,1].map(i => tools.agent({ task: 'job' + i }))); return rs.join(',');";
+    let script = "const rs = await Promise.all([0,1].map(i => tools.agent({ task: 'job' + i, background: false }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1, 1).await;
@@ -138,7 +138,7 @@ async fn codemode_agent_limit_parallel_one_serializes() {
 
 #[tokio::test]
 async fn codemode_agent_limit_error_releases_slot() {
-    let script = "const rs = await Promise.allSettled([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', isolation: 'worktree' } : { task: 'job' + i }))); return rs.map(r => r.status + ':' + (r.status === 'fulfilled' ? r.value : r.reason.message)).join('|');";
+    let script = "const rs = await Promise.allSettled([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', isolation: 'worktree', background: false } : { task: 'job' + i, background: false }))); return rs.map(r => r.status + ':' + (r.status === 'fulfilled' ? r.value : r.reason.message)).join('|');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1, 1).await;
