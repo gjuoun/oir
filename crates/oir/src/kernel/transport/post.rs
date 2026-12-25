@@ -11,6 +11,13 @@ static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
 #[cfg(feature = "tls")]
 fn client_result() -> &'static Result<reqwest::Client, String> {
     CLIENT.get_or_init(|| {
+        // reqwest is built with `rustls-no-provider`: a crypto provider must be the
+        // process default before a Client is built (reqwest reads
+        // `CryptoProvider::get_default()` first). ring is the deliberate choice
+        // (smaller binary, OIR-103); rustls deprecates it only for lacking
+        // post-quantum algorithms. A repeat call returns Err: already installed.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(30))
             .build()
