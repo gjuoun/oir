@@ -7,13 +7,24 @@ pub(super) async fn run_with_responses(
     limits: Limits,
     mode: Subagents,
 ) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
+    run_with_responses_gate(tag, responses, prompt, limits, mode, PermissionMode::Ask).await
+}
+
+pub(super) async fn run_with_responses_gate(
+    tag: &str,
+    responses: Vec<Vec<u8>>,
+    prompt: &str,
+    limits: Limits,
+    mode: Subagents,
+    gate_mode: PermissionMode,
+) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
     let mut fx = fixture(tag);
     let responses = Arc::new(responses);
     let (base, bodies, server) = start_mock(move |n| {
         let idx = (n - 1).min(responses.len() - 1);
         responses[idx].clone()
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
+    let gate = GateCtx::new(&fx.dir, gate_mode);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),

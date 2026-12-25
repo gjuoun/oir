@@ -9,8 +9,9 @@ use crate::kernel::types::kind;
 use super::error::SubagentError;
 use super::limits::Limits;
 use super::payload::spawn_payload;
-use super::profile::{Context, KIND_SPAWN, TOOL_NAME};
-use super::request::{SpawnRequest, new_child_id, parse_spawn_request, profile_instructions};
+use super::profile::{Context, MAX_STEPS, NAME};
+use super::request::{SpawnRequest, new_child_id, parse_spawn_request, schema_instructions};
+use super::{KIND_SPAWN, TOOL_NAME};
 
 /// A prepared spawn: the child session exists (and, for fork, is
 /// seeded); the turn loop only has to run the child's turn.
@@ -90,7 +91,6 @@ pub fn prepare_spawn(
 ) -> Result<SpawnPlan, SubagentError> {
     limits.check_spawn(mode, depth, true)?;
     let request = parse_spawn_request(input)?;
-    let profile = request.profile.clone();
     // Resolve the fork anchor before appending anything to the parent.
     let fork_event: Option<Event> = if request.context == Context::Fork {
         let ev = parent_head
@@ -117,7 +117,7 @@ pub fn prepare_spawn(
         &spawn_payload(
             call_id,
             &child_id,
-            profile.name,
+            NAME,
             &request.description,
             request.context,
             request.background,
@@ -138,22 +138,18 @@ pub fn prepare_spawn(
             id: Some(child_id.clone()),
             parent_session: parent_sid.to_owned(),
             spawn_event: spawn_ev.id.clone(),
-            agent: profile.name.to_owned(),
+            agent: NAME.to_owned(),
             head,
             title: request.description.clone(),
         },
     )?;
     if let Some(ev) = &fork_event {
-        let instructions = profile_instructions(&profile, request.output_schema.as_ref());
+        let instructions = schema_instructions(request.output_schema.as_ref());
         let mut text = format!(
-            "You are now a forked sub-agent ({}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Step budget: {} steps. Your task:\n\n{}",
-            profile.name, profile.max_steps, request.task
+            "You are now a forked sub-agent ({NAME}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Step budget: {MAX_STEPS} steps. Your task:\n\n{}",
+            request.task
         );
-        if !profile.body.is_empty() {
-            text.push_str("\n\nInstructions for this agent type:\n");
-            text.push_str(profile.body);
-        }
-        if request.output_schema.is_some() {
+        if !instructions.is_empty() {
             text.push_str("\n\n");
             text.push_str(&instructions);
         }

@@ -1,7 +1,7 @@
 ---
 
 title: Subagents
-description: The agent tool, general/explore profiles, fresh/fork, worktree, background, and parallelism/depth limits.
+description: The agent tool, the single built-in worker type, fresh/fork, worktree, background, and parallelism/depth limits.
 order: 7
 section: capabilities
 ---
@@ -12,7 +12,7 @@ The `agent` tool delegates a self-contained task to a subagent: the subagent see
 
 ## Call shape
 
-The input requires `task`; `profile`, `context` (`fresh` / `fork`), `background`, `isolation` (`none` / `worktree`) and `output_schema` are optional.
+The input requires `task`; `context` (`fresh` / `fork`), `background`, `isolation` (`none` / `worktree`) and `output_schema` are optional. There is no `profile` / `type` field (a legacy `type` input is ignored and treated as `worker`).
 
 - **fresh**: the child session only gets the task itself (default).
 - **fork**: the child session starts from the full parent history up to the assistant turn where it was spawned; the parent session must have an assistant event.
@@ -20,14 +20,16 @@ The input requires `task`; `profile`, `context` (`fresh` / `fork`), `background`
 - **worktree**: creates an isolated workspace under `<data dir>/worktrees/<repo>/<child_id>` with `git worktree add -q -b oir/<child_id> <path> <HEAD>`, and points the subagent's cwd at that worktree.
 - A foreground subagent runs recursively in the current Turn loop and returns only its final report as the result of this `agent` call to the parent Turn.
 
-## Built-in profiles
+## Built-in worker
 
-Only two built-in profiles are registered (custom frontmatter profiles are not implemented):
+There is one built-in type, `worker` (custom profiles are not implemented):
 
-| profile   | Tools and permissions                                         | max_steps | Default context |
-| --------- | ------------------------------------------------------------- | --------- | --------------- |
-| `general` | Inherits the parent agent's tools and permissions             | 50        | `fresh`         |
-| `explore` | Only `read` / `bash`, permission mode readonly, `effort: low` | 40        | `fresh`         |
+| Type     | Tools and permissions                             | max_steps | Default context |
+| -------- | ------------------------------------------------- | --------- | --------------- |
+| `worker` | Inherits the parent agent's tools and permissions | 50        | `fresh`         |
+
+- `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt (including skills), with a JSON instruction added only when the call carries `output_schema`.
+- Child sessions inherit the parent Turn's permission gate (mode, rules and write roots); a `worktree` subagent adds that worktree path to its write roots and switches its cwd.
 
 ## Config and limits
 

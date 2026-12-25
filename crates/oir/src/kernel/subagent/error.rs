@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::profile::profile_names;
+use super::NAME;
 
 /// Why a spawn was rejected. Messages mirror oi's wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,11 +29,9 @@ impl fmt::Display for SubagentError {
             SubagentError::NotAllowedToSpawn => {
                 write!(f, "this agent's profile does not allow starting sub-agents")
             }
-            SubagentError::UnknownProfile { found } => write!(
-                f,
-                "unknown agent type {found:?} (known: {})",
-                profile_names().join(", ")
-            ),
+            SubagentError::UnknownProfile { found } => {
+                write!(f, "unknown agent type {found:?} (known: {NAME})")
+            }
             SubagentError::InvalidContext(s) => {
                 if s.is_empty() {
                     write!(f, "context must be fresh or fork")

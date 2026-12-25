@@ -27,6 +27,7 @@ mod events;
 mod loops;
 
 mod agent_background;
+mod agent_shared;
 mod agent_support;
 #[path = "agent.rs"]
 mod agent_tests;
@@ -186,7 +187,7 @@ fn params(max_steps: usize) -> TurnParams {
         max_tokens: 1024,
         compact_threshold: context::DEFAULT_COMPACT_THRESHOLD_TOKENS,
         context_window: 0,
-        hooks: Vec::new(),
+        hooks: Arc::new(Vec::new()),
         system_prompt: None,
         command: None,
     }

@@ -10,7 +10,7 @@ async fn turn_hooks_stop_and_notify_bounds_continues() {
         "cat >/dev/null; printf '{\"continue\":\"again\"}'",
     );
     let mut p = params(20);
-    p.hooks = vec![hook(HookEvent::Stop, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::Stop, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",
@@ -54,7 +54,7 @@ async fn turn_hooks_stop_and_notify_notification_marker() {
         &format!("cat > '{}'", capture.display()),
     );
     let mut p = params(5);
-    p.hooks = vec![hook(HookEvent::Notification, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::Notification, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",

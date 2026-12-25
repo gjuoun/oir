@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::entry::agent_payload;
 use super::*;
 
@@ -5,10 +7,24 @@ use super::*;
 /// (foreground now, background queue in the next step).
 pub(super) struct PreparedAgent {
     pub(super) plan: subagent::SpawnPlan,
-    gate: GateCtx,
-    tool_ctx: ToolCtx,
-    params: TurnParams,
-    setup: TurnSetup,
+    pub(super) gate: GateCtx,
+    pub(super) tool_ctx: ToolCtx,
+    pub(super) params: TurnParams,
+    pub(super) setup: TurnSetup,
+}
+
+/// Child gate reuses the parent's GateCtx (mode, rules, config_dir,
+/// home, write_roots) instead of re-reading config from disk. A child
+/// whose cwd differs (worktree) adds that cwd to write_roots and moves
+/// its cwd there.
+pub(super) fn child_gate(parent: &GateCtx, cwd: &Path) -> GateCtx {
+    let target = gate::canonical_path(&parent.cwd, &parent.home, cwd);
+    let mut child = parent.clone();
+    if target != parent.cwd {
+        child = child.with_write_roots(std::slice::from_ref(&target));
+        child.cwd = target;
+    }
+    child
 }
 
 pub(super) struct PreparedOutcome {
@@ -71,18 +87,8 @@ pub(super) fn prepare_agent_call(
         Ok(p) => p,
         Err(e) => return Err(agent_payload(call_id, e.to_string(), true)),
     };
-    let profile = plan.request.profile.clone();
-    let child_mode = if profile.mode == Some(PermissionMode::ReadOnly) {
-        PermissionMode::ReadOnly
-    } else {
-        gate.mode
-    };
-    let child_gate = match dispatch::load_gate_ctx(&plan.cwd, child_mode) {
-        Ok(g) => g.with_write_roots(&gate.write_roots),
-        Err(e) => return Err(agent_payload(call_id, e, true)),
-    };
-    let child_setup = TurnSetup::child(
-        &profile,
+    let child_gate = child_gate(gate, &plan.cwd);
+    let child_setup = TurnSetup::worker(
         plan.request.output_schema.as_ref(),
         setup.depth + 1,
         setup.subagents,
@@ -93,7 +99,7 @@ pub(super) fn prepare_agent_call(
     Ok(PreparedAgent {
         params: TurnParams {
             model: params.model.clone(),
-            max_steps: profile.max_steps.min(params.max_steps),
+            max_steps: subagent::MAX_STEPS.min(params.max_steps),
             max_tokens: params.max_tokens,
             compact_threshold: params.compact_threshold,
             context_window: params.context_window,
@@ -184,7 +190,7 @@ pub(super) async fn drain_background(
             let prep = pending.remove(0);
             let payload = subagent::report_payload(
                 &prep.plan.child_id,
-                prep.plan.request.profile.name,
+                subagent::NAME,
                 &prep.plan.request.description,
                 "cancelled",
                 "cancelled: parent turn cancelled before the agent ran",
@@ -212,7 +218,7 @@ pub(super) async fn drain_background(
         let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
         let payload = subagent::report_payload(
             &prep.plan.child_id,
-            prep.plan.request.profile.name,
+            subagent::NAME,
             &prep.plan.request.description,
             &out.status,
             &out.content,

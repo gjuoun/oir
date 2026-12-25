@@ -3,7 +3,7 @@ use super::*;
 
 #[tokio::test]
 async fn turn_agent_tool_runs_child_session_fresh() {
-    let agent_args = serde_json::to_string(&json!({"task": "find x", "type": "general"})).unwrap();
+    let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
         sse_resp(&text_sse("CHILD REPORT")),
@@ -51,7 +51,7 @@ async fn turn_agent_tool_runs_child_session_fresh() {
         .expect("child session");
     assert_eq!(child.parent_session, fx.sid);
     assert_eq!(child.spawn_event, spawn_id);
-    assert_eq!(child.agent, "general");
+    assert_eq!(child.agent, "worker");
     assert_eq!(kinds(&fx.store, &child_id), ["user", "assistant"]);
 }
 
@@ -97,8 +97,8 @@ async fn turn_agent_tool_rejects_off_and_depth() {
 }
 
 #[tokio::test]
-async fn turn_agent_explore_read_only_denies_write() {
-    let fx_probe = fixture("agent-explore-probe");
+async fn turn_agent_worker_inherits_parent_read_only() {
+    let fx_probe = fixture("agent-readonly-probe");
     let target = fx_probe.dir.join("nope.txt");
     drop(fx_probe);
     let agent_args = serde_json::to_string(&json!({"task": "search", "type": "explore"})).unwrap();
@@ -108,18 +108,25 @@ async fn turn_agent_explore_read_only_denies_write() {
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
         sse_resp(&tool_call_sse("call_w", "write", &write_args)),
-        sse_resp(&text_sse("EXPLORE REPORT")),
+        sse_resp(&text_sse("WORKER REPORT")),
         sse_resp(&text_sse("DONE")),
     ];
-    let (fx, _bodies, _outcome) = run_with_responses(
-        "agent-explore",
+    let (fx, _bodies, _outcome) = run_with_responses_gate(
+        "agent-readonly",
         responses,
-        "delegate explore",
+        "delegate search",
         Limits::default(),
         Subagents::On,
+        PermissionMode::ReadOnly,
     )
     .await;
-    assert!(!target.exists(), "explore child write must be denied");
+    assert!(
+        !target.exists(),
+        "worker child in read-only parent denies write"
+    );
+    let (child_info_id, _s) = child_id_from_spawn(&fx.store, &fx.sid);
+    let child_info = fx.store.get_session(&child_info_id).unwrap().unwrap();
+    assert_eq!(child_info.agent, "worker");
     let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();
     let denial = child_events
@@ -138,7 +145,7 @@ async fn turn_agent_explore_read_only_denies_write() {
     assert!(
         parent_events
             .iter()
-            .any(|e| e.payload.contains("EXPLORE REPORT"))
+            .any(|e| e.payload.contains("WORKER REPORT"))
     );
 }
 

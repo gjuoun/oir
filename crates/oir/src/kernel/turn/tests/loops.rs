@@ -8,10 +8,8 @@ fn turn_tool_defs_filter_profile_and_spawn() {
             .map(|d| d.name.clone())
             .collect()
     };
-    // Explore child: allowlist [read, bash], no spawn, agent hidden.
-    let explore = subagent::find_profile("explore").unwrap();
-    let child = TurnSetup::child(
-        &explore,
+    // Worker child: inherits parent tools and gate, no spawn, agent hidden.
+    let child = TurnSetup::worker(
         None,
         1,
         Subagents::On,
@@ -20,7 +18,12 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     );
     assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
-    assert_eq!(names(&child), ["read", "bash"]);
+    assert!(Arc::ptr_eq(&child.system, &child.base_system));
+    assert!(!child.can_spawn);
+    assert_eq!(
+        names(&child),
+        ["read", "write", "edit", "bash", "process", "codemode"]
+    );
     // Subagents Off hides agent at root.
     let off = TurnSetup::root(Limits::default(), Subagents::Off, None);
     assert!(!names(&off).contains(&"agent".to_string()));

@@ -19,7 +19,7 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`system_prompt_with_skills`、`tool_defs`）。 |
-| catalog | `crates/oir/src/kernel/catalog.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
+| catalog | `crates/oir/src/kernel/catalog/mod.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
 | codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `Runtime`/`Context`，`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
 | commands | `crates/oir/src/kernel/commands` | 自定义 Markdown slash command 模板；`CommandSet::load` 从用户/项目目录递归加载，`expand` 替换 `$ARGUMENTS`/`$1..$9`，子目录形成 `dir:name`。 |
 | config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→CLI 合并，`config_dir_from` 解析配置目录；`providers`/`resolve` 解析显式 provider/model 声明，类型与逐键应用在 `types`/`apply`。 |
@@ -33,7 +33,7 @@
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
 | skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
-| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；内置 general/explore profile、`Limits`（默认 max_parallel=6、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件。 |
+| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具与权限，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=6、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 复用父 `GateCtx` 与进程级共享的 worker tool defs。 |
 | transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 用 reqwest 流式 POST（连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
 | turn | `crates/oir/src/kernel/turn` | Turn 状态机；入口 `run_turn`/`run_turn_with_events_mcp`，公开 `TurnParams`/`TurnOutcome`/`TurnEvent`/`TurnError`；子步骤位于 `loop`/`step`/`compact`/`pre_hooks`/`stop_hooks`/`output_cut`/`tool_calls`/`subagent`/`setup`/`entry`。 |
 | types | `crates/oir/src/kernel/types.rs` | 共享词表：`ToolClass`、`Decision`、`Verdict`、`PermissionMode`（ask/auto/yolo/read-only）与事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
@@ -71,7 +71,7 @@
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
    - **无 tool_calls 结束**：进入 `crates/oir/src/kernel/turn/stop_hooks.rs`。仅当 `stop_reason=end_turn`、存在 stop hook、连续次数小于上限（8）且仍有 step 预算时运行 stop hooks；返回非空 `continue` 会追加 `<stop-hook-feedback>` context 并继续下一 step。否则 drain 后台工作、发出 `TurnEnd` 事件、触发 `turn_end` notification hook，并以模型 stop_reason 结束。
-   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 支持 fresh/fork、工具白名单、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
+   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
 4. **max_steps 用尽**：drain 后台工作，触发 `turn_end` notification hook，并以 `stop_reason=max_steps` 结束。
 
 取消统一使用 `tokio_util::sync::CancellationToken`（`Scope` 封装）。step 开始、模型流等待/读取、工具执行前都会检查取消；取消会让 Turn 返回 `TurnError::Cancelled`。子 agent 使用父 token 的 `child_token`，父取消会传播到所有子任务。
@@ -87,7 +87,7 @@
 
 ## 5. 模型层
 
-- **catalog / 模型解析**（`crates/oir/src/kernel/catalog.rs`、`crates/oir/src/kernel/config/resolve.rs`）：模型只来自显式配置——`models.<id>` → `providers.<name>`（`api` 四选一、`base_url`、`api_key` 或 `api_key_env`）→ `ModelSpec` 加 per-model caps（`reasoning`/`efforts`/`fast`/`fast_tier`）。没有 id 前缀猜测表；未知 model 报错并列出已配置的 id。`api_key_env` 指向的环境变量在发请求时读取，未设置时报 `MissingCredential`。
+- **catalog / 模型解析**（`crates/oir/src/kernel/catalog/mod.rs`、`crates/oir/src/kernel/config/resolve.rs`）：模型只来自显式配置——`models.<id>` → `providers.<name>`（`api` 四选一、`base_url`、`api_key` 或 `api_key_env`）→ `ModelSpec` 加 per-model caps（`reasoning`/`efforts`/`fast`/`fast_tier`）。没有 id 前缀猜测表；未知 model 报错并列出已配置的 id。`api_key_env` 指向的环境变量在发请求时读取，未设置时报 `MissingCredential`。
 - **llm supervisor**（`crates/oir/src/kernel/llm/stream.rs`）：`stream_with` 接收 canonical `Request`，通过 `StreamOptions` 允许覆盖 spec、api key 与 retry policy；解析 spec 与凭据（`api_key_env` 的环境变量读取放在 blocking task），按 `WireApi` 构建请求，驱动 transport，把 SSE 事件交给对应 parser，转发 `StreamDelta`，最后发送 `Done`。`crates/oir/src/kernel/llm/retry.rs` 默认最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s，且仅在尚未输出任何 delta 时重试；错误分类包含 retryable、overflow 与 cutoff（`crates/oir/src/kernel/llm/mod.rs`）。
 - **transport**（`crates/oir/src/kernel/transport/post.rs`、`crates/oir/src/kernel/transport/sse.rs`）：reqwest 流式 POST 逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
 - **wire 四家**（`crates/oir/src/kernel/wire`）：

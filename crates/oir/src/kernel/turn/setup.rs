@@ -1,13 +1,12 @@
 use super::*;
 
-/// Per-turn profile/setup state. Root turns use root_setup; child
-/// turns carry their profile's allowlist/body and depth+1.
+/// Per-turn setup state. Root turns use root; worker children inherit
+/// the shared base system prompt and carry depth+1.
 #[derive(Debug, Clone)]
 pub(crate) struct TurnSetup {
     pub system: Arc<str>,
     /// Inherited base (root system prompt incl. skills) children extend.
     pub base_system: Arc<str>,
-    pub tool_allowlist: Option<Vec<&'static str>>,
     pub can_spawn: bool,
     pub depth: u8,
     pub subagents: Subagents,
@@ -31,7 +30,6 @@ impl TurnSetup {
         TurnSetup {
             system: base_system.clone(),
             base_system,
-            tool_allowlist: None,
             can_spawn,
             depth: 0,
             subagents,
@@ -41,15 +39,14 @@ impl TurnSetup {
         }
     }
 
-    pub(super) fn child(
-        profile: &subagent::Profile,
+    pub(super) fn worker(
         output_schema: Option<&serde_json::Value>,
         depth: u8,
         subagents: Subagents,
         limits: Limits,
         base_system: &Arc<str>,
     ) -> TurnSetup {
-        let instructions = subagent::profile_instructions(profile, output_schema);
+        let instructions = subagent::schema_instructions(output_schema);
         let system = if instructions.is_empty() {
             base_system.clone()
         } else {
@@ -58,8 +55,7 @@ impl TurnSetup {
         TurnSetup {
             system,
             base_system: base_system.clone(),
-            tool_allowlist: profile.tools.clone(),
-            can_spawn: profile.spawn && limits.can_spawn(subagents, depth),
+            can_spawn: false,
             depth,
             subagents,
             limits,
@@ -70,9 +66,8 @@ impl TurnSetup {
 }
 
 /// Tool defs for a setup: specs order, agent dropped when the caller
-/// may not spawn or subagents are off, allowlist enforced when present.
-/// MCP catalog tools are appended after the builtins (startup snapshot;
-/// hidden when the setup has an explicit allowlist).
+/// may not spawn or subagents are off. MCP catalog tools are appended
+/// after the builtins (startup snapshot).
 pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
     let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
     let show_mcp_resources = setup.mcp.as_ref().is_some_and(|sup| sup.has_servers());
@@ -82,19 +77,11 @@ pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
             if s.name == subagent::TOOL_NAME && !show_agent {
                 return false;
             }
-            if mcp::is_resource_tool_name(s.name) && !show_mcp_resources {
-                return false;
-            }
-            match &setup.tool_allowlist {
-                Some(allow) => allow.contains(&s.name),
-                None => true,
-            }
+            !mcp::is_resource_tool_name(s.name) || show_mcp_resources
         })
         .map(|s| ToolDef::new(s.name, s.description, s.schema))
         .collect();
-    if setup.tool_allowlist.is_none()
-        && let Some(sup) = &setup.mcp
-    {
+    if let Some(sup) = &setup.mcp {
         for tool in sup.catalog() {
             defs.push(ToolDef::new(
                 mcp::wire_name(&tool.server, &tool.name),
@@ -106,7 +93,7 @@ pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
     defs
 }
 
-/// Static tool-def sets for the no-allowlist fast path, shared across
+/// Static tool-def sets for the shared fast path, shared across
 /// sessions (OIR-73): four variants keyed by (show_agent, show_mcp).
 fn cached_tool_defs(show_agent: bool, show_mcp_resources: bool) -> Arc<Vec<ToolDef>> {
     static CACHE: std::sync::OnceLock<Vec<Arc<Vec<ToolDef>>>> = std::sync::OnceLock::new();
@@ -137,15 +124,20 @@ fn cached_tool_defs(show_agent: bool, show_mcp_resources: bool) -> Arc<Vec<ToolD
     sets[idx].clone()
 }
 
-/// Tool defs for a step: the shared static Arc on the fast path (no
-/// allowlist and no MCP catalog to append), freshly built otherwise.
+/// Process-wide shared tool defs for a worker child (no agent tool,
+/// no MCP). Prewarmed by the daemon bundle so children reuse one Arc.
+pub(crate) fn worker_tool_defs() -> Arc<Vec<ToolDef>> {
+    cached_tool_defs(false, false)
+}
+
+/// Tool defs for a step: the shared static Arc when there is no MCP
+/// catalog to append, freshly built otherwise.
 pub(crate) fn tool_defs_arc(setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
     let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
-    if setup.tool_allowlist.is_none()
-        && setup
-            .mcp
-            .as_ref()
-            .is_none_or(|sup| sup.catalog().is_empty())
+    if setup
+        .mcp
+        .as_ref()
+        .is_none_or(|sup| sup.catalog().is_empty())
     {
         let show_mcp = setup.mcp.as_ref().is_some_and(|sup| sup.has_servers());
         return cached_tool_defs(show_agent, show_mcp);
@@ -167,7 +159,7 @@ pub struct TurnParams {
     /// compaction threshold when `compact_threshold` is unset).
     pub context_window: i64,
     /// Lifecycle hook specs (config `hooks` key), shared with child turns.
-    pub hooks: Vec<HookSpec>,
+    pub hooks: Arc<Vec<HookSpec>>,
     /// Root system prompt override (base incl. skills); None = default.
     pub system_prompt: Option<Arc<str>>,
     /// The slash command as typed ("/foo bar"), when the prompt was a

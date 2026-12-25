@@ -12,6 +12,7 @@ mod models;
 mod protected;
 mod read_image;
 mod removed;
+mod subagent;
 mod turn;
 mod wire;
 mod write_roots;

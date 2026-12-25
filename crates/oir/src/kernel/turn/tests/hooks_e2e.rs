@@ -14,7 +14,7 @@ async fn hooks_e2e_session_start_context_visible() {
         ),
     );
     let mut p = params(3);
-    p.hooks = vec![hook(HookEvent::SessionStart, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::SessionStart, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",
@@ -100,7 +100,7 @@ async fn hooks_e2e_config_file_loads_hooks() {
     assert_eq!(cfg.hooks.len(), 1, "{:?}", cfg.hooks);
     assert_eq!(cfg.hooks[0].event, HookEvent::SessionStart);
     let mut p = params(3);
-    p.hooks = cfg.hooks;
+    p.hooks = Arc::new(cfg.hooks);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",
@@ -147,7 +147,7 @@ async fn hooks_e2e_user_prompt_block() {
         ),
     );
     let mut p = params(3);
-    p.hooks = vec![hook(HookEvent::UserPrompt, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::UserPrompt, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",
@@ -192,7 +192,7 @@ async fn hooks_e2e_before_tool_exit2_prevents_write() {
     let mut spec = hook(HookEvent::BeforeTool, cmd);
     spec.matcher = "write".to_owned();
     let mut p = params(5);
-    p.hooks = vec![spec];
+    p.hooks = Arc::new(vec![spec]);
     let (base, bodies, server) = start_mock(move |n| {
         if n == 1 {
             http_response(

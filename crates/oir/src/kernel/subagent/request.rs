@@ -4,14 +4,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use super::error::SubagentError;
-use super::profile::{Context, Profile, find_profile};
+use super::profile::{Context, DEFAULT_CONTEXT};
 
-/// A parsed agent-tool call, validated against the built-in profiles.
+/// A parsed agent-tool call (the single built-in worker type).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpawnRequest {
     pub task: String,
     pub description: String,
-    pub profile: Profile,
     pub context: Context,
     pub background: bool,
     pub worktree: bool,
@@ -30,31 +29,21 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
     if task.is_empty() {
         return Err(SubagentError::EmptyTask);
     }
-    let type_name = input
-        .get("type")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("general");
-    let profile = find_profile(type_name).ok_or_else(|| SubagentError::UnknownProfile {
-        found: type_name.to_owned(),
-    })?;
+    // There is one agent type (worker); any `type` input is ignored.
     let context = match input.get("context").and_then(Value::as_str) {
         Some(s) if !s.is_empty() => {
             Context::parse(s).ok_or_else(|| SubagentError::InvalidContext(s.to_owned()))?
         }
-        _ => profile.context,
+        _ => DEFAULT_CONTEXT,
     };
     let worktree = match input.get("isolation").and_then(Value::as_str) {
         Some("worktree") => true,
-        Some("none" | "") | None => profile.worktree,
+        Some("none" | "") | None => false,
         Some(other) => {
             return Err(SubagentError::InvalidIsolation(other.to_owned()));
         }
     };
-    let background = match input.get("background") {
-        Some(Value::Bool(b)) => *b,
-        _ => profile.background,
-    };
+    let background = matches!(input.get("background"), Some(Value::Bool(true)));
     let description = input
         .get("description")
         .and_then(Value::as_str)
@@ -71,7 +60,6 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
     Ok(SpawnRequest {
         task,
         description,
-        profile,
         context,
         background,
         worktree,
@@ -92,17 +80,12 @@ pub(super) fn new_child_id() -> String {
     format!("s_{nanos}_{seq}")
 }
 
-/// System-prompt addition for a child profile body plus output-schema
-/// instruction (oi instructions composition).
-pub fn profile_instructions(profile: &Profile, output_schema: Option<&Value>) -> String {
-    let mut out = profile.body.to_owned();
-    if let Some(schema) = output_schema {
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(&format!(
+/// System-prompt addition for a structured report (empty when no schema).
+pub fn schema_instructions(output_schema: Option<&Value>) -> String {
+    match output_schema {
+        Some(schema) => format!(
             "Your final message must be a single JSON value (no prose around it) matching this JSON Schema:\n{schema}"
-        ));
+        ),
+        None => String::new(),
     }
-    out
 }

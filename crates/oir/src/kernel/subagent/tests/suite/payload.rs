@@ -11,7 +11,7 @@ mod suite {
         let spawn: Value = serde_json::from_str(&spawn_payload(
             "call_1",
             "s_child",
-            "general",
+            "worker",
             "do thing",
             Context::Fork,
             true,
@@ -21,7 +21,7 @@ mod suite {
         .unwrap();
         assert_eq!(spawn["call_id"], "call_1");
         assert_eq!(spawn["child"], "s_child");
-        assert_eq!(spawn["agent"], "general");
+        assert_eq!(spawn["agent"], "worker");
         assert_eq!(spawn["description"], "do thing");
         assert_eq!(spawn["context"], "fork");
         assert_eq!(spawn["background"], true);
@@ -29,7 +29,7 @@ mod suite {
         assert_eq!(spawn["model"], "m1");
         let report: Value = serde_json::from_str(&report_payload(
             "s_child",
-            "explore",
+            "worker",
             "search",
             "stop",
             "found it",
@@ -38,19 +38,15 @@ mod suite {
         ))
         .unwrap();
         assert_eq!(report["agent_id"], "s_child");
-        assert_eq!(report["agent"], "explore");
+        assert_eq!(report["agent"], "worker");
         assert_eq!(report["status"], "stop");
         assert_eq!(report["report"], "found it");
         assert_eq!(report["footer"], "foot");
         assert_eq!(report["usage"]["input_tokens"], 3);
         let schema = tool_schema(Subagents::On);
         assert_eq!(schema["required"], json!(["task"]));
-        assert_eq!(
-            schema["properties"]["type"]["enum"],
-            json!(["general", "explore"])
-        );
+        assert!(schema["properties"].get("type").is_none(), "{schema}");
         assert!(tool_description(Subagents::Explicit).contains("explicitly asks"));
-        assert!(tool_description(Subagents::On).contains("\nTypes:"));
-        assert!(tool_description(Subagents::On).contains("- explore:"));
+        assert!(!tool_description(Subagents::On).contains("Types:"));
     }
 }

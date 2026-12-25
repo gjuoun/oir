@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use clap::Parser as _;
 use serde_json::Value;
 
@@ -29,7 +31,7 @@ fn commands_wiring_expand_records_command_in_payload() {
         max_tokens: 1,
         compact_threshold: 0,
         context_window: 0,
-        hooks: Vec::new(),
+        hooks: Arc::new(Vec::new()),
         system_prompt: None,
         command: prepared.command.clone(),
     };

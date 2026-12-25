@@ -1,7 +1,7 @@
 ---
 
 title: 子 agent
-description: agent 工具、general/explore profile、fresh/fork、worktree、background 与并行/深度限制。
+description: agent 工具、内置 worker 类型、fresh/fork、worktree、background 与并行/深度限制。
 order: 7
 section: capabilities
 ---
@@ -12,7 +12,7 @@ section: capabilities
 
 ## 调用形态
 
-输入必填 `task`，可选 `profile`、`context`（`fresh` / `fork`）、`background`、`isolation`（`none` / `worktree`）与 `output_schema`。
+输入必填 `task`，可选 `context`（`fresh` / `fork`）、`background`、`isolation`（`none` / `worktree`）与 `output_schema`；没有 `profile` / `type` 字段（旧输入里带的 `type` 会被忽略，一律按 `worker` 处理）。
 
 - **fresh**：子会话只拿到任务本身（默认）。
 - **fork**：把父会话到派生当前 assistant turn 为止的整段历史作为子会话起点；需要父会话存在 assistant 事件。
@@ -20,14 +20,16 @@ section: capabilities
 - **worktree**：在 `<data dir>/worktrees/<repo>/<child_id>` 下用 `git worktree add -q -b oir/<child_id> <path> <HEAD>` 创建隔离工作区，子 agent 的 cwd 指向该 worktree。
 - 前台子 agent 在当前 Turn 循环里递归运行，只把最终报告作为本次 `agent` 调用的结果回传父 Turn。
 
-## 内置 profile
+## 内置 worker
 
-当前只注册两个内置 profile（自定义 frontmatter profile 未实现）：
+只有一个内置类型 `worker`（自定义 profile 未实现）：
 
-| profile   | 工具与权限                                           | max_steps | 默认 context |
-| --------- | ---------------------------------------------------- | --------- | ------------ |
-| `general` | 继承父 agent 的工具与权限                            | 50        | `fresh`      |
-| `explore` | 仅 `read` / `bash`，权限模式 readonly，`effort: low` | 40        | `fresh`      |
+| 类型     | 工具与权限                | max_steps | 默认 context |
+| -------- | ------------------------- | --------- | ------------ |
+| `worker` | 继承父 agent 的工具与权限 | 50        | `fresh`      |
+
+- `worker` 不派生子 agent，没有自己的 profile body；它的提示词就是共享的 base system prompt（含 skills），只有本次调用带 `output_schema` 时才追加 JSON 指令。
+- 子会话继承父 Turn 的权限 gate（模式、规则与可写根）；`worktree` 子 agent 的可写根会加入该 worktree 路径并切换 cwd。
 
 ## 配置与限制
 

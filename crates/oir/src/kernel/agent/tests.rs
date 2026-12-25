@@ -54,7 +54,7 @@ fn agent_messages_render_agent_report() {
         ev(kind::USER, r#"{"text":"go"}"#),
         ev(
             "agent_report",
-            r#"{"agent_id":"s_child","agent":"general","description":"d","status":"stop","report":"BG REPORT","footer":"","usage":{}}"#,
+            r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BG REPORT","footer":"","usage":{}}"#,
         ),
         ev(
             kind::ASSISTANT,
@@ -64,7 +64,7 @@ fn agent_messages_render_agent_report() {
     let msgs = build_messages(&events);
     let text = msgs.to_string();
     assert!(text.contains("BG REPORT"), "{msgs}");
-    assert!(text.contains("[agent general"), "{msgs}");
+    assert!(text.contains("[agent worker"), "{msgs}");
     assert!(text.contains("id s_child"), "{msgs}");
     let arr = msgs.as_array().unwrap();
     // Consecutive user blocks merge: report text is the second block.

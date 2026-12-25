@@ -46,7 +46,7 @@ pub(super) async fn run_tool_calls(
                             let ack = format!(
                                 "Started background agent {} ({} \u{00b7} {}). Its report will arrive as a message when it finishes; continue with other work meanwhile.",
                                 prep.plan.child_id,
-                                prep.plan.request.profile.name,
+                                subagent::NAME,
                                 prep.plan.request.description
                             );
                             pending_background.push(prep);

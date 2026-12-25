@@ -17,19 +17,22 @@ fn mcp_dispatch_tool_defs_include_catalog() {
         Some("mcp__echo__echo"),
         "{names:?}"
     );
-    // Explicit allowlist (child profile) hides the MCP catalog.
-    let explore = subagent::find_profile("explore").unwrap();
-    let mut child = TurnSetup::child(
-        &explore,
+    // Worker child has no MCP supervisor (mcp: None): no catalog/resource tools.
+    let child = TurnSetup::worker(
         None,
         1,
         Subagents::On,
         Limits::default(),
         &Arc::from(agent::system_prompt()),
     );
-    child.mcp = Some(sup);
+    assert!(child.mcp.is_none());
     let child_names: Vec<String> = tool_defs_for(&child).into_iter().map(|d| d.name).collect();
-    assert_eq!(child_names, ["read", "bash"]);
+    assert_eq!(
+        child_names,
+        ["read", "write", "edit", "bash", "process", "codemode"]
+    );
+    assert!(!child_names.iter().any(|n| n.starts_with("mcp")));
+    assert!(!child_names.iter().any(|n| n.contains("mcp_resource")));
 }
 
 #[tokio::test]
