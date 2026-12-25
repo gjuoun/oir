@@ -1,5 +1,7 @@
-use std::process::{Command as ProcessCommand, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
+
+use tokio::process::Command as ProcessCommand;
 
 use serde_json::Value;
 
@@ -70,7 +72,7 @@ fn list_text() -> String {
         .join("\n")
 }
 
-fn kill_job(id: &str) -> Result<String, String> {
+async fn kill_job(id: &str) -> Result<String, String> {
     let pid = {
         let mut reg = registry()
             .lock()
@@ -99,6 +101,7 @@ fn kill_job(id: &str) -> Result<String, String> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
+            .await
             .is_ok_and(|status| status.success());
         if !killed {
             return Err(format!("failed to kill process group for job {id}"));
@@ -113,7 +116,7 @@ fn kill_job(id: &str) -> Result<String, String> {
     Ok(format!("[job {id} killed]"))
 }
 
-pub fn process(input: &Value, _ctx: &ToolCtx) -> ToolOutput {
+pub async fn process(input: &Value, _ctx: &ToolCtx) -> ToolOutput {
     let action = input.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
         "list" => ToolOutput::ok(list_text()),
@@ -138,7 +141,7 @@ pub fn process(input: &Value, _ctx: &ToolCtx) -> ToolOutput {
             let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
                 return ToolOutput::err("job_id is required for process kill");
             };
-            match kill_job(job_id) {
+            match kill_job(job_id).await {
                 Ok(text) => ToolOutput::ok(text),
                 Err(err) => ToolOutput::err(err),
             }

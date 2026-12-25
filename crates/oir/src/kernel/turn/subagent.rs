@@ -44,8 +44,8 @@ pub(super) fn child_gate(parent: &GateCtx, cwd: &Path) -> GateCtx {
 pub(super) struct PreparedOutcome {
     pub(super) content: String,
     pub(super) is_error: bool,
-    status: String,
-    usage: Usage,
+    pub(super) status: String,
+    pub(super) usage: Usage,
 }
 
 /// Cheap validation without allocating a session or worktree: gate
@@ -79,7 +79,7 @@ pub(super) fn validate_agent_call(
 
 /// Gate + limits/profile validation + prepare_spawn + child contexts.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn prepare_agent_call(
+pub(super) async fn prepare_agent_call(
     store: &mut Store,
     parent_sid: &str,
     call_id: &str,
@@ -95,12 +95,13 @@ pub(super) fn prepare_agent_call(
     spawn_agent(
         store, parent_sid, call_id, input, gate, tool_ctx, params, setup, false,
     )
+    .await
 }
 
 /// Spawn the child (detached when `detached` is set: no parent
 /// agent_spawn event) and build its contexts and turn params.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn spawn_agent(
+pub(super) async fn spawn_agent(
     store: &mut Store,
     parent_sid: &str,
     call_id: &str,
@@ -124,27 +125,40 @@ pub(super) fn spawn_agent(
         .data_dir
         .clone()
         .unwrap_or_else(|| tool_ctx.cwd.clone());
-    let mut runner = |args: &[&str]| subagent::git_runner(args);
     let spawn: SpawnFn = if detached {
         subagent::prepare_spawn_detached
     } else {
         subagent::prepare_spawn
     };
-    let plan = spawn(
-        store,
-        parent_sid,
-        &tool_ctx.cwd,
-        call_id,
-        input,
-        &parent_head,
-        setup.subagents,
-        setup.depth,
-        &setup.limits,
-        &data_dir,
-        &params.model,
-        &mut runner,
-    )
-    .map_err(|e| e.to_string())?;
+    // prepare_spawn may run git (worktree create) and touches SQLite; keep it
+    // off the current_thread runtime so other sessions keep running.
+    let mut store_handle = store.clone();
+    let parent_sid = parent_sid.to_owned();
+    let cwd = tool_ctx.cwd.clone();
+    let call_id = call_id.to_owned();
+    let input = input.clone();
+    let model = params.model.clone();
+    let (subagents, depth, limits) = (setup.subagents, setup.depth, setup.limits);
+    let plan = tokio::task::spawn_blocking(move || {
+        let mut runner = |args: &[&str]| subagent::git_runner(args);
+        spawn(
+            &mut store_handle,
+            &parent_sid,
+            &cwd,
+            &call_id,
+            &input,
+            &parent_head,
+            subagents,
+            depth,
+            &limits,
+            &data_dir,
+            &model,
+            &mut runner,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("agent spawn task failed: {e}"))??;
     let child_gate = child_gate(gate, &plan.cwd);
     let child_setup = TurnSetup::worker(
         plan.request.output_schema.as_ref(),
@@ -229,69 +243,4 @@ pub(super) async fn run_prepared_child(
             usage: Usage::default(),
         },
     }
-}
-
-/// Drain queued background children at a step boundary: run at most
-/// max_parallel (FIFO), append each agent_report to the parent. A
-/// cancelled parent marks every queued child cancelled instead.
-pub(super) async fn drain_background(
-    store: &mut Store,
-    pending: &mut Vec<PreparedAgent>,
-    parent_sid: &str,
-    opts: &StreamOptions,
-    cancel: &CancellationToken,
-    limits: &Limits,
-    on_event: &mut dyn FnMut(TurnEvent),
-) -> Result<(), TurnError> {
-    if cancel.is_cancelled() {
-        while !pending.is_empty() {
-            let prep = pending.remove(0);
-            let payload = subagent::report_payload(
-                &prep.plan.child_id,
-                subagent::NAME,
-                &prep.plan.request.description,
-                "cancelled",
-                "cancelled: parent turn cancelled before the agent ran",
-                "",
-                &json!({"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}),
-            );
-            store.append(
-                parent_sid,
-                subagent::KIND_REPORT,
-                &payload,
-                AppendOptions {
-                    tainted: true,
-                    ..Default::default()
-                },
-            )?;
-        }
-        return Ok(());
-    }
-    let budget = limits.max_parallel.max(1);
-    for _ in 0..budget {
-        if pending.is_empty() {
-            break;
-        }
-        let prep = pending.remove(0);
-        let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
-        let payload = subagent::report_payload(
-            &prep.plan.child_id,
-            subagent::NAME,
-            &prep.plan.request.description,
-            &out.status,
-            &out.content,
-            "",
-            &json!({"input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cache_read_tokens": out.usage.cache_read_tokens, "cache_write_tokens": out.usage.cache_write_tokens}),
-        );
-        store.append(
-            parent_sid,
-            subagent::KIND_REPORT,
-            &payload,
-            AppendOptions {
-                tainted: true,
-                ..Default::default()
-            },
-        )?;
-    }
-    Ok(())
 }

@@ -3,14 +3,10 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
-use super::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits, execute, unavailable_agent};
-use crate::tools::ToolOutput;
-
-fn no_tool_calls() -> impl FnMut(&str, &serde_json::Value) -> ToolOutput {
-    |name: &str, _input: &serde_json::Value| -> ToolOutput {
-        panic!("no inner tool call expected, got {name}")
-    }
-}
+use super::{
+    DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits, execute, no_tool_calls, tool_hook,
+    unavailable_agent,
+};
 
 #[tokio::test]
 async fn codemode_default_limits() {
@@ -22,9 +18,16 @@ async fn codemode_default_limits() {
 
     let limits = Limits::default();
     let cancel = CancellationToken::new();
-    let mut no_calls = no_tool_calls();
+    let no_calls = no_tool_calls();
     for script in ["", "   ", "\n\t"] {
-        let out = execute(script, &limits, &cancel, &mut no_calls, unavailable_agent()).await;
+        let out = execute(
+            script,
+            &limits,
+            &cancel,
+            no_calls.clone(),
+            unavailable_agent(),
+        )
+        .await;
         assert!(out.is_error, "{script:?} must be an error");
         assert!(
             out.content.contains("code is required"),
@@ -38,12 +41,12 @@ async fn codemode_default_limits() {
 async fn codemode_script_text_console_return() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
-    let mut no_calls = no_tool_calls();
+    let no_calls = no_tool_calls();
     let out = execute(
         "console.log(\"line1\", {a:1}); console.warn(\"line2\"); text(\"note\"); return \"value\";",
         &limits,
         &cancel,
-        &mut no_calls,
+        no_calls.clone(),
         unavailable_agent(),
     )
     .await;
@@ -62,12 +65,12 @@ async fn codemode_script_text_console_return() {
         );
     }
 
-    let mut boom_calls = no_tool_calls();
+    let boom_calls = no_tool_calls();
     let boom = execute(
         "throw new Error(\"boom\")",
         &limits,
         &cancel,
-        &mut boom_calls,
+        boom_calls.clone(),
         unavailable_agent(),
     )
     .await;
@@ -103,7 +106,7 @@ async fn codemode_tools_read_image_is_text_only() {
         "return await tools.read({ path: \"pic.png\" });",
         &limits,
         &cancel,
-        &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
+        tool_hook(tool_ctx),
         unavailable_agent(),
     )
     .await;
@@ -141,7 +144,7 @@ async fn codemode_tools_read_return() {
         "console.log(ALL_TOOLS.map(t => t.name).sort().join(\",\")); return await tools.read({ path: \"seed.txt\" });",
         &limits,
         &cancel,
-        &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
+        tool_hook(tool_ctx),
         unavailable_agent(),
     )
     .await;
@@ -186,7 +189,7 @@ async fn codemode_bash_background_and_process() {
         script,
         &limits,
         &cancel,
-        &mut |name: &str, input: &serde_json::Value| crate::tools::execute(name, input, &tool_ctx),
+        tool_hook(tool_ctx),
         unavailable_agent(),
     )
     .await;
@@ -210,12 +213,12 @@ async fn codemode_limits_memory() {
         timeout_ms: 5_000,
     };
     let cancel = CancellationToken::new();
-    let mut no_calls = no_tool_calls();
+    let no_calls = no_tool_calls();
     let out = execute(
         "const keep=[]; for(;;) keep.push(\"x\".repeat(256 * 1024));",
         &limits,
         &cancel,
-        &mut no_calls,
+        no_calls.clone(),
         unavailable_agent(),
     )
     .await;
@@ -230,13 +233,13 @@ async fn codemode_limits_timeout() {
         timeout_ms: 50,
     };
     let cancel = CancellationToken::new();
-    let mut no_calls = no_tool_calls();
+    let no_calls = no_tool_calls();
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
         &limits,
         &cancel,
-        &mut no_calls,
+        no_calls.clone(),
         unavailable_agent(),
     )
     .await;
@@ -262,13 +265,13 @@ async fn codemode_limits_cancel() {
         std::thread::sleep(Duration::from_millis(50));
         thread_cancel.cancel();
     });
-    let mut no_calls = no_tool_calls();
+    let no_calls = no_tool_calls();
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
         &limits,
         &cancel,
-        &mut no_calls,
+        no_calls.clone(),
         unavailable_agent(),
     )
     .await;

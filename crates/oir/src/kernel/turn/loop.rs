@@ -1,4 +1,5 @@
 use super::agent_slots::AgentSlots;
+use super::background::drain_background;
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -6,7 +7,7 @@ use super::setup::tokens;
 use super::step::run_step;
 use super::stop_hooks::run_stop_hooks;
 use super::tool_calls::run_tool_calls;
-use super::turn_subagent::{PreparedAgent, drain_background};
+use super::turn_subagent::PreparedAgent;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -59,7 +60,9 @@ pub(super) async fn loop_impl(
         &hook_ctx,
         had_head,
         total,
-    )? {
+    )
+    .await?
+    {
         if emit_events {
             on_event(TurnEvent::TurnEnd {
                 stop_reason: outcome.stop_reason.clone(),
@@ -67,7 +70,7 @@ pub(super) async fn loop_impl(
                 usage: outcome.usage,
             });
         }
-        let _ = hooks::notify(&params.hooks, "turn_end", "blocked", &hook_ctx);
+        let _ = hooks::notify(&params.hooks, "turn_end", "blocked", &hook_ctx).await;
         return Ok(outcome);
     }
     for step in 0..params.max_steps {
@@ -139,7 +142,9 @@ pub(super) async fn loop_impl(
                 steps_done,
                 total,
                 on_event,
-            )? {
+            )
+            .await?
+            {
                 return Ok(outcome);
             }
             continue;
@@ -155,7 +160,9 @@ pub(super) async fn loop_impl(
                 cancel,
                 &mut stop_continues,
                 steps_done,
-            )? {
+            )
+            .await?
+            {
                 continue;
             }
             drain_background(
@@ -181,7 +188,7 @@ pub(super) async fn loop_impl(
                 });
             }
             let stop_reason = outcome.stop_reason.clone().unwrap_or_default();
-            notify_turn_end(store, sid, params, &hook_ctx, &setup, &stop_reason)?;
+            notify_turn_end(store, sid, params, &hook_ctx, &setup, &stop_reason).await?;
             return Ok(outcome);
         }
         run_tool_calls(
@@ -222,6 +229,6 @@ pub(super) async fn loop_impl(
             usage: outcome.usage,
         });
     }
-    notify_turn_end(store, sid, params, &hook_ctx, &setup, "max_steps")?;
+    notify_turn_end(store, sid, params, &hook_ctx, &setup, "max_steps").await?;
     Ok(outcome)
 }

@@ -16,8 +16,8 @@ fn png_2x1() -> Vec<u8> {
 }
 
 #[cfg(feature = "image")]
-#[test]
-fn dispatch_tool_result_payload_carries_images() {
+#[tokio::test]
+async fn dispatch_tool_result_payload_carries_images() {
     let dir = temp_dir("read-image");
     let bytes = png_2x1();
     std::fs::write(dir.join("pic.png"), &bytes).expect("seed png");
@@ -31,7 +31,8 @@ fn dispatch_tool_result_payload_carries_images() {
         &tool_ctx(&dir),
         &[],
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "read payload: {out:?}");
     let payload: Value = serde_json::from_str(&out.to_payload_json()).expect("payload json");
     let images = payload["images"].as_array().expect("images array");
@@ -51,8 +52,8 @@ fn dispatch_tool_result_payload_carries_images() {
     );
 }
 
-#[test]
-fn dispatch_tool_result_without_images_keeps_old_shape() {
+#[tokio::test]
+async fn dispatch_tool_result_without_images_keeps_old_shape() {
     let dir = temp_dir("read-text");
     std::fs::write(dir.join("a.txt"), "hello\n").expect("seed file");
     let gate = GateCtx::new(&dir, PermissionMode::Ask);
@@ -65,7 +66,8 @@ fn dispatch_tool_result_without_images_keeps_old_shape() {
         &tool_ctx(&dir),
         &[],
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     let payload: Value = serde_json::from_str(&out.to_payload_json()).expect("payload json");
     // old events carry no images key, so payloads without images must not

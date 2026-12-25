@@ -22,7 +22,7 @@ pub(super) fn append_hook_notices(
 
 /// Root turns fire notification kind "turn_end" when they finish (oi
 /// Turn.finish); the answer is discarded and notices surface as context.
-pub(super) fn notify_turn_end(
+pub(super) async fn notify_turn_end(
     store: &mut Store,
     sid: &str,
     params: &TurnParams,
@@ -33,6 +33,6 @@ pub(super) fn notify_turn_end(
     if setup.depth != 0 {
         return Ok(());
     }
-    let out = hooks::notify(&params.hooks, "turn_end", stop_reason, hook_ctx);
+    let out = hooks::notify(&params.hooks, "turn_end", stop_reason, hook_ctx).await;
     append_hook_notices(store, sid, &out.notices)
 }
