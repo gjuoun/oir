@@ -1,3 +1,5 @@
+use super::agent_host::background_ack;
+use super::agent_slots::AgentSlots;
 use super::compact::codemode_result;
 use super::entry::agent_payload;
 use super::turn_subagent::{PreparedAgent, prepare_agent_call, run_prepared_child};
@@ -17,6 +19,7 @@ pub(super) async fn run_tool_calls(
     cancel: &CancellationToken,
     on_event: &mut dyn FnMut(TurnEvent),
     pending_background: &mut Vec<PreparedAgent>,
+    slots: &AgentSlots,
 ) -> Result<(), TurnError> {
     let emit_events = setup.emit_events;
     for call in calls {
@@ -41,14 +44,9 @@ pub(super) async fn run_tool_calls(
                     match prepare_agent_call(
                         store, sid, &call.id, &input, gate, tool_ctx, params, cancel, setup,
                     ) {
-                        Err(payload) => payload,
+                        Err(msg) => agent_payload(&call.id, msg, true),
                         Ok(prep) if prep.plan.request.background => {
-                            let ack = format!(
-                                "Started background agent {} ({} \u{00b7} {}). Its report will arrive as a message when it finishes; continue with other work meanwhile.",
-                                prep.plan.child_id,
-                                subagent::NAME,
-                                prep.plan.request.description
-                            );
+                            let ack = background_ack(&prep.plan);
                             pending_background.push(prep);
                             agent_payload(&call.id, ack, false)
                         }
@@ -61,8 +59,23 @@ pub(super) async fn run_tool_calls(
                 }
                 Some(input) => {
                     if call.name == "codemode" {
-                        codemode_result(&call.id, &input, gate, tool_ctx, cancel, &params.hooks)
-                            .to_payload_json()
+                        codemode_result(
+                            store,
+                            sid,
+                            &call.id,
+                            &input,
+                            gate,
+                            tool_ctx,
+                            params,
+                            setup,
+                            opts,
+                            cancel,
+                            pending_background,
+                            slots,
+                            &codemode::Limits::default(),
+                        )
+                        .await
+                        .to_payload_json()
                     } else if mcp::is_mcp_tool_name(&call.name)
                         || mcp::is_resource_tool_name(&call.name)
                     {

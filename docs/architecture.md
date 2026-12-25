@@ -20,7 +20,7 @@
 |---|---|---|
 | agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`system_prompt_with_skills`、`tool_defs`）。 |
 | catalog | `crates/oir/src/kernel/catalog/mod.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
-| codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `Runtime`/`Context`，`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
+| codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `AsyncRuntime`/`AsyncContext`，普通工具走同步宿主桥、`tools.agent` 走 async 桥并顺延 deadline、并发由 `turn/agent_slots.rs` 限流；`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
 | commands | `crates/oir/src/kernel/commands` | 自定义 Markdown slash command 模板；`CommandSet::load` 从用户/项目目录递归加载，`expand` 替换 `$ARGUMENTS`/`$1..$9`，子目录形成 `dir:name`。 |
 | config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→CLI 合并，`config_dir_from` 解析配置目录；`providers`/`resolve` 解析显式 provider/model 声明，类型与逐键应用在 `types`/`apply`。 |
 | context | `crates/oir/src/kernel/context` | token 估算与压缩决策；`visible`/`minimal_cut`/`choose_cut`/`keep_budget` 选择保留切片，`compaction_request`/`replay_messages` 生成与回放摘要。 |
@@ -71,7 +71,7 @@
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
    - **无 tool_calls 结束**：进入 `crates/oir/src/kernel/turn/stop_hooks.rs`。仅当 `stop_reason=end_turn`、存在 stop hook、连续次数小于上限（8）且仍有 step 预算时运行 stop hooks；返回非空 `continue` 会追加 `<stop-hook-feedback>` context 并继续下一 step。否则 drain 后台工作、发出 `TurnEnd` 事件、触发 `turn_end` notification hook，并以模型 stop_reason 结束。
-   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
+   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate；脚本内 `tools.agent(input)` 经 `turn/agent_host.rs` 的 `AgentHost` 异步运行 detached 前台子 session（或入队 background），并发受 `subagent_max_parallel` 限流（FIFO 排队），不向父 store 写 `agent_spawn`/内层 `tool_result`。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
 4. **max_steps 用尽**：drain 后台工作，触发 `turn_end` notification hook，并以 `stop_reason=max_steps` 结束。
 
 取消统一使用 `tokio_util::sync::CancellationToken`（`Scope` 封装）。step 开始、模型流等待/读取、工具执行前都会检查取消；取消会让 Turn 返回 `TurnError::Cancelled`。子 agent 使用父 token 的 `child_token`，父取消会传播到所有子任务。
@@ -119,10 +119,10 @@
 
 ### codemode
 
-`crates/oir/src/kernel/codemode` 使用 rquickjs（quickjs-ng）。每次调用 `execute` 都新建一个 `Runtime` 与 `Context`，无法在调用间保留 JS 状态。JS prelude 暴露 `console`（映射到日志）、`text(v)`、`ALL_TOOLS`（内建工具名与描述）以及 `tools` 代理：`tools.<name>(input)` 与 `tools.call(name, input)` 都通过宿主桥分发；脚本被包进 async IIFE，因此 top-level `await` 与 `return` 可用，并由 `Promise::finish` 跑完微任务。
+`crates/oir/src/kernel/codemode` 使用 rquickjs（quickjs-ng，`futures` feature）。每次调用 `execute` 都新建一个 `AsyncRuntime` 与 `AsyncContext`，无法在调用间保留 JS 状态。JS prelude 暴露 `console`（映射到日志）、`text(v)`、`ALL_TOOLS`（内建工具名与描述）以及 `tools` 代理：普通 `tools.<name>(input)` 与 `tools.call(name, input)` 走同步 `__host_call` 宿主桥；`tools.agent(input)` 与 `tools.call("agent", input)` 走 `__host_agent` 异步桥并返回 Promise（`crates/oir/src/kernel/codemode/bridge.rs`）。脚本被包进 async IIFE，因此 top-level `await` 与 `return` 可用，并由 `Promise::into_future` 驱动微任务。
 
-- 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。
-- 权限与持久化：外层 codemode 调用按 `ToolClass::Meta` 过 gate；脚本内每次 `tools.<name>` 调用都单独走 `dispatch::execute_tool_use` 再过一次 gate；codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
+- 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。异步 `tools.agent` 等 child 的时长在结算时加回 deadline，不消耗脚本自己的 60 s 预算；CPU 死循环仍按剩余 deadline 中断。
+- 权限与持久化：外层 codemode 调用按 `ToolClass::Meta` 过 gate；脚本内每次 `tools.<name>` 调用都单独走 `dispatch::execute_tool_use` 再过一次 gate；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的 gate/深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`，只回传最终报告），`background: true` 立即返回 ack 并在 step 边界由既有 `drain_background` 追加 `agent_report`。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
 - 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。
 
 ### compact

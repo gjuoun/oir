@@ -173,6 +173,60 @@ fn loop_boxed<'a>(
     })
 }
 
+/// Daemon-startup warm-up for the codemode tool-call path: runs one tiny
+/// codemode call through `run_tool_calls` on an in-memory store so the
+/// one-time code pages / allocator arenas land in the daemon baseline
+/// (OIR-73 warm baseline) instead of the first user codemode call.
+pub(crate) async fn warm_codemode() {
+    for _ in 0..3 {
+        let Ok(mut store) = Store::open(":memory:") else {
+            return;
+        };
+        let Ok(sid) = store.create_session("/", crate::kernel::store::SessionOptions::default())
+        else {
+            return;
+        };
+        let params = TurnParams {
+            model: "warmup".to_owned(),
+            max_steps: 1,
+            max_tokens: 1,
+            compact_threshold: 0,
+            context_window: 0,
+            hooks: Arc::new(Vec::new()),
+            system_prompt: None,
+            command: None,
+        };
+        let gate = GateCtx::new(".", crate::kernel::types::PermissionMode::Ask);
+        let tool_ctx = ToolCtx::default();
+        let setup = TurnSetup::root(Limits::default(), Subagents::Off, None);
+        let opts = StreamOptions::default();
+        let cancel = CancellationToken::new();
+        let slots = super::agent_slots::AgentSlots::new(setup.limits.max_parallel);
+        let mut pending = Vec::new();
+        let calls = [crate::kernel::llm::ToolCallAccum {
+            index: 0,
+            id: "warm_codemode".to_owned(),
+            name: "codemode".to_owned(),
+            arguments: "{\"code\":\"return 0;\"}".to_owned(),
+        }];
+        let _ = super::tool_calls::run_tool_calls(
+            &mut store,
+            &sid,
+            &calls,
+            &params,
+            &gate,
+            &tool_ctx,
+            &setup,
+            &opts,
+            &cancel,
+            &mut |_ev: TurnEvent| {},
+            &mut pending,
+            &slots,
+        )
+        .await;
+    }
+}
+
 pub(super) fn agent_payload(call_id: &str, content: String, is_error: bool) -> String {
     dispatch::ToolResultPayload {
         tool_use_id: call_id.to_owned(),

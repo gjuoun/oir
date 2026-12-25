@@ -31,8 +31,10 @@ pub(super) struct State {
 
 /// JS prelude defining `fmt`, `console`, `text`, `ALL_TOOLS` and the `tools`
 /// proxy (oi's codemode_prelude surface). `__TOOLS_JSON__` is replaced with
-/// the serialized `tools::specs()` list before eval; `tools.<name>(input)`
-/// and `tools.call(name, input)` both dispatch through `__host_call`.
+/// the serialized `tools::specs()` list before eval; ordinary
+/// `tools.<name>(input)` calls dispatch synchronously through
+/// `__host_call`, while `tools.agent(input)` and `tools.call("agent", input)`
+/// go through the async `__host_agent` bridge and return a Promise.
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
@@ -44,8 +46,17 @@ pub(super) const PRELUDE: &str = r#"(function () {
   globalThis.text = (v) => __host_text(fmt([v]));
   globalThis.ALL_TOOLS = Object.freeze(__TOOLS_JSON__);
   const invoke = async (name, input) => await __host_call(String(name), JSON.stringify(input ?? {}));
+  const invokeAgent = async (input) => {
+    const res = JSON.parse(await __host_agent(JSON.stringify(input ?? {})));
+    if (res.error !== undefined) throw new Error(res.error);
+    return res.content;
+  };
   globalThis.tools = new Proxy(Object.create(null), {
-    get: (_, name) => name === "call" ? invoke : (typeof name === "string" && name !== "then" ? (input) => invoke(name, input) : undefined),
+    get: (_, name) => {
+      if (name === "call") return (tool, input) => tool === "agent" ? invokeAgent(input) : invoke(tool, input);
+      if (typeof name !== "string" || name === "then") return undefined;
+      return name === "agent" ? (input) => invokeAgent(input) : (input) => invoke(name, input);
+    },
   });
 })();
 "#;

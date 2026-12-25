@@ -95,11 +95,11 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree/background）；父子会话与 worktree 在 turn loop 内处理",
+		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree/background）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话与 worktree 在 turn loop 内处理",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "worktree",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema 用例绿",
+		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",
@@ -110,11 +110,11 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode：运行 JS 编排多次工具调用（rquickjs；堆上限/超时/cancel）",
+		does: "工具 codemode：运行 JS 编排多次工具调用（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline）",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/turn/tool_calls.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
-		expect: "cargo test -p oir codemode → 堆上限/超时/cancel 用例绿",
+		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent 用例绿",
 	}),
 	"list-mcp-resources": feature({
 		status: "done",

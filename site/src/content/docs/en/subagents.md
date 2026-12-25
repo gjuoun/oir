@@ -19,6 +19,7 @@ The input requires `task`; `context` (`fresh` / `fork`), `background`, `isolatio
 - **background**: the subagent is queued first and does not block the current step; at step boundaries queued tasks start by the parallel limit (FIFO), and once done the report is appended to the parent session as an `agent_report` event.
 - **worktree**: creates an isolated workspace under `<data dir>/worktrees/<repo>/<child_id>` with `git worktree add -q -b oir/<child_id> <path> <HEAD>`, and points the subagent's cwd at that worktree.
 - A foreground subagent runs recursively in the current Turn loop and returns only its final report as the result of this `agent` call to the parent Turn.
+- **Calling from codemode**: a script's `await tools.agent(input)` returns a Promise and can fan out with `Promise.all`; concurrency is bounded by `subagent_max_parallel` (FIFO queueing beyond it), and waiting on a subagent pauses the script's 60-second budget.
 
 ## Built-in worker
 

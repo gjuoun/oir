@@ -89,6 +89,74 @@ pub fn prepare_spawn(
     model: &str,
     worktree_runner: &mut dyn FnMut(&[&str]) -> Option<String>,
 ) -> Result<SpawnPlan, SubagentError> {
+    prepare_spawn_mode(
+        store,
+        parent_sid,
+        parent_cwd,
+        call_id,
+        input,
+        parent_head,
+        mode,
+        depth,
+        limits,
+        data_dir,
+        model,
+        worktree_runner,
+        false,
+    )
+}
+
+/// Detached spawn for codemode inner agent calls: the child session is
+/// created (parent_session set, spawn_event empty) and fork seeding still
+/// happens, but no `agent_spawn` event is appended to the parent.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_spawn_detached(
+    store: &mut Store,
+    parent_sid: &str,
+    parent_cwd: &Path,
+    call_id: &str,
+    input: &Value,
+    parent_head: &[Event],
+    mode: Subagents,
+    depth: u8,
+    limits: &Limits,
+    data_dir: &Path,
+    model: &str,
+    worktree_runner: &mut dyn FnMut(&[&str]) -> Option<String>,
+) -> Result<SpawnPlan, SubagentError> {
+    prepare_spawn_mode(
+        store,
+        parent_sid,
+        parent_cwd,
+        call_id,
+        input,
+        parent_head,
+        mode,
+        depth,
+        limits,
+        data_dir,
+        model,
+        worktree_runner,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments, clippy::trivially_copy_pass_by_ref)]
+fn prepare_spawn_mode(
+    store: &mut Store,
+    parent_sid: &str,
+    parent_cwd: &Path,
+    call_id: &str,
+    input: &Value,
+    parent_head: &[Event],
+    mode: Subagents,
+    depth: u8,
+    limits: &Limits,
+    data_dir: &Path,
+    model: &str,
+    worktree_runner: &mut dyn FnMut(&[&str]) -> Option<String>,
+    detached: bool,
+) -> Result<SpawnPlan, SubagentError> {
     limits.check_spawn(mode, depth, true)?;
     let request = parse_spawn_request(input)?;
     // Resolve the fork anchor before appending anything to the parent.
@@ -111,21 +179,27 @@ pub fn prepare_spawn(
     } else {
         (String::new(), String::new())
     };
-    let spawn_ev = store.append(
-        parent_sid,
-        KIND_SPAWN,
-        &spawn_payload(
-            call_id,
-            &child_id,
-            NAME,
-            &request.description,
-            request.context,
-            request.background,
-            &worktree_path,
-            model,
-        ),
-        AppendOptions::default(),
-    )?;
+    let spawn_id = if detached {
+        String::new()
+    } else {
+        store
+            .append(
+                parent_sid,
+                KIND_SPAWN,
+                &spawn_payload(
+                    call_id,
+                    &child_id,
+                    NAME,
+                    &request.description,
+                    request.context,
+                    request.background,
+                    &worktree_path,
+                    model,
+                ),
+                AppendOptions::default(),
+            )?
+            .id
+    };
     let cwd = if worktree_path.is_empty() {
         parent_cwd.to_path_buf()
     } else {
@@ -137,7 +211,7 @@ pub fn prepare_spawn(
         SessionOptions {
             id: Some(child_id.clone()),
             parent_session: parent_sid.to_owned(),
-            spawn_event: spawn_ev.id.clone(),
+            spawn_event: spawn_id.clone(),
             agent: NAME.to_owned(),
             head,
             title: request.description.clone(),
@@ -190,6 +264,6 @@ pub fn prepare_spawn(
         cwd,
         worktree_path,
         worktree_base,
-        spawn_event_id: spawn_ev.id,
+        spawn_event_id: spawn_id,
     })
 }

@@ -1,7 +1,21 @@
 use std::path::Path;
 
-use super::entry::agent_payload;
 use super::*;
+
+type SpawnFn = fn(
+    &mut Store,
+    &str,
+    &Path,
+    &str,
+    &Value,
+    &[crate::kernel::store::Event],
+    Subagents,
+    u8,
+    &Limits,
+    &Path,
+    &str,
+    &mut dyn FnMut(&[&str]) -> Option<String>,
+) -> std::result::Result<subagent::SpawnPlan, subagent::SubagentError>;
 
 /// A prepared child spawn plus everything needed to run its turn later
 /// (foreground now, background queue in the next step).
@@ -34,6 +48,35 @@ pub(super) struct PreparedOutcome {
     usage: Usage,
 }
 
+/// Cheap validation without allocating a session or worktree: gate
+/// verdict, spawn permission (worker children cannot spawn), limits and
+/// request shape. Returns the message a rejected `agent` call surfaces.
+pub(super) fn validate_agent_call(
+    call_id: &str,
+    input: &Value,
+    gate: &GateCtx,
+    setup: &TurnSetup,
+) -> Result<(), String> {
+    let verdict = gate::check(gate, ToolClass::Meta, subagent::TOOL_NAME, input);
+    if verdict.decision != Decision::Allow {
+        let payload = dispatch::verdict_error_payload(call_id, subagent::TOOL_NAME, &verdict);
+        return Err(payload.content);
+    }
+    if !setup.can_spawn {
+        let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
+            Err(e) => e,
+            Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
+        };
+        return Err(err.to_string());
+    }
+    setup
+        .limits
+        .check_spawn(setup.subagents, setup.depth, true)
+        .map_err(|e| e.to_string())?;
+    subagent::parse_spawn_request(input).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Gate + limits/profile validation + prepare_spawn + child contexts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_agent_call(
@@ -47,30 +90,41 @@ pub(super) fn prepare_agent_call(
     cancel: &CancellationToken,
     setup: &TurnSetup,
 ) -> Result<PreparedAgent, String> {
-    let verdict = gate::check(gate, ToolClass::Meta, subagent::TOOL_NAME, input);
-    if verdict.decision != Decision::Allow {
-        return Err(
-            dispatch::verdict_error_payload(call_id, subagent::TOOL_NAME, &verdict)
-                .to_payload_json(),
-        );
-    }
-    if !setup.can_spawn {
-        let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
-            Err(e) => e,
-            Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
-        };
-        return Err(agent_payload(call_id, err.to_string(), true));
-    }
-    let parent_head = match store.head_path(parent_sid) {
-        Ok(evs) => evs,
-        Err(e) => return Err(agent_payload(call_id, format!("store error: {e}"), true)),
-    };
+    let _ = cancel;
+    validate_agent_call(call_id, input, gate, setup)?;
+    spawn_agent(
+        store, parent_sid, call_id, input, gate, tool_ctx, params, setup, false,
+    )
+}
+
+/// Spawn the child (detached when `detached` is set: no parent
+/// agent_spawn event) and build its contexts and turn params.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_agent(
+    store: &mut Store,
+    parent_sid: &str,
+    call_id: &str,
+    input: &Value,
+    gate: &GateCtx,
+    tool_ctx: &ToolCtx,
+    params: &TurnParams,
+    setup: &TurnSetup,
+    detached: bool,
+) -> Result<PreparedAgent, String> {
+    let parent_head = store
+        .head_path(parent_sid)
+        .map_err(|e| format!("store error: {e}"))?;
     let data_dir = tool_ctx
         .data_dir
         .clone()
         .unwrap_or_else(|| tool_ctx.cwd.clone());
     let mut runner = |args: &[&str]| subagent::git_runner(args);
-    let plan = match subagent::prepare_spawn(
+    let spawn: SpawnFn = if detached {
+        subagent::prepare_spawn_detached
+    } else {
+        subagent::prepare_spawn
+    };
+    let plan = spawn(
         store,
         parent_sid,
         &tool_ctx.cwd,
@@ -83,10 +137,8 @@ pub(super) fn prepare_agent_call(
         &data_dir,
         &params.model,
         &mut runner,
-    ) {
-        Ok(p) => p,
-        Err(e) => return Err(agent_payload(call_id, e.to_string(), true)),
-    };
+    )
+    .map_err(|e| e.to_string())?;
     let child_gate = child_gate(gate, &plan.cwd);
     let child_setup = TurnSetup::worker(
         plan.request.output_schema.as_ref(),
@@ -95,7 +147,6 @@ pub(super) fn prepare_agent_call(
         setup.limits,
         &setup.base_system,
     );
-    let _ = cancel;
     Ok(PreparedAgent {
         params: TurnParams {
             model: params.model.clone(),

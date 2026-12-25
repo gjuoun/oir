@@ -23,6 +23,16 @@ section: capabilities
 - codemode 不能递归调用自己；`then` 也不是合法工具名（会抛错）。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
 
+## 并行调用子 agent
+
+- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。
+- 普通工具（read/write/edit/bash/process）仍是同步快路径；脚本形状不变。
+- 并发受 `subagent_max_parallel` 限制，超出的调用按先进先出排队等待而不是被拒绝。
+- 等待子 agent 的时间不消耗脚本的 60 秒预算；脚本自己的 CPU 死循环仍按剩余预算超时。
+- 子 agent 的会话事件与父会话隔离：父会话只拿到外层 `codemode` 的结果，子 agent 的最终报告只回传给脚本；脚本自行决定如何聚合或写入文件。
+- `background: true` 立即返回启动回执，报告在子 agent 完成后作为下一条消息到达。
+- 权限检查、深度限制、`fork`、`worktree` 与 `output_schema` 的语义与直接调用 `agent` 相同；`subagents: "off"` 时脚本会拿到可捕获的错误。
+
 ## 限额与输出
 
 - 默认堆 64 MiB、墙钟 60 s；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline 与取消信号。

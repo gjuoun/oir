@@ -2,10 +2,12 @@ use super::*;
 use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
 use crate::kernel::llm::RetryPolicy;
 use crate::kernel::mcp::{McpServerConfig, McpToolDef, McpTransport};
-use crate::kernel::store::SessionOptions;
+use crate::kernel::store::{SessionInfo, SessionOptions};
 use crate::kernel::types::PermissionMode;
 use serde_json::json;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,6 +19,11 @@ mod hooks_stop;
 mod hooks_support;
 
 mod codemode;
+mod codemode_agent;
+mod codemode_agent_bg;
+mod codemode_agent_ctx;
+mod codemode_agent_limit;
+mod codemode_timeout;
 mod mcp;
 
 mod compaction;
@@ -88,6 +95,38 @@ where
             let response = handler(n);
             let _ = sock.write_all(&response).await;
             let _ = sock.flush().await;
+        }
+    });
+    (format!("http://{addr}/v1"), bodies, task)
+}
+
+/// Concurrent mock HTTP: one task per connection, the handler receives the
+/// full request body and returns the response bytes asynchronously.
+fn start_mock_async<F>(handler: F) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>)
+where
+    F: Fn(String) -> Pin<Box<dyn Future<Output = Vec<u8>> + Send>> + Send + Sync + 'static,
+{
+    let bodies: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen = bodies.clone();
+    let handler = Arc::new(handler);
+    let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind std");
+    let addr = std_listener.local_addr().expect("addr");
+    std_listener.set_nonblocking(true).expect("nonblocking");
+    let listener = tokio::net::TcpListener::from_std(std_listener).expect("tokio listener");
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let handler = handler.clone();
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let body = read_request(&mut sock).await;
+                seen.lock().expect("bodies").push(body.clone());
+                let response = handler(body).await;
+                let _ = sock.write_all(&response).await;
+                let _ = sock.flush().await;
+            });
         }
     });
     (format!("http://{addr}/v1"), bodies, task)
@@ -198,6 +237,30 @@ fn kinds(store: &Store, sid: &str) -> Vec<String> {
         .expect("head path")
         .iter()
         .map(|e| e.kind.clone())
+        .collect()
+}
+
+/// codemode tool_call SSE response invoking `script`.
+fn codemode_sse(id: &str, script: &str) -> Vec<u8> {
+    let args = serde_json::to_string(&json!({ "code": script })).unwrap();
+    let body = tool_call_sse(id, "codemode", &args);
+    http_response("200 OK", "content-type: text/event-stream\r\n", &body)
+}
+
+/// Sub-agent sessions whose parent is `parent` (list_sessions omits them).
+fn child_sessions(store: &Store, parent: &str) -> Vec<SessionInfo> {
+    let ids: Vec<String> = {
+        let conn = store.lock_conn();
+        let mut stmt = conn
+            .prepare("SELECT id FROM sessions WHERE parent_session = ?1 ORDER BY rowid")
+            .expect("prepare");
+        let rows = stmt
+            .query_map([parent], |row| row.get::<_, String>(0))
+            .expect("query");
+        rows.filter_map(std::result::Result::ok).collect()
+    };
+    ids.iter()
+        .filter_map(|id| store.get_session(id).ok().flatten())
         .collect()
 }
 

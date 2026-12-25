@@ -120,7 +120,7 @@ async fn run_daemon() -> ExitCode {
         append_log(&paths.log, &format!("http client warmup failed: {e}"));
     }
     let shared = Arc::new(Shared::default());
-    warm_shared(&shared, &env);
+    warm_shared(&shared, &env).await;
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
         let _ = std::fs::remove_file(&paths.socket);
@@ -169,7 +169,7 @@ async fn run_daemon() -> ExitCode {
 
 /// Pre-initializes shared process resources before the first session so the
 /// daemon baseline already covers one-time allocations (not per-session cost).
-fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
+async fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
@@ -179,6 +179,7 @@ fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
     };
     let _ = crate::kernel::store::Store::open(":memory:");
     shared.warm(&cfg, env);
+    crate::kernel::turn::warm_codemode().await;
 }
 
 /// Resolves when the client closes its side of the socket.
