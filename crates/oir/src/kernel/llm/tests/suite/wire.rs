@@ -33,11 +33,11 @@ mod suite {
             model: "gpt-5".to_owned(),
             system: None,
             messages: serde_json::json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: vec![super::ToolDef::new(
+            tools: std::sync::Arc::new(vec![super::ToolDef::new(
                 "get_weather",
                 "Get weather.",
                 serde_json::json!({"type": "object", "properties": {"city": {"type": "string"}}}),
-            )],
+            )]),
             max_tokens: 256,
         };
         let result = tokio::time::timeout(
@@ -104,11 +104,11 @@ mod suite {
             model: "gemini-2.5-pro".to_owned(),
             system: None,
             messages: serde_json::json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
-            tools: vec![super::ToolDef::new(
+            tools: std::sync::Arc::new(vec![super::ToolDef::new(
                 "get_weather",
                 "Get weather.",
                 serde_json::json!({"type": "object", "properties": {"city": {"type": "string"}}}),
-            )],
+            )]),
             max_tokens: 256,
         };
         let result = tokio::time::timeout(

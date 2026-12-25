@@ -1,7 +1,6 @@
 use clap::Parser as _;
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::client::daemon::paths::DaemonPaths;
@@ -131,9 +130,4 @@ fn run_via_daemon(cfg: &Config, cli: &Cli, prompt: &PromptParts) -> ExitCode {
 pub(crate) fn load_skills(cfg: &Config) -> Skills {
     let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
     Skills::load(&cfg.skills, &cfg.cwd, &env)
-}
-
-pub(crate) fn prompt_section_for(cfg: &Config, reg: &Skills) -> String {
-    let home = std::env::var_os("HOME").map_or_default(PathBuf::from);
-    reg.prompt_section(&cfg.cwd, &home)
 }

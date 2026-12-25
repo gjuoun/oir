@@ -89,7 +89,7 @@ mod suite {
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]}
             ]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 128,
         };
         let body_of = |spec: &ModelSpec, opts: &WireOptions| {
@@ -164,7 +164,7 @@ mod suite {
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]}
             ]),
-            tools: Vec::new(),
+            tools: std::sync::Arc::default(),
             max_tokens: 512,
         };
         let body_of = |compat: Compat| {
@@ -238,11 +238,11 @@ mod suite {
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]},
                 {"role": "assistant", "content": [{"type": "tool_use", "id": "c1", "name": "get_weather", "input": {"city": "Paris"}}]},
             ]),
-            tools: vec![ToolDef::new(
+            tools: std::sync::Arc::new(vec![ToolDef::new(
                 "get_weather",
                 "weather",
                 serde_json::json!({"type": "object"}),
-            )],
+            )]),
             max_tokens: 256,
         };
         let built =

@@ -27,7 +27,7 @@ fn wire_completions_tool_result_images_follow_up_user_message() {
                 {"type": "tool_result", "tool_use_id": "c2", "content": "plain text result"}
             ]},
         ]),
-        tools: Vec::new(),
+        tools: std::sync::Arc::default(),
         max_tokens: 256,
     };
     let built = build_request(&spec, "k", &req, &WireOptions::default()).expect("builds");

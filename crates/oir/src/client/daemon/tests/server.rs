@@ -37,7 +37,13 @@ async fn server_version_mismatch_errors_and_triggers_shutdown() {
         env: BTreeMap::new(),
     };
     let encoded = proto::encode_request(&req).unwrap();
-    let server_fut = handle_connection(server, tracker, shutdown.clone(), log);
+    let server_fut = handle_connection(
+        server,
+        tracker,
+        shutdown.clone(),
+        log,
+        std::sync::Arc::new(super::super::shared::Shared::default()),
+    );
     let client_fut = async move {
         let (read_half, mut write_half) = client.into_split();
         write_half.write_all(encoded.as_bytes()).await.unwrap();

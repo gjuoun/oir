@@ -28,9 +28,8 @@ impl Store {
             tainted: opts.tainted,
             payload: payload.to_string(),
         };
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut conn = self.lock_conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO events(id, parent_id, session_id, ts_ns, kind, plugin_id, tokens_in, tokens_out, tainted, payload) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -60,7 +59,8 @@ impl Store {
         if leaf.is_empty() {
             return Ok(Vec::new());
         }
-        let mut stmt = self.conn.prepare(&format!(
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare_cached(&format!(
             "WITH RECURSIVE path(id, depth) AS ( \
                SELECT id, 0 FROM events WHERE id = ?1 \
                UNION ALL \
@@ -88,14 +88,14 @@ impl Store {
     /// Accepts a full event id, an id prefix, or an id suffix (>= 4 chars),
     /// and stores the resolved full event id. The event must belong to `sid`.
     pub fn set_head(&mut self, sid: &str, head: &str) -> Result<(), StoreError> {
+        let conn = self.lock_conn();
         let resolved = if head.is_empty() {
             None
         } else {
             if head.len() < 4 {
                 return Err(StoreError::NotInSession);
             }
-            let exact: Option<(String, String)> = self
-                .conn
+            let exact: Option<(String, String)> = conn
                 .query_row(
                     "SELECT id, session_id FROM events WHERE id = ?1",
                     params![head],
@@ -108,22 +108,21 @@ impl Store {
                 // Fall back to prefix/suffix match without loading the payload BLOB.
                 let prefix = format!("{head}%");
                 let suffix = format!("%{head}");
-                self.conn
-                    .query_row(
-                        "SELECT id, session_id FROM events WHERE id LIKE ?1 OR id LIKE ?2 \
+                conn.query_row(
+                    "SELECT id, session_id FROM events WHERE id LIKE ?1 OR id LIKE ?2 \
                          ORDER BY id DESC LIMIT 1",
-                        params![prefix, suffix],
-                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-                    )
-                    .optional()?
-                    .ok_or(StoreError::NotInSession)?
+                    params![prefix, suffix],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?
+                .ok_or(StoreError::NotInSession)?
             };
             if session_id != sid {
                 return Err(StoreError::NotInSession);
             }
             Some(event_id)
         };
-        self.conn.execute(
+        conn.execute(
             "UPDATE sessions SET head = ?1 WHERE id = ?2",
             params![resolved, sid],
         )?;
@@ -135,26 +134,21 @@ impl Store {
         if id.is_empty() {
             return Ok(None);
         }
-        let exact = self
-            .conn
-            .query_row(
-                "SELECT id, head FROM sessions WHERE id = ?1",
-                params![id],
-                read_session_head,
-            )
+        let conn = self.lock_conn();
+        let exact = conn
+            .prepare_cached("SELECT id, head FROM sessions WHERE id = ?1")?
+            .query_row(params![id], read_session_head)
             .optional()?;
         if exact.is_some() {
             return Ok(exact);
         }
         let prefix = format!("{id}%");
-        self.conn
-            .query_row(
-                "SELECT id, head FROM sessions WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1",
-                params![prefix],
-                read_session_head,
-            )
-            .optional()
-            .map_err(StoreError::from)
+        conn.prepare_cached(
+            "SELECT id, head FROM sessions WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row(params![prefix], read_session_head)
+        .optional()
+        .map_err(StoreError::from)
     }
 }
 

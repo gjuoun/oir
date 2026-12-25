@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::Value;
 
 /// A tool offered to the model.
@@ -31,7 +33,7 @@ pub struct Request {
     pub model: String,
     pub system: Option<String>,
     pub messages: Value,
-    pub tools: Vec<ToolDef>,
+    pub tools: Arc<Vec<ToolDef>>,
     pub max_tokens: u32,
 }
 
@@ -45,7 +47,7 @@ impl Request {
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": prompt}]}
             ]),
-            tools: Vec::new(),
+            tools: Arc::default(),
             max_tokens: 1024,
         }
     }

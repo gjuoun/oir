@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::PromptCache;
-use crate::kernel::llm::Request;
+use crate::kernel::llm::{Request, ToolDef};
 use crate::kernel::wire::{
     WireError, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
 };
@@ -156,21 +156,8 @@ pub fn build_request(
         body["stream_options"] = json!({"include_usage": true});
     }
     body[model.caps.compat.max_tokens_field.as_str()] = json!(req.max_tokens);
-    if !req.tools.is_empty() {
-        body["tools"] = json!(
-            req.tools
-                .iter()
-                .map(|t| json!({
-                    "type": "function",
-                    "function": {
-                        "name": t.name,
-                        "description": t.description,
-                        "parameters": t.input_schema,
-                    },
-                }))
-                .collect::<Vec<_>>()
-        );
-    }
+    // Tools are serialized by borrow at the end (BodyWithTools) instead
+    // of being cloned into the body Value tree (OIR-73).
     if opts.prompt_cache != PromptCache::Off && !opts.cache_key.is_empty() {
         body["prompt_cache_key"] = json!(first_line(&opts.cache_key, 64));
         if opts.prompt_cache == PromptCache::OneHour {
@@ -186,8 +173,11 @@ pub fn build_request(
     if opts.fast && model.caps.fast == FastMode::ServiceTier {
         body["service_tier"] = json!(fast_tier(model));
     }
-    let bytes = serde_json::to_vec(&body)
-        .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
+    let bytes = serde_json::to_vec(&BodyWithTools {
+        body: &body,
+        tools: &req.tools,
+    })
+    .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
     Ok(WireRequest {
         url: format!("{}/chat/completions", model.base_url.trim_end_matches('/')),
         headers: vec![
@@ -206,4 +196,70 @@ pub fn map_finish_reason(finish_reason: &str) -> &'static str {
         "content_filter" => "refusal",
         _ => "end_turn",
     }
+}
+
+/// Body map plus tools serialized by borrow: tool schemas serialize in
+/// place from the shared tool defs instead of being cloned into a
+/// fresh Value tree per request (OIR-73).
+struct BodyWithTools<'a> {
+    body: &'a Value,
+    tools: &'a [ToolDef],
+}
+
+impl serde::Serialize for BodyWithTools<'_> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+        let extra = usize::from(!self.tools.is_empty());
+        let len = self.body.as_object().map_or(0, serde_json::Map::len) + extra;
+        let mut map = serializer.serialize_map(Some(len))?;
+        if let Some(obj) = self.body.as_object() {
+            for (k, v) in obj {
+                map.serialize_entry(k, v)?;
+            }
+        }
+        if !self.tools.is_empty() {
+            map.serialize_entry("tools", &BorrowedTools(self.tools))?;
+        }
+        map.end()
+    }
+}
+
+struct BorrowedTools<'a>(&'a [ToolDef]);
+
+impl serde::Serialize for BorrowedTools<'_> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeSeq as _;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for t in self.0 {
+            seq.serialize_element(&FnTool {
+                type_: "function",
+                function: FnDef {
+                    name: &t.name,
+                    description: &t.description,
+                    parameters: &t.input_schema,
+                },
+            })?;
+        }
+        seq.end()
+    }
+}
+
+#[derive(serde::Serialize)]
+struct FnTool<'a> {
+    #[serde(rename = "type")]
+    type_: &'a str,
+    function: FnDef<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct FnDef<'a> {
+    name: &'a str,
+    description: &'a str,
+    parameters: &'a Value,
 }

@@ -14,12 +14,30 @@ pub(super) fn overflow_error(err: &LlmError) -> TurnError {
     })
 }
 
+/// Approximate serialized size of a JSON value without allocating the
+/// serialized string (OIR-73: request_bytes runs per step; escaping is
+/// ignored, this only feeds the overflow-cap heuristic).
+fn value_bytes(v: &Value) -> usize {
+    match v {
+        Value::Null => 4,
+        Value::Bool(b) => usize::from(*b) + 4,
+        Value::Number(n) => n.to_string().len(),
+        Value::String(s) => s.len() + 2,
+        Value::Array(a) => 2 + a.len() + a.iter().map(value_bytes).sum::<usize>(),
+        Value::Object(o) => {
+            2 + o.len()
+                + o.iter()
+                    .map(|(k, val)| k.len() + 3 + value_bytes(val))
+                    .sum::<usize>()
+        }
+    }
+}
+
 pub(super) fn request_bytes(req: &Request) -> usize {
-    let mut n = req.model.len()
-        + req.system.as_ref().map_or(0, String::len)
-        + req.messages.to_string().len();
-    for tool in &req.tools {
-        n += tool.name.len() + tool.description.len() + tool.input_schema.to_string().len();
+    let mut n =
+        req.model.len() + req.system.as_ref().map_or(0, String::len) + value_bytes(&req.messages);
+    for tool in req.tools.iter() {
+        n += tool.name.len() + tool.description.len() + value_bytes(&tool.input_schema);
     }
     n
 }

@@ -16,9 +16,9 @@ fn turn_tool_defs_filter_profile_and_spawn() {
         1,
         Subagents::On,
         Limits::default(),
-        &agent::system_prompt(),
+        &Arc::from(agent::system_prompt()),
     );
-    assert_eq!(child.base_system, agent::system_prompt());
+    assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
     assert_eq!(names(&child), ["read", "bash"]);
     // Subagents Off hides agent at root.
@@ -29,9 +29,13 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     let depth0 = TurnSetup::root(Limits::from_parts(6, 0), Subagents::On, None);
     assert!(!names(&depth0).contains(&"agent".to_string()));
     // Root defaults show agent then codemode last.
-    let root = TurnSetup::root(Limits::default(), Subagents::On, Some("BASE-WITH-SKILLS"));
-    assert_eq!(root.base_system, "BASE-WITH-SKILLS");
-    assert_eq!(root.system, "BASE-WITH-SKILLS");
+    let root = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        Some(&Arc::from("BASE-WITH-SKILLS")),
+    );
+    assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
+    assert_eq!(root.system.as_ref(), "BASE-WITH-SKILLS");
     let root = TurnSetup::root(Limits::default(), Subagents::On, None);
     let root_names = names(&root);
     assert_eq!(

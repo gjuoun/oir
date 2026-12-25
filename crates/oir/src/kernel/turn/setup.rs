@@ -4,9 +4,9 @@ use super::*;
 /// turns carry their profile's allowlist/body and depth+1.
 #[derive(Debug, Clone)]
 pub(crate) struct TurnSetup {
-    pub system: String,
+    pub system: Arc<str>,
     /// Inherited base (root system prompt incl. skills) children extend.
-    pub base_system: String,
+    pub base_system: Arc<str>,
     pub tool_allowlist: Option<Vec<&'static str>>,
     pub can_spawn: bool,
     pub depth: u8,
@@ -21,10 +21,13 @@ impl TurnSetup {
     pub(super) fn root(
         limits: Limits,
         subagents: Subagents,
-        system_prompt: Option<&str>,
+        system_prompt: Option<&Arc<str>>,
     ) -> TurnSetup {
         let can_spawn = limits.can_spawn(subagents, 0);
-        let base_system = system_prompt.map_or_else(agent::system_prompt, str::to_owned);
+        let base_system = match system_prompt {
+            Some(p) => p.clone(),
+            None => Arc::from(agent::system_prompt()),
+        };
         TurnSetup {
             system: base_system.clone(),
             base_system,
@@ -44,17 +47,17 @@ impl TurnSetup {
         depth: u8,
         subagents: Subagents,
         limits: Limits,
-        base_system: &str,
+        base_system: &Arc<str>,
     ) -> TurnSetup {
         let instructions = subagent::profile_instructions(profile, output_schema);
         let system = if instructions.is_empty() {
-            base_system.to_owned()
+            base_system.clone()
         } else {
-            format!("{base_system}\n\n{instructions}")
+            Arc::from(format!("{base_system}\n\n{instructions}"))
         };
         TurnSetup {
             system,
-            base_system: base_system.to_owned(),
+            base_system: base_system.clone(),
             tool_allowlist: profile.tools.clone(),
             can_spawn: profile.spawn && limits.can_spawn(subagents, depth),
             depth,
@@ -103,6 +106,53 @@ pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
     defs
 }
 
+/// Static tool-def sets for the no-allowlist fast path, shared across
+/// sessions (OIR-73): four variants keyed by (show_agent, show_mcp).
+fn cached_tool_defs(show_agent: bool, show_mcp_resources: bool) -> Arc<Vec<ToolDef>> {
+    static CACHE: std::sync::OnceLock<Vec<Arc<Vec<ToolDef>>>> = std::sync::OnceLock::new();
+    let sets = CACHE.get_or_init(|| {
+        (0..4)
+            .map(|i| {
+                let show_agent = i & 1 == 1;
+                let show_mcp = i & 2 == 2;
+                Arc::new(
+                    crate::tools::specs()
+                        .into_iter()
+                        .filter(|s| {
+                            if s.name == subagent::TOOL_NAME && !show_agent {
+                                return false;
+                            }
+                            if mcp::is_resource_tool_name(s.name) && !show_mcp {
+                                return false;
+                            }
+                            true
+                        })
+                        .map(|s| ToolDef::new(s.name, s.description, s.schema))
+                        .collect(),
+                )
+            })
+            .collect()
+    });
+    let idx = usize::from(show_agent) | (usize::from(show_mcp_resources) << 1);
+    sets[idx].clone()
+}
+
+/// Tool defs for a step: the shared static Arc on the fast path (no
+/// allowlist and no MCP catalog to append), freshly built otherwise.
+pub(crate) fn tool_defs_arc(setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
+    let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
+    if setup.tool_allowlist.is_none()
+        && setup
+            .mcp
+            .as_ref()
+            .is_none_or(|sup| sup.catalog().is_empty())
+    {
+        let show_mcp = setup.mcp.as_ref().is_some_and(|sup| sup.has_servers());
+        return cached_tool_defs(show_agent, show_mcp);
+    }
+    Arc::new(tool_defs_for(setup))
+}
+
 /// Default step budget per turn (oi config max_steps default).
 pub const DEFAULT_MAX_STEPS: usize = 200;
 
@@ -119,7 +169,7 @@ pub struct TurnParams {
     /// Lifecycle hook specs (config `hooks` key), shared with child turns.
     pub hooks: Vec<HookSpec>,
     /// Root system prompt override (base incl. skills); None = default.
-    pub system_prompt: Option<String>,
+    pub system_prompt: Option<Arc<str>>,
     /// The slash command as typed ("/foo bar"), when the prompt was a
     /// custom-command expansion; recorded in the user event payload.
     pub command: Option<String>,

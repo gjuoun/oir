@@ -2,7 +2,7 @@ pub(super) const SCHEMA: &str = r"
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 PRAGMA temp_store = MEMORY;
-PRAGMA cache_size = -1000;
+PRAGMA cache_size = -8;
 PRAGMA journal_size_limit = 16777216;
 CREATE TABLE IF NOT EXISTS sessions (
   id          TEXT PRIMARY KEY,

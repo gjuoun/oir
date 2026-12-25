@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use serde_json::json;
 
 use crate::kernel::config::Subagents;
@@ -10,6 +12,11 @@ use super::ToolSpec;
 /// (the tool list is the front of the cached prefix and must not change
 /// mid-session).
 pub fn specs() -> Vec<ToolSpec> {
+    static CACHE: OnceLock<Vec<ToolSpec>> = OnceLock::new();
+    CACHE.get_or_init(build_specs).clone()
+}
+
+fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",

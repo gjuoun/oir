@@ -27,14 +27,14 @@ mod suite {
 
     fn user_version(store: &Store) -> i64 {
         store
-            .conn
+            .lock_conn()
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap()
     }
 
     fn table_names(store: &Store) -> Vec<String> {
-        let mut stmt = store
-            .conn
+        let conn = store.lock_conn();
+        let mut stmt = conn
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
             .unwrap();
         let rows = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap();
@@ -46,12 +46,12 @@ mod suite {
         let path = temp_db("busy_timeout");
         let store = Store::open(&path).unwrap();
         let timeout: i64 = store
-            .conn
+            .lock_conn()
             .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
             .unwrap();
         assert_eq!(timeout, 5000);
         let cache: i64 = store
-            .conn
+            .lock_conn()
             .query_row("PRAGMA cache_size", [], |row| row.get(0))
             .unwrap();
         assert!((-64..0).contains(&cache), "cache_size={cache}");
@@ -66,7 +66,7 @@ mod suite {
             let store = Store::open(&path).unwrap();
             assert_eq!(user_version(&store), 4);
             let journal: String = store
-                .conn
+                .lock_conn()
                 .query_row("PRAGMA journal_mode", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(journal, "wal");

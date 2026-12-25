@@ -62,7 +62,7 @@ mod suite {
         assert_eq!(e3.tokens_out, 7);
         assert!(e3.tainted);
         let (plugin_id, tokens_in, tokens_out, tainted): (Option<String>, i64, i64, i64) = store
-            .conn
+            .lock_conn()
             .query_row(
                 "SELECT plugin_id, tokens_in, tokens_out, tainted FROM events WHERE id = ?1",
                 params![e3.id],

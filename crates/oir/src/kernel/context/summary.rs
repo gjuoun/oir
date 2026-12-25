@@ -19,7 +19,7 @@ pub fn compaction_request(
                 model: model.to_owned(),
                 system: Some(agent::system_prompt()),
                 messages,
-                tools: agent::tool_defs(),
+                tools: std::sync::Arc::new(agent::tool_defs()),
                 max_tokens: SUMMARY_MAX_TOKENS,
             }
         }
@@ -52,7 +52,7 @@ pub fn compaction_request(
                 model: model.to_owned(),
                 system: Some(CONDENSED_SYSTEM.to_owned()),
                 messages,
-                tools: Vec::new(),
+                tools: std::sync::Arc::default(),
                 max_tokens: SUMMARY_MAX_TOKENS,
             }
         }

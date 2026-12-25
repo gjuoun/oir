@@ -17,7 +17,7 @@ pub async fn run_turn(
     let setup = TurnSetup::root(
         Limits::default(),
         Subagents::On,
-        params.system_prompt.as_deref(),
+        params.system_prompt.as_ref(),
     );
     loop_boxed(
         store,
@@ -50,7 +50,7 @@ pub async fn run_turn_with_limits(
     subagents: Subagents,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<TurnOutcome, TurnError> {
-    let setup = TurnSetup::root(limits, subagents, params.system_prompt.as_deref());
+    let setup = TurnSetup::root(limits, subagents, params.system_prompt.as_ref());
     loop_boxed(
         store,
         sid,
@@ -110,7 +110,7 @@ pub async fn run_turn_with_events_mcp(
     on_text: &mut dyn FnMut(&str),
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
-    let mut setup = TurnSetup::root(limits, subagents, params.system_prompt.as_deref());
+    let mut setup = TurnSetup::root(limits, subagents, params.system_prompt.as_ref());
     setup.mcp = mcp;
     loop_boxed(
         store,

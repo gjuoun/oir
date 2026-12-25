@@ -16,7 +16,8 @@ impl Store {
             Some(id) => id,
             None => new_id("s_"),
         };
-        self.conn.execute(
+        let conn = self.lock_conn();
+        conn.execute(
             "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
@@ -38,8 +39,8 @@ impl Store {
         if id.is_empty() {
             return Ok(None);
         }
-        let exact = self
-            .conn
+        let conn = self.lock_conn();
+        let exact = conn
             .query_row(
                 &format!("{SESSION_COLS} WHERE id = ?1"),
                 params![id],
@@ -50,20 +51,20 @@ impl Store {
             return Ok(exact);
         }
         let prefix = format!("{id}%");
-        self.conn
-            .query_row(
-                &format!("{SESSION_COLS} WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1"),
-                params![prefix],
-                read_session,
-            )
-            .optional()
-            .map_err(StoreError::from)
+        conn.query_row(
+            &format!("{SESSION_COLS} WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1"),
+            params![prefix],
+            read_session,
+        )
+        .optional()
+        .map_err(StoreError::from)
     }
 
     /// Most recent root sessions first; sub-agent sessions are not listed.
     pub fn list_sessions(&self, limit: usize) -> Result<Vec<SessionInfo>, StoreError> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare(&format!(
+        let conn = self.lock_conn();
+        let mut stmt = conn.prepare(&format!(
             "{SESSION_COLS} WHERE parent_session IS NULL ORDER BY id DESC LIMIT ?1"
         ))?;
         let rows = stmt.query_map(params![limit], read_session)?;
@@ -77,10 +78,11 @@ impl Store {
     /// Sets the title of an untitled session (the first prompt names it).
     /// False when it already had one.
     pub fn set_title(&mut self, sid: &str, title: &str) -> Result<bool, StoreError> {
-        self.conn.execute(
+        let conn = self.lock_conn();
+        conn.execute(
             "UPDATE sessions SET title = ?1 WHERE id = ?2 AND title = ''",
             params![title, sid],
         )?;
-        Ok(self.conn.changes() > 0)
+        Ok(conn.changes() > 0)
     }
 }
