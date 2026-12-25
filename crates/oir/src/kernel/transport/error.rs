@@ -52,6 +52,7 @@ pub(super) fn retryable_status(status: u16) -> bool {
 }
 
 /// Parse Retry-After-Ms (preferred) or Retry-After (seconds) headers.
+#[cfg(feature = "tls")]
 pub fn parse_retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
     if let Some(v) = headers.get("retry-after-ms")
         && let Ok(s) = v.to_str()

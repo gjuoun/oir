@@ -1,4 +1,6 @@
-use super::{SseEvent, SseParser, StreamRequest, parse_retry_after_ms, post_stream};
+#[cfg(feature = "tls")]
+use super::parse_retry_after_ms;
+use super::{SseEvent, SseParser, StreamRequest, post_stream};
 
 mod suite {
     use super::{SseEvent, SseParser};
@@ -118,6 +120,7 @@ mod suite {
         assert_eq!(err.message, "oops");
     }
 
+    #[cfg(feature = "tls")]
     #[test]
     fn transport_stream_parse_retry_after_seconds() {
         let mut headers = reqwest::header::HeaderMap::new();
@@ -131,6 +134,29 @@ mod suite {
             reqwest::header::HeaderValue::from_static("42"),
         );
         assert_eq!(super::parse_retry_after_ms(&headers), Some(42));
+    }
+
+    #[cfg(not(feature = "tls"))]
+    #[tokio::test]
+    async fn lite_tls_disabled_https_post_errors() {
+        use tokio_util::sync::CancellationToken;
+        let cancel = CancellationToken::new();
+        let result = super::post_stream(
+            super::StreamRequest {
+                url: "https://api.example.com/v1/chat/completions".to_owned(),
+                headers: vec![],
+                body: b"{}".to_vec(),
+            },
+            &cancel,
+            |_| {},
+        )
+        .await;
+        let err = result.expect_err("https must error without the tls feature");
+        assert!(
+            err.message.contains("tls"),
+            "error should name the disabled tls feature: {err:?}"
+        );
+        assert!(!err.retryable, "{err:?}");
     }
 
     #[test]

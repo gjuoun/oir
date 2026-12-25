@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::process::Stdio;
+#[cfg(feature = "tls")]
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -9,8 +10,11 @@ use super::config::{McpServerConfig, McpTransport};
 use super::protocol::{
     INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION, RequestError,
 };
-use super::transport::{HttpConn, McpCaps, Server, ServerConn, StdioConn};
+#[cfg(feature = "tls")]
+use super::transport::HttpConn;
+use super::transport::{McpCaps, Server, ServerConn, StdioConn};
 
+#[cfg(feature = "tls")]
 pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
     if code == 401 {
         return RequestError::Transport(
@@ -74,17 +78,30 @@ pub(super) async fn connect_server(
             })
         }
         McpTransport::Http { url, headers } => {
-            let client = reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(30))
-                .build()
-                .map_err(|err| format!("MCP server {}: client build failed: {err}", cfg.name))?;
-            ServerConn::Http(HttpConn {
-                client,
-                url: url.clone(),
-                headers: headers.clone(),
-                session_id: None,
-                next_id: 1,
-            })
+            #[cfg(feature = "tls")]
+            {
+                let client = reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(30))
+                    .build()
+                    .map_err(|err| {
+                        format!("MCP server {}: client build failed: {err}", cfg.name)
+                    })?;
+                ServerConn::Http(HttpConn {
+                    client,
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    session_id: None,
+                    next_id: 1,
+                })
+            }
+            #[cfg(not(feature = "tls"))]
+            {
+                let _ = headers;
+                return Err(format!(
+                    "MCP server {}: HTTP transport ({url}) requires the `tls` feature (disabled in this build)",
+                    cfg.name
+                ));
+            }
         }
     };
     let init = json!({

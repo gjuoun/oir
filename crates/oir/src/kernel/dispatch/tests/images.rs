@@ -2,6 +2,7 @@ use super::*;
 
 /// A real encoded 2x1 png: sniffing and the decode pipeline (OIR-72)
 /// need actual image bytes, not just a header.
+#[cfg(feature = "image")]
 fn png_2x1() -> Vec<u8> {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
         2,
@@ -14,6 +15,7 @@ fn png_2x1() -> Vec<u8> {
     buf
 }
 
+#[cfg(feature = "image")]
 #[test]
 fn dispatch_tool_result_payload_carries_images() {
     let dir = temp_dir("read-image");
