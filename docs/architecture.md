@@ -153,3 +153,7 @@
   6. `boundary` — `crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得出现 `crate::client`，通过打印 `ok boundary`。
 
 每个 stage 输出 `ok <stage>` 或 `FAIL <stage>`；全部通过打印 `gate ok` 并 exit 0，否则打印 `gate FAILED` 并 exit 1。未知 stage 名视为失败。工具链与格式配置见 `rust-toolchain.toml` 与 `rustfmt.toml`。
+
+## 10. 发布
+
+Linux 发布为 musl 静态（x86_64 + aarch64），CI 用 cargo-zigbuild 在 `ubuntu-latest` 上交叉编译；macOS 发布为原生 arm64。三个产物的资产名保持 `oir-linux-x64` / `oir-linux-arm64` / `oir-darwin-arm64`（`site/public/install.sh` 按 `oir-$os-$arch` 拼），build job 对每个产物做大小门禁（基线 +5%）并写入 `$GITHUB_STEP_SUMMARY`，见 `.github/workflows/release.yml`。
