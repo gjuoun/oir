@@ -72,7 +72,11 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
     {lang === "en" && counterpartPath && <Fragment set:html={redirectScript} />}
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/OpenSans-latin.woff2" />
   </head>
-  <body class="flex min-h-screen flex-col bg-background text-foreground">
+  <body
+    class="flex min-h-screen flex-col bg-background text-foreground"
+    data-copy-label={copy.copyCode}
+    data-copied-label={copy.copied}
+  >
     <Topbar lang={lang} counterpartPath={counterpartPath} />
     <div class="mx-auto flex w-full max-w-[1180px] flex-1 items-start gap-10 px-6 py-8">
       {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} lang={lang} />}
@@ -173,6 +177,10 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
       {!hideSidebar && headings.length > 0 && <Toc headings={headings} lang={lang} />}
     </div>
     <Footer lang={lang} />
+
+    <script>
+      import "../scripts/copy-code.ts";
+    </script>
 
     <script is:inline>
       // Remember the language a visitor picked via the top-bar switch so later visits do not auto-jump.

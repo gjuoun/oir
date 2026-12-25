@@ -102,6 +102,67 @@
     padding: 0;
   }
 
+  /* Code blocks are wrapped in .code-block by src/scripts/copy-code.ts so the
+     icon-only copy button can sit at the top-right without touching the pre's
+     1rem padding (which the geometry gate requires to stay symmetric / 4px). */
+  .code-block {
+    position: relative;
+    max-width: 100%;
+    min-width: 0;
+    margin: 1rem 0;
+  }
+
+  .code-block > pre {
+    margin: 0;
+  }
+
+  .code-block .copy-code {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--bf-neutral-15);
+    border-radius: 6px;
+    background: var(--bf-neutral-5);
+    color: var(--bf-neutral-50);
+    cursor: pointer;
+    line-height: 0;
+  }
+
+  .code-block .copy-code:hover,
+  .code-block .copy-code:focus-visible {
+    border-color: var(--bf-primary);
+    color: var(--bf-primary);
+  }
+
+  .code-block .copy-code:focus-visible {
+    outline: 2px solid var(--bf-primary);
+    outline-offset: 2px;
+  }
+
+  .code-block .copy-code[data-copied="true"] {
+    border-color: var(--bf-green);
+    color: var(--bf-green);
+  }
+
+  .code-block .copy-code-icon {
+    display: block;
+  }
+
+  .code-block .copy-code-icon-check,
+  .code-block .copy-code[data-copied="true"] .copy-code-icon-copy {
+    display: none;
+  }
+
+  .code-block .copy-code[data-copied="true"] .copy-code-icon-check {
+    display: block;
+  }
+
   .prose blockquote {
     margin: 1em 0;
     padding: 0.25em 1em;
