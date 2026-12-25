@@ -1,21 +1,19 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
 
 use serde_json::Value;
 
 use super::path::resolve_path;
+use super::read_window::{
+    self, MAX_RESPONSE_CHARS, format_success, render_line, response_truncation_marker,
+    truncate_line,
+};
 use super::write::list_dir;
-use crate::tools::{MAX_OUTPUT, ToolCtx, ToolOutput};
-
-const READ_DEFAULT_LIMIT: usize = 2000;
-
-const READ_BUDGET: usize = MAX_OUTPUT - 1024;
+use super::{DOCUMENT_EXTS, MAX_FILE_BYTES};
+use crate::tools::{ToolCtx, ToolOutput};
 
 const BINARY_PROBE: usize = 8192;
-
-const MAX_LINE_BYTES: usize = 2000;
-
-const LINE_CACHE_BYTES: usize = 2048;
 
 pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let p = input.get("path").and_then(Value::as_str).unwrap_or("");
@@ -31,6 +29,24 @@ pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         return list_dir(p, &abs);
     }
     let size = meta.len();
+    if size > MAX_FILE_BYTES {
+        let tenths = size.saturating_mul(10) / 1_048_576;
+        return ToolOutput::err(format!(
+            "{p} is too large ({}.{} MB; limit {} MB); not shown",
+            tenths / 10,
+            tenths % 10,
+            MAX_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    let ext = abs
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.rsplit('.').next())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if DOCUMENT_EXTS.contains(&ext.as_str()) {
+        return ToolOutput::err(format!("{p} is a document file (.{ext}); not shown"));
+    }
     let mut file = match File::open(&abs) {
         Ok(file) => file,
         Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
@@ -45,8 +61,8 @@ pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         }
     }
     // An image file is not text (OIR-108): point at media_read instead of
-    // sending a block from here. Sniffing decides; the binary probe below
-    // stays for plain binaries.
+    // sending a block from here. Sniffing decides; the NUL probe below stays
+    // for plain binaries.
     if super::image::sniff(&probe[..probe_len]).is_some() {
         return ToolOutput::err(format!("{p} is an image file; use media_read"));
     }
@@ -56,161 +72,110 @@ pub(crate) fn read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         ));
     }
 
-    let offset = usize::try_from(
-        input
-            .get("offset")
-            .and_then(Value::as_i64)
-            .unwrap_or(1)
-            .max(1),
-    )
-    .unwrap_or(usize::MAX);
-    let limit = match input.get("limit").and_then(Value::as_i64).unwrap_or(2000) {
-        n if n <= 0 => READ_DEFAULT_LIMIT,
-        n => usize::try_from(n).unwrap_or(usize::MAX),
+    let (start_line, end_line) = read_window::normalize(
+        input.get("start_line").and_then(Value::as_i64),
+        input.get("end_line").and_then(Value::as_i64),
+    );
+    let total_lines = match count_lines(&abs) {
+        Ok(total) => total,
+        Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
     };
-
-    let mut out = String::new();
-    let mut cur_line: Vec<u8> = Vec::new();
-    let mut line_no = 0usize;
-    let mut shown = 0usize;
-    let mut total = 0usize;
-    let mut last_byte: Option<u8> = None;
-    let mut collecting = true;
-
-    let mut reader = (&probe[..probe_len]).chain(file);
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        let n = match reader.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
-        };
-        let data = &chunk[..n];
-        last_byte = data.last().copied();
-        if !collecting {
-            total += data.split(|&b| b == b'\n').count() - 1;
-            continue;
-        }
-        let mut pos = 0usize;
-        while let Some(rel) = data[pos..].iter().position(|&b| b == b'\n') {
-            let nl = pos + rel;
-            total += 1;
-            line_no += 1;
-            if cur_line.is_empty() {
-                emit_line(
-                    &mut out,
-                    line_no,
-                    &data[pos..nl],
-                    offset,
-                    limit,
-                    &mut shown,
-                    &mut collecting,
-                );
-            } else {
-                let take = (nl - pos).min(LINE_CACHE_BYTES - cur_line.len());
-                cur_line.extend_from_slice(&data[pos..pos + take]);
-                emit_line(
-                    &mut out,
-                    line_no,
-                    &cur_line,
-                    offset,
-                    limit,
-                    &mut shown,
-                    &mut collecting,
-                );
-                cur_line.clear();
-            }
-            pos = nl + 1;
-            if !collecting {
-                total += data[pos..].split(|&b| b == b'\n').count() - 1;
-                break;
-            }
-        }
-        if collecting && pos < data.len() && cur_line.len() < LINE_CACHE_BYTES {
-            let rem = &data[pos..];
-            let take = rem.len().min(LINE_CACHE_BYTES - cur_line.len());
-            cur_line.extend_from_slice(&rem[..take]);
-        }
+    if size == 0 {
+        return ToolOutput::ok(format!("{p} (empty)"));
     }
-    if last_byte.is_some_and(|b| b != b'\n') {
-        total += 1;
-        if collecting {
-            line_no += 1;
-            emit_line(
-                &mut out,
-                line_no,
-                &cur_line,
-                offset,
-                limit,
-                &mut shown,
-                &mut collecting,
-            );
-        }
+    let start_idx = start_line - 1;
+    let clamped_end = read_window::clamp(end_line, total_lines);
+    let width = read_window::width(clamped_end.max(start_idx + 1));
+    let window = match collect_window(&abs, start_idx, clamped_end, width) {
+        Ok(window) => window,
+        Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
+    };
+    if window.lines.is_empty() {
+        return ToolOutput::ok(format!("{p} (empty)"));
     }
-
-    if total > offset.saturating_sub(1) + shown {
-        let last = (offset + shown).saturating_sub(1);
-        out.push_str(&format!(
-            "[showing lines {offset}-{last} of {total}; continue with offset={}]\n",
-            offset + shown
-        ));
-    }
-    if total == 0 {
-        out.push_str("[empty file]\n");
+    let last_line = start_idx + window.lines.len();
+    let mut out = format_success(
+        p,
+        start_line,
+        last_line,
+        &window.lines.join("\n"),
+        total_lines,
+    );
+    if let Some(at) = window.truncated_at {
+        out.push('\n');
+        out.push_str(&response_truncation_marker(at, total_lines));
     }
     ToolOutput::ok(out)
 }
 
-fn emit_line(
-    out: &mut String,
-    line_no: usize,
-    raw: &[u8],
-    offset: usize,
-    limit: usize,
-    shown: &mut usize,
-    collecting: &mut bool,
-) {
-    if !*collecting {
-        return;
+/// Count lines the way agent-engine does: one trailing newline does not open
+/// an extra empty line; a file without a trailing newline still has its last
+/// partial line. Each `read_until` yields at most one line.
+fn count_lines(path: &Path) -> std::io::Result<usize> {
+    let mut reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
+    let mut buf = Vec::new();
+    let mut lines = 0usize;
+    loop {
+        buf.clear();
+        if reader.read_until(b'\n', &mut buf)? == 0 {
+            return Ok(lines);
+        }
+        lines += 1;
     }
-    if line_no < offset {
-        return;
-    }
-    if *shown >= limit {
-        *collecting = false;
-        return;
-    }
-    let mut line = raw;
-    while line.last() == Some(&b'\r') {
-        line = &line[..line.len() - 1];
-    }
-    let cut = line.len() > MAX_LINE_BYTES;
-    let capped = &line[..line.len().min(LINE_CACHE_BYTES)];
-    let lossy = String::from_utf8_lossy(capped);
-    let shown_line = if cut {
-        cut_utf8(&lossy, MAX_LINE_BYTES)
-    } else {
-        &lossy
-    };
-    if *shown > 0 && out.len() + shown_line.len() + 32 > READ_BUDGET {
-        *collecting = false;
-        return;
-    }
-    out.push_str(&format!("{line_no: >6}\t{shown_line}"));
-    if cut {
-        out.push_str("… [line truncated]");
-    }
-    out.push('\n');
-    *shown += 1;
 }
 
-fn cut_utf8(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
+struct Window {
+    lines: Vec<String>,
+    truncated_at: Option<usize>,
+}
+
+fn collect_window(
+    path: &Path,
+    start_idx: usize,
+    clamped_end: usize,
+    width: usize,
+) -> std::io::Result<Window> {
+    let mut lines = Vec::new();
+    let mut length = 0usize;
+    let mut truncated_at = None;
+    if clamped_end <= start_idx {
+        return Ok(Window {
+            lines,
+            truncated_at,
+        });
     }
-    let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
+    let mut reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
+    let mut buf = Vec::new();
+    let mut idx = 0usize;
+    loop {
+        buf.clear();
+        let n = reader.read_until(b'\n', &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if buf.last() == Some(&b'\n') {
+            buf.pop();
+        }
+        if buf.last() == Some(&b'\r') {
+            buf.pop();
+        }
+        if idx >= start_idx && idx < clamped_end {
+            let line = String::from_utf8_lossy(&buf);
+            let rendered = render_line(idx + 1, &truncate_line(&line), width);
+            if !lines.is_empty() && length + rendered.len() + 1 > MAX_RESPONSE_CHARS {
+                truncated_at = Some(idx);
+                break;
+            }
+            length += rendered.len() + 1;
+            lines.push(rendered);
+        }
+        idx += 1;
+        if idx >= clamped_end {
+            break;
+        }
     }
-    &s[..end]
+    Ok(Window {
+        lines,
+        truncated_at,
+    })
 }

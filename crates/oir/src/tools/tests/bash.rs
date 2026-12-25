@@ -186,7 +186,7 @@ async fn tools_bash_spill_readable() {
     let saved_str = saved.to_string_lossy().into_owned();
     let next = execute(
         "read",
-        &json!({"path": saved_str, "offset": 15995, "limit": 10}),
+        &json!({"path": saved_str, "start_line": 15995, "end_line": 16004}),
         &ctx,
     )
     .await;
@@ -213,4 +213,15 @@ async fn tools_bash_spill_readable() {
         custom_path.display()
     );
     let _ = std::fs::remove_file(&custom_path);
+}
+
+#[test]
+fn tools_spill_threshold_is_max_output() {
+    let tmp = TempDir::new("spill-boundary");
+    let ctx = tmp.ctx();
+    let at_limit = spill_if_needed("bash", ToolOutput::ok("x".repeat(MAX_OUTPUT)), &ctx);
+    assert_eq!(at_limit.content.len(), MAX_OUTPUT);
+    assert!(!at_limit.content.contains("The full output is saved at"));
+    let over = spill_if_needed("bash", ToolOutput::ok("x".repeat(MAX_OUTPUT + 1)), &ctx);
+    assert!(over.content.contains("The full output is saved at"));
 }

@@ -14,7 +14,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / w
 
 | Tool      | Behavior                                                                                                                                                                                |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read`    | Reads text (supports offset/limit) or lists a directory; an image file (png/jpeg/gif/webp/bmp) errors out and points at `media_read`.                                                                                                                                            |
+| `read`    | Reads text (`start_line`/`end_line` inclusive, out-of-range clamped, inverted auto-swapped; anchor line `<path>#L<a>-<b>[ of <total>]` + right-aligned line numbers; 2000 chars/line and 50,000-char response truncation; refuses >50 MiB, document extensions and binary files) or lists a directory; an image file (png/jpeg/gif/webp/bmp) errors out and points at `media_read`. |
 | `media_read` | Looks at an image (png/jpeg/gif/webp/bmp, pi pipeline) and answers a question: one fresh model request (image block + query) returns the model's text answer; query is optional (default "Describe this image."); non-images error out. |
 | `write`   | Creates or overwrites a file, creating parent directories automatically.                                                                                                                |
 | `edit`    | Replaces exact substrings with an `edits: [{old_string, new_string}, …]` array: each old_string must match once, ranges must not overlap, an empty new_string deletes, and all edits apply atomically. |
@@ -32,7 +32,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / w
 
 ## Long output
 
-When a local tool's output exceeds 30,000 bytes, the full result is saved to a file under the data directory and a middle-truncated preview is returned with a hint pointing at the spilled file.
+When a local tool's output exceeds 50,000 bytes, the full result is saved to a file under the data directory and a middle-truncated preview is returned with a hint pointing at the spilled file.
 
 ## Dispatch
 

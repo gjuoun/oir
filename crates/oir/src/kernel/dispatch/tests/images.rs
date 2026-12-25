@@ -67,5 +67,5 @@ async fn dispatch_tool_result_without_images_keeps_old_shape() {
     // old events carry no images key, so payloads without images must not
     // grow one
     assert!(payload.get("images").is_none(), "{}", out.to_payload_json());
-    assert_eq!(payload["content"], "     1\thello\n");
+    assert_eq!(payload["content"], "a.txt#L1\n1:hello");
 }

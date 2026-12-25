@@ -78,7 +78,7 @@ mod tests {
             "// __block.<name>",
             "blocks.<name>.path",
             "declare const blocks: Record<string, { name: string; text: string; path: string }>;",
-            "read(path: string, limit?: number, offset?: number): Promise<string>",
+            "read(path: string, end_line?: number, start_line?: number): Promise<string>",
             "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
             "mcp__slim__tools_search($name: string, query?: string): Promise<string>",
             "### `read`",

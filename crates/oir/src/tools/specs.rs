@@ -19,13 +19,13 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file as numbered lines, or list a directory. Use offset/limit (1-based lines) for large files; for images use media_read.",
+            description: "Read a text file with line-numbered output, or list a directory. Args: path, start_line (1-based, default 1), end_line (inclusive; omit for EOF; an inverted window is auto-swapped, out-of-range lines clamp to the file). Output is an anchor <path>#L<a>-<b>[ of <total>] then right-aligned <n>:<text> lines; lines over 2000 chars are cut and the response caps at 50,000 chars with a truncation marker. Files over 50 MiB, document extensions (pdf/doc/docx/ppt/pptx/odp/xls/xlsx/ods/odt/rtf/epub) and binary files are refused; images: use media_read.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "offset": {"type": "integer"},
-                    "limit": {"type": "integer"}
+                    "start_line": {"type": "integer", "description": "1-indexed line to start reading from (default 1)."},
+                    "end_line": {"type": "integer", "description": "Inclusive 1-indexed line to stop at; omit to read to end of file. An inverted window is auto-swapped; out-of-range lines clamp to the file."}
                 },
                 "required": ["path"]
             }),
