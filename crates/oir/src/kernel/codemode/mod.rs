@@ -14,17 +14,19 @@
 //! `__host_agent`) so a script can `await` them (or run several with
 //! `Promise.all`); a long inner tool call awaits on the runtime instead of
 //! blocking other sessions. Time spent waiting on an async agent call is
-//! added back to the script deadline, while CPU-bound JS is interrupted by
-//! the interrupt handler when cancel fires or the deadline passes.
+//! added back to the script deadline (when one is set), while CPU-bound JS
+//! is interrupted by the interrupt handler when cancel fires or the
+//! deadline passes.
 //!
 //! Ownership: `execute` owns the `Runtime`; the tool and agent hooks are
 //! owned `Rc` closures, so no borrow crosses an await point; shared state
 //! uses short `RefCell` borrows.
 //!
-//! Limits: heap cap (`DEFAULT_MEMORY_LIMIT_BYTES`, 64 MiB), wall-clock
-//! deadline (`DEFAULT_TIMEOUT_MS`, 60 s) and a `CancellationToken` that
-//! interrupts the interpreter between bytecodes; the bridge also checks the
-//! deadline and cancel flag around each inner call.
+//! Limits: heap cap (`DEFAULT_MEMORY_LIMIT_BYTES`, 64 MiB), no wall-clock
+//! deadline by default (`Limits.timeout_ms: None`; `Some(ms)` restores the
+//! deadline + interrupt behaviour) and a `CancellationToken` that interrupts
+//! the interpreter between bytecodes; the bridge also checks the deadline
+//! (when set) and cancel flag around each inner call.
 
 mod bridge;
 mod declare;
@@ -39,9 +41,9 @@ mod async_tests;
 mod tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
-pub(crate) use declare::declarations;
+pub(crate) use declare::documented_declarations;
 pub use exec::execute;
-pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits};
+pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, Limits};
 pub(crate) use sandbox::warm;
 pub(crate) use support::all_tools_json;
 

@@ -3,30 +3,31 @@ use crate::kernel::llm::ToolDef;
 
 /// Byte budget for the rendered <codemode> block; overflow tools collapse to
 /// a name-only line so a large MCP catalog cannot dominate the prompt.
-pub(crate) const SECTION_MAX_BYTES: usize = 12_000;
+pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 
 const PREAMBLE: &str =
     "The codemode tool is the only tool declared to you. Every other tool is callable
 only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)),
 returning a Promise; batch independent calls with Promise.allSettled.";
 
-/// Render the <codemode> block: preamble, one TS declaration per reachable
-/// tool, and a name-only overflow line after the byte budget is spent.
+/// Render the <codemode> block: preamble, one per-tool documented block
+/// (heading + description + fenced TS declaration) per reachable tool, and
+/// a name-only overflow line after the byte budget is spent.
 pub(crate) fn section(defs: &[ToolDef]) -> String {
     let mut out = format!("<codemode>\n{PREAMBLE}\n");
     let mut used = out.len() + "</codemode>".len();
-    let lines = codemode::declarations(defs);
+    let blocks = codemode::documented_declarations(defs);
     let mut omitted: Vec<&str> = Vec::new();
-    for (def, line) in defs.iter().zip(lines) {
+    for (def, block) in defs.iter().zip(blocks) {
         if !omitted.is_empty() {
             omitted.push(&def.name);
             continue;
         }
-        let cost = line.len() + 1;
+        let cost = block.len() + 1;
         if used + cost > SECTION_MAX_BYTES {
             omitted.push(&def.name);
         } else {
-            out.push_str(&line);
+            out.push_str(&block);
             out.push('\n');
             used += cost;
         }
@@ -77,6 +78,12 @@ mod tests {
             "read(path: string, limit?: number, offset?: number): Promise<string>",
             "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
             "mcp__slim__tools_search($name: string, query?: string): Promise<string>",
+            "### `read`",
+            "Read a text file",
+            "codemode tool declaration:",
+            "declare const tools: { read(path: string",
+            "### `mcp__slim__tools_search`",
+            "Search tools",
         ] {
             assert!(
                 rendered.contains(needle),

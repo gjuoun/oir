@@ -83,7 +83,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
     });
     let limits = Limits {
         memory_limit_bytes: super::DEFAULT_MEMORY_LIMIT_BYTES,
-        timeout_ms: 50,
+        timeout_ms: Some(50),
     };
     let cancel = CancellationToken::new();
     let out = execute(
@@ -103,7 +103,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
 async fn codemode_async_cpu_spin_still_times_out() {
     let limits = Limits {
         memory_limit_bytes: super::DEFAULT_MEMORY_LIMIT_BYTES,
-        timeout_ms: 50,
+        timeout_ms: Some(50),
     };
     let cancel = CancellationToken::new();
     let started = Instant::now();

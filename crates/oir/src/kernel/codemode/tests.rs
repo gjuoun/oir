@@ -4,17 +4,15 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits, execute, no_tool_calls, tool_hook,
-    unavailable_agent,
+    DEFAULT_MEMORY_LIMIT_BYTES, Limits, execute, no_tool_calls, tool_hook, unavailable_agent,
 };
 
 #[tokio::test]
 async fn codemode_default_limits() {
     assert_eq!(DEFAULT_MEMORY_LIMIT_BYTES, 64 * 1024 * 1024);
-    assert_eq!(DEFAULT_TIMEOUT_MS, 60_000);
     let limits = Limits::default();
     assert_eq!(limits.memory_limit_bytes, DEFAULT_MEMORY_LIMIT_BYTES);
-    assert_eq!(limits.timeout_ms, DEFAULT_TIMEOUT_MS);
+    assert_eq!(limits.timeout_ms, None);
 
     let limits = Limits::default();
     let cancel = CancellationToken::new();
@@ -216,7 +214,7 @@ async fn codemode_bash_background_and_process() {
 async fn codemode_limits_memory() {
     let limits = Limits {
         memory_limit_bytes: 8 * 1024 * 1024,
-        timeout_ms: 5_000,
+        timeout_ms: Some(5_000),
     };
     let cancel = CancellationToken::new();
     let no_calls = no_tool_calls();
@@ -237,7 +235,7 @@ async fn codemode_limits_memory() {
 async fn codemode_limits_timeout() {
     let limits = Limits {
         memory_limit_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
-        timeout_ms: 50,
+        timeout_ms: Some(50),
     };
     let cancel = CancellationToken::new();
     let no_calls = no_tool_calls();
@@ -265,7 +263,7 @@ async fn codemode_limits_timeout() {
 async fn codemode_limits_cancel() {
     let limits = Limits {
         memory_limit_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
-        timeout_ms: 5_000,
+        timeout_ms: Some(5_000),
     };
     let cancel = CancellationToken::new();
     let thread_cancel = cancel.clone();
