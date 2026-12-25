@@ -54,13 +54,16 @@ pub(super) async fn compact(
     estimate: i64,
     keep_budget: i64,
     mut cap: i64,
+    system: &str,
+    tools: Arc<Vec<ToolDef>>,
     opts: &StreamOptions,
     cancel: &CancellationToken,
 ) -> Result<Option<Usage>, TurnError> {
     loop {
         let events = store.head_path(sid)?;
         let vis = context::visible(&events);
-        let req = context::compaction_request(&events, model, mode, estimate, cap);
+        let req =
+            context::compaction_request(&events, model, mode, estimate, cap, system, tools.clone());
         let req_bytes = request_bytes(&req);
         let result = match stream_with(req, |_delta| {}, cancel, opts).await {
             Ok(result) if result.overflow && mode == context::CompactMode::Cached => {
