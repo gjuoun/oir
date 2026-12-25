@@ -106,27 +106,5 @@ fn build_specs() -> Vec<ToolSpec> {
                 "required": ["code"]
             }),
         },
-        ToolSpec {
-            name: "list_mcp_resources",
-            description: "List the resources (files, records, docs) that MCP servers expose. Read one with read_mcp_resource.",
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "server": {"type": "string", "description": "one server (default: all)"}
-                }
-            }),
-        },
-        ToolSpec {
-            name: "read_mcp_resource",
-            description: "Read a resource from an MCP server by URI (see list_mcp_resources).",
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "server": {"type": "string"},
-                    "uri": {"type": "string"}
-                },
-                "required": ["server", "uri"]
-            }),
-        },
     ]
 }

@@ -15,7 +15,6 @@ use super::rpc::rpc_outcome;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct McpCaps {
     pub(super) tools: bool,
-    pub(super) resources: bool,
     pub(super) prompts: bool,
 }
 
