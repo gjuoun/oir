@@ -113,7 +113,6 @@ async fn codemode_agent_ctx_worktree_isolates_child_cwd() {
     ]);
     let resp = responses.clone();
     let (base, bodies, server) = start_mock(move |n| resp[(n - 1).min(resp.len() - 1)].clone());
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let tctx = ToolCtx {
         cwd: fx.dir.clone(),
         data_dir: Some(data_dir.clone()),
@@ -128,7 +127,6 @@ async fn codemode_agent_ctx_worktree_isolates_child_cwd() {
             &fx.sid,
             "worktree job",
             &params(10),
-            &gate,
             &tctx,
             &opts_for(base),
             &cancel,

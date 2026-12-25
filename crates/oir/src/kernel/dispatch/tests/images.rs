@@ -21,13 +21,11 @@ fn dispatch_tool_result_payload_carries_images() {
     let dir = temp_dir("read-image");
     let bytes = png_2x1();
     std::fs::write(dir.join("pic.png"), &bytes).expect("seed png");
-    let gate = GateCtx::new(&dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let out = execute_tool_use(
         "t1",
         "read",
         &json!({ "path": "pic.png" }),
-        &gate,
         &tool_ctx(&dir),
         &[],
         &cancel,
@@ -55,13 +53,11 @@ fn dispatch_tool_result_payload_carries_images() {
 fn dispatch_tool_result_without_images_keeps_old_shape() {
     let dir = temp_dir("read-text");
     std::fs::write(dir.join("a.txt"), "hello\n").expect("seed file");
-    let gate = GateCtx::new(&dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let out = execute_tool_use(
         "t2",
         "read",
         &json!({ "path": "a.txt" }),
-        &gate,
         &tool_ctx(&dir),
         &[],
         &cancel,

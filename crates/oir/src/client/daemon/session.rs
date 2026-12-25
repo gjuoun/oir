@@ -4,15 +4,13 @@
 use std::path::Path;
 
 use crate::client::cli::{
-    PromptParts, ensure_session, limit_params, prepare_command_prompt, select_turn_model,
-    turn_limits,
+    PromptParts, ensure_session, limit_params, select_turn_model, turn_limits,
 };
 use crate::kernel::catalog::ModelSpec;
 use crate::kernel::config::Config;
 use crate::kernel::cost;
 use crate::kernel::llm::{StreamOptions, Usage};
 use crate::kernel::scope::Scope;
-use crate::kernel::skills;
 use crate::kernel::turn::{self, TurnEvent, TurnParams};
 use crate::tools::ToolCtx;
 
@@ -90,15 +88,7 @@ pub(crate) async fn run_session(
     };
     let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
     let bundle = shared.bundle(cfg, &env);
-    let skills_reg: &skills::Skills = &bundle.skills;
-    let command_set: &crate::kernel::commands::CommandSet = &bundle.commands;
-    for warning in &command_set.warnings {
-        emit(Line::Warning {
-            message: format!("oir: {warning}"),
-        });
-    }
-    let prepared = prepare_command_prompt(command_set, prompt);
-    let (model_opt, model_warning) = select_turn_model(cfg, prepared.model.as_deref());
+    let (model_opt, model_warning) = select_turn_model(cfg);
     if let Some(warning) = model_warning {
         emit(Line::Warning { message: warning });
     }
@@ -125,13 +115,6 @@ pub(crate) async fn run_session(
     };
     let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
     let opts = stream_options(cfg, &spec, &sid);
-    let gate = match shared.gate_base(cfg, &env) {
-        Ok(gate) => gate.with_write_roots(&cfg.write_roots),
-        Err(e) => {
-            runtime_error(emit, e);
-            return;
-        }
-    };
     drop(env);
     let tool_ctx = ToolCtx {
         cwd: cfg.cwd.clone(),
@@ -153,17 +136,11 @@ pub(crate) async fn run_session(
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
         append_system_prompt: bundle.append_system_prompt.clone(),
-        command: prepared.command.clone(),
     };
     let is_text = cfg.output_format == "text";
     let is_stream = cfg.output_format == "stream-json";
     let mcp_supervisor = shared.supervisor(cfg).await;
-    let effective_prompt = PromptParts {
-        prefix: prompt.prefix.clone(),
-        base: skills::expand_slash(skills_reg, &cfg.cwd, &prepared.base)
-            .unwrap_or_else(|| prepared.base.clone()),
-    }
-    .joined();
+    let effective_prompt = prompt.joined();
     let mut accumulated = String::new();
     let outcome = {
         let mut on_text = |_t: &str| {};
@@ -184,7 +161,6 @@ pub(crate) async fn run_session(
             &sid,
             &effective_prompt,
             &params,
-            &gate,
             &tool_ctx,
             &opts,
             scope.token(),

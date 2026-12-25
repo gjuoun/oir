@@ -1,26 +1,12 @@
+use super::http::{http_config, start_http_mcp_mock};
 use super::*;
 use serde_json::json;
 
-const TOOL_ONLY_FIXTURE: &str = r#"import json, sys
-for line in sys.stdin:
-    req = json.loads(line)
-    m, i = req.get("method"), req.get("id")
-    if m == "initialize":
-        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}
-    elif m == "tools/list":
-        r = {"tools": []}
-    else:
-        if i is not None: r = {}
-        else: continue
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": i, "result": r}) + "\n"); sys.stdout.flush()
-"#;
-
 #[tokio::test]
 async fn mcp_resources_list_read_and_errors() {
+    let (url, _log, _handle) = start_http_mcp_mock(false, None, false).await;
     let dir = TestDir::new("resources");
-    let script = dir.write_fixture();
-    let cfg = stdio_config("echo", &script, vec![]);
-    let sup = Supervisor::connect(&[cfg], &dir.0).await;
+    let sup = Supervisor::connect(&[http_config("echo", url)], &dir.0).await;
 
     let list = sup
         .list_resources(Some("echo"))
@@ -41,9 +27,8 @@ async fn mcp_resources_list_read_and_errors() {
     let unknown = sup.read_resource("nope", "echo://note").await.unwrap_err();
     assert!(unknown.contains("unknown MCP server \"nope\""), "{unknown}");
 
-    let tscript = dir.0.join("tools_only.py");
-    std::fs::write(&tscript, TOOL_ONLY_FIXTURE).expect("write tool-only fixture");
-    let only = Supervisor::connect(&[stdio_config("tools", &tscript, vec![])], &dir.0).await;
+    let (url2, _log2, _handle2) = start_http_mcp_mock(false, None, true).await;
+    let only = Supervisor::connect(&[http_config("tools", url2)], &dir.0).await;
     let err = only.list_resources(Some("tools")).await.unwrap_err();
     assert!(err.contains("does not provide resources"), "{err}");
     let err = only.read_resource("tools", "x://y").await.unwrap_err();
@@ -52,10 +37,9 @@ async fn mcp_resources_list_read_and_errors() {
 
 #[tokio::test]
 async fn mcp_prompts_list_and_get() {
+    let (url, _log, _handle) = start_http_mcp_mock(false, None, false).await;
     let dir = TestDir::new("prompts");
-    let script = dir.write_fixture();
-    let cfg = stdio_config("echo", &script, vec![]);
-    let sup = Supervisor::connect(&[cfg], &dir.0).await;
+    let sup = Supervisor::connect(&[http_config("echo", url)], &dir.0).await;
 
     let list = sup.list_prompts().await.expect("list prompts");
     assert!(list.contains("greet"), "{list}");
@@ -71,9 +55,8 @@ async fn mcp_prompts_list_and_get() {
         .unwrap_err();
     assert!(unknown.contains("unknown MCP server \"nope\""), "{unknown}");
 
-    let tscript = dir.0.join("tools_only.py");
-    std::fs::write(&tscript, TOOL_ONLY_FIXTURE).expect("write tool-only fixture");
-    let only = Supervisor::connect(&[stdio_config("tools", &tscript, vec![])], &dir.0).await;
+    let (url2, _log2, _handle2) = start_http_mcp_mock(false, None, true).await;
+    let only = Supervisor::connect(&[http_config("tools", url2)], &dir.0).await;
     let err = only
         .get_prompt("tools", "greet", json!({}))
         .await

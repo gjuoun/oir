@@ -6,7 +6,6 @@ use super::providers::{ModelConfig, ProviderConfig};
 
 use crate::kernel::hooks::HookSpec;
 use crate::kernel::mcp::McpServerConfig;
-use crate::kernel::types::PermissionMode;
 
 /// Prompt-cache retention (oi PromptCache).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -35,42 +34,6 @@ impl PromptCache {
     }
 }
 
-/// Skill discovery settings (`skills` key; oi SkillsConfig).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SkillsConfig {
-    /// Scan shared `.agents/skills` roots. Untrusted project config may
-    /// disable this but cannot re-enable it after a trusted layer disabled it.
-    pub shared_roots: bool,
-    /// Skill names to suppress across all roots; accumulates across layers.
-    pub exclude: Vec<String>,
-    /// Additional skill root directories, scanned after the built-in roots.
-    pub roots: Vec<SkillRoot>,
-}
-
-impl Default for SkillsConfig {
-    fn default() -> Self {
-        SkillsConfig {
-            shared_roots: true,
-            exclude: Vec::new(),
-            roots: Vec::new(),
-        }
-    }
-}
-
-impl SkillsConfig {
-    pub fn is_excluded(&self, name: &str) -> bool {
-        self.exclude.iter().any(|x| x == name)
-    }
-}
-
-/// One configured skill root directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillRoot {
-    pub path: String,
-    /// From a trusted user layer; untrusted project roots are confined to cwd.
-    pub trusted: bool,
-}
-
 /// Resolved runtime configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -80,8 +43,6 @@ pub struct Config {
     pub model: Option<String>,
     /// SQLite store path.
     pub db: PathBuf,
-    /// Permission mode.
-    pub mode: PermissionMode,
     /// Session id, if pinned.
     pub session: Option<String>,
     /// Continue the most recent session.
@@ -89,7 +50,6 @@ pub struct Config {
     pub max_steps: u32,
     pub max_tokens: u32,
     pub bash_timeout_ms: u32,
-    pub write_roots: Vec<PathBuf>,
     pub effort: String,
     pub fast: bool,
     pub no_save: bool,
@@ -109,8 +69,6 @@ pub struct Config {
     pub mcp_servers: Vec<McpServerConfig>,
     /// Shell lifecycle hooks (`hooks` key), accumulated across layers.
     pub hooks: Vec<HookSpec>,
-    /// Skill discovery settings (`skills` key).
-    pub skills: SkillsConfig,
     /// Text appended verbatim to the root session's system prompt
     /// (`append_system_prompt` inline or `append_system_prompt_file`
     /// content); None = nothing appended. Never passed to subagents.
@@ -154,7 +112,6 @@ pub struct CliOverrides {
     pub model: Option<String>,
     pub session: Option<String>,
     pub continue_last: bool,
-    pub mode: Option<PermissionMode>,
     pub effort: Option<String>,
     pub fast: bool,
     pub no_save: bool,

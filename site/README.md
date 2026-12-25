@@ -22,8 +22,8 @@ bun run preview  # 预览 dist/
 
 1. **开始**（`section: 开始`）— `getting-started` 快速开始
 2. **运行时**（`section: 运行时`）— `architecture` 架构概览、`sessions` 会话与事件存储、`models` 模型与 Provider
-3. **能力**（`section: 能力`）— `tools` 内建工具、`codemode`、`subagents`、`mcp`、`prompts`（commands 与 skills）、`hooks`
-4. **配置与权限**（`section: 配置与权限`）— `configuration` 配置指南、`permissions` 权限、`cli` CLI 参考
+3. **能力**（`section: 能力`）— `tools` 内建工具、`codemode`、`subagents`、`mcp`、`hooks`
+4. **配置**（`section: 配置`）— `configuration` 配置指南、`cli` CLI 参考
 
 `/docs/` 是文档索引页。侧边栏在桌面端按章分组（组内按 `order`），窄屏（`<768px`）在文章顶部显示折叠目录 `<details>`；每页有 `文档 / <章> / <页>` 面包屑与按全局 `order` 的上一页 / 下一页链接。`h2` / `h3` 标题自动生成右侧目录。
 

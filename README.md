@@ -9,8 +9,8 @@ oir 是 oi 的 Rust 原生单二进制 coding agent（Rust-native coding agent r
 ## 工具面
 
 - **内建文件与 shell**：`read`（读取文本/列出目录，支持 offset/limit）、`write`、`edit`（精确替换，默认要求唯一匹配）、`bash`（同步执行或 `background: true`）、`process`（后台任务 `list` / `status` / `kill`）。
-- **codemode**：在 rquickjs 沙箱内运行 async JavaScript，脚本内通过 `tools.<name>` 逐个调用工具，每次内层调用单独过权限 gate；默认堆 64 MiB、墙钟 60 s。
-- **agent**：子 agent 工具；内置唯一 `worker` 类型（继承父 agent 的工具与权限，max_steps 50，默认 fresh，不派生子 agent），支持 fresh/fork 上下文、background 与 worktree 隔离，受 `subagent_max_parallel`（默认 6）和 `subagent_max_depth`（默认 1）限制。
+- **codemode**：在 rquickjs 沙箱内运行 async JavaScript，脚本内通过 `tools.<name>` 逐个调用工具，每次内层调用直接分发执行（无权限 gate）；默认堆 64 MiB、墙钟 60 s。
+- **agent**：子 agent 工具；内置唯一 `worker` 类型（继承父 agent 的工具，max_steps 50，默认 fresh，不派生子 agent），支持 fresh/fork 上下文、background 与 worktree 隔离，受 `subagent_max_parallel`（默认 6）和 `subagent_max_depth`（默认 1）限制。
 - **MCP**：服务器工具以 `mcp__<server>__<tool>` 暴露，另有 `list_mcp_resources` / `read_mcp_resource` 访问 resources；连接成功后在启动时固定工具 catalog 快照。
 
 ## 配置面
@@ -22,16 +22,14 @@ oir 是 oi 的 Rust 原生单二进制 coding agent（Rust-native coding agent r
 
 provider、model 与 MCP server 都声明在同一个 `config.json` 里：`providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`）、`base_url` 与 `api_key` 或 `api_key_env`；`models.<id>` 写 `provider` 与可选 caps（`reasoning` / `efforts` / `fast` / `fast_tier`）；`mcp` 键就是 MCP server 列表。模型解析不再按 id 前缀猜 wire。
 
-合并优先级为默认值 → 用户配置 → 项目配置 → CLI flags（`providers` / `models` 按 key 逐项合并，`mcp` 与 `hooks` 累加）；模型、base URL 与权限模式没有环境变量覆盖入口。`--no-save` 使用内存库 `:memory:`，不能与 `-c` 或 `-s` 同时使用。
+合并优先级为默认值 → 用户配置 → 项目配置 → CLI flags（`providers` / `models` 按 key 逐项合并，`mcp` 与 `hooks` 累加）；模型与 base URL 没有环境变量覆盖入口。`--no-save` 使用内存库 `:memory:`，不能与 `-c` 或 `-s` 同时使用。
 
-- **commands 目录**：`<config dir>/commands` 与 `<cwd>/.oir/commands`；`review.md` 对应 `/review`，子目录 `git/commit.md` 对应 `/git:commit`。
-- **skills 目录**：`~/.agents/skills`、`<config dir>/skills`、`<cwd>/.agents/skills`、`<cwd>/.oir/skills`，以及 `skills.roots` 追加目录；每个 skill 是含 `SKILL.md` 的目录，同名后者覆盖前者。
 
 ## Layout
 
 ```text
 crates/oir/src/client/   CLI 入口、参数解析、prompt/附件与 Turn 输出
-crates/oir/src/kernel/   配置、store、Turn、模型、工具分发、gate、hooks、MCP、codemode、子 agent
+crates/oir/src/kernel/   配置、store、Turn、模型、工具分发、hooks、MCP、codemode、子 agent
 crates/oir/src/tools/    内建 read/write/edit/bash 与后台 process 工具
 docs/                    架构与特性文档
 scripts/check.sh         统一本地门禁
@@ -62,7 +60,7 @@ bash scripts/check.sh clippy     # 只跑指定 stage（可传多个）
 
 ## 网站
 
-`site/` 是 oir 的成品文档站：Astro 7 + Tailwind v4 静态站点，Bigface Light 纸质风格、极简排版，模板拷自 bigface-theme。文档分 4 章 13 页：开始（快速开始）/ 运行时（架构、会话与事件存储、模型与 Provider）/ 能力（内建工具、codemode、子 agent、MCP、commands 与 skills、Hooks）/ 配置与权限（配置指南、权限、CLI 参考），侧栏按章分组。
+`site/` 是 oir 的成品文档站：Astro 7 + Tailwind v4 静态站点，Bigface Light 纸质风格、极简排版，模板拷自 bigface-theme。文档分 4 章 11 页：开始（快速开始）/ 运行时（架构、会话与事件存储、模型与 Provider）/ 能力（内建工具、codemode、子 agent、MCP、Hooks）/ 配置（配置指南、CLI 参考），侧栏按章分组。
 
 本地运行：
 

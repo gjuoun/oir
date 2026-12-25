@@ -1,5 +1,5 @@
-//! Per-daemon shared read-only derivations (OIR-73): config, skills,
-//! commands, gate base, and the system prompt are built once per
+//! Per-daemon shared read-only derivations (OIR-73): config and
+//! the system prompt are built once per
 //! fingerprint and shared (as Arc) across sessions instead of being
 //! rebuilt per session.
 //!
@@ -17,8 +17,6 @@ use std::time::UNIX_EPOCH;
 
 use super::bundle::Bundle;
 use crate::kernel::config::{self, CliOverrides, Config, ConfigError};
-use crate::kernel::dispatch;
-use crate::kernel::gate::GateCtx;
 use crate::kernel::mcp;
 use crate::kernel::store::{Store, StoreError};
 
@@ -26,7 +24,6 @@ use crate::kernel::store::{Store, StoreError};
 struct State {
     configs: HashMap<String, Arc<Config>>,
     bundles: HashMap<String, Arc<Bundle>>,
-    gates: HashMap<String, GateCtx>,
     supervisors: HashMap<String, Arc<mcp::Supervisor>>,
     stores: HashMap<PathBuf, Store>,
 }
@@ -65,97 +62,8 @@ fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     fp
 }
 
-fn skill_roots(cfg: &Config, env: &BTreeMap<String, String>) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    let mut push = |p: PathBuf| {
-        if !roots.contains(&p) {
-            roots.push(p);
-        }
-    };
-    let home = env.get("HOME").map(PathBuf::from);
-    if cfg.skills.shared_roots
-        && let Some(h) = &home
-    {
-        push(h.join(".agents").join("skills"));
-    }
-    if let Some(dir) = config::config_dir_from(env) {
-        push(dir.join("skills"));
-    }
-    if cfg.skills.shared_roots {
-        push(cfg.cwd.join(".agents").join("skills"));
-    }
-    push(cfg.cwd.join(".oir").join("skills"));
-    for sr in &cfg.skills.roots {
-        if sr.path.is_empty() {
-            continue;
-        }
-        let p = PathBuf::from(&sr.path);
-        let p = if p.is_absolute() {
-            p
-        } else if let Some(stripped) = sr.path.strip_prefix("~/")
-            && let Some(h) = &home
-        {
-            h.join(stripped)
-        } else {
-            cfg.cwd.join(p)
-        };
-        push(p);
-    }
-    roots
-}
-
-fn commands_fp(root: &Path, depth: usize, fp: &mut String) {
-    if depth > 4 {
-        return;
-    }
-    let Ok(read) = std::fs::read_dir(root) else {
-        fp.push_str(&format!("{}:missing;", root.display()));
-        return;
-    };
-    let mut entries: Vec<_> = read.flatten().collect();
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            commands_fp(&path, depth + 1, fp);
-        } else if path.extension().is_some_and(|x| x == "md") {
-            fp.push_str(&file_fp(&path));
-        }
-    }
-}
-
 fn bundle_fp(cfg: &Config, env: &BTreeMap<String, String>) -> String {
-    let mut fp = config_fp(&cfg.cwd, env);
-    fp.push_str(&format!("{:?}|{:?}|", cfg.skills, env.get("HOME")));
-    for root in skill_roots(cfg, env) {
-        let Ok(read) = std::fs::read_dir(&root) else {
-            fp.push_str(&format!("{}:missing;", root.display()));
-            continue;
-        };
-        let mut dirs: Vec<_> = read
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .collect();
-        dirs.sort_by_key(std::fs::DirEntry::file_name);
-        for d in dirs {
-            fp.push_str(&file_fp(&d.path().join("SKILL.md")));
-        }
-    }
-    if let Some(dir) = config::config_dir_from(env) {
-        commands_fp(&dir.join("commands"), 0, &mut fp);
-    }
-    commands_fp(&cfg.cwd.join(".oir").join("commands"), 0, &mut fp);
-    fp
-}
-
-fn gate_fp(cfg: &Config, env: &BTreeMap<String, String>) -> String {
-    format!(
-        "{}|{}|{:?}|{:?}",
-        cfg.cwd.display(),
-        config_fp(&cfg.cwd, env),
-        cfg.mode,
-        env.get("HOME")
-    )
+    config_fp(&cfg.cwd, env)
 }
 
 fn canonical_db(db: &Path) -> PathBuf {
@@ -200,7 +108,7 @@ impl Shared {
         Ok(cfg)
     }
 
-    /// Skills/commands/prompt bundle for cfg; env is the process env.
+    /// Prompt bundle for cfg; env is the process env.
     pub(crate) fn bundle(&self, cfg: &Config, env: &BTreeMap<String, String>) -> Arc<Bundle> {
         let key = format!("{}|{}", cfg.cwd.display(), bundle_fp(cfg, env));
         if let Some(hit) = self.lock_state().bundles.get(&key) {
@@ -209,25 +117,6 @@ impl Shared {
         let bundle = Bundle::build(cfg, env);
         self.lock_state().bundles.insert(key, bundle.clone());
         bundle
-    }
-
-    /// GateCtx base (before per-session write_roots), cached by the
-    /// config files that carry permissions. Bad rules error here and
-    /// are never cached.
-    pub(crate) fn gate_base(
-        &self,
-        cfg: &Config,
-        env: &BTreeMap<String, String>,
-    ) -> Result<GateCtx, String> {
-        let key = gate_fp(cfg, env);
-        if let Some(hit) = self.lock_state().gates.get(&key) {
-            return Ok(hit.clone());
-        }
-        let user = config::config_dir_from(env).map(|d| d.join("config.json"));
-        let project = cfg.cwd.join(".oir").join("config.json");
-        let ctx = dispatch::load_gate_ctx_with(&cfg.cwd, cfg.mode, user.as_deref(), &project)?;
-        self.lock_state().gates.insert(key, ctx.clone());
-        Ok(ctx)
     }
 
     /// Shared MCP supervisor per (cwd + servers fingerprint), or None.
@@ -276,12 +165,11 @@ impl Shared {
         }
     }
 
-    /// Pre-builds the bundle/gate for cfg so the daemon baseline covers
+    /// Pre-builds the bundle for cfg so the daemon baseline covers
     /// one-time allocations (moved from server warm_shared).
     pub(crate) fn warm(&self, cfg: &Config, env: &BTreeMap<String, String>) {
         let bundle = self.bundle(cfg, env);
         let _ = bundle.tool_defs.clone();
-        let _ = self.gate_base(cfg, env);
     }
 }
 

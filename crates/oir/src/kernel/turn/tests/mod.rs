@@ -1,9 +1,8 @@
 use super::*;
 use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
 use crate::kernel::llm::RetryPolicy;
-use crate::kernel::mcp::{McpServerConfig, McpToolDef, McpTransport};
+use crate::kernel::mcp::McpToolDef;
 use crate::kernel::store::{SessionInfo, SessionOptions};
-use crate::kernel::types::PermissionMode;
 use serde_json::json;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -24,6 +23,7 @@ mod codemode_agent_bg;
 mod codemode_agent_ctx;
 mod codemode_agent_limit;
 mod codemode_timeout;
+#[cfg(feature = "tls")]
 mod mcp;
 
 mod compaction;
@@ -229,7 +229,6 @@ fn params(max_steps: usize) -> TurnParams {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
-        command: None,
     }
 }
 

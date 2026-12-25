@@ -24,7 +24,7 @@ mod tests;
 mod types;
 
 pub use run::{notify, run_hooks};
-pub(crate) use shell::{first_line, truncate_middle};
+pub(crate) use shell::truncate_middle;
 #[cfg(test)]
 pub use types::clear_started;
 pub use types::{

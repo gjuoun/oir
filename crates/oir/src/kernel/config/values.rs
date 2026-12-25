@@ -2,8 +2,6 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::kernel::types::PermissionMode;
-
 use super::types::{ConfigError, Subagents};
 
 pub(super) fn string_value(path: &Path, key: &str, value: &Value) -> Result<String, ConfigError> {
@@ -120,19 +118,6 @@ pub(super) fn u8_value(path: &Path, key: &str, value: &Value) -> Result<u8, Conf
         path: path.to_path_buf(),
         key: key.to_string(),
         message: format!("{key} must be an integer between 0 and 255"),
-    })
-}
-
-pub(super) fn mode_value(
-    path: &Path,
-    key: &str,
-    value: &Value,
-) -> Result<PermissionMode, ConfigError> {
-    let s = string_value(path, key, value)?;
-    PermissionMode::parse(&s).ok_or_else(|| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message: format!("unknown permission mode {s:?} (expected ask, auto, yolo, or read-only)"),
     })
 }
 

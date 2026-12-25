@@ -31,7 +31,6 @@ pub(super) struct AgentHost {
     parent_sid: String,
     call_id: String,
     params: TurnParams,
-    gate: GateCtx,
     tool_ctx: ToolCtx,
     setup: TurnSetup,
     opts: StreamOptions,
@@ -49,7 +48,6 @@ impl AgentHost {
         parent_sid: &str,
         call_id: &str,
         params: &TurnParams,
-        gate: &GateCtx,
         tool_ctx: &ToolCtx,
         setup: &TurnSetup,
         opts: &StreamOptions,
@@ -61,7 +59,6 @@ impl AgentHost {
             parent_sid: parent_sid.to_owned(),
             call_id: call_id.to_owned(),
             params: params.clone(),
-            gate: gate.clone(),
             tool_ctx: tool_ctx.clone(),
             setup: setup.clone(),
             opts: opts.clone(),
@@ -91,7 +88,7 @@ impl AgentHost {
         if self.cancel.is_cancelled() {
             return ToolOutput::err("cancelled");
         }
-        if let Err(msg) = validate_agent_call(&self.call_id, &input, &self.gate, &self.setup) {
+        if let Err(msg) = validate_agent_call(&self.call_id, &input, &self.setup) {
             return ToolOutput::err(msg);
         }
         // Only calls holding a slot allocate a child session/worktree; the
@@ -108,7 +105,6 @@ impl AgentHost {
             &self.parent_sid,
             &self.call_id,
             &input,
-            &self.gate,
             &self.tool_ctx,
             &self.params,
             &self.setup,

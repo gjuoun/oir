@@ -1,12 +1,9 @@
-use super::gate_ctx::user_config_path_from;
 use super::*;
-use crate::kernel::mcp::{McpServerConfig, McpTransport};
-use crate::kernel::types::PermissionMode;
 use std::path::{Path, PathBuf};
 
-mod gate_ctx;
 mod hooks;
 mod images;
+#[cfg(feature = "tls")]
 mod mcp;
 mod tool_use;
 
@@ -23,20 +20,6 @@ fn tool_ctx(cwd: &Path) -> ToolCtx {
         data_dir: None,
         session: None,
         bash_timeout_ms: None,
-    }
-}
-
-fn mcp_echo_config(dir: &Path, env: Vec<(String, String)>) -> McpServerConfig {
-    std::fs::create_dir_all(dir).expect("mkdir");
-    let script = dir.join("mcp_echo.py");
-    std::fs::write(&script, crate::kernel::mcp::tests::FIXTURE_PY).expect("write fixture");
-    McpServerConfig {
-        name: "echo".to_owned(),
-        transport: McpTransport::Stdio {
-            command: "python3".to_owned(),
-            args: vec![script.display().to_string()],
-            env,
-        },
     }
 }
 

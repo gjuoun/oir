@@ -6,9 +6,6 @@ use serde_json::{Value, json};
 
 use tokio_util::sync::CancellationToken;
 
-use crate::kernel::rules::Rules;
-use crate::kernel::types::PermissionMode;
-
 /// Default per-hook timeout when timeout_ms is omitted (oi 60s).
 pub const DEFAULT_TIMEOUT_MS: u32 = 60_000;
 /// Lower bound for a configured timeout_ms (oi clamps to 1000ms).
@@ -87,8 +84,6 @@ pub struct HookCtx<'a> {
     pub cwd: &'a Path,
     pub session_id: &'a str,
     pub cancel: &'a CancellationToken,
-    pub mode: PermissionMode,
-    pub rules: &'a Rules,
 }
 
 /// Merged answer of one event plus notices for the user.

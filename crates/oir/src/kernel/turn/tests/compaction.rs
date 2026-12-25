@@ -57,7 +57,6 @@ async fn turn_compacts_over_threshold() {
         2 => http_response("200 OK", "content-type: text/event-stream\r\n", &tool_call),
         _ => http_response("200 OK", "content-type: text/event-stream\r\n", &final_text),
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let p = TurnParams {
@@ -74,7 +73,6 @@ async fn turn_compacts_over_threshold() {
             &fx.sid,
             "continue",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -195,7 +193,6 @@ async fn turn_compaction_falls_back_to_condensed() {
         2 => http_response("200 OK", "content-type: text/event-stream\r\n", &summary),
         _ => http_response("200 OK", "content-type: text/event-stream\r\n", &final_text),
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let p = TurnParams {
@@ -212,7 +209,6 @@ async fn turn_compaction_falls_back_to_condensed() {
             &fx.sid,
             "continue",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

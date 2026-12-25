@@ -1,12 +1,8 @@
 use std::path::PathBuf;
 
-use clap::Parser;
-
 use crate::kernel::config::CliOverrides;
-use crate::kernel::types::PermissionMode;
 
-/// --output-format values (oi shape).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OutputFormat {
     #[default]
     Text,
@@ -15,127 +11,269 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
+    const NAMES: [&'static str; 3] = ["text", "json", "stream-json"];
+
     pub fn as_str(self) -> &'static str {
-        match self {
-            OutputFormat::Text => "text",
-            OutputFormat::Json => "json",
-            OutputFormat::StreamJson => "stream-json",
-        }
+        Self::NAMES[self as usize]
+    }
+
+    pub fn parse(s: &str) -> Option<OutputFormat> {
+        Self::NAMES
+            .iter()
+            .position(|name| *name == s)
+            .map(|i| [Self::Text, Self::Json, Self::StreamJson][i])
     }
 }
 
-/// --effort values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effort {
     Low,
     Medium,
     High,
-    #[value(name = "xhigh")]
     XHigh,
     Max,
 }
 
 impl Effort {
+    const NAMES: [&'static str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
     pub fn as_str(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    pub fn parse(s: &str) -> Option<Effort> {
+        Self::NAMES
+            .iter()
+            .position(|name| *name == s)
+            .map(|i| [Self::Low, Self::Medium, Self::High, Self::XHigh, Self::Max][i])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Control the local daemon (start, stop, restart, status)
+    Serve { action: ServeAction },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServeAction {
+    Start,
+    Stop,
+    Restart,
+    Status,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError {
+    Help,
+    Version,
+    Message(String),
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-            Effort::XHigh => "xhigh",
-            Effort::Max => "max",
+            ParseError::Help => f.write_str(&help_text()),
+            ParseError::Version => f.write_str(&version_text()),
+            ParseError::Message(msg) => f.write_str(msg),
         }
     }
 }
 
-/// Top-level commands beside the default prompt/flags surface.
-#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
-pub enum Command {
-    /// Control the local daemon (start, stop, restart, status)
-    Serve {
-        #[command(subcommand)]
-        action: ServeAction,
-    },
+impl std::error::Error for ParseError {}
+
+type PResult<T> = Result<T, ParseError>;
+
+pub fn version_text() -> String {
+    format!("oir {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// Actions for `oir serve`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::Subcommand)]
-pub enum ServeAction {
-    /// Spawn the daemon (reports the running one if already up)
-    Start,
-    /// Gracefully stop the daemon (flushes stores, waits for the socket to go)
-    Stop,
-    /// Stop then start the daemon
-    Restart,
-    /// Show daemon running state, pid, socket path and version
-    Status,
+pub fn help_text() -> String {
+    "oir \u{2014} a Rust-native coding agent runtime\n\nUsage: oir [OPTIONS] [COMMAND]\n\nCommands:\n  serve  Control the local daemon (start|stop|restart|status)\n\nOptions:\n  -p, --print <PROMPT>          Run one prompt non-interactively and exit\n  -m, --model <MODEL>           Model id (must name a configured model)\n  -s, --session <ID>            Session id to resume or create\n  -c, --continue                Continue the most recent session\n      --prompt-file <PATH>      Read the prompt from a file (- reads stdin)\n      --output-format <FORMAT>  text, json, or stream-json\n      --file <FILE>             Attach a text file (repeatable)\n      --no-save                 Do not persist the session (in-memory store)\n      --effort <EFFORT>         low, medium, high, xhigh, or max\n      --fast                    Fast mode\n  -h, --help                    Print help\n  -v, --version                 Print version\n".to_owned()
 }
 
-/// Command-line flags parsed by clap.
-#[derive(Debug, Parser)]
-#[command(
-    name = "oir",
-    version,
-    about = "oir — a Rust-native coding agent runtime"
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
-    #[command(subcommand)]
     pub command: Option<Command>,
-
-    /// Run one prompt non-interactively and exit
-    #[arg(short = 'p', long = "print", value_name = "PROMPT")]
     pub prompt: Option<String>,
-
-    /// Model id (must name a configured model; overrides config model)
-    #[arg(short = 'm', long = "model", value_name = "MODEL")]
     pub model: Option<String>,
-
-    /// Session id to resume or create
-    #[arg(short = 's', long = "session", value_name = "ID")]
     pub session: Option<String>,
-
-    /// Continue the most recent session
-    #[arg(short = 'c', long = "continue")]
     pub continue_last: bool,
-
-    /// Deny writes, shell and MCP tools
-    #[arg(long = "read-only", conflicts_with_all = ["yes", "yolo"])]
-    pub read_only: bool,
-
-    /// Auto-approve safe actions (permission mode auto)
-    #[arg(short = 'y', long = "yes", conflicts_with_all = ["read_only", "yolo"])]
-    pub yes: bool,
-
-    /// Approve every tool call (permission mode yolo)
-    #[arg(long = "yolo", conflicts_with_all = ["read_only", "yes"])]
-    pub yolo: bool,
-
-    /// Read the prompt from a file ('-' reads stdin); cannot be used with -p
-    #[arg(long = "prompt-file", value_name = "PATH")]
     pub prompt_file: Option<PathBuf>,
-
-    /// Output format: text, json, or stream-json
-    #[arg(long = "output-format", value_enum, value_name = "FORMAT")]
     pub output_format: Option<OutputFormat>,
-
-    /// Attach a text file (repeatable)
-    #[arg(long = "file", value_name = "FILE")]
     pub file: Vec<PathBuf>,
-
-    /// Do not persist the session (in-memory store)
-    #[arg(long = "no-save")]
     pub no_save: bool,
-
-    /// Reasoning effort: low, medium, high, xhigh, or max
-    #[arg(long = "effort", value_enum, value_name = "EFFORT")]
     pub effort: Option<Effort>,
-
-    /// Fast mode
-    #[arg(long = "fast")]
     pub fast: bool,
 }
 
-/// Cross-flag conflicts clap cannot phrase the oi way; checked in run().
+fn unexpected(arg: &str) -> ParseError {
+    ParseError::Message(format!("unexpected argument '{arg}' found"))
+}
+
+fn take_value(argv: &[String], i: &mut usize, flag: &str) -> PResult<String> {
+    if *i + 1 >= argv.len() {
+        return Err(ParseError::Message(format!(
+            "a value is required for '{flag}' but none was supplied"
+        )));
+    }
+    *i += 1;
+    Ok(argv[*i].clone())
+}
+
+impl Cli {
+    /// Parses argv (first item is the program name).
+    pub fn try_parse_from(items: impl IntoIterator<Item = impl AsRef<str>>) -> PResult<Cli> {
+        let argv: Vec<String> = items
+            .into_iter()
+            .map(|arg| arg.as_ref().to_owned())
+            .collect();
+        let mut cli = Cli::default();
+        let mut i = 1usize;
+        while i < argv.len() {
+            let arg = argv[i].clone();
+            if arg == "serve" {
+                if cli.command.is_some() {
+                    return Err(unexpected(&arg));
+                }
+                let action = take_value(&argv, &mut i, "serve <ACTION>")?;
+                let parsed = match action.as_str() {
+                    "start" => ServeAction::Start,
+                    "stop" => ServeAction::Stop,
+                    "restart" => ServeAction::Restart,
+                    "status" => ServeAction::Status,
+                    other => return Err(unexpected(other)),
+                };
+                cli.command = Some(Command::Serve { action: parsed });
+            } else if arg == "--" {
+                if i + 1 < argv.len() {
+                    return Err(unexpected(&argv[i + 1]));
+                }
+            } else if let Some(long) = arg.strip_prefix("--") {
+                let (name, inline) = match long.split_once('=') {
+                    Some((name, value)) => (name, Some(value.to_owned())),
+                    None => (long, None),
+                };
+                cli.set_long(name, inline, &argv, &mut i)?;
+            } else if arg.starts_with('-') && arg.len() > 1 {
+                cli.set_shorts(&arg, &argv, &mut i)?;
+            } else {
+                return Err(unexpected(&arg));
+            }
+            i += 1;
+        }
+        Ok(cli)
+    }
+
+    fn set_long(
+        &mut self,
+        name: &str,
+        inline: Option<String>,
+        argv: &[String],
+        i: &mut usize,
+    ) -> PResult<()> {
+        match name {
+            "help" => return Err(ParseError::Help),
+            "version" => return Err(ParseError::Version),
+            "print" => self.prompt = Some(take_inline(inline, argv, i, "--print")?),
+            "model" => self.model = Some(take_inline(inline, argv, i, "--model")?),
+            "session" => self.session = Some(take_inline(inline, argv, i, "--session")?),
+            "prompt-file" => {
+                let path = PathBuf::from(take_inline(inline, argv, i, "--prompt-file")?);
+                self.prompt_file = Some(path);
+            }
+            "output-format" => {
+                let raw = take_inline(inline, argv, i, "--output-format")?;
+                self.output_format = Some(enum_value(
+                    &raw,
+                    "--output-format <FORMAT>",
+                    "text, json, or stream-json",
+                    OutputFormat::parse,
+                )?);
+            }
+            "file" => {
+                let path = PathBuf::from(take_inline(inline, argv, i, "--file")?);
+                self.file.push(path);
+            }
+            "effort" => {
+                let raw = take_inline(inline, argv, i, "--effort")?;
+                self.effort = Some(enum_value(
+                    &raw,
+                    "--effort <EFFORT>",
+                    "low, medium, high, xhigh, or max",
+                    Effort::parse,
+                )?);
+            }
+            "continue" => self.continue_last = true,
+            "no-save" => self.no_save = true,
+            "fast" => self.fast = true,
+            other => return Err(unexpected(&format!("--{other}"))),
+        }
+        Ok(())
+    }
+
+    fn set_shorts(&mut self, arg: &str, argv: &[String], i: &mut usize) -> PResult<()> {
+        let chars: Vec<char> = arg[1..].chars().collect();
+        let mut pos = 0usize;
+        while pos < chars.len() {
+            match chars[pos] {
+                'c' => {
+                    self.continue_last = true;
+                    pos += 1;
+                }
+                'h' => return Err(ParseError::Help),
+                'v' => return Err(ParseError::Version),
+                ch @ ('p' | 'm' | 's') => {
+                    let rest: String = chars[pos + 1..].iter().collect();
+                    let value = if let Some(stripped) = rest.strip_prefix('=') {
+                        stripped.to_owned()
+                    } else if !rest.is_empty() {
+                        rest
+                    } else {
+                        take_value(argv, i, &format!("-{ch}"))?
+                    };
+                    match ch {
+                        'p' => self.prompt = Some(value),
+                        'm' => self.model = Some(value),
+                        _ => self.session = Some(value),
+                    }
+                    return Ok(());
+                }
+                other => return Err(unexpected(&format!("-{other}"))),
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn overrides(&self) -> CliOverrides {
+        CliOverrides {
+            model: self.model.clone(),
+            session: self.session.clone(),
+            continue_last: self.continue_last,
+            effort: self.effort.map(|e| e.as_str().to_string()),
+            fast: self.fast,
+            no_save: self.no_save,
+            output_format: self.output_format.map(|f| f.as_str().to_string()),
+        }
+    }
+}
+
+fn enum_value<T>(raw: &str, flag: &str, want: &str, parse: fn(&str) -> Option<T>) -> PResult<T> {
+    parse(raw).ok_or_else(|| {
+        ParseError::Message(format!(
+            "invalid value '{raw}' for '{flag}' (expected {want})"
+        ))
+    })
+}
+
+fn take_inline(v: Option<String>, argv: &[String], i: &mut usize, flag: &str) -> PResult<String> {
+    match v {
+        Some(value) => Ok(value),
+        None => take_value(argv, i, flag),
+    }
+}
+
 pub(super) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     if cli.command.is_some() && (cli.prompt.is_some() || cli.prompt_file.is_some()) {
         return Err("serve cannot be used with -p or --prompt-file".to_string());
@@ -153,28 +291,4 @@ pub(super) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
         return Err("--file needs a prompt (-p or --prompt-file)".to_string());
     }
     Ok(())
-}
-
-impl Cli {
-    pub(super) fn overrides(&self) -> CliOverrides {
-        let mode = if self.yolo {
-            Some(PermissionMode::Yolo)
-        } else if self.yes {
-            Some(PermissionMode::Auto)
-        } else if self.read_only {
-            Some(PermissionMode::ReadOnly)
-        } else {
-            None
-        };
-        CliOverrides {
-            model: self.model.clone(),
-            session: self.session.clone(),
-            continue_last: self.continue_last,
-            mode,
-            effort: self.effort.map(|e| e.as_str().to_string()),
-            fast: self.fast,
-            no_save: self.no_save,
-            output_format: self.output_format.map(|f| f.as_str().to_string()),
-        }
-    }
 }

@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::PathBuf;
 
 use super::super::load::load_with;
 use super::super::{CliOverrides, PromptCache};
@@ -21,7 +20,6 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.max_steps, 200);
     assert_eq!(cfg.max_tokens, 0);
     assert_eq!(cfg.bash_timeout_ms, 120_000);
-    assert_eq!(cfg.write_roots, [] as [std::path::PathBuf; 0]);
     assert_eq!(cfg.effort, "high");
     assert!(!cfg.fast);
     assert!(cfg.providers.is_empty());
@@ -34,7 +32,7 @@ fn config_m2_keys_parse_and_precedence() {
         r#"{
                 "max_steps": 7, "max_tokens": 1234,
                 "bash_timeout_ms": 5000,
-                "write_roots": ["/tmp/a", "/tmp/b"], "effort": "low",
+                "effort": "low",
                 "fast": "on", "prompt_cache": "1h",
                 "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
             }"#,
@@ -43,10 +41,6 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.max_steps, 7);
     assert_eq!(cfg.max_tokens, 1234);
     assert_eq!(cfg.bash_timeout_ms, 5000);
-    assert_eq!(
-        cfg.write_roots,
-        vec![PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")]
-    );
     assert_eq!(cfg.effort, "low");
     assert!(cfg.fast);
     assert_eq!(cfg.prompt_cache, PromptCache::OneHour);
@@ -59,13 +53,12 @@ fn config_m2_keys_parse_and_precedence() {
         crate::kernel::catalog::WireApi::Anthropic
     );
 
-    // Project config overrides scalars, merges providers, replaces write_roots.
+    // Project config overrides scalars and merges providers.
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{
                 "max_steps": 9, "effort": "max", "fast": false,
                 "prompt_cache": "off",
-                "write_roots": ["/tmp/c"],
                 "providers": {"x": {"api": "gemini", "base_url": "https://y.example", "api_key": "k2"}, "y": {"api": "openai-compatible", "base_url": "https://z.example", "api_key": "k3"}}
             }"#,
     );
@@ -75,7 +68,6 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.effort, "max");
     assert!(!cfg.fast);
     assert_eq!(cfg.prompt_cache, PromptCache::Off);
-    assert_eq!(cfg.write_roots, vec![PathBuf::from("/tmp/c")]);
     assert!(
         cfg.providers.contains_key("openai"),
         "providers merge keeps earlier keys"

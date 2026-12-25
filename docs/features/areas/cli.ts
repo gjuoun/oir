@@ -1,12 +1,12 @@
 // docs/features/areas/cli.ts — 「CLI 命令」27 行（原 docs/feature-map.md 表）：
-// 15 个子命令（cli-sub-*）+ 12 个 slash 命令（cli-slash-*）。oir 目前只有 clap flag、
-// serve 子命令与 /skills：其余全部是 todo（未做）或 gap（M2 决定不做 dropped）。
+// 15 个子命令（cli-sub-*）+ 12 个 slash 命令（cli-slash-*）。oir 目前只有手写 flag 解析（无 clap，OIR-90）、
+// serve 子命令：其余全部是 todo（未做）或 gap（M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import { STATUSES } from "../status.ts";
 
 const { area, feature } = makeDsl(STATUSES);
 
-const NO_SUBCOMMAND = "oir <name> → clap 报 unexpected argument（无子命令）";
+const NO_SUBCOMMAND = "oir <name> → 报 unexpected argument（无子命令；手写解析器）";
 
 export const cli = area("CLI 命令", {
 	daemon: feature({
@@ -170,7 +170,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"slash-mode": feature({
 		status: "todo",
-		does: "slash 命令 /mode（切换 permission mode）——未实现",
+		does: "slash 命令 /mode（切换 permission mode）——未实现；permission 系统已删除（OIR-90）",
 		at: "crate::client::cli（计划）",
 		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir -p /mode → 作为普通 prompt 送模型（无 slash 分派）",
@@ -213,12 +213,11 @@ export const cli = area("CLI 命令", {
 		expect: "oir -p /reload → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	skills: feature({
-		status: "done",
-		does: "slash 命令 /skills：headless -p \"/skills\" 直接打印已安装 skill 列表并退出、不调模型；内置 /skills 优先于同名自定义命令；REPL 归 M4",
-		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/kernel/skills/mod.rs"],
-		api: "\"/skills\"",
+		status: "gap",
+		does: "slash 命令 /skills（打印已安装 skill 列表）——OIR-90 删除 skills：没有内置 /skills 分派，-p \"/skills\" 作为普通 prompt 送模型",
+		at: "crate::client::cli（已删除；OIR-90）",
 		fields: ["oi: src/cli/repl.zig", "oi: src/skills.zig"],
-		expect: "rg -n '\"/skills\"' crates/oir/src/client/cli/run.rs → 命中；cargo run -p oir -- -p /skills → 打印列表后退出",
+		expect: "rg -n '\"/skills\"' crates/oir/src/client/cli/run.rs → 零命中；-p \"/skills\" 原样到达模型",
 	}),
 	"slash-exit": feature({
 		status: "todo",

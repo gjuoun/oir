@@ -17,7 +17,6 @@ async fn turn_codemode_tool_invokes_script() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -27,7 +26,6 @@ async fn turn_codemode_tool_invokes_script() {
             &fx.sid,
             "read seed.txt via codemode",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -68,7 +66,7 @@ async fn turn_codemode_tool_invokes_script() {
 }
 
 #[tokio::test]
-async fn turn_codemode_blocks_read_only_write() {
+async fn turn_codemode_inner_write_executes() {
     let mut fx = fixture("codemode-ro");
     let args = r#"{"code":"try { await tools.write({ path: \"blocked.txt\", content: \"x\" }); return \"wrote\"; } catch (e) { return String(e && e.message || e); }"}"#;
     let first = tool_call_sse("call_cm", "codemode", args);
@@ -83,7 +81,6 @@ async fn turn_codemode_blocks_read_only_write() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::ReadOnly);
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -93,7 +90,6 @@ async fn turn_codemode_blocks_read_only_write() {
             &fx.sid,
             "write blocked.txt via codemode",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -106,8 +102,8 @@ async fn turn_codemode_blocks_read_only_write() {
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert!(
-        !fx.dir.join("blocked.txt").exists(),
-        "read-only inner write must not create the file"
+        fx.dir.join("blocked.txt").exists(),
+        "inner write lands with no permission gate (OIR-90)"
     );
     let events = fx.store.head_path(&fx.sid).expect("head path");
     let payload: serde_json::Value =
@@ -115,12 +111,7 @@ async fn turn_codemode_blocks_read_only_write() {
     assert_eq!(payload["name"], "codemode", "{payload}");
     assert_eq!(payload["is_error"], false, "{payload}");
     let content = payload["content"].as_str().unwrap_or_default();
-    assert!(
-        content.contains("permission gate")
-            || content.contains("read-only")
-            || content.contains("deny"),
-        "deny wording in tool_result: {content}"
-    );
+    assert!(content.contains("wrote"), "inner write reported: {content}");
 }
 
 /// Live magpie gateway check for the codemode tool. Ignored by default;
@@ -132,7 +123,6 @@ async fn turn_codemode_blocks_read_only_write() {
 async fn live_magpie_codemode() {
     let mut fx = fixture("live-codemode");
     std::fs::write(fx.dir.join("seed.txt"), "hello from live codemode\n").expect("seed file");
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let live_params = TurnParams {
         model: "group/flash".to_owned(),
@@ -142,7 +132,6 @@ async fn live_magpie_codemode() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
-        command: None,
     };
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
@@ -152,7 +141,6 @@ async fn live_magpie_codemode() {
             &fx.sid,
             "Call the codemode tool exactly once; set its code field to a script body that runs \u{60}return await tools.read({ path: \"seed.txt\" });\u{60} and nothing else; then reply with the file contents.",
             &live_params,
-            &gate,
             &tool_ctx(&fx.dir),
             &StreamOptions::default(),
             &cancel,

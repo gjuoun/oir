@@ -16,7 +16,7 @@ Hooks run external commands at fixed points in the Turn loop, using exit codes o
 | --------------- | --------------------------------------------------- | ----------------------- |
 | `session_start` | First Turn of a session in this process             | `context`               |
 | `user_prompt`   | Before the model sees the user message              | `block`, `context`      |
-| `before_tool`   | Before a tool passes the permission gate            | `deny`, `input`         |
+| `before_tool`   | Before a tool executes                              | `deny`, `input`         |
 | `after_tool`    | After a tool runs, before the model sees the result | `content`, `append`     |
 | `stop`          | When the agent is about to end the Turn             | `continue`              |
 | `notification`  | Approval wait or Turn end (answer ignored)          | —                       |
@@ -35,7 +35,7 @@ The `hooks` config key is an object grouped by event name whose values are lists
 
 - `timeout_ms` defaults to 60,000, clamped to 1,000..=1,800,000.
 - `matcher` is a pattern anchored on the tool name: empty or `*` matches everything, otherwise `|` separates alternatives and `*` is a wildcard; an invalid pattern degrades to exact equality.
-- Hooks accumulate across config layers; hooks from the project `.oir/config.json` are untrusted and only run under a trusted allow rule or yolo mode, otherwise they are skipped and a notice is recorded.
+- Hooks accumulate across config layers and every configured hook runs directly, including project-layer hooks; there is no permission approval (OIR-90 removed the permission system; hooks can still `deny` a tool call).
 
 ## Shell execution and semantics
 
@@ -45,4 +45,4 @@ The `hooks` config key is an object grouped by event name whose values are lists
 - Other exit codes are recorded as a notice and ignored.
 - `user_prompt` `block` rewinds head and ends the Turn; `context` is injected as a context event. `stop` `continue` is allowed at most 8 consecutive times. Under headless, Ask / Review have no approval channel and return an error tool result directly.
 
-Hook execution works alongside the [Turn lifecycle](/docs/architecture/) and the [permission gate](/docs/permissions/).
+Hook execution works alongside the [Turn lifecycle](/docs/architecture/).

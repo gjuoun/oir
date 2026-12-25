@@ -9,7 +9,6 @@ mod m2_keys;
 mod models;
 mod precedence;
 mod providers;
-mod skills;
 mod subagents;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);

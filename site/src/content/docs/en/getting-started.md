@@ -52,13 +52,11 @@ Headless mode passes the prompt with `-p/--print`:
 OIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"
 ```
 
-The default permission mode is `ask`: reads are auto-allowed, while file writes and shell commands are rejected (headless has no interactive confirmation). To write files or run commands, add `-y` (auto mode) or `--yolo`, or allow them in `permissions.allow`:
+Tool calls have no permission gate (OIR-90 removed the permission system): file writes and shell commands execute directly; a `before_tool` hook can still deny or rewrite a call. Example:
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "turn TODO into notes.md" -y
+OIR_CONFIG_DIR=~/.config/oir oir -p "turn TODO into notes.md"
 ```
-
-See [Permissions](/docs/permissions/) for modes and rule details.
 
 `--no-save` uses an in-memory event store `:memory:` and writes nothing to disk; it cannot be combined with `-c/--continue` or `-s/--session`:
 

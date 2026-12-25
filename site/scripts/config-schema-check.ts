@@ -96,7 +96,11 @@ const negatives: [string, unknown][] = [
   ["model missing provider", { models: { m: { reasoning: true } } }],
   ["effort ultra", { effort: "ultra" }],
   ["prompt_cache 2h", { prompt_cache: "2h" }],
-  ["permission_mode nope", { permission_mode: "nope" }],
+  ["removed key permission_mode", { permission_mode: "yolo" }],
+  ["removed key mode", { mode: "yolo" }],
+  ["removed key permissions", { permissions: { allow: ["read"] } }],
+  ["removed key write_roots", { write_roots: ["/tmp"] }],
+  ["removed key skills", { skills: { shared_roots: false } }],
   ["removed key db", { db: "oir.db" }],
   ["removed key budget_usd", { budget_usd: 10 }],
   ["removed key auto_mode", { auto_mode: true }],
@@ -178,9 +182,8 @@ const full = {
   mcp: {
     servers: {
       "local-tools": {
-        command: "npx",
-        args: ["-y", "some-mcp"],
-        env: { TOKEN: "literal", KEY: { env: "MCP_KEY" } },
+        url: "http://127.0.0.1:8080/mcp",
+        headers: { TOKEN: "literal", KEY: { env: "MCP_KEY" } },
       },
     },
     mcpServers: {
@@ -191,14 +194,11 @@ const full = {
       },
     },
   },
-  permission_mode: "read-only",
-  mode: "readonly",
   session: "sess-1",
   continue_last: false,
   max_steps: 200,
   max_tokens: 0,
   bash_timeout_ms: 120000,
-  write_roots: ["tmp", "/var/tmp/work"],
   effort: "high",
   fast: "on",
   prompt_cache: "1h",
@@ -213,9 +213,7 @@ const full = {
     stop: [{ command: "./stop.sh" }],
     notification: ["echo note"],
   },
-  skills: { shared_roots: false, exclude: ["hidden"], roots: ["skills/local"] },
   append_system_prompt: "You are running inside a harness; keep answers terse.",
-  permissions: { allow: ["read"], ask: ["bash(npm test)"], deny: ["bash(rm *)"] },
 };
 
 const extras = {
@@ -224,10 +222,9 @@ const extras = {
   models: { m: { provider: "p", custom_model_field: "x" } },
   mcp: {
     servers: {
-      s: { command: "tool", custom_server_field: true },
+      s: { url: "http://127.0.0.1:9/mcp", custom_server_field: true },
     },
   },
-  permissions: { allow: ["read"], custom_permission_field: "x" },
 };
 
 const positives: [string, unknown][] = [
@@ -235,7 +232,6 @@ const positives: [string, unknown][] = [
   ["full-key config", full],
   ["config with unknown extra keys", extras],
   ["fast boolean", { fast: true, subagents: false }],
-  ["mode alias read_only", { mode: "read_only" }],
   ["append_system_prompt_file", { append_system_prompt_file: "persona.md" }],
   [
     "model with pi-aligned fields",

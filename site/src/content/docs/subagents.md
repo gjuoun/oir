@@ -25,12 +25,12 @@ section: capabilities
 
 只有一个内置类型 `worker`（自定义 profile 未实现）：
 
-| 类型     | 工具与权限                | max_steps | 默认 context |
-| -------- | ------------------------- | --------- | ------------ |
-| `worker` | 继承父 agent 的工具与权限 | 50        | `fresh`      |
+| 类型     | 工具                | max_steps | 默认 context |
+| -------- | ------------------- | --------- | ------------ |
+| `worker` | 继承父 agent 的工具 | 50        | `fresh`      |
 
-- `worker` 不派生子 agent，没有自己的 profile body；它的提示词就是共享的 base system prompt（含 skills），只有本次调用带 `output_schema` 时才追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
-- 子会话继承父 Turn 的权限 gate（模式、规则与可写根）；`worktree` 子 agent 的可写根会加入该 worktree 路径并切换 cwd。
+- `worker` 不派生子 agent，没有自己的 profile body；它的提示词就是共享的 base system prompt，只有本次调用带 `output_schema` 时才追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
+- 子会话与父会话使用同一工具面；`worktree` 子 agent 的 cwd 切换到该 worktree 路径。
 
 ## 配置与限制
 

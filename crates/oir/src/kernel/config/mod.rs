@@ -23,7 +23,6 @@ mod load;
 mod models;
 pub(crate) mod providers;
 pub(crate) mod resolve;
-mod skills;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -31,6 +30,4 @@ mod values;
 
 pub use load::{config_dir_from, load, load_with};
 pub use providers::{ModelConfig, ProviderConfig};
-pub use types::{
-    CliOverrides, Config, ConfigError, PromptCache, SkillRoot, SkillsConfig, Subagents,
-};
+pub use types::{CliOverrides, Config, ConfigError, PromptCache, Subagents};

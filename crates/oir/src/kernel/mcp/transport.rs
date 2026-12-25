@@ -1,14 +1,15 @@
 use std::time::Duration;
 
-use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use serde_json::Value;
+#[cfg(feature = "tls")]
+use serde_json::json;
 
 #[cfg(feature = "tls")]
 use super::protocol::LIST_TIMEOUT;
 use super::protocol::RequestError;
 #[cfg(feature = "tls")]
 use super::rpc::http_status_error;
+#[cfg(feature = "tls")]
 use super::rpc::rpc_outcome;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -25,7 +26,6 @@ pub(super) struct Server {
 }
 
 pub(super) enum ServerConn {
-    Stdio(StdioConn),
     #[cfg(feature = "tls")]
     Http(HttpConn),
 }
@@ -38,101 +38,29 @@ impl ServerConn {
         timeout: Duration,
     ) -> Result<Value, RequestError> {
         match self {
-            ServerConn::Stdio(conn) => conn.request(method, params, timeout).await,
             #[cfg(feature = "tls")]
             ServerConn::Http(conn) => conn.request(method, params, timeout).await,
+            #[cfg(not(feature = "tls"))]
+            _ => {
+                let _ = (method, params, timeout);
+                Err(RequestError::Transport(
+                    "HTTP transport requires the `tls` feature".to_owned(),
+                ))
+            }
         }
     }
 
     pub(super) async fn notify(&mut self, method: &str) -> Result<(), RequestError> {
         match self {
-            ServerConn::Stdio(conn) => conn.notify(method).await,
             #[cfg(feature = "tls")]
             ServerConn::Http(conn) => conn.notify(method).await,
-        }
-    }
-}
-
-pub(super) struct StdioConn {
-    pub(super) child: Child,
-    pub(super) stdin: ChildStdin,
-    pub(super) stdout: BufReader<ChildStdout>,
-    pub(super) next_id: u64,
-}
-
-impl StdioConn {
-    async fn write_message(&mut self, msg: &Value) -> Result<(), RequestError> {
-        let mut line = serde_json::to_string(msg)
-            .map_err(|err| RequestError::Transport(format!("encode failed: {err}")))?;
-        line.push('\n');
-        self.stdin
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|err| RequestError::Transport(format!("write failed: {err}")))?;
-        self.stdin
-            .flush()
-            .await
-            .map_err(|err| RequestError::Transport(format!("flush failed: {err}")))?;
-        Ok(())
-    }
-
-    async fn notify(&mut self, method: &str) -> Result<(), RequestError> {
-        self.write_message(&json!({"jsonrpc": "2.0", "method": method}))
-            .await
-    }
-
-    async fn request(
-        &mut self,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-    ) -> Result<Value, RequestError> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.write_message(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))
-        .await?;
-        match tokio::time::timeout(timeout, self.read_response(method, id)).await {
-            Ok(result) => result,
-            Err(_) => Err(RequestError::Transport(format!(
-                "timed out after {}s waiting for {method}",
-                timeout.as_secs()
-            ))),
-        }
-    }
-
-    async fn read_response(&mut self, method: &str, id: u64) -> Result<Value, RequestError> {
-        loop {
-            let mut line = String::new();
-            let n = self
-                .stdout
-                .read_line(&mut line)
-                .await
-                .map_err(|err| RequestError::Transport(format!("read failed: {err}")))?;
-            if n == 0 {
-                let status = match self.child.try_wait() {
-                    Ok(Some(status)) => format!(" ({status})"),
-                    _ => String::new(),
-                };
-                return Err(RequestError::Transport(format!(
-                    "process closed stdout{status} while waiting for {method}"
-                )));
+            #[cfg(not(feature = "tls"))]
+            _ => {
+                let _ = method;
+                Err(RequestError::Transport(
+                    "HTTP transport requires the `tls` feature".to_owned(),
+                ))
             }
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let msg: Value = serde_json::from_str(line).map_err(|err| {
-                RequestError::Transport(format!("invalid JSON from server: {err}"))
-            })?;
-            if msg.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            return rpc_outcome(&msg);
         }
     }
 }

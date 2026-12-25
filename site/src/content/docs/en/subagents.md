@@ -25,12 +25,12 @@ The input requires `task`; `context` (`fresh` / `fork`), `background`, `isolatio
 
 There is one built-in type, `worker` (custom profiles are not implemented):
 
-| Type     | Tools and permissions                             | max_steps | Default context |
-| -------- | ------------------------------------------------- | --------- | --------------- |
-| `worker` | Inherits the parent agent's tools and permissions | 50        | `fresh`         |
+| Type     | Tools                             | max_steps | Default context |
+| -------- | --------------------------------- | --------- | --------------- |
+| `worker` | Inherits the parent agent's tools | 50        | `fresh`         |
 
-- `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt (including skills), with a JSON instruction added only when the call carries `output_schema`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
-- Child sessions inherit the parent Turn's permission gate (mode, rules and write roots); a `worktree` subagent adds that worktree path to its write roots and switches its cwd.
+- `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt , with a JSON instruction added only when the call carries `output_schema`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
+- Child sessions share the parent Turn's tool surface; a `worktree` subagent switches its cwd to that worktree path.
 
 ## Config and limits
 

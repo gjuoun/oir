@@ -6,7 +6,7 @@ use super::*;
 #[derive(Debug, Clone)]
 pub(crate) struct TurnSetup {
     pub system: Arc<str>,
-    /// Inherited base (root system prompt incl. skills) children extend.
+    /// Inherited base (root system prompt) children extend.
     pub base_system: Arc<str>,
     pub can_spawn: bool,
     pub depth: u8,
@@ -172,19 +172,11 @@ pub struct TurnParams {
     /// Text appended after the base in the root system prompt only (config
     /// `append_system_prompt`); worker children never see it.
     pub append_system_prompt: Option<Arc<str>>,
-    /// The slash command as typed ("/foo bar"), when the prompt was a
-    /// custom-command expansion; recorded in the user event payload.
-    pub command: Option<String>,
 }
 
-/// Payload for a user event: {"text": ...}, plus "command" when the
-/// prompt came from a custom slash command expansion. Without a
-/// command the payload is byte-identical to agent::user_payload.
-pub fn user_event_payload(prompt: &str, command: Option<&str>) -> String {
-    match command {
-        Some(cmd) if !cmd.is_empty() => json!({ "text": prompt, "command": cmd }).to_string(),
-        _ => agent::user_payload(prompt),
-    }
+/// Payload for a user event: {"text": ...}.
+pub fn user_event_payload(prompt: &str) -> String {
+    agent::user_payload(prompt)
 }
 
 /// What a finished Turn produced.

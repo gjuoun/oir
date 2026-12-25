@@ -1,7 +1,7 @@
 ---
 
 title: codemode sandbox
-description: The standalone JavaScript sandbox, 64 MiB heap / 60 s wall clock, tools calls and the permission gate.
+description: The standalone JavaScript sandbox, 64 MiB heap / 60 s wall clock, and tools calls.
 order: 6
 section: capabilities
 ---
@@ -19,7 +19,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 ## Calling tools
 
 - Scripts call tools one by one with `tools.<name>(input)` or `tools.call(name, input)`, both dispatched through the host bridge.
-- The outer `codemode` call passes the permission gate first; every inner `tools.<name>` call goes through the permission gate again individually.
+- Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks can still intervene.
 - codemode cannot call itself recursively; `then` is not a valid tool name either (it throws).
 - Only the outer tool result is written to the event store; inner tool results are returned to the script only.
 

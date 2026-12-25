@@ -25,7 +25,7 @@ fn config_bind_bash_timeout_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "run it", "--yolo", "--output-format", "stream-json"],
+        &["-p", "run it", "--output-format", "stream-json"],
     );
     let elapsed = started.elapsed();
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);

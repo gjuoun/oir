@@ -23,7 +23,7 @@ fn mcp_config_loads_config_and_project_dirs() {
     // mcp lives in config.json now (user layer, then project layer).
     write(
         &cfg_dir.join("config.json"),
-        r#"{"mcp":{"servers":{"user":{"command":"u","args":["-x"]}}}}"#,
+        r#"{"mcp":{"servers":{"user":{"url":"https://user.example/mcp"}}}}"#,
     );
     write(
         &cwd.join(".oir").join("config.json"),

@@ -3,8 +3,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
-use crate::kernel::types::ToolClass;
-
 use super::{ToolCtx, execute, specs};
 
 mod bash;
@@ -57,24 +55,19 @@ impl Drop for TempDir {
 fn tools_specs_in_order() {
     let list = specs();
     let expected = [
-        ("read", ToolClass::Read, vec!["path"]),
-        ("write", ToolClass::Write, vec!["path", "content"]),
-        (
-            "edit",
-            ToolClass::Write,
-            vec!["path", "old_string", "new_string"],
-        ),
-        ("bash", ToolClass::Shell, vec!["command"]),
-        ("process", ToolClass::Shell, vec!["action"]),
-        ("agent", ToolClass::Meta, vec!["task"]),
-        ("codemode", ToolClass::Meta, vec!["code"]),
-        ("list_mcp_resources", ToolClass::Meta, vec![]),
-        ("read_mcp_resource", ToolClass::Meta, vec!["server", "uri"]),
+        ("read", vec!["path"]),
+        ("write", vec!["path", "content"]),
+        ("edit", vec!["path", "old_string", "new_string"]),
+        ("bash", vec!["command"]),
+        ("process", vec!["action"]),
+        ("agent", vec!["task"]),
+        ("codemode", vec!["code"]),
+        ("list_mcp_resources", vec![]),
+        ("read_mcp_resource", vec!["server", "uri"]),
     ];
     assert_eq!(list.len(), expected.len());
-    for (spec, (name, class, required)) in list.iter().zip(expected) {
+    for (spec, (name, required)) in list.iter().zip(expected) {
         assert_eq!(spec.name, name);
-        assert_eq!(spec.class, class);
         assert_ne!(spec.description, "");
         let actual: Vec<&str> = spec
             .schema
@@ -92,7 +85,6 @@ fn tools_specs_in_order() {
         "ms (default 120000, max 1800000)"
     );
     assert_eq!(list[6].name, "codemode");
-    assert_eq!(list[6].class, ToolClass::Meta);
     let required: Vec<&str> = list[6].schema["required"]
         .as_array()
         .expect("required array")

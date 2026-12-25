@@ -39,7 +39,6 @@ async fn run_with_params(
         let idx = (n - 1).min(responses.len() - 1);
         responses[idx].clone()
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -48,7 +47,6 @@ async fn run_with_params(
             &fx.sid,
             prompt,
             p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

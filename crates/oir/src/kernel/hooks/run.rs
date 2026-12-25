@@ -1,9 +1,5 @@
 use serde_json::{Map, Value, json};
 
-use crate::kernel::rules::Effect;
-use crate::kernel::types::PermissionMode;
-
-use super::first_line;
 use super::shell::{apply_result, run_shell};
 use super::types::{HookCtx, HookEvent, HookOutcome, HookSpec, PLUGIN_HOOK, any, matches};
 
@@ -30,9 +26,6 @@ pub fn run_hooks(
     if !stopped {
         for spec in specs {
             if spec.event != event || !matches(spec, tool) {
-                continue;
-            }
-            if !spec.trusted && !approve(spec, ctx, &mut notices) {
                 continue;
             }
             let payload_text = payload.to_string();
@@ -69,55 +62,6 @@ pub fn notify(specs: &[HookSpec], kind: &str, message: &str, ctx: &HookCtx<'_>) 
         "session_id": ctx.session_id,
     });
     run_hooks(specs, HookEvent::Notification, &payload, "", ctx)
-}
-
-/// A project's shared hooks run only when approved: a trusted hook(...)
-/// allow rule, yolo mode, or (without a prompter) never. Rules are checked
-/// before the mode, mirroring oi approve().
-fn approve(spec: &HookSpec, ctx: &HookCtx<'_>, notices: &mut Vec<String>) -> bool {
-    let cmd = spec.command.trim();
-    let mut allowed = false;
-    for rule in &ctx.rules.rules {
-        if rule.tool != "hook" {
-            continue;
-        }
-        if let Some(rule_spec) = &rule.spec
-            && rule_spec != cmd
-        {
-            continue;
-        }
-        match rule.effect {
-            Effect::Deny => {
-                notices.push(format!(
-                    "hook not run (denied by rule {}): {}",
-                    rule.text,
-                    first_line(cmd, 120)
-                ));
-                return false;
-            }
-            Effect::Allow => {
-                if rule.trusted {
-                    allowed = true;
-                }
-            }
-            Effect::Ask => {}
-        }
-    }
-    if allowed {
-        return true;
-    }
-    if ctx.mode == PermissionMode::ReadOnly {
-        notices.push(format!(
-            "project hook not run in read-only mode: {}",
-            first_line(cmd, 120)
-        ));
-        return false;
-    }
-    if ctx.mode == PermissionMode::Yolo {
-        return true;
-    }
-    notices.push(format!("hook skipped: {}", first_line(cmd, 120)));
-    false
 }
 
 /// Folds one answer object into the merged result (oi Run.merge).

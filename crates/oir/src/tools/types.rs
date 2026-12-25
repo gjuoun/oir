@@ -2,8 +2,6 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::kernel::types::ToolClass;
-
 /// The most tool output that goes back to the model whole (bytes); a longer
 /// result is spilled to a file and previewed.
 pub const MAX_OUTPUT: usize = 30_000;
@@ -81,5 +79,4 @@ pub struct ToolSpec {
     pub description: &'static str,
     /// JSON schema for the tool's input object.
     pub schema: Value,
-    pub class: ToolClass,
 }

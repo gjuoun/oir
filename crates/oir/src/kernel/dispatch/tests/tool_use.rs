@@ -9,10 +9,9 @@ fn dispatch_allows_read_tool() {
 ",
     )
     .expect("seed file");
-    let gate = GateCtx::new(&dir, PermissionMode::Ask);
     let input = json!({ "path": "a.txt" });
     let cancel = CancellationToken::new();
-    let out = execute_tool_use("t1", "read", &input, &gate, &tool_ctx(&dir), &[], &cancel);
+    let out = execute_tool_use("t1", "read", &input, &tool_ctx(&dir), &[], &cancel);
     assert!(!out.is_error, "read payload: {out:?}");
     assert_eq!(out.tool_use_id, "t1");
     assert_eq!(out.name, "read");
@@ -23,48 +22,23 @@ fn dispatch_allows_read_tool() {
 }
 
 #[test]
-fn dispatch_ask_mode_denies_write() {
+fn dispatch_write_executes_without_gate() {
     let dir = temp_dir("ask-denies-write");
-    let gate = GateCtx::new(&dir, PermissionMode::Ask);
     let input = json!({ "path": "out.txt", "content": "x" });
     let cancel = CancellationToken::new();
-    let out = execute_tool_use("t2", "write", &input, &gate, &tool_ctx(&dir), &[], &cancel);
-    assert!(out.is_error, "ask must deny headless: {out:?}");
-    assert!(
-        out.content.contains("ask") || out.content.contains("blocked"),
-        "{}",
-        out.content
+    let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &[], &cancel);
+    assert!(!out.is_error, "no permission gate (OIR-90): {out:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out.txt")).expect("out.txt"),
+        "x"
     );
-    assert!(!dir.join("out.txt").exists(), "file must not be created");
-}
-
-#[test]
-fn dispatch_agent_gate_meta_allow() {
-    let dir = temp_dir("agent-meta");
-    let gate = GateCtx::new(&dir, PermissionMode::Ask);
-    let verdict = crate::kernel::gate::check(
-        &gate,
-        crate::kernel::types::ToolClass::Meta,
-        "agent",
-        &json!({"task": "x"}),
-    );
-    assert_eq!(verdict.decision, Decision::Allow, "{verdict:?}");
 }
 
 #[test]
 fn dispatch_unknown_tool_errors() {
     let dir = temp_dir("unknown-tool");
-    let gate = GateCtx::new(&dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
-    let out = execute_tool_use(
-        "t3",
-        "nope_tool",
-        &json!({}),
-        &gate,
-        &tool_ctx(&dir),
-        &[],
-        &cancel,
-    );
+    let out = execute_tool_use("t3", "nope_tool", &json!({}), &tool_ctx(&dir), &[], &cancel);
     assert!(out.is_error, "{out:?}");
     assert!(out.content.contains("unknown tool"), "{}", out.content);
     assert!(out.content.contains("read"), "{}", out.content);

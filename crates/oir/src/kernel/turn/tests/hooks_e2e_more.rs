@@ -32,7 +32,6 @@ async fn hooks_e2e_after_tool_append_visible() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -41,7 +40,6 @@ async fn hooks_e2e_after_tool_append_visible() {
             &fx.sid,
             "write a file",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -93,7 +91,6 @@ async fn hooks_e2e_stop_continue_then_finish() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -102,7 +99,6 @@ async fn hooks_e2e_stop_continue_then_finish() {
             &fx.sid,
             "do the task",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -140,7 +136,6 @@ async fn hooks_e2e_notification_marker() {
             &text_sse("done"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -149,7 +144,6 @@ async fn hooks_e2e_notification_marker() {
             &fx.sid,
             "hi",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

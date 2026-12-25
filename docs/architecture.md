@@ -6,11 +6,11 @@
 
 | 层 | 路径 | 职责 |
 |---|---|---|
-| client | `crates/oir/src/client/cli` | 解析 CLI 参数、加载配置与 skills/commands、驱动一次性的 headless Turn，并渲染输出格式。 |
-| kernel | `crates/oir/src/kernel` | Turn 状态机、配置、事件存储、模型调用、工具分发、权限 gate、hooks、MCP、codemode、子 agent 等核心能力。 |
+| client | `crates/oir/src/client/cli` | 解析 CLI 参数、加载配置、驱动一次性的 headless Turn，并渲染输出格式。 |
+| kernel | `crates/oir/src/kernel` | Turn 状态机、配置、事件存储、模型调用、工具分发、hooks、MCP、codemode、子 agent 等核心能力。 |
 | tools | `crates/oir/src/tools` | 内建工具实现与工具注册表：文件读写/编辑、bash、后台进程、输出截断。 |
 
-依赖方向为 `crates/oir/src/client/cli` → `crates/oir/src/kernel` → `crates/oir/src/tools`。`crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得引用 `crate::client`，由 `scripts/check.sh` 的 boundary stage 强制检查。三层之间通过 `ToolCtx`、`ToolOutput`、`ToolClass` 等纯数据类型交互。
+依赖方向为 `crates/oir/src/client/cli` → `crates/oir/src/kernel` → `crates/oir/src/tools`。`crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得引用 `crate::client`，由 `scripts/check.sh` 的 boundary stage 强制检查。三层之间通过 `ToolCtx`、`ToolOutput` 等纯数据类型交互。
 
 **Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls", "image"]`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）；关掉 `image` 时 `read` 把图片按 omitted 文本返回。lite 构建用 `cargo build --no-default-features`（也可只关其一：`--no-default-features --features tls` / `--features image`）。
 
@@ -20,25 +20,21 @@
 
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
-| agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`system_prompt_with_skills`、`tool_defs`）。 |
+| agent | `crates/oir/src/kernel/agent` | 从 store 的 head path 重建 canonical 消息列表（`build_messages`），定义 user/assistant 事件 payload（`user_payload`、`assistant_payload`）与 system prompt/tool defs（`system_prompt`、`tool_defs`）。 |
 | catalog | `crates/oir/src/kernel/catalog/mod.rs` | 模型类型定义：`WireApi`（四家 wire）、`ModelSpec`（`WireApi`、`base_url`、凭据）、`ModelCaps`（reasoning/efforts/fast/fast_tier）与 `CatalogError`；模型只来自显式配置（`Config::resolve_model`），不按 id 前缀猜。 |
 | codemode | `crates/oir/src/kernel/codemode` | rquickjs sandbox；`execute` 每次新建 `AsyncRuntime`/`AsyncContext`，普通工具走同步宿主桥、`tools.agent` 走 async 桥并顺延 deadline、并发由 `turn/agent_slots.rs` 限流；`Limits` 默认 64 MiB 堆与 60 s 墙钟；`support` 提供 JS prelude 与 `[codemode: ...]` 输出尾。 |
-| commands | `crates/oir/src/kernel/commands` | 自定义 Markdown slash command 模板；`CommandSet::load` 从用户/项目目录递归加载，`expand` 替换 `$ARGUMENTS`/`$1..$9`，子目录形成 `dir:name`。 |
 | config | `crates/oir/src/kernel/config` | 分层配置加载；`load` 按默认→用户 config→项目 config→CLI 合并，`config_dir_from` 解析配置目录；`providers`/`resolve` 解析显式 provider/model 声明，类型与逐键应用在 `types`/`apply`。 |
 | context | `crates/oir/src/kernel/context` | token 估算与压缩决策；`visible`/`minimal_cut`/`choose_cut`/`keep_budget` 选择保留切片，`compaction_request`/`replay_messages` 生成与回放摘要。 |
-| dispatch | `crates/oir/src/kernel/dispatch` | 工具分发；`execute_tool_use` 依次做工具解析→before_tool hooks→gate→execute→after_tool hooks，`execute_mcp_tool_use` 走 MCP，`load_gate_ctx` 读取 config 中的权限规则。 |
-| gate | `crates/oir/src/kernel/gate` | 能力门唯一权限决策点；`check` 按硬限制→规则（deny > ask > allow）→权限模式返回 `Verdict`；`GateCtx`、`canonical_path`、`is_protected`、`is_sensitive`。 |
+| dispatch | `crates/oir/src/kernel/dispatch` | 工具分发；`execute_tool_use` 依次做工具解析→before_tool hooks→execute→after_tool hooks（无权限 gate，OIR-90），`execute_mcp_tool_use` 走 MCP。 |
 | hooks | `crates/oir/src/kernel/hooks` | 六个生命周期事件 session_start / user_prompt / before_tool / after_tool / stop / notification；`run_hooks` 合并 plugin 与 shell hook 答案，`notify` 触发通知事件，`HookSpec`/`HookCtx`/`HookEvent` 定义模型。 |
 | llm | `crates/oir/src/kernel/llm` | LLM supervisor；`stream_with` 解析模型与凭据、按 wire 构请求、驱动 transport/parser、转发 delta 并收尾；`RetryPolicy` 最多 8 次，仅在任何输出 delta 之前重试；`Request`/`StreamResult`/`ToolCallAccum`/`Usage`。 |
-| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport（HTTP 需 `tls` feature），`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
-| rules | `crates/oir/src/kernel/rules` | allow/ask/deny 权限规则；`Rules::add_config`/`decide`/`decide_reviewed`，`parse` 解析 `tool` 或 `tool(spec)`，shell 复合命令逐段匹配且含命令替换不放行 allow，路径用 `globset` 匹配，`suggest` 生成“always allow”规则。 |
+| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，只支持 streamable HTTP transport（stdio 已删除，OIR-90；HTTP 需 `tls` feature），`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
-| skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
-| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具与权限，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=20、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 复用父 `GateCtx` 与进程级共享的 worker tool defs。 |
+| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=20、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 使用进程级共享的 worker tool defs。 |
 | transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 对 http:// 走自有 http1 客户端，对 https 走 reqwest 流式 POST（`tls` feature，默认开；连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
 | turn | `crates/oir/src/kernel/turn` | Turn 状态机；入口 `run_turn`/`run_turn_with_events_mcp`，公开 `TurnParams`/`TurnOutcome`/`TurnEvent`/`TurnError`；子步骤位于 `loop`/`step`/`compact`/`pre_hooks`/`stop_hooks`/`output_cut`/`tool_calls`/`subagent`/`setup`/`entry`。 |
-| types | `crates/oir/src/kernel/types.rs` | 共享词表：`ToolClass`、`Decision`、`Verdict`、`PermissionMode`（ask/auto/yolo/read-only）与事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
+| types | `crates/oir/src/kernel/types.rs` | 共享词表：事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
 | wire | `crates/oir/src/kernel/wire` | 四家 wire adapter 的统一入口；`select` 按 `ModelSpec.wire` 选择，`build` 构造请求；具体实现在 `anthropic`、`completions`、`responses`、`gemini` 子模块。 |
 
 ### 2.2 tools
@@ -56,10 +52,10 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`run`/`turn` 拆分。 |
-| args | `crates/oir/src/client/cli/args.rs` | clap 参数定义：`-p/--print`、`--prompt-file`、`-m/--model`、`-s/--session`、`-c/--continue`、`--read-only`、`-y/--yes`、`--yolo`、`--output-format`、`--file`、`--no-save`、`--effort`、`--fast`，以及冲突校验与 `CliOverrides` 映射。 |
-| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与 --file 附件（1 MiB、拒绝二进制）；加载 custom commands、展开 slash 命令、选择命令固定模型并把附件前缀与主体重新拼接。 |
-| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；处理 headless `/skills` 列表，或在 current_thread runtime 上执行 `run_once`；配置/参数错误退出码 2，运行错误退出码 1；交互模式尚未接线。 |
-| turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：打开 Store、恢复/创建 session、加载 skills、连接 MCP Supervisor、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）、执行 Turn，并输出 text / json / stream-json 事件与最终 result。 |
+| args | `crates/oir/src/client/cli/args.rs` | 手写参数解析（无 clap，OIR-90）：`-p/--print`、`--prompt-file`、`-m/--model`、`-s/--session`、`-c/--continue`、`--output-format`、`--file`、`--no-save`、`--effort`、`--fast`，以及冲突校验与 `CliOverrides` 映射。 |
+| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与 --file 附件（1 MiB、拒绝二进制）；把附件前缀与主体重新拼接（无 commands/skills 展开，OIR-90）。 |
+| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；在 current_thread runtime 上经 daemon 执行一次 Turn；配置/参数错误退出码 2，运行错误退出码 1；交互模式尚未接线。 |
+| turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：打开 Store、恢复/创建 session、连接 MCP Supervisor、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）、执行 Turn，并输出 text / json / stream-json 事件与最终 result。 |
 
 ## 3. Turn 状态机
 
@@ -73,7 +69,7 @@
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
    - **无 tool_calls 结束**：进入 `crates/oir/src/kernel/turn/stop_hooks.rs`。仅当 `stop_reason=end_turn`、存在 stop hook、连续次数小于上限（8）且仍有 step 预算时运行 stop hooks；返回非空 `continue` 会追加 `<stop-hook-feedback>` context 并继续下一 step。否则 drain 后台工作、发出 `TurnEnd` 事件、触发 `turn_end` notification hook，并以模型 stop_reason 结束。
-   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate；脚本内 `tools.agent(input)` 经 `turn/agent_host.rs` 的 `AgentHost` 异步运行 detached 前台子 session（或入队 background），并发受 `subagent_max_parallel` 限流（FIFO 排队），不向父 store 写 `agent_spawn`/内层 `tool_result`。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
+   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具、深度/并行限制及可选 worktree。`codemode` 脚本内每次 `tools.<name>` 调用直接分发；脚本内 `tools.agent(input)` 经 `turn/agent_host.rs` 的 `AgentHost` 异步运行 detached 前台子 session（或入队 background），并发受 `subagent_max_parallel` 限流（FIFO 排队），不向父 store 写 `agent_spawn`/内层 `tool_result`。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，随后直接调用 `tools::execute`，执行后 after_tool hook 可替换或追加结果。
 4. **max_steps 用尽**：drain 后台工作，触发 `turn_end` notification hook，并以 `stop_reason=max_steps` 结束。
 
 取消统一使用 `tokio_util::sync::CancellationToken`（`Scope` 封装）。step 开始、模型流等待/读取、工具执行前都会检查取消；取消会让 Turn 返回 `TurnError::Cancelled`。子 agent 使用父 token 的 `child_token`，父取消会传播到所有子任务。
@@ -106,16 +102,14 @@
 
 | # | 文件 | 说明 |
 |---|---|---|
-| 1 | `<config dir>/config.json` | 用户层配置（trusted）；`providers`、`models`、`mcp` 与 permissions 规则都在这里。 |
+| 1 | `<config dir>/config.json` | 用户层配置（trusted）；`providers`、`models` 与 `mcp` 都在这里。 |
 | 2 | `<cwd>/.oir/config.json` | 项目层配置（untrusted），可覆盖普通配置键，部分 trusted-only 键会被忽略。 |
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型、base URL 与权限模式没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、permission_mode（别名 mode）、max_steps、max_tokens、bash_timeout_ms、write_roots、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、hooks、skills 与 permissions（permissions 由 `crates/oir/src/kernel/dispatch/gate_ctx.rs` 读取；用户层 trusted、项目层 untrusted，坏规则会中止启动；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、bash_timeout_ms、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth 与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
 
-**commands 目录**：`<config dir>/commands` 先加载，`<cwd>/.oir/commands` 后加载并覆盖同名命令。`review.md` → `/review`，子目录 `git/commit.md` → `/git:commit`；命令名限 `[a-z0-9_-]` 与作为子目录分隔的 `:`，`compact` 与 `skills` 为保留名；文件上限 1 MiB、目录递归深度上限 4；frontmatter 支持 description、argument-hint、model，正文模板中 `$ARGUMENTS` 为整串参数、`$1..$9` 为空白分词（引号分组），无占位符时自动追加参数。
 
-**skills 目录**：搜索顺序为 `~/.agents/skills`、`<config dir>/skills`、`<cwd>/.agents/skills`、`<cwd>/.oir/skills`，最后是配置 `skills.roots` 追加的目录；同名 skill 后者覆盖前者。每个 skill 是含 `SKILL.md` 的目录（上限 1 MiB；frontmatter 的 name 缺失时用目录名，description 必填），无效 skill 记录到 issues 并跳过。`skills.shared_roots=false` 可关闭两处 `.agents` 根，`skills.exclude` 按名称屏蔽。系统提示只注入 name/description/SKILL.md 路径；`/name` 展开时渲染正文与 skill 目录下的文件清单。
 
 ## 7. codemode 与上下文压缩
 
@@ -124,7 +118,7 @@
 `crates/oir/src/kernel/codemode` 使用 rquickjs（quickjs-ng，`futures` feature）。每次调用 `execute` 都新建一个 `AsyncRuntime` 与 `AsyncContext`，无法在调用间保留 JS 状态。JS prelude 暴露 `console`（映射到日志）、`text(v)`、`ALL_TOOLS`（内建工具名与描述）以及 `tools` 代理：普通 `tools.<name>(input)` 与 `tools.call(name, input)` 走同步 `__host_call` 宿主桥；`tools.agent(input)` 与 `tools.call("agent", input)` 走 `__host_agent` 异步桥并返回 Promise（`crates/oir/src/kernel/codemode/bridge.rs`）。脚本被包进 async IIFE，因此 top-level `await` 与 `return` 可用，并由 `Promise::into_future` 驱动微任务。
 
 - 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。异步 `tools.agent` 等 child 的时长在结算时加回 deadline，不消耗脚本自己的 60 s 预算；CPU 死循环仍按剩余 deadline 中断。
-- 权限与持久化：外层 codemode 调用按 `ToolClass::Meta` 过 gate；脚本内每次 `tools.<name>` 调用都单独走 `dispatch::execute_tool_use` 再过一次 gate；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的 gate/深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`，只回传最终报告），`background: true` 立即返回 ack 并在 step 边界由既有 `drain_background` 追加 `agent_report`。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
+- 持久化：脚本内每次 `tools.<name>` 调用直接走 `dispatch::execute_tool_use`（无权限 gate，before_tool hook 可介入）；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`，只回传最终报告），`background: true` 立即返回 ack 并在 step 边界由既有 `drain_background` 追加 `agent_report`。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
 - 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。
 
 ### compact
@@ -135,12 +129,10 @@
 - **Condensed 模式**：用于历史已经无法重发（request overflow）的情况。构造一段裁剪后的纯文本 transcript：长消息与工具输出截断、省略 reasoning、按预算从最旧条目开始省略并保留上一份摘要；以 `CONDENSED_SYSTEM` 为 system、不携带工具列表。step 内 overflow 最多重试 2 次，并把压缩请求上限压到当前请求估算的一半；Cached 压缩本身遇到 overflow 也会改用 Condensed。
 - **事件与回放**：压缩结果写成 `compaction` 事件，payload 包含 summary、keep_from、replaced_tokens、mode、user_messages、files 与 usage。后续消息重建时 `replay_messages` 渲染 `<conversation-summary>` 用户消息并与可见切片合并；若摘要因 max_tokens 被截断会追加截断标记。保留预算为 `KEEP_TOKENS`（20,000）与阈值/8、估算值/4 三者取小。
 
-## 8. 权限 gate、规则与 hooks
+## 8. hooks 与工具分发
 
-- **gate**（`crates/oir/src/kernel/gate/check.rs`）：`check(ctx, class, name, input)` 先应用硬限制（read-only 拒绝写/shell/MCP；受保护敏感目录拒绝读写；路径先规范化并解析最长存在前缀的符号链接以阻止逃逸），再按规则 deny > ask > allow 覆盖默认权限模式决策。write 默认受 `GateCtx.write_roots` 约束（`GateCtx::new` 默认只把 cwd 加入写根）；Auto 模式允许写根内非受保护写、其他高风险调用返回 Review；Ask 模式读自动允许，写/shell/MCP 返回拒绝（错误 tool_result）；Yolo 全放行（硬限制和 deny 仍生效）。headless dispatch 没有 prompter/reviewer，Ask 与 Review 都返回带原因的错误 tool_result。
-- **rules**（`crates/oir/src/kernel/rules`）：规则写作 `tool` 或 `tool(spec)`，tool 可用 `*` 通配；shell 规格支持 `*` 通配与尾部 ` *` 裸前缀，复合命令拆成多段，allow 必须覆盖每段且不能含命令替换/重定向，任一段命中 deny 整条拒绝；路径规格用 `globset` 匹配（相对路径按 cwd 展开，接受绝对路径与 `~/`）；web_fetch 规则支持 `domain:host`（工具本身未实现，仅保留规则名）；其他工具按工具名匹配。`decide_reviewed` 在 Auto 模式忽略宽泛 shell allow，避免绕过 reviewer 接口。
-- **hooks**（`crates/oir/src/kernel/hooks`）：六个事件接收 JSON payload 于 stdin，并通过 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`、`OIR_TOOL_NAME`、`OIR_FILE`、`OIR_MESSAGE` 等环境变量传上下文。exit 0 为成功（非 JSON stdout 在 session_start/user_prompt 作为 context），exit 2 表示阻断/继续工作，其他退出码转为 notice 并忽略；答案对象可含 context、block/deny、input、content、append、continue。项目共享 hook 只有在 trusted allow 规则、yolo 模式等批准下才运行。
-- **dispatch**（`crates/oir/src/kernel/dispatch/tool_use.rs`）：未知工具名返回带可用工具列表的错误；before_tool hook 可以 deny 或重写 input；gate Allow 后调用 `tools::execute`；after_tool hook 可替换 content 或追加 `[after_tool hook]` 文本；Ask/Review 会触发 approval notification hook 并返回阻断结果。
+- **hooks**（`crates/oir/src/kernel/hooks`）：六个事件接收 JSON payload 于 stdin，并通过 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`、`OIR_TOOL_NAME`、`OIR_FILE`、`OIR_MESSAGE` 等环境变量传上下文。exit 0 为成功（非 JSON stdout 在 session_start/user_prompt 作为 context），exit 2 表示阻断/继续工作，其他退出码转为 notice 并忽略；答案对象可含 context、block/deny、input、content、append、continue。所有已配置 hook 直接运行（含项目层）；没有权限审批（OIR-90）。
+- **dispatch**（`crates/oir/src/kernel/dispatch/tool_use.rs`）：未知工具名返回带可用工具列表的错误；before_tool hook 可以 deny 或重写 input；直接调用 `tools::execute`（无权限 gate）；after_tool hook 可替换 content 或追加 `[after_tool hook]` 文本。
 
 ## 9. Lints 与门禁
 

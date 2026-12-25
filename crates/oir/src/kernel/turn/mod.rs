@@ -4,7 +4,7 @@
 //! fn): append user event, then per step rebuild messages from the
 //! store head path, stream the model (text deltas forwarded to the
 //! caller's sink), append the assistant event, dispatch any tool_use
-//! calls sequentially through the gate, append one tool_result event
+//! calls sequentially, append one tool_result event
 //! per call, and repeat until the model answers without tool calls
 //! or max_steps is spent. The loop owns &mut Store on the caller's
 //! current_thread runtime; no LocalSet and no parallel scheduling in
@@ -24,7 +24,6 @@ use crate::kernel::codemode;
 use crate::kernel::config::Subagents;
 use crate::kernel::context;
 use crate::kernel::dispatch;
-use crate::kernel::gate::{self, GateCtx};
 use crate::kernel::hooks::{self, HookEvent, HookSpec};
 use crate::kernel::llm::{
     LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with,
@@ -32,7 +31,7 @@ use crate::kernel::llm::{
 use crate::kernel::mcp::{self, Supervisor};
 use crate::kernel::store::{AppendOptions, Store, StoreError};
 use crate::kernel::subagent::{self, Limits};
-use crate::kernel::types::{Decision, ToolClass, kind};
+use crate::kernel::types::kind;
 use crate::tools::{ToolCtx, ToolOutput};
 
 mod agent_host;

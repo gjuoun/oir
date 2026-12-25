@@ -55,7 +55,6 @@ async fn run_limit_turn(
     max_depth: u8,
 ) -> (Fixture, TurnOutcome) {
     let mut fx = fixture(tag);
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -64,7 +63,6 @@ async fn run_limit_turn(
             &fx.sid,
             "run all jobs",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

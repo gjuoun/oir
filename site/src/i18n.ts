@@ -79,7 +79,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "内建工具 + codemode + MCP",
-    body: "read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用单独过权限决策；MCP 工具以 mcp__<server>__<tool> 暴露。",
+    body: "read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 mcp__<server>__<tool> 暴露。",
     links: [
       { label: "内建工具", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -87,12 +87,9 @@ const zhHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "权限决策与 hooks",
-    body: "deny > ask > allow 规则覆盖权限模式，生命周期 hook 可阻断或改写工具调用。",
-    links: [
-      { label: "权限", href: "/docs/permissions/" },
-      { label: "Hooks", href: "/docs/hooks/" },
-    ],
+    title: "生命周期 hooks",
+    body: "六个生命周期事件的 shell hook 可阻断或改写工具调用、注入上下文。无权限 gate：工具调用直接执行，hook 是唯一的拦截点。",
+    links: [{ label: "Hooks", href: "/docs/hooks/" }],
   },
   {
     title: "事件溯源 store",
@@ -109,7 +106,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Built-in tools + codemode + MCP",
-    body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with a separate permission decision on every inner call; MCP tools are exposed as mcp__<server>__<tool>.",
+    body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as mcp__<server>__<tool>.",
     links: [
       { label: "Built-in tools", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -117,12 +114,9 @@ const enHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "Permission decisions and hooks",
-    body: "deny > ask > allow rules override the permission mode, and lifecycle hooks can block or rewrite tool calls.",
-    links: [
-      { label: "Permissions", href: "/docs/permissions/" },
-      { label: "Hooks", href: "/docs/hooks/" },
-    ],
+    title: "Lifecycle hooks",
+    body: "Shell hooks on six lifecycle events can block or rewrite tool calls and inject context. There is no permission gate: tool calls execute directly and hooks are the only interception point.",
+    links: [{ label: "Hooks", href: "/docs/hooks/" }],
   },
   {
     title: "Event-sourced store",
@@ -134,14 +128,14 @@ const enHighlights: HomeHighlight[] = [
 export const ui: Record<Lang, UiCopy> = {
   zh: {
     tagline: "好用易用的 print mode coding agent",
-    description: "oir 官方文档站：快速开始、运行时、能力与配置权限。",
+    description: "oir 官方文档站：快速开始、运行时、能力与配置。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     sections: {
       start: "开始",
       runtime: "运行时",
       capabilities: "能力",
-      config: "配置与权限",
+      config: "配置",
     },
     docsTitle: "文档",
     breadcrumbAria: "面包屑",
@@ -156,7 +150,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配权限 gate、hooks、skills 与 commands。",
+      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配 hooks 与 MCP。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "快速开始",
@@ -173,21 +167,21 @@ export const ui: Record<Lang, UiCopy> = {
     },
     docsIndex: {
       title: "文档",
-      description: "oir 文档索引：开始、运行时、能力与配置权限四章。",
-      intro: "oir 文档按四章组织：开始 → 运行时 → 能力 → 配置与权限。",
+      description: "oir 文档索引：开始、运行时、能力与配置四章。",
+      intro: "oir 文档按四章组织：开始 → 运行时 → 能力 → 配置。",
     },
   },
   en: {
     tagline: "An easy-to-use coding agent for the print mode.",
     description:
-      "The official oir documentation site: quick start, runtime, capabilities, and configuration & permissions.",
+      "The official oir documentation site: quick start, runtime, capabilities, and configuration.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     sections: {
       start: "Start",
       runtime: "Runtime",
       capabilities: "Capabilities",
-      config: "Configuration & permissions",
+      config: "Configuration",
     },
     docsTitle: "Docs",
     breadcrumbAria: "Breadcrumb",
@@ -202,7 +196,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, with a permission gate, hooks, skills and commands.",
+      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, plus hooks and MCP.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "Quick start",
@@ -220,9 +214,9 @@ export const ui: Record<Lang, UiCopy> = {
     docsIndex: {
       title: "Docs",
       description:
-        "oir docs index: four chapters — Start, Runtime, Capabilities, and Configuration & permissions.",
+        "oir docs index: four chapters — Start, Runtime, Capabilities, and Configuration.",
       intro:
-        "The oir docs are organized into four chapters: Start → Runtime → Capabilities → Configuration & permissions.",
+        "The oir docs are organized into four chapters: Start → Runtime → Capabilities → Configuration.",
     },
   },
 };

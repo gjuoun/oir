@@ -1,20 +1,15 @@
 use super::*;
 
 /// Async entry for MCP tool calls (`mcp__<server>__<tool>`): routes through
-/// the startup catalog, gates as `ToolClass::Remote`, then calls the
-/// supervisor. Unknown names return the builtin-shaped unknown-tool error.
+/// the startup catalog, then calls the supervisor. Unknown names return
+/// the builtin-shaped unknown-tool error.
 pub async fn execute_mcp_tool_use(
     id: &str,
     name: &str,
     input: &Value,
-    gate: &GateCtx,
     mcp: Option<&Arc<Supervisor>>,
 ) -> ToolResultPayload {
     if mcp::is_resource_tool_name(name) {
-        let verdict = gate::check(gate, ToolClass::Meta, name, input);
-        if verdict.decision != Decision::Allow {
-            return verdict_error_payload(id, name, &verdict);
-        }
         let Some(sup) = mcp else {
             return ToolResultPayload::error(
                 id,
@@ -62,10 +57,6 @@ pub async fn execute_mcp_tool_use(
     };
     if !catalog_names.iter().any(|known| known == name) {
         return unknown_mcp_tool(id, name, &catalog_names);
-    }
-    let verdict = gate::check(gate, ToolClass::Remote, name, input);
-    if verdict.decision != Decision::Allow {
-        return verdict_error_payload(id, name, &verdict);
     }
     match sup.call_tool(server, tool, input.clone()).await {
         Ok(out) => ToolResultPayload {

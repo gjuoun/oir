@@ -36,18 +36,11 @@ fn mcp_dispatch_tool_defs_include_catalog() {
 }
 
 #[tokio::test]
-async fn mcp_dispatch_turn_loop_calls_stdio_fixture() {
+async fn mcp_dispatch_turn_loop_calls_http_fixture() {
     let mut fx = fixture("mcp-turn");
-    let script = fx.dir.join("mcp_echo.py");
-    std::fs::write(&script, crate::kernel::mcp::tests::FIXTURE_PY).expect("write fixture");
-    let cfg = McpServerConfig {
-        name: "echo".to_owned(),
-        transport: McpTransport::Stdio {
-            command: "python3".to_owned(),
-            args: vec![script.display().to_string()],
-            env: vec![],
-        },
-    };
+    let (mcp_url, _mcp_log, _mcp_handle) =
+        crate::kernel::mcp::tests::http::start_http_mcp_mock(false, None, false).await;
+    let cfg = crate::kernel::mcp::tests::http::http_config("echo", mcp_url);
     let sup = Arc::new(Supervisor::connect(&[cfg], &fx.dir).await);
     let args = serde_json::to_string(&json!({"msg": "hi"})).unwrap();
     let first = tool_call_sse("call_mcp", "mcp__echo__echo", &args);
@@ -62,7 +55,6 @@ async fn mcp_dispatch_turn_loop_calls_stdio_fixture() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -71,7 +63,6 @@ async fn mcp_dispatch_turn_loop_calls_stdio_fixture() {
             &fx.sid,
             "echo hi",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

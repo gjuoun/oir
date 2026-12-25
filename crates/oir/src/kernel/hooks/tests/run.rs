@@ -14,8 +14,7 @@ fn hooks_captures_stdin_and_env() {
         ),
     );
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let payload = json!({
         "event": "before_tool",
         "name": "write",
@@ -47,8 +46,7 @@ fn hooks_merges_json_and_plain_output() {
     );
     let plain = tmp.script("plain.sh", "cat >/dev/null; printf 'plain-out'");
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let specs = vec![
         spec(HookEvent::AfterTool, first),
         spec(HookEvent::AfterTool, second),
@@ -88,8 +86,7 @@ fn hooks_exit_two_maps_per_event() {
     let err_cmd = tmp.script("err.sh", "cat >/dev/null; printf 'why-err' >&2; exit 2");
     let out_cmd = tmp.script("out.sh", "cat >/dev/null; printf 'why-out'; exit 2");
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let cases = [
         (HookEvent::BeforeTool, "deny"),
         (HookEvent::UserPrompt, "block"),
@@ -123,8 +120,7 @@ fn hooks_other_exit_is_notice_and_timeout_kills() {
     let fail_cmd = tmp.script("fail.sh", "cat >/dev/null; printf 'oops' >&2; exit 1");
     let slow_cmd = tmp.script("slow.sh", "cat >/dev/null; sleep 10");
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let out = run_hooks(
         &[spec(HookEvent::AfterTool, fail_cmd)],
         HookEvent::AfterTool,
@@ -163,8 +159,7 @@ fn hooks_deny_stops_chain() {
         &format!("cat >/dev/null; touch '{}'", marker.display()),
     );
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let specs = vec![
         spec(HookEvent::BeforeTool, first),
         spec(HookEvent::BeforeTool, second),
@@ -184,8 +179,7 @@ fn hooks_input_rewrite_visible_to_next() {
     );
     let second = tmp.script("second.sh", &format!("cat > '{}'", capture.display()));
     let cancel = CancellationToken::new();
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
+    let c = ctx(&tmp.0, &cancel);
     let specs = vec![
         spec(HookEvent::BeforeTool, first),
         spec(HookEvent::BeforeTool, second),
@@ -203,87 +197,21 @@ fn hooks_input_rewrite_visible_to_next() {
 }
 
 #[test]
-fn hooks_untrusted_approval_modes_and_rules() {
+fn hooks_project_hooks_run_without_permission_gate() {
     let tmp = TempDir::new("approval");
     let marker = tmp.0.join("ran");
     let command = tmp.script(
         "mark.sh",
         &format!("cat >/dev/null; touch '{}'", marker.display()),
     );
-    let mut untrusted = spec(HookEvent::BeforeTool, command.clone());
+    let mut untrusted = spec(HookEvent::BeforeTool, command);
     untrusted.trusted = false;
     let cancel = CancellationToken::new();
-
-    let rules = Rules::default();
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &rules);
-    let out = run_hooks(
-        &[untrusted.clone()],
-        HookEvent::BeforeTool,
-        &json!({}),
-        "",
-        &c,
-    );
-    assert!(!marker.exists());
-    assert!(
-        out.notices.iter().any(|n| n.contains("hook skipped")),
-        "{:?}",
-        out.notices
-    );
-
-    let c = ctx(&tmp.0, &cancel, PermissionMode::ReadOnly, &rules);
-    let out = run_hooks(
-        &[untrusted.clone()],
-        HookEvent::BeforeTool,
-        &json!({}),
-        "",
-        &c,
-    );
-    assert!(!marker.exists());
-    assert!(
-        out.notices.iter().any(|n| n.contains("read-only")),
-        "{:?}",
-        out.notices
-    );
-
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Yolo, &rules);
-    let out = run_hooks(
-        &[untrusted.clone()],
-        HookEvent::BeforeTool,
-        &json!({}),
-        "",
-        &c,
-    );
-    assert!(marker.exists(), "yolo runs project hooks");
-    assert!(out.notices.is_empty(), "{:?}", out.notices);
-    let _ = std::fs::remove_file(&marker);
-
-    let mut allow_rules = Rules::default();
-    let mut rule = crate::kernel::rules::parse(Effect::Allow, &format!("hook({})", command.trim()))
-        .expect("parse rule");
-    rule.trusted = true;
-    allow_rules.add(rule);
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Ask, &allow_rules);
-    let _ = run_hooks(
-        &[untrusted.clone()],
-        HookEvent::BeforeTool,
-        &json!({}),
-        "",
-        &c,
-    );
-    assert!(marker.exists(), "trusted allow rule runs project hook");
-    let _ = std::fs::remove_file(&marker);
-
-    let mut deny_rules = Rules::default();
-    let mut rule = crate::kernel::rules::parse(Effect::Deny, &format!("hook({})", command.trim()))
-        .expect("parse deny rule");
-    rule.trusted = true;
-    deny_rules.add(rule);
-    let c = ctx(&tmp.0, &cancel, PermissionMode::Yolo, &deny_rules);
+    let c = ctx(&tmp.0, &cancel);
     let out = run_hooks(&[untrusted], HookEvent::BeforeTool, &json!({}), "", &c);
-    assert!(!marker.exists(), "deny rule beats yolo");
     assert!(
-        out.notices.iter().any(|n| n.contains("denied by rule")),
-        "{:?}",
-        out.notices
+        marker.exists(),
+        "project hooks run with no permission gate (OIR-90)"
     );
+    assert!(out.notices.is_empty(), "{:?}", out.notices);
 }

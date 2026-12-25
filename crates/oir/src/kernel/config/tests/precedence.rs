@@ -4,7 +4,6 @@ use std::path::Path;
 use super::super::CliOverrides;
 use super::super::load::load_with;
 use super::{TempDir, env_with, write};
-use crate::kernel::types::PermissionMode;
 
 #[test]
 fn config_precedence() {
@@ -24,7 +23,6 @@ fn config_precedence() {
     assert!(cfg.providers.is_empty());
     assert!(cfg.models.is_empty());
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
-    assert_eq!(cfg.mode, PermissionMode::Ask);
     assert_eq!(cfg.session, None);
     assert!(!cfg.continue_last);
 
@@ -52,7 +50,6 @@ fn config_precedence() {
                 "model": "user-model",
                 "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
                 "models": {"user-model": {"provider": "magpie"}},
-                "permission_mode": "yolo",
                 "session": "user-session",
                 "unknown_key": 123
             }"#,
@@ -64,23 +61,22 @@ fn config_precedence() {
         "https://user.example/v1"
     );
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
-    assert_eq!(cfg.mode, PermissionMode::Yolo);
     assert_eq!(cfg.session.as_deref(), Some("user-session"));
 
-    // "mode" is accepted as an alias for "permission_mode".
+    // The old "mode" alias was removed with the permission system (OIR-90):
+    // a config carrying it fails loudly instead of being silently ignored.
     write(
         &xdg_config.join("oir").join("config.json"),
         r#"{"mode": "read-only"}"#,
     );
-    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.mode, PermissionMode::ReadOnly);
+    let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
+    assert!(err.contains("removed") && err.contains("mode"), "{err}");
     write(
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "model": "user-model",
                 "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
                 "models": {"user-model": {"provider": "magpie"}},
-                "permission_mode": "yolo",
                 "session": "user-session"
             }"#,
     );
@@ -91,7 +87,6 @@ fn config_precedence() {
         &cwd.join(".oir").join("config.json"),
         r#"{
                 "model": "project-model",
-                "permission_mode": "readonly",
                 "models": {"project-model": {"provider": "magpie"}}
             }"#,
     );
@@ -105,7 +100,6 @@ fn config_precedence() {
         cfg.resolve_model("project-model").unwrap().base_url,
         "https://user.example/v1"
     );
-    assert_eq!(cfg.mode, PermissionMode::ReadOnly);
     assert_eq!(cfg.session.as_deref(), Some("user-session"));
 
     // Removed layers are ignored: a garbage legacy per-project file and the old
@@ -123,7 +117,6 @@ fn config_precedence() {
     env_overrides.insert(concat!("OIR_", "PERMISSION_MODE").into(), "auto".into());
     let cfg = load_with(&cwd, &none_cli, &env_overrides).unwrap();
     assert_eq!(cfg.model.as_deref(), Some("project-model"));
-    assert_eq!(cfg.mode, PermissionMode::ReadOnly);
     assert_eq!(
         cfg.resolve_model("project-model").unwrap().base_url,
         "https://user.example/v1"
@@ -134,7 +127,6 @@ fn config_precedence() {
         model: Some("cli-model".into()),
         session: Some("cli-session".into()),
         continue_last: true,
-        mode: Some(PermissionMode::Ask),
         ..CliOverrides::default()
     };
     let cfg = load_with(&cwd, &cli, &env_overrides).unwrap();
@@ -142,7 +134,6 @@ fn config_precedence() {
     assert_eq!(cfg.session.as_deref(), Some("cli-session"));
     assert!(cfg.continue_last);
     assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
-    assert_eq!(cfg.mode, PermissionMode::Ask);
     let _ = fs::remove_file(xdg_config.join("oir").join(concat!("projects", ".json")));
 
     // Invalid JSON names the file.
@@ -157,6 +148,7 @@ fn config_precedence() {
     );
     let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
     assert!(err.contains("permission_mode"), "unexpected error: {err}");
+    assert!(err.contains("removed"), "unexpected error: {err}");
     assert!(err.contains(".oir/config.json"), "unexpected error: {err}");
 
     // Type error names the file and the key.

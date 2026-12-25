@@ -12,7 +12,6 @@ pub(super) async fn run_tool_calls(
     sid: &str,
     calls: &[ToolCallAccum],
     params: &TurnParams,
-    gate: &GateCtx,
     tool_ctx: &ToolCtx,
     setup: &TurnSetup,
     opts: &StreamOptions,
@@ -42,7 +41,7 @@ pub(super) async fn run_tool_calls(
             match call.args() {
                 Some(input) if call.name == subagent::TOOL_NAME => {
                     match prepare_agent_call(
-                        store, sid, &call.id, &input, gate, tool_ctx, params, cancel, setup,
+                        store, sid, &call.id, &input, tool_ctx, params, cancel, setup,
                     ) {
                         Err(msg) => agent_payload(&call.id, msg, true),
                         Ok(prep) if prep.plan.request.background => {
@@ -64,7 +63,6 @@ pub(super) async fn run_tool_calls(
                             sid,
                             &call.id,
                             &input,
-                            gate,
                             tool_ctx,
                             params,
                             setup,
@@ -83,7 +81,6 @@ pub(super) async fn run_tool_calls(
                             &call.id,
                             &call.name,
                             &input,
-                            gate,
                             setup.mcp.as_ref(),
                         )
                         .await
@@ -93,7 +90,6 @@ pub(super) async fn run_tool_calls(
                             &call.id,
                             &call.name,
                             &input,
-                            gate,
                             tool_ctx,
                             &params.hooks,
                             cancel,

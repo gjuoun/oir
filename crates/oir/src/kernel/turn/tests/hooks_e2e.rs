@@ -22,7 +22,6 @@ async fn hooks_e2e_session_start_context_visible() {
             &text_sse("ok"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -31,7 +30,6 @@ async fn hooks_e2e_session_start_context_visible() {
             &fx.sid,
             "hello",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -108,7 +106,6 @@ async fn hooks_e2e_config_file_loads_hooks() {
             &text_sse("ok"),
         )
     });
-    let gate = GateCtx::new(&work, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -117,7 +114,6 @@ async fn hooks_e2e_config_file_loads_hooks() {
             &fx.sid,
             "hello",
             &p,
-            &gate,
             &tool_ctx(&work),
             &opts_for(base),
             &cancel,
@@ -155,7 +151,6 @@ async fn hooks_e2e_user_prompt_block() {
             &text_sse("never"),
         )
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -164,7 +159,6 @@ async fn hooks_e2e_user_prompt_block() {
             &fx.sid,
             "please block me",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -212,7 +206,6 @@ async fn hooks_e2e_before_tool_exit2_prevents_write() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -221,7 +214,6 @@ async fn hooks_e2e_before_tool_exit2_prevents_write() {
             &fx.sid,
             "write a file",
             &p,
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

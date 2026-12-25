@@ -17,7 +17,6 @@ async fn turn_events_tool_and_text_sequence() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let cancel = CancellationToken::new();
     let events: std::rc::Rc<std::cell::RefCell<Vec<TurnEvent>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -29,7 +28,6 @@ async fn turn_events_tool_and_text_sequence() {
             &fx.sid,
             "read seed.txt",
             &params(10),
-            &gate,
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -98,7 +96,6 @@ async fn turn_background_bash_completion_notifies_next_step() {
             )
         }
     });
-    let gate = GateCtx::new(&fx.dir, PermissionMode::Yolo);
     let cancel = CancellationToken::new();
     let mut ctx = tool_ctx(&fx.dir);
     ctx.session = Some(fx.sid.clone());
@@ -109,7 +106,6 @@ async fn turn_background_bash_completion_notifies_next_step() {
             &fx.sid,
             "start a background job",
             &params(10),
-            &gate,
             &ctx,
             &opts_for(base),
             &cancel,

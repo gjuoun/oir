@@ -8,8 +8,7 @@
 //!   data shared with the rest of the kernel.
 //!
 //! `execute` is side-effect free apart from the tools themselves: it does not
-//! consult permission rules, taint envelopes or an OS sandbox. Wave 2 wires
-//! this module behind the gate and the dispatch loop.
+//! //! this module behind the dispatch loop.
 
 mod exec;
 pub mod files;

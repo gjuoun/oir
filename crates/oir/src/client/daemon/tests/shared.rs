@@ -61,8 +61,6 @@ fn same_fingerprint_hits_same_arc() {
     let b1 = shared.bundle(&cfg1, &env);
     let b2 = shared.bundle(&cfg2, &env);
     assert!(Arc::ptr_eq(&b1, &b2));
-    assert!(Arc::ptr_eq(&b1.skills, &b2.skills));
-    assert!(Arc::ptr_eq(&b1.commands, &b2.commands));
     assert!(Arc::ptr_eq(&b1.system_prompt, &b2.system_prompt));
 }
 
@@ -83,100 +81,7 @@ fn config_change_is_visible() {
 }
 
 #[test]
-fn skill_change_is_visible_in_prompt() {
-    let (cfg_dir, work, env) = fixture("skillchange");
-    let skill_dir = cfg_dir.join("skills").join("demo");
-    std::fs::create_dir_all(&skill_dir).unwrap();
-    let write_skill = |desc: &str| {
-        std::fs::write(
-            skill_dir.join("SKILL.md"),
-            format!("---\nname: demo\ndescription: {desc}\n---\nbody\n"),
-        )
-        .unwrap();
-    };
-    write_skill("first version");
-    let shared = Shared::default();
-    let cfg = shared
-        .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    let b1 = shared.bundle(&cfg, &env);
-    assert!(
-        b1.system_prompt.contains("first version"),
-        "{}",
-        b1.system_prompt
-    );
-    write_skill("second version with more words");
-    let b2 = shared.bundle(&cfg, &env);
-    assert!(
-        b2.system_prompt.contains("second version"),
-        "{}",
-        b2.system_prompt
-    );
-    assert!(!Arc::ptr_eq(&b1, &b2));
-}
-
-#[test]
-fn command_change_is_visible() {
-    let (cfg_dir, work, env) = fixture("cmdchange");
-    let cmd_dir = cfg_dir.join("commands");
-    std::fs::create_dir_all(&cmd_dir).unwrap();
-    let shared = Shared::default();
-    let cfg = shared
-        .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    std::fs::write(
-        cmd_dir.join("demo.md"),
-        "---\ndescription: d\n---\nfirst template\n",
-    )
-    .unwrap();
-    let b1 = shared.bundle(&cfg, &env);
-    let found = b1.commands.find("demo").expect("demo command");
-    assert!(
-        found.template.contains("first template"),
-        "{}",
-        found.template
-    );
-    std::fs::write(
-        cmd_dir.join("demo.md"),
-        "---\ndescription: d\n---\nsecond template with more words\n",
-    )
-    .unwrap();
-    let b2 = shared.bundle(&cfg, &env);
-    let found = b2.commands.find("demo").expect("demo command");
-    assert!(
-        found.template.contains("second template"),
-        "{}",
-        found.template
-    );
-}
-
-#[test]
-fn gate_write_roots_apply_per_cfg_clone() {
-    let (_cfg_dir, work, env) = fixture("gate");
-    let extra_a = work.join("a");
-    let extra_b = work.join("b");
-    std::fs::create_dir_all(&extra_a).unwrap();
-    std::fs::create_dir_all(&extra_b).unwrap();
-    let shared = Shared::default();
-    let cfg = shared
-        .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    let base = shared.gate_base(&cfg, &env).unwrap();
-    assert_eq!(base.write_roots.len(), 1);
-    let ga = base
-        .clone()
-        .with_write_roots(std::slice::from_ref(&extra_a));
-    let gb = base
-        .clone()
-        .with_write_roots(std::slice::from_ref(&extra_b));
-    assert_eq!(ga.write_roots.len(), 2);
-    assert_eq!(gb.write_roots.len(), 2);
-    assert_ne!(ga.write_roots, gb.write_roots);
-    assert_eq!(base.write_roots.len(), 1, "base ctx must stay unchanged");
-}
-
-#[test]
-fn bad_permissions_still_error() {
+fn removed_permissions_key_errors_at_load() {
     let (_cfg_dir, work, env) = fixture("badperm");
     let oir_dir = work.join(".oir");
     std::fs::create_dir_all(&oir_dir).unwrap();
@@ -186,13 +91,14 @@ fn bad_permissions_still_error() {
     )
     .unwrap();
     let shared = Shared::default();
-    let cfg = shared
+    let err = shared
         .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    let err = shared.gate_base(&cfg, &env).unwrap_err();
-    assert!(err.contains("invalid permissions"), "{err}");
-    // Not cached as a success: a second call errors again.
-    assert!(shared.gate_base(&cfg, &env).is_err());
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("permissions") && err.contains("removed"),
+        "{err}"
+    );
 }
 
 #[tokio::test]
