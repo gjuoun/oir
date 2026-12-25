@@ -52,17 +52,19 @@ pub(super) fn retryable_status(status: u16) -> bool {
 }
 
 /// Parse Retry-After-Ms (preferred) or Retry-After (seconds) headers.
-pub fn parse_retry_after_ms(headers: &[(String, String)]) -> Option<u64> {
-    let first = |name: &str| {
-        headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    };
-    if let Some(ms) = first("retry-after-ms").and_then(|v| v.trim().parse::<u64>().ok()) {
+#[cfg(feature = "tls")]
+pub fn parse_retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    if let Some(v) = headers.get("retry-after-ms")
+        && let Ok(s) = v.to_str()
+        && let Ok(ms) = s.trim().parse::<u64>()
+    {
         return Some(ms);
     }
-    first("retry-after")
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .map(|secs| secs.saturating_mul(1000))
+    if let Some(v) = headers.get(reqwest::header::RETRY_AFTER)
+        && let Ok(s) = v.to_str()
+        && let Ok(secs) = s.trim().parse::<u64>()
+    {
+        return Some(secs.saturating_mul(1000));
+    }
+    None
 }
