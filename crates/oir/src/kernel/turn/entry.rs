@@ -18,6 +18,7 @@ pub async fn run_turn(
         Subagents::On,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
+        &tool_ctx.cwd,
     );
     loop_boxed(
         store,
@@ -53,6 +54,7 @@ pub async fn run_turn_with_limits(
         subagents,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
+        &tool_ctx.cwd,
     );
     loop_boxed(
         store,
@@ -115,6 +117,7 @@ pub async fn run_turn_with_events_mcp(
         subagents,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
+        &tool_ctx.cwd,
     );
     setup.mcp = mcp;
     setup.apply_codemode_section();
@@ -199,7 +202,7 @@ pub(crate) async fn warm_codemode() {
             append_system_prompt: None,
         };
         let tool_ctx = ToolCtx::default();
-        let setup = TurnSetup::root(Limits::default(), Subagents::Off, None, None);
+        let setup = TurnSetup::root(Limits::default(), Subagents::Off, None, None, &tool_ctx.cwd);
         let opts = StreamOptions::default();
         let cancel = CancellationToken::new();
         let slots = super::agent_slots::AgentSlots::new(setup.limits.max_parallel);

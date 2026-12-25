@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 /// Per-turn setup state. Root turns use root (base + optional root-only
@@ -8,6 +10,9 @@ pub(crate) struct TurnSetup {
     pub system: Arc<str>,
     /// Inherited base (root system prompt) children extend.
     pub base_system: Arc<str>,
+    /// Root-only working directory, rendered as the <cwd> section; worker
+    /// children carry None and keep base + codemode only.
+    pub cwd: Option<Arc<str>>,
     /// Root-only append (config append_system_prompt); worker uses schema
     /// instructions here.
     append: Option<Arc<str>>,
@@ -26,6 +31,7 @@ impl TurnSetup {
         subagents: Subagents,
         system_prompt: Option<&Arc<str>>,
         append: Option<&Arc<str>>,
+        cwd: &Path,
     ) -> TurnSetup {
         let can_spawn = limits.can_spawn(subagents, 0);
         let base_system = match system_prompt {
@@ -35,6 +41,7 @@ impl TurnSetup {
         let mut setup = TurnSetup {
             system: base_system.clone(),
             base_system,
+            cwd: Some(Arc::from(cwd.to_string_lossy().as_ref())),
             append: append.cloned(),
             can_spawn,
             depth: 0,
@@ -63,6 +70,7 @@ impl TurnSetup {
         let mut setup = TurnSetup {
             system: base_system.clone(),
             base_system: base_system.clone(),
+            cwd: None,
             append,
             can_spawn: false,
             depth,
@@ -75,22 +83,36 @@ impl TurnSetup {
         setup
     }
 
-    /// Rebuild the system prompt as base → <codemode> section → append.
+    /// Rebuild the system prompt as base → <rules> → <codemode> section →
+    /// append → <cwd> (<rules> and <cwd> are root-only; <cwd> goes last
+    /// because the working directory may change).
     pub(super) fn apply_codemode_section(&mut self) {
         let defs = self.reachable_defs();
         let section = codemode_prompt::section(&defs);
+        let rules = self.cwd.is_some().then(prompt_sections::rules_section);
+        let cwd = self.cwd.as_deref().map(prompt_sections::cwd_section);
         let mut system = String::with_capacity(
             self.base_system.len()
+                + rules.as_ref().map_or(0, |r| r.len() + 2)
                 + section.len()
                 + self.append.as_ref().map_or(0, |a| a.len() + 2)
+                + cwd.as_ref().map_or(0, |c| c.len() + 2)
                 + 2,
         );
         system.push_str(&self.base_system);
+        if let Some(rules) = &rules {
+            system.push_str("\n\n");
+            system.push_str(rules);
+        }
         system.push_str("\n\n");
         system.push_str(&section);
         if let Some(append) = self.append.as_deref().filter(|a| !a.is_empty()) {
             system.push_str("\n\n");
             system.push_str(append);
+        }
+        if let Some(cwd) = &cwd {
+            system.push_str("\n\n");
+            system.push_str(cwd);
         }
         self.system = Arc::from(system);
     }
