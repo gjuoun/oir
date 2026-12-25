@@ -8,6 +8,7 @@ use super::{ToolCtx, execute, specs};
 mod bash;
 mod edit;
 mod media_read;
+mod read;
 mod read_image;
 mod read_image_resize;
 
@@ -112,7 +113,7 @@ async fn tools_agent_execute_points_to_turn() {
 }
 
 #[tokio::test]
-async fn tools_read_text_offset_and_dir() {
+async fn tools_read_text_window_and_dir() {
     let tmp = TempDir::new("read");
     std::fs::write(tmp.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
     std::fs::write(tmp.path().join("empty.txt"), "").unwrap();
@@ -123,23 +124,20 @@ async fn tools_read_text_offset_and_dir() {
 
     let full = execute("read", &json!({"path": "a.txt"}), &ctx).await;
     assert!(!full.is_error, "{}", full.content);
-    assert_eq!(full.content, "     1\tone\n     2\ttwo\n     3\tthree\n");
+    assert_eq!(full.content, "a.txt#L1-3\n1:one\n2:two\n3:three");
 
     let window = execute(
         "read",
-        &json!({"path": "a.txt", "offset": 2, "limit": 1}),
+        &json!({"path": "a.txt", "start_line": 2, "end_line": 2}),
         &ctx,
     )
     .await;
     assert!(!window.is_error);
-    assert_eq!(
-        window.content,
-        "     2\ttwo\n[showing lines 2-2 of 3; continue with offset=3]\n"
-    );
+    assert_eq!(window.content, "a.txt#L2 of 3\n2:two");
 
     let empty = execute("read", &json!({"path": "empty.txt"}), &ctx).await;
     assert!(!empty.is_error);
-    assert_eq!(empty.content, "[empty file]\n");
+    assert_eq!(empty.content, "empty.txt (empty)");
 
     let binary = execute("read", &json!({"path": "b.bin"}), &ctx).await;
     assert!(binary.is_error);
@@ -177,7 +175,7 @@ async fn tools_read_write_edit_roundtrip() {
     assert_eq!(change.after, "one\ntwo\n");
 
     let read = execute("read", &json!({"path": "d/f.txt"}), &ctx).await;
-    assert_eq!(read.content, "     1\tone\n     2\ttwo\n");
+    assert_eq!(read.content, "d/f.txt#L1-2\n1:one\n2:two");
 
     let edited = execute(
         "edit",

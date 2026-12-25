@@ -45,7 +45,7 @@
 | files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（`edits` 数组多块替换：每条 old_string 唯一命中、区间不重叠、空串删除、全有或全无）、bash（cwd 内执行、合并 stdout/stderr、超时杀进程组）；路径解析、输出捕获与大文本快照。 |
 | shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed；process 支持 list/status/kill。 |
 
-`tools::specs` 广告的工具面为 read/media_read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（30,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
+`tools::specs` 广告的工具面为 read/media_read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（50,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
 
 ### 2.3 client
 

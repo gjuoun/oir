@@ -10,7 +10,16 @@ mod image_resize_impl;
 mod media_read;
 mod path;
 mod read;
+mod read_window;
 mod write;
+
+/// Document extensions `read` refuses (agent-engine `DOCUMENT_EXTS`).
+pub(crate) const DOCUMENT_EXTS: &[&str] = &[
+    "pdf", "doc", "docx", "ppt", "pptx", "odp", "xls", "xlsx", "ods", "odt", "rtf", "epub",
+];
+
+/// Files larger than 50 MiB are refused (agent-engine `MAX_FILE_BYTES`).
+pub(crate) const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
 pub(crate) use bash::{bash, exit_code};
 pub(crate) use capture::Capture;

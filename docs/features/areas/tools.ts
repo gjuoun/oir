@@ -13,11 +13,11 @@ const NOT_SUNK = "rg -n \"<name>\" crates/oir/src/tools → 零命中（未下�
 export const tools = area("工具", {
 	read: feature({
 		status: "done",
-		does: "工具 read：读文本（offset/limit）/列目录；图片文件（png/jpeg/gif/webp/bmp，sniff 命中）报错 x.png is an image file; use media_read，普通 binary 保持 binary-file 错误",
-		ui: [FILES, REGISTRY, "crates/oir/src/tools/specs.rs"],
+		does: "工具 read（OIR-110，对齐 agent-engine）：读文本（start_line/end_line 含尾、越界 clamp、倒序自动交换；输出锚行 <path>#L<a>-<b>[ of <total>] + 右对齐行号；单行 2000 字符 ... (line truncated)、响应 50,000 字符 ... [response truncated at line N of M — narrow start_line/end_line]；>50 MiB 报错含 MB、DOCUMENT_EXTS 报 document、NUL 报 binary）/列目录；图片文件（png/jpeg/gif/webp/bmp，sniff 命中）报错 x.png is an image file; use media_read",
+		ui: [FILES, "crates/oir/src/tools/files/read_window.rs", REGISTRY, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
 		fields: ["oi: src/tools.zig"],
-		expect: "cargo test -p oir tools::tests::read_image → 图片指向 media_read、binary 与 BM 文本用例绿",
+		expect: "cargo test -p oir tools::tests::read → 窗口/截断/守卫用例绿；cargo test -p oir tools::tests::read_image → 图片指向 media_read、binary 与 BM 文本用例绿",
 	}),
 	"media-read": feature({
 		status: "done",

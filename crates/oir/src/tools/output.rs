@@ -44,7 +44,7 @@ pub(super) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
     };
     let (preview, total_lines) = preview(&content, head_max, tail_max);
     let note = format!(
-        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only its beginning and end are shown. The full output is saved at {}; page through it with read (offset/limit) or search it with bash.",
+        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only its beginning and end are shown. The full output is saved at {}; page through it with read (start_line/end_line) or search it with bash.",
         content.len(),
         path.display()
     );

@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "declare const tools: { read(path: string, limit?: number, offset?: number): Promise<string>; };",
+                "declare const tools: { read(path: string, end_line?: number, start_line?: number): Promise<string>; };",
                 "declare const tools: { media_read(path: string, query?: string): Promise<string>; };",
                 "declare const tools: { write(path: string, content: string): Promise<string>; };",
                 "declare const tools: { edit(path: string, edits: array): Promise<string>; };",
