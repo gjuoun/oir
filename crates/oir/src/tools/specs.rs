@@ -19,7 +19,7 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file with line-numbered output, or list a directory. Args: path, start_line (1-based, default 1), end_line (inclusive; omit for EOF; an inverted window is auto-swapped, out-of-range lines clamp to the file). Output is an anchor <path>#L<a>-<b>[ of <total>] then right-aligned <n>:<text> lines; lines over 2000 chars are cut and the response caps at 50,000 chars with a truncation marker. Files over 50 MiB, document extensions (pdf/doc/docx/ppt/pptx/odp/xls/xlsx/ods/odt/rtf/epub) and binary files are refused; images: use media_read.",
+            description: "Read a text file with line-numbered output, or list a directory. Output is an anchor <path>#L<a>-<b>[ of <total>] then right-aligned <n>:<text> lines; lines over 2000 chars are cut and the response caps at 50,000 chars with a truncation marker. Files over 50 MiB, document extensions (pdf/doc/docx/ppt/pptx/odp/xls/xlsx/ods/odt/rtf/epub) and binary files are refused; images: use media_read.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -56,7 +56,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit",
-            description: "Replace exact substrings in a file with edits: [{ old_string, new_string }, …]. Each old_string must match exactly once, edits must not overlap, and all apply atomically; read the file first.",
+            description: "Replace exact substrings in a file. Each old_string must match exactly once, edits must not overlap, and all apply atomically; read the file first.",
             schema: json!({
                 "type": "object",
                 "properties": {
