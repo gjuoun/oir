@@ -16,7 +16,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - The kernel injects the `<codemode>` section dynamically on every turn; the root system prompt order is base → `<rules>` (batch, concise, clear paths, read-not-cat) → `<codemode>` section → `append_system_prompt` (root only) → `<cwd>` (absolute working directory, last because it may change), with `<cwd>`/`<rules>` root-only; the sections are byte-stable within a session, so the prompt cache prefix is undisturbed.
 - Each reachable tool is one documented block (in pi's section shape): a `### \`name\``heading, the tool description, and, after`codemode tool declaration:`, a ```ts fenced block holding a single `declare const tools: { name(params): Promise<string>; };`declaration. Object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return`Promise<string>`; a non-object schema becomes `(input: object)`.
 - The section has a 16,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible.
-- Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.allSettled`.
+- Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.all`.
 
 ## Execution model
 
@@ -26,7 +26,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 ## Calling tools
 
-- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge, and independent calls can be batched with `Promise.allSettled`.
+- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge, and independent calls can be batched with `Promise.all`.
 - The reachable set is every tool in the session: builtins read/write/edit/bash/process/agent plus MCP wire names (`mcp__<server>__<tool>`); with `subagents: "off"` or when spawning is unavailable, `agent` is omitted from both the section and the reachable set.
 - MCP tools are callable only from scripts (e.g. `await tools.mcp__<server>__<tool>({ ... })`), through the same supervisor as a direct MCP call; they are not top-level declared but appear in the `<codemode>` section and `ALL_TOOLS`.
 - Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks still intervene for builtins.
@@ -35,8 +35,8 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 ## Parallel subagents
 
-- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.allSettled(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
-- Ordinary tools (read/write/edit/bash/process) and MCP tools also return Promises, orchestrated uniformly with `await` or `Promise.allSettled`.
+- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.all(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
+- Ordinary tools (read/write/edit/bash/process) and MCP tools also return Promises, orchestrated uniformly with `await` or `Promise.all`.
 - Concurrency is bounded by `subagent_max_parallel`; calls beyond the limit wait in FIFO order instead of being rejected.
 - Time spent waiting on a subagent does not consume the script budget (there is no wall-clock limit by default); only when a script wall clock is set is waiting time excluded, and a CPU-bound loop still times out on the remaining budget.
 - Subagent session events are isolated from the parent: the parent only gets the outer `codemode` result, and the subagent's final report goes back to the script only; the script decides how to aggregate or write files.
@@ -46,4 +46,4 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 ## Limits and output
 
 - Default heap 64 MiB, no wall-clock limit (`Limits.timeout_ms` defaults to `None`; `Some(ms)` restores the deadline and interrupt behaviour); the interpreter responds to cancellation between bytecodes, and the bridge checks the deadline (when set) and cancellation before and after every inner call.
-- Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `; the final line is always `[codemode: N tool call(s), heap X KiB]`.
+- Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `.

@@ -16,7 +16,7 @@ section: capabilities
 - `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt`（root 专属）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动），`<cwd>`/`<rules>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
 - 段内每个可达工具是一块文档（学 pi 的段形状）：`### \`name\``标题、工具描述，以及`codemode tool declaration:`后的一段 ```ts 代码围栏，内含单条`declare const tools: { name(params): Promise<string>; };`声明。object schema 的参数按 required 数组序在前、可选参数按字母序在后，支持 string/number/boolean/array/object/any 与 enum 字面量并集，返回恒为`Promise<string>`；非 object schema 记为 `(input: object)`。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见。
-- 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.allSettled` 并行发起。
+- 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.all` 并行发起。
 
 ## 执行模型
 
@@ -26,7 +26,7 @@ section: capabilities
 
 ## 调用工具
 
-- 脚本里用 `tools.<name>(input)` 或 `tools.call(name, input)` 调用工具，两者都返回 Promise 并经宿主桥分发；独立调用可批量用 `Promise.allSettled`。
+- 脚本里用 `tools.<name>(input)` 或 `tools.call(name, input)` 调用工具，两者都返回 Promise 并经宿主桥分发；独立调用可批量用 `Promise.all`。
 - 可达集是会话全部工具：内建 read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` hook 仍可介入。
@@ -35,8 +35,8 @@ section: capabilities
 
 ## 并行调用子 agent
 
-- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.allSettled(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。
-- 普通工具（read/write/edit/bash/process）与 MCP 同样返回 Promise，统一用 `await` 或 `Promise.allSettled` 编排。
+- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。
+- 普通工具（read/write/edit/bash/process）与 MCP 同样返回 Promise，统一用 `await` 或 `Promise.all` 编排。
 - 并发受 `subagent_max_parallel` 限制，超出的调用按先进先出排队等待而不是被拒绝。
 - 等待子 agent 的时间不消耗脚本预算（默认无墙钟上限）；只有显式设置脚本墙钟时，等待子 agent 的时间才不计入预算，脚本自己的 CPU 死循环仍按剩余预算超时。
 - 子 agent 的会话事件与父会话隔离：父会话只拿到外层 `codemode` 的结果，子 agent 的最终报告只回传给脚本；脚本自行决定如何聚合或写入文件。
@@ -46,4 +46,4 @@ section: capabilities
 ## 限额与输出
 
 - 默认堆 64 MiB、无墙钟上限（`Limits.timeout_ms` 默认 `None`；设为 `Some(ms)` 时恢复 deadline 与中断逻辑）；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline（设置时）与取消信号。
-- 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。
+- 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行。

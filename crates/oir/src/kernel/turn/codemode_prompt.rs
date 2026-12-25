@@ -8,7 +8,7 @@ pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 const PREAMBLE: &str =
     "The codemode tool is the only tool declared to you. Every other tool is callable
 only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)),
-returning a Promise; batch independent calls with Promise.allSettled.";
+returning a Promise; batch independent calls with Promise.all.";
 
 /// Render the <codemode> block: preamble, one per-tool documented block
 /// (heading + description + fenced TS declaration) per reachable tool, and
@@ -74,7 +74,7 @@ mod tests {
             "<codemode>",
             "</codemode>",
             "The codemode tool is the only tool declared to you.",
-            "Promise.allSettled",
+            "Promise.all",
             "read(path: string, limit?: number, offset?: number): Promise<string>",
             "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
             "mcp__slim__tools_search($name: string, query?: string): Promise<string>",
@@ -91,6 +91,11 @@ mod tests {
             );
         }
         assert!(!rendered.contains("Signatures omitted for length:"));
+        let forbidden = concat!("all", "Settled");
+        assert!(
+            !rendered.contains(forbidden),
+            "section must not mention {forbidden}: {rendered}"
+        );
     }
 
     #[test]

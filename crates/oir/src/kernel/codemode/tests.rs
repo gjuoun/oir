@@ -51,13 +51,9 @@ async fn codemode_script_text_console_return() {
     )
     .await;
     assert!(!out.is_error, "{}", out.content);
-    for needle in [
-        "line1 {\"a\":1}",
-        "line2",
-        "note",
-        "value",
-        "[codemode: 0 tool calls",
-    ] {
+    assert!(!out.content.contains("KiB"), "footer: {}", out.content);
+    assert_eq!(out.content.lines().last(), Some("→ value"));
+    for needle in ["line1 {\"a\":1}", "line2", "note", "value"] {
         assert!(
             out.content.contains(needle),
             "missing {needle:?} in {}",
@@ -153,10 +149,12 @@ async fn codemode_tools_read_return() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("hello from seed"), "{}", out.content);
+    assert!(!out.content.contains("KiB"), "footer: {}", out.content);
     assert!(
-        out.content.contains("[codemode: 1 tool call"),
-        "{}",
         out.content
+            .lines()
+            .last()
+            .is_some_and(|line| line.ends_with("hello from seed"))
     );
     let first_line = out.content.lines().next().unwrap_or_default();
     assert!(

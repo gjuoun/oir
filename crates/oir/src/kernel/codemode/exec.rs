@@ -78,10 +78,8 @@ pub async fn execute(
             .await;
         match outcome {
             Ok(Ok(())) => {
-                let heap =
-                    u64::try_from(sandbox.rt.memory_usage().await.malloc_size.max(0)).unwrap_or(0);
                 let state = state.borrow();
-                ToolOutput::ok(format_output(&state.logs, &state.texts, state.calls, heap))
+                ToolOutput::ok(format_output(&state.logs, &state.texts))
             }
             Ok(Err(msg)) => {
                 ToolOutput::err(classify(&msg, cancel, deadline.get(), limits.timeout_ms))
