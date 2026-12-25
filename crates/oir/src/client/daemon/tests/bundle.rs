@@ -67,10 +67,6 @@ fn bundle_sessions_share_arc_and_hooks() {
     );
     assert_eq!(b1.hooks.len(), 1);
     assert_eq!(b1.hooks[0].command, "true");
-    assert!(
-        Arc::ptr_eq(&b1.tool_defs, &b2.tool_defs),
-        "root tool defs shared"
-    );
 }
 
 #[test]

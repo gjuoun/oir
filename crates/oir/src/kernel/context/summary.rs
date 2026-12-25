@@ -14,6 +14,8 @@ pub fn compaction_request(
     mode: CompactMode,
     _estimate: i64,
     cap: i64,
+    system: &str,
+    tools: std::sync::Arc<Vec<llm::ToolDef>>,
 ) -> llm::Request {
     match mode {
         CompactMode::Cached => {
@@ -21,9 +23,9 @@ pub fn compaction_request(
             push_user_text(&mut messages, COMPACTION_PROMPT);
             llm::Request {
                 model: model.to_owned(),
-                system: Some(agent::system_prompt()),
+                system: Some(system.to_owned()),
                 messages,
-                tools: std::sync::Arc::new(agent::tool_defs()),
+                tools,
                 max_tokens: SUMMARY_MAX_TOKENS,
             }
         }

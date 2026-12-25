@@ -27,6 +27,7 @@ mod codemode_timeout;
 #[cfg(feature = "tls")]
 mod mcp;
 
+mod compact_prefix;
 mod compaction;
 mod output_cut;
 mod retry;

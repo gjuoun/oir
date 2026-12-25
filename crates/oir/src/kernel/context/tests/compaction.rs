@@ -10,10 +10,23 @@ fn context_compaction_request_cached_keeps_prefix() {
             r#"{"content":[{"type":"text","text":"hello"}]}"#,
         ),
     ];
-    let req = compaction_request(&path, "group/flash", CompactMode::Cached, 10, 0);
+    let tools = std::sync::Arc::new(vec![llm::ToolDef::new(
+        "codemode",
+        "run code",
+        serde_json::json!({"type": "object"}),
+    )]);
+    let req = compaction_request(
+        &path,
+        "group/flash",
+        CompactMode::Cached,
+        10,
+        0,
+        "LOOP-SYSTEM-<codemode>",
+        tools.clone(),
+    );
     assert!(!req.tools.is_empty(), "cached request keeps tools");
-    let sys = agent::system_prompt();
-    assert_eq!(req.system.as_deref(), Some(sys.as_str()));
+    assert_eq!(*req.tools, *tools, "cached request uses passed tools");
+    assert_eq!(req.system.as_deref(), Some("LOOP-SYSTEM-<codemode>"));
     assert_eq!(req.max_tokens, SUMMARY_MAX_TOKENS);
 
     let base = agent::build_messages(&path);

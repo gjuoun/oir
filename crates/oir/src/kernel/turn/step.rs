@@ -33,6 +33,8 @@ pub(super) async fn run_step(
                 estimate,
                 budget,
                 0,
+                &setup.system,
+                tool_defs_arc(setup),
                 opts,
                 cancel,
             )
@@ -87,6 +89,8 @@ pub(super) async fn run_step(
                     estimate,
                     0,
                     cap,
+                    &setup.system,
+                    tool_defs_arc(setup),
                     opts,
                     cancel,
                 )

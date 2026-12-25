@@ -168,8 +168,7 @@ impl Shared {
     /// Pre-builds the bundle for cfg so the daemon baseline covers
     /// one-time allocations (moved from server warm_shared).
     pub(crate) fn warm(&self, cfg: &Config, env: &BTreeMap<String, String>) {
-        let bundle = self.bundle(cfg, env);
-        let _ = bundle.tool_defs.clone();
+        self.bundle(cfg, env);
     }
 }
 
