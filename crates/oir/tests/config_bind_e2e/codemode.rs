@@ -18,7 +18,10 @@ fn codemode_only_request_declares_codemode() {
     assert_eq!(tool_names(&body), ["codemode"], "body: {body}");
     let system = system_text(&body);
     assert!(system.contains("<codemode>"), "{system}");
-    assert!(system.contains("read(path: string"), "{system}");
-    assert!(system.contains("bash(command: string"), "{system}");
-    assert!(system.contains("agent(task: string"), "{system}");
+    assert!(system.contains("read: (args: { path: string"), "{system}");
+    assert!(
+        system.contains("bash: (args: { command: string"),
+        "{system}"
+    );
+    assert!(system.contains("agent: (args: { task: string"), "{system}");
 }

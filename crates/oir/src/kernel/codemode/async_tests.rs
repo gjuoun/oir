@@ -1,11 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentHook, Limits, execute, no_tool_calls, unavailable_agent};
+use super::{AgentHook, Limits, ToolHook, execute, no_tool_calls, unavailable_agent};
 use crate::tools::ToolOutput;
 
 fn no_agent() -> AgentHook {
@@ -181,6 +181,33 @@ async fn all_tools_reflects_injected_set() {
         "{}",
         out.content
     );
+}
+
+#[tokio::test]
+async fn codemode_bare_string_argument_reaches_tool_as_object() {
+    let seen: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
+    let hook: ToolHook = {
+        let seen = seen.clone();
+        Rc::new(move |name: &str, input: &Value| {
+            *seen.borrow_mut() = Some(input.clone());
+            let name = name.to_owned();
+            Box::pin(async move { ToolOutput::ok(format!("ran {name}")) })
+        })
+    };
+    let tools_json = r#"[{"name":"read","description":"Read a file","input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}]"#;
+    let out = execute(
+        "return await tools.read(\"a.txt\");",
+        "default",
+        tools_json,
+        &Limits::default(),
+        &CancellationToken::new(),
+        hook,
+        unavailable_agent(),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.contains("→ ran read"), "{}", out.content);
+    assert_eq!(seen.borrow().clone(), Some(json!({"path": "a.txt"})));
 }
 
 #[tokio::test]
