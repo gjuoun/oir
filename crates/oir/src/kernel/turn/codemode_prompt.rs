@@ -8,7 +8,9 @@ pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 const PREAMBLE: &str =
     "The codemode tool is the only tool declared to you. Every other tool is callable
 only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)),
-returning a Promise that resolves to the tool's string result; batch independent calls with Promise.all.
+every call resolves to a string: success is the result, failure is `error: …`;
+a failed call never interrupts the script (only your own throw fails it) — on
+seeing `error: `, change approach. Batch independent calls with Promise.all.
 One script per phase: put every independent call known at this step in that one script — do not write one script per call. E.g.
 const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);
 text(a); text(b);
@@ -86,6 +88,9 @@ mod tests {
             "const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);",
             "text(a); text(b);",
             "Chain dependent calls inside the script instead of ending the turn to inspect intermediates.",
+            "every call resolves to a string: success is the result, failure is `error: …`;",
+            "a failed call never interrupts the script (only your own throw fails it)",
+            "seeing `error: `, change approach.",
             "// __block.<name>",
             "blocks.<name>.path",
             "declare const blocks: Record<string, { name: string; text: string; path: string }>;",

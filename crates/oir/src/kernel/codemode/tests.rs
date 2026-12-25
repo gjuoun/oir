@@ -112,10 +112,14 @@ async fn codemode_tools_read_image_rejects_and_points_to_media_read() {
     )
     .await;
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(out.is_error, "image read must reject: {}", out.content);
+    assert!(
+        !out.is_error,
+        "tool failure is a string result: {}",
+        out.content
+    );
     assert!(
         out.content
-            .contains("pic.png is an image file; use media_read"),
+            .contains("error: pic.png is an image file; use media_read"),
         "{}",
         out.content
     );

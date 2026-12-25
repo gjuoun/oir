@@ -52,13 +52,27 @@ async fn codemode_async_promise_all_concurrent_in_order() {
 }
 
 #[tokio::test]
-async fn codemode_async_agent_error_rejects_and_catches() {
-    let hook: AgentHook =
-        Rc::new(|_input: &Value| Box::pin(async { ToolOutput::err("agent gate blocked: nope") }));
+async fn codemode_async_agent_error_returns_string_in_promise_all() {
+    // OIR-114: a failed tool call resolves to `error: ...`, never rejects,
+    // so Promise.all keeps the successful sibling and the script finishes.
+    let hook: AgentHook = Rc::new(|input: &Value| {
+        let task = input
+            .get("task")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        Box::pin(async move {
+            if task == "bad" {
+                ToolOutput::err("agent gate blocked: nope")
+            } else {
+                ToolOutput::ok(format!("ok-{task}"))
+            }
+        })
+    });
     let limits = Limits::default();
     let cancel = CancellationToken::new();
     let out = execute(
-        "try { await tools.agent({ task: 'x' }); return 'no-error'; } catch (e) { return 'caught:' + e.message; }",
+        "const rs = await Promise.all([tools.agent({ task: 'good' }), tools.agent({ task: 'bad' })]); return rs.join('|');",
         "default",
         "[]",
         &limits,
@@ -69,7 +83,8 @@ async fn codemode_async_agent_error_rejects_and_catches() {
     .await;
     assert!(!out.is_error, "{}", out.content);
     assert!(
-        out.content.contains("caught:agent gate blocked: nope"),
+        out.content
+            .contains("ok-good|error: agent gate blocked: nope"),
         "{}",
         out.content
     );

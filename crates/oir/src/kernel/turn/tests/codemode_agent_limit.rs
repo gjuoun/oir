@@ -138,7 +138,7 @@ async fn codemode_agent_limit_parallel_one_serializes() {
 
 #[tokio::test]
 async fn codemode_agent_limit_error_releases_slot() {
-    let script = "const rs = await Promise.allSettled([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', isolation: 'worktree', background: false } : { task: 'job' + i, background: false }))); return rs.map(r => r.status + ':' + (r.status === 'fulfilled' ? r.value : r.reason.message)).join('|');";
+    let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', isolation: 'worktree', background: false } : { task: 'job' + i, background: false }))); return rs.join('|');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1, 1).await;
@@ -148,15 +148,11 @@ async fn codemode_agent_limit_error_releases_slot() {
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
     assert!(
-        content.contains("fulfilled:REPORT-job0"),
-        "first job succeeds: {content}"
+        content.contains("REPORT-job0|error:") && content.contains("worktree"),
+        "middle job failure is an error string after taking the slot: {content}"
     );
     assert!(
-        content.contains("rejected:") && content.contains("worktree"),
-        "middle job fails after taking the slot: {content}"
-    );
-    assert!(
-        content.contains("fulfilled:REPORT-job2"),
+        content.contains("REPORT-job2"),
         "later job still runs after the error path released the slot: {content}"
     );
     assert_eq!(
