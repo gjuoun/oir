@@ -66,11 +66,11 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
     }
 }
 
-/// The `ALL_TOOLS` payload: `{name, description}` for the reachable set.
+/// The `ALL_TOOLS` payload: `{name, description, input_schema}` for the reachable set.
 pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
     let list: Vec<serde_json::Value> = defs
         .iter()
-        .map(|d| json!({ "name": d.name, "description": d.description }))
+        .map(|d| json!({ "name": d.name, "description": d.description, "input_schema": d.input_schema }))
         .collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
 }

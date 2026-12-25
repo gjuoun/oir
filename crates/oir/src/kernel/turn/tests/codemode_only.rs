@@ -120,8 +120,11 @@ async fn request_carries_section() {
     );
     let system = system_text(&body);
     assert!(system.contains("<codemode>"), "{system}");
-    assert!(system.contains("read(path: string"), "{system}");
-    assert!(system.contains("bash(command: string"), "{system}");
+    assert!(system.contains("read: (args: { path: string"), "{system}");
+    assert!(
+        system.contains("bash: (args: { command: string"),
+        "{system}"
+    );
     let cwd_path = fx.dir.to_string_lossy();
     assert!(
         system.contains(&format!("<cwd>\n{cwd_path}\n</cwd>")),
