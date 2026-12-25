@@ -190,7 +190,6 @@ pub(crate) async fn warm_codemode() {
             model: "warmup".to_owned(),
             max_steps: 1,
             max_tokens: 1,
-            compact_threshold: 0,
             context_window: 0,
             hooks: Arc::new(Vec::new()),
             system_prompt: None,
