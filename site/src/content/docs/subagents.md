@@ -25,8 +25,8 @@ section: capabilities
 
 只有一个内置类型 `worker`（自定义 profile 未实现）：
 
-| 类型     | 工具                | max_steps | 默认 context |
-| -------- | ------------------- | --------- | ------------ |
+| 类型     | 工具                                             | max_steps | 默认 context |
+| -------- | ------------------------------------------------ | --------- | ------------ |
 | `worker` | 继承父 base + worker codemode 段（无 agent/MCP） | 50        | `fresh`      |
 
 - `worker` 不派生子 agent，没有自己的 profile body；它的提示词是共享的 base system prompt + worker 自己的 `<codemode>` 段（内建工具去掉 agent、无 MCP），只有本次调用带 `output_schema` 时才再追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
