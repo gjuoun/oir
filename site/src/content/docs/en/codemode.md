@@ -8,25 +8,35 @@ section: capabilities
 
 # codemode sandbox
 
-The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, orchestrating multiple tool calls inside a single step.
+The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, orchestrating multiple tool calls inside a single step. The kernel is always codemode-only: every model request declares only `codemode` at the top level, with no config switch and no classic top-level tools surface.
+
+## codemode-only and the `<codemode>` section
+
+- Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)` / `tools.call(name, args)`.
+- The kernel injects the `<codemode>` section dynamically on every turn in the order base → `<codemode>` section → `append_system_prompt` (root only); the section is byte-stable within a session, so the prompt cache prefix is undisturbed.
+- Each reachable tool is one TypeScript declaration line: object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return `Promise<string>`; a non-object schema becomes `(input: object)`.
+- The section has a 12,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible.
+- Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.allSettled`.
 
 ## Execution model
 
 - Every call creates a fresh JavaScript runtime and context; no JS state is kept between calls.
 - The script runs as an async IIFE, so top-level `await` and `return` are available; microtasks are drained before returning.
-- The prelude provides `console` (mapped to logging), `text(v)`, the `{name, description}` list of every registered tool, and the `tools` proxy.
+- The prelude provides `console` (mapped to logging), `text(v)`, an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description}`).
 
 ## Calling tools
 
-- Scripts call tools one by one with `tools.<name>(input)` or `tools.call(name, input)`, both dispatched through the host bridge.
-- Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks can still intervene.
+- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge, and independent calls can be batched with `Promise.allSettled`.
+- The reachable set is every tool in the session: builtins read/write/edit/bash/process/agent plus MCP wire names (`mcp__<server>__<tool>`); with `subagents: "off"` or when spawning is unavailable, `agent` is omitted from both the section and the reachable set.
+- MCP tools are callable only from scripts (e.g. `await tools.mcp__<server>__<tool>({ ... })`), through the same supervisor as a direct MCP call; they are not top-level declared but appear in the `<codemode>` section and `ALL_TOOLS`.
+- Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks still intervene for builtins.
 - codemode cannot call itself recursively; `then` is not a valid tool name either (it throws).
 - Only the outer tool result is written to the event store; inner tool results are returned to the script only.
 
 ## Parallel subagents
 
-- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.all(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
-- Ordinary tools (read/write/edit/bash/process) stay on the synchronous fast path; the script shape is unchanged.
+- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.allSettled(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
+- Ordinary tools (read/write/edit/bash/process) and MCP tools also return Promises, orchestrated uniformly with `await` or `Promise.allSettled`.
 - Concurrency is bounded by `subagent_max_parallel`; calls beyond the limit wait in FIFO order instead of being rejected.
 - Time spent waiting on a subagent does not consume the script's 60-second budget; a CPU-bound loop in the script still times out on the remaining budget.
 - Subagent session events are isolated from the parent: the parent only gets the outer `codemode` result, and the subagent's final report goes back to the script only; the script decides how to aggregate or write files.

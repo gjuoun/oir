@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Ctx, Value};
 
 use super::bridge::{self, RunSlot};
-use super::support::{PRELUDE, all_tools_json, caught_message};
+use super::support::{PRELUDE, caught_message};
 
 /// One fresh sandbox: runtime, context with the prelude evaluated, and the
 /// slot its host bridges read the active run from.
@@ -35,8 +35,7 @@ pub(super) async fn build() -> Result<Sandbox, String> {
     let built = ctx
         .async_with(async |ctx: Ctx<'_>| {
             bridge::register_all(&ctx, &slot).map_err(|msg| format!("error: {msg}"))?;
-            let prelude = PRELUDE.replace("__TOOLS_JSON__", &all_tools_json());
-            ctx.eval::<Value, _>(prelude.as_str())
+            ctx.eval::<Value, _>(PRELUDE)
                 .catch(&ctx)
                 .map_err(caught_message)
                 .map_err(|e| format!("error: prelude: {e}"))?;

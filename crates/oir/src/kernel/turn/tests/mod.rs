@@ -22,6 +22,7 @@ mod codemode_agent;
 mod codemode_agent_bg;
 mod codemode_agent_ctx;
 mod codemode_agent_limit;
+mod codemode_only;
 mod codemode_timeout;
 #[cfg(feature = "tls")]
 mod mcp;

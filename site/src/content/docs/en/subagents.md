@@ -8,7 +8,7 @@ section: capabilities
 
 # Subagents
 
-The `agent` tool delegates a self-contained task to a subagent: the subagent sees only the task (or, with `fork`, the parent conversation) and returns a single final report.
+The `agent` tool delegates a self-contained task to a subagent: the subagent sees only the task (or, with `fork`, the parent conversation) and returns a single final report. It is not declared in the top-level tools array; it appears in the system prompt's `<codemode>` section and is called from scripts with `tools.agent(input)`.
 
 ## Call shape
 
@@ -27,10 +27,10 @@ There is one built-in type, `worker` (custom profiles are not implemented):
 
 | Type     | Tools                             | max_steps | Default context |
 | -------- | --------------------------------- | --------- | --------------- |
-| `worker` | Inherits the parent agent's tools | 50        | `fresh`         |
+| `worker` | Inherits parent base + worker codemode section (no agent/MCP) | 50        | `fresh`         |
 
-- `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt , with a JSON instruction added only when the call carries `output_schema`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
-- Child sessions share the parent Turn's tool surface; a `worktree` subagent switches its cwd to that worktree path.
+- `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt plus the worker's own `<codemode>` section (builtins minus agent, no MCP), with a JSON instruction added only when the call carries `output_schema`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
+- Parent and child both declare only `codemode` at the top level; the worker's `<codemode>` section omits agent and MCP tools; a `worktree` subagent switches its cwd to that worktree path.
 
 ## Config and limits
 

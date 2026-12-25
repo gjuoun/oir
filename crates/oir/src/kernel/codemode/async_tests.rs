@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentHook, Limits, execute, no_tool_calls};
+use super::{AgentHook, Limits, execute, no_tool_calls, unavailable_agent};
 use crate::tools::ToolOutput;
 
 fn no_agent() -> AgentHook {
@@ -38,6 +38,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
     let cancel = CancellationToken::new();
     let out = execute(
         "const rs = await Promise.all([1,2,3].map(n => tools.agent({ task: 't', n }))); return rs.join(',');",
+        "[]",
         &limits,
         &cancel,
         no_tool_calls(),
@@ -57,6 +58,7 @@ async fn codemode_async_agent_error_rejects_and_catches() {
     let cancel = CancellationToken::new();
     let out = execute(
         "try { await tools.agent({ task: 'x' }); return 'no-error'; } catch (e) { return 'caught:' + e.message; }",
+        "[]",
         &limits,
         &cancel,
         no_tool_calls(),
@@ -86,6 +88,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
     let cancel = CancellationToken::new();
     let out = execute(
         "return await tools.agent({ task: 'slow' });",
+        "[]",
         &limits,
         &cancel,
         no_tool_calls(),
@@ -106,6 +109,7 @@ async fn codemode_async_cpu_spin_still_times_out() {
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
+        "[]",
         &limits,
         &cancel,
         no_tool_calls(),
@@ -136,6 +140,7 @@ async fn codemode_async_tools_call_agent_uses_bridge() {
     let cancel = CancellationToken::new();
     let out = execute(
         "const a = await tools.call('agent', { task: 'hello' }); const b = await tools.agent({ task: 'world' }); return a + '|' + b;",
+        "[]",
         &limits,
         &cancel,
         no_tool_calls(),
@@ -145,6 +150,28 @@ async fn codemode_async_tools_call_agent_uses_bridge() {
     assert!(!out.is_error, "{}", out.content);
     assert!(
         out.content.contains("via-call:hello|via-call:world"),
+        "{}",
+        out.content
+    );
+}
+
+#[tokio::test]
+async fn all_tools_reflects_injected_set() {
+    let limits = Limits::default();
+    let cancel = CancellationToken::new();
+    let tools_json = r#"[{"name":"read","description":"Read a file"},{"name":"mcp__echo__echo","description":"Echo"}]"#;
+    let out = execute(
+        "return ALL_TOOLS.length + ':' + ALL_TOOLS.map(t => t.name).join(',');",
+        tools_json,
+        &limits,
+        &cancel,
+        no_tool_calls(),
+        unavailable_agent(),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        out.content.contains("→ 2:read,mcp__echo__echo"),
         "{}",
         out.content
     );

@@ -8,6 +8,9 @@ pub(crate) struct TurnSetup {
     pub system: Arc<str>,
     /// Inherited base (root system prompt) children extend.
     pub base_system: Arc<str>,
+    /// Root-only append (config append_system_prompt); worker uses schema
+    /// instructions here.
+    append: Option<Arc<str>>,
     pub can_spawn: bool,
     pub depth: u8,
     pub subagents: Subagents,
@@ -29,22 +32,19 @@ impl TurnSetup {
             Some(p) => p.clone(),
             None => Arc::from(agent::system_prompt()),
         };
-        // Root-only append (config append_system_prompt): an empty append
-        // keeps `system` byte-identical to the base Arc.
-        let system = match append {
-            Some(a) if !a.is_empty() => Arc::from(format!("{base_system}\n\n{a}")),
-            _ => base_system.clone(),
-        };
-        TurnSetup {
-            system,
+        let mut setup = TurnSetup {
+            system: base_system.clone(),
             base_system,
+            append: append.cloned(),
             can_spawn,
             depth: 0,
             subagents,
             limits,
             emit_events: true,
             mcp: None,
-        }
+        };
+        setup.apply_codemode_section();
+        setup
     }
 
     pub(super) fn worker(
@@ -55,86 +55,97 @@ impl TurnSetup {
         base_system: &Arc<str>,
     ) -> TurnSetup {
         let instructions = subagent::schema_instructions(output_schema);
-        let system = if instructions.is_empty() {
-            base_system.clone()
+        let append = if instructions.is_empty() {
+            None
         } else {
-            Arc::from(format!("{base_system}\n\n{instructions}"))
+            Some(Arc::from(instructions))
         };
-        TurnSetup {
-            system,
+        let mut setup = TurnSetup {
+            system: base_system.clone(),
             base_system: base_system.clone(),
+            append,
             can_spawn: false,
             depth,
             subagents,
             limits,
             emit_events: false,
             mcp: None,
+        };
+        setup.apply_codemode_section();
+        setup
+    }
+
+    /// Rebuild the system prompt as base → <codemode> section → append.
+    pub(super) fn apply_codemode_section(&mut self) {
+        let defs = self.reachable_defs();
+        let section = codemode_prompt::section(&defs);
+        let mut system = String::with_capacity(
+            self.base_system.len()
+                + section.len()
+                + self.append.as_ref().map_or(0, |a| a.len() + 2)
+                + 2,
+        );
+        system.push_str(&self.base_system);
+        system.push_str("\n\n");
+        system.push_str(&section);
+        if let Some(append) = self.append.as_deref().filter(|a| !a.is_empty()) {
+            system.push_str("\n\n");
+            system.push_str(append);
         }
+        self.system = Arc::from(system);
+    }
+
+    /// Tools reachable from this setup's codemode scripts: builtins in specs
+    /// order (agent only when spawning is allowed) plus the MCP catalog.
+    pub(super) fn reachable_defs(&self) -> Vec<ToolDef> {
+        let show_agent = self.can_spawn && self.subagents != Subagents::Off;
+        let mut defs: Vec<ToolDef> = crate::tools::specs()
+            .into_iter()
+            .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
+            .map(|s| ToolDef::new(s.name, s.description, s.schema))
+            .collect();
+        if let Some(sup) = &self.mcp {
+            for tool in sup.catalog() {
+                defs.push(ToolDef::new(
+                    mcp::wire_name(&tool.server, &tool.name),
+                    tool.description.clone(),
+                    tool.input_schema.clone(),
+                ));
+            }
+        }
+        defs
     }
 }
 
-/// Tool defs for a setup: specs order, agent dropped when the caller
-/// may not spawn or subagents are off. MCP catalog tools are appended
-/// after the builtins (startup snapshot).
-pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
-    let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
-    let mut defs: Vec<ToolDef> = crate::tools::specs()
+/// The codemode-only declared set: codemode is the only top-level tool.
+fn codemode_only_defs() -> Vec<ToolDef> {
+    crate::tools::specs()
         .into_iter()
-        .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
+        .filter(|s| s.name == "codemode")
         .map(|s| ToolDef::new(s.name, s.description, s.schema))
-        .collect();
-    if let Some(sup) = &setup.mcp {
-        for tool in sup.catalog() {
-            defs.push(ToolDef::new(
-                mcp::wire_name(&tool.server, &tool.name),
-                tool.description.clone(),
-                tool.input_schema.clone(),
-            ));
-        }
-    }
-    defs
+        .collect()
 }
 
-/// Static tool-def sets for the shared fast path, shared across
-/// sessions (OIR-73): two variants keyed by show_agent.
-fn cached_tool_defs(show_agent: bool) -> Arc<Vec<ToolDef>> {
-    static CACHE: std::sync::OnceLock<Vec<Arc<Vec<ToolDef>>>> = std::sync::OnceLock::new();
-    let sets = CACHE.get_or_init(|| {
-        (0..2)
-            .map(|i| {
-                let show_agent = i & 1 == 1;
-                Arc::new(
-                    crate::tools::specs()
-                        .into_iter()
-                        .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
-                        .map(|s| ToolDef::new(s.name, s.description, s.schema))
-                        .collect(),
-                )
-            })
-            .collect()
-    });
-    let idx = usize::from(show_agent);
-    sets[idx].clone()
+/// Every setup projects to the single declared codemode tool.
+#[cfg(test)]
+pub(crate) fn tool_defs_for(_setup: &TurnSetup) -> Vec<ToolDef> {
+    codemode_only_defs()
 }
 
-/// Process-wide shared tool defs for a worker child (no agent tool,
-/// no MCP). Prewarmed by the daemon bundle so children reuse one Arc.
+/// Static codemode-only tool-def set shared across sessions (OIR-73).
+fn cached_tool_defs() -> Arc<Vec<ToolDef>> {
+    static CACHE: std::sync::OnceLock<Arc<Vec<ToolDef>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Arc::new(codemode_only_defs())).clone()
+}
+
+/// Process-wide shared tool defs for a worker child (also codemode-only).
 pub(crate) fn worker_tool_defs() -> Arc<Vec<ToolDef>> {
-    cached_tool_defs(false)
+    cached_tool_defs()
 }
 
-/// Tool defs for a step: the shared static Arc when there is no MCP
-/// catalog to append, freshly built otherwise.
-pub(crate) fn tool_defs_arc(setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
-    let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
-    if setup
-        .mcp
-        .as_ref()
-        .is_none_or(|sup| sup.catalog().is_empty())
-    {
-        return cached_tool_defs(show_agent);
-    }
-    Arc::new(tool_defs_for(setup))
+/// Tool defs for a step: the shared static codemode-only Arc.
+pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
+    cached_tool_defs()
 }
 
 /// Default step budget per turn (oi config max_steps default).
