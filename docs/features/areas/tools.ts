@@ -11,14 +11,6 @@ const REGISTRY = "crates/oir/src/tools/mod.rs";
 const NOT_SUNK = "rg -n \"<name>\" crates/oir/src/tools → 零命中（未下沉）";
 
 export const tools = area("工具", {
-	"image-feature": feature({
-		status: "done",
-		does: "Cargo feature image（默认开）：关掉时 read 对图片返回 omitted 文本（与不支持的转换一致），image 依赖不编译；lite 构建用 --no-default-features",
-		ui: ["crates/oir/Cargo.toml", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/tools/files/image_resize_impl.rs"],
-		api: 'image = ["dep:image"]',
-		fields: ["crate: tools::files::image_resize"],
-		expect: "cargo check -p oir --no-default-features --features tls → exit 0；bash scripts/oir-test.sh --no-default-features lite_ → test ok: 3 passed",
-	}),
 	read: feature({
 		status: "done",
 		does: "工具 read：读文本（offset/limit）/列目录/看图（png/jpeg/gif/webp/bmp，pi 管线：bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样发、否则 PNG/JPEG 候选缩放；超限/守卫走 omit 文本；以 image block 发给模型，四家 wire 承载，重放保留）",

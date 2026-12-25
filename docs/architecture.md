@@ -12,7 +12,7 @@
 
 依赖方向为 `crates/oir/src/client/cli` → `crates/oir/src/kernel` → `crates/oir/src/tools`。`crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得引用 `crate::client`，由 `scripts/check.sh` 的 boundary stage 强制检查。三层之间通过 `ToolCtx`、`ToolOutput` 等纯数据类型交互。
 
-**Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls", "image"]`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）；关掉 `image` 时 `read` 把图片按 omitted 文本返回。lite 构建用 `cargo build --no-default-features`（也可只关其一：`--no-default-features --features tls` / `--features image`）。
+**Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls"]`，唯一 feature 是 `tls`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）。lite 构建用 `cargo build --no-default-features`。
 
 ## 2. 模块表
 

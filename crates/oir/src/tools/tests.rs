@@ -6,11 +6,7 @@ use serde_json::{Value, json};
 use super::{ToolCtx, execute, specs};
 
 mod bash;
-#[cfg(not(feature = "image"))]
-mod lite;
-#[cfg(feature = "image")]
 mod read_image;
-#[cfg(feature = "image")]
 mod read_image_resize;
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
