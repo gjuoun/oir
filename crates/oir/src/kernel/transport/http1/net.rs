@@ -1,40 +1,25 @@
-//! URL parsing, connection setup and response-head parsing for HTTP/1.1.
+//! URL parsing, connection setup and response-head parsing for the plain
+//! HTTP/1.1 transport.
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
-use crate::kernel::transport::error::{TransportError, parse_retry_after_ms};
+use crate::kernel::transport::error::TransportError;
 
 pub(super) const READ_BUF: usize = 2048;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_HEAD: usize = 64 * 1024;
 
-/// Any async stream the HTTP/1.1 transport can read and write.
-pub(super) trait IoStream: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> IoStream for T {}
-
-pub(super) type Stream = Box<dyn IoStream>;
-
-pub(super) struct Url {
-    pub(super) tls: bool,
-    pub(super) authority: String,
-    pub(super) host: String,
-    pub(super) port: u16,
-    pub(super) path: String,
-}
-
 pub(super) struct Head {
     pub(super) status: u16,
     pub(super) content_length: Option<usize>,
     pub(super) chunked: bool,
     pub(super) retry_after_ms: Option<u64>,
-    #[cfg(feature = "tls")]
-    headers: Vec<(String, String)>,
 }
 
 pub(super) enum Framing {
@@ -53,25 +38,11 @@ impl Head {
             Framing::Eof
         }
     }
-
-    #[cfg(feature = "tls")]
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    }
 }
 
-pub(super) fn parse_url(url: &str) -> Result<Url, TransportError> {
+pub(super) fn parse_url(url: &str) -> Result<(String, String, u16, String), TransportError> {
     let bad = || TransportError::new(None, format!("request failed: bad url: {url}"), true);
-    let (tls, rest, default_port) = if let Some(rest) = url.strip_prefix("http://") {
-        (false, rest, 80)
-    } else if let Some(rest) = url.strip_prefix("https://") {
-        (true, rest, 443)
-    } else {
-        return Err(bad());
-    };
+    let rest = url.strip_prefix("http://").ok_or_else(bad)?;
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], rest[i..].to_owned()),
         None => (rest, "/".to_owned()),
@@ -81,33 +52,26 @@ pub(super) fn parse_url(url: &str) -> Result<Url, TransportError> {
         let tail = &v6[end + 1..];
         let port = match tail.strip_prefix(':') {
             Some(p) => p.parse::<u16>().map_err(|_| bad())?,
-            None => default_port,
+            None => 80,
         };
         (v6[..end].to_owned(), port)
     } else if let Some((h, p)) = authority.rsplit_once(':') {
         (h.to_owned(), p.parse::<u16>().map_err(|_| bad())?)
     } else {
-        (authority.to_owned(), default_port)
+        (authority.to_owned(), 80)
     };
     if host.is_empty() {
         return Err(bad());
     }
-    Ok(Url {
-        tls,
-        authority: authority.to_owned(),
-        host,
-        port,
-        path,
-    })
+    Ok((authority.to_owned(), host, port, path))
 }
 
 pub(super) async fn connect(
-    url: &Url,
+    host: &str,
+    port: u16,
     cancel: &CancellationToken,
-) -> Result<Stream, TransportError> {
-    let host = url.host.clone();
-    let port = url.port;
-    let tls = url.tls;
+) -> Result<TcpStream, TransportError> {
+    let host = host.to_owned();
     let attempt = async move {
         let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
             Ok(ip) => vec![SocketAddr::new(ip, port)],
@@ -119,10 +83,7 @@ pub(super) async fn connect(
         let mut last = format!("no address for {host}");
         for addr in addrs {
             match TcpStream::connect(addr).await {
-                Ok(sock) => {
-                    let _ = sock.set_nodelay(true);
-                    return open_stream(sock, &host, tls).await;
-                }
+                Ok(sock) => return Ok(sock),
                 Err(e) => last = e.to_string(),
             }
         }
@@ -134,30 +95,13 @@ pub(super) async fn connect(
         result = tokio::time::timeout(CONNECT_TIMEOUT, attempt) => match result {
             Err(_) => Err(TransportError::new(None, "request timed out".to_owned(), true)),
             Ok(Err(e)) => Err(TransportError::new(None, format!("request failed: {e}"), true)),
-            Ok(Ok(stream)) => Ok(stream),
+            Ok(Ok(sock)) => Ok(sock),
         }
     }
-}
-
-async fn open_stream(sock: TcpStream, host: &str, tls: bool) -> Result<Stream, String> {
-    if tls {
-        #[cfg(feature = "tls")]
-        {
-            return super::tls::connect(sock, host).await;
-        }
-        #[cfg(not(feature = "tls"))]
-        {
-            let _ = (sock, host);
-            return Err("TLS support is disabled in this build".to_owned());
-        }
-    }
-    #[cfg(not(feature = "tls"))]
-    let _ = host;
-    Ok(Box::new(sock))
 }
 
 pub(super) async fn write_all(
-    sock: &mut Stream,
+    sock: &mut TcpStream,
     head: &[u8],
     body: &[u8],
     cancel: &CancellationToken,
@@ -185,7 +129,7 @@ pub(super) async fn write_all(
 }
 
 pub(super) async fn read_some(
-    sock: &mut Stream,
+    sock: &mut TcpStream,
     rbuf: &mut [u8],
     cancel: &CancellationToken,
 ) -> Result<usize, TransportError> {
@@ -227,37 +171,38 @@ fn parse_head(block: &[u8]) -> Result<Head, TransportError> {
         .next()
         .and_then(|p| p.parse::<u16>().ok())
         .ok_or_else(bad)?;
-    let mut content_length = None;
-    let mut chunked = false;
-    let mut headers = Vec::new();
+    let mut head = Head {
+        status,
+        content_length: None,
+        chunked: false,
+        retry_after_ms: None,
+    };
+    let mut retry_after_secs: Option<u64> = None;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             continue;
         };
-        let name = name.trim().to_owned();
-        let value = value.trim().to_owned();
+        let value = value.trim();
         if name.eq_ignore_ascii_case("content-length") {
-            content_length = Some(value.parse::<usize>().map_err(|_| bad())?);
+            head.content_length = Some(value.parse::<usize>().map_err(|_| bad())?);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
-            chunked = value
+            head.chunked = value
                 .split(',')
                 .any(|t| t.trim().eq_ignore_ascii_case("chunked"));
+        } else if name.eq_ignore_ascii_case("retry-after-ms") {
+            head.retry_after_ms = value.parse::<u64>().ok();
+        } else if name.eq_ignore_ascii_case("retry-after") {
+            retry_after_secs = value.parse::<u64>().ok();
         }
-        headers.push((name, value));
     }
-    let retry_after_ms = parse_retry_after_ms(&headers);
-    Ok(Head {
-        status,
-        content_length,
-        chunked,
-        retry_after_ms,
-        #[cfg(feature = "tls")]
-        headers,
-    })
+    if head.retry_after_ms.is_none() {
+        head.retry_after_ms = retry_after_secs.map(|s| s.saturating_mul(1000));
+    }
+    Ok(head)
 }
 
 pub(super) async fn read_head(
-    sock: &mut Stream,
+    sock: &mut TcpStream,
     rbuf: &mut [u8],
     leftover: &mut Vec<u8>,
     cancel: &CancellationToken,

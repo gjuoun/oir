@@ -32,7 +32,7 @@
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
 | subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=20、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree；`background` 默认 true，仅显式 `false` 前台），`report_payload` 生成报告事件；child 使用进程级共享的 worker tool defs。 |
-| transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 对 http:// 与 https:// 都走自有 http1 客户端（https 经 tokio-rustls + webpki-roots，`tls` feature，默认开；连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
+| transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 对 http:// 走自有 http1 客户端，对 https 走 reqwest 流式 POST（`tls` feature，默认开；连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
 | turn | `crates/oir/src/kernel/turn` | Turn 状态机；入口 `run_turn`/`run_turn_with_events_mcp`，公开 `TurnParams`/`TurnOutcome`/`TurnEvent`/`TurnError`；子步骤位于 `loop`/`step`/`compact`/`pre_hooks`/`stop_hooks`/`output_cut`/`tool_calls`/`subagent`/`setup`/`entry`。 |
 | types | `crates/oir/src/kernel/types.rs` | 共享词表：事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
 | wire | `crates/oir/src/kernel/wire` | 四家 wire adapter 的统一入口；`select` 按 `ModelSpec.wire` 选择，`build` 构造请求；具体实现在 `anthropic`、`completions`、`responses`、`gemini` 子模块。 |
@@ -87,7 +87,7 @@
 
 - **catalog / 模型解析**（`crates/oir/src/kernel/catalog/mod.rs`、`crates/oir/src/kernel/config/resolve.rs`）：模型只来自显式配置——`models.<id>` → `providers.<name>`（`api` 四选一、`base_url`、`api_key` 或 `api_key_env`）→ `ModelSpec` 加 per-model caps（`reasoning`/`efforts`/`fast`/`fast_tier`）。没有 id 前缀猜测表；未知 model 报错并列出已配置的 id。`api_key_env` 指向的环境变量在发请求时读取，未设置时报 `MissingCredential`。
 - **llm supervisor**（`crates/oir/src/kernel/llm/stream.rs`）：`stream_with` 接收 canonical `Request`，通过 `StreamOptions` 允许覆盖 spec、api key 与 retry policy；解析 spec 与凭据（`api_key_env` 的环境变量读取放在 blocking task），按 `WireApi` 构建请求，驱动 transport，把 SSE 事件交给对应 parser，转发 `StreamDelta`，最后发送 `Done`。`crates/oir/src/kernel/llm/retry.rs` 默认最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s，且仅在尚未输出任何 delta 时重试；错误分类包含 retryable、overflow 与 cutoff（`crates/oir/src/kernel/llm/mod.rs`）。
-- **transport**（`crates/oir/src/kernel/transport/post.rs`、`crates/oir/src/kernel/transport/http1`、`crates/oir/src/kernel/transport/sse.rs`）：自有 http1 流式 POST（https 经 tokio-rustls + webpki-roots）逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
+- **transport**（`crates/oir/src/kernel/transport/post.rs`、`crates/oir/src/kernel/transport/sse.rs`）：reqwest 流式 POST 逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
 - **wire 四家**（`crates/oir/src/kernel/wire`）：
   - `crates/oir/src/kernel/wire/anthropic`：Anthropic Messages 请求构建与 SSE 解析，API version 常量 `2026-10-21`。
   - `crates/oir/src/kernel/wire/completions`：OpenAI-compatible chat completions 请求构建、消息转换、finish reason 映射与 SSE 解析。

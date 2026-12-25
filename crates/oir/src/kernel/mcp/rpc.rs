@@ -1,4 +1,6 @@
 use std::path::Path;
+#[cfg(feature = "tls")]
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -48,7 +50,14 @@ pub(super) async fn connect_server(
         McpTransport::Http { url, headers } => {
             #[cfg(feature = "tls")]
             {
+                let client = reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(30))
+                    .build()
+                    .map_err(|err| {
+                        format!("MCP server {}: client build failed: {err}", cfg.name)
+                    })?;
                 ServerConn::Http(HttpConn {
+                    client,
                     url: url.clone(),
                     headers: headers.clone(),
                     session_id: None,

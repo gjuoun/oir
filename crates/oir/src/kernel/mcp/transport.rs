@@ -3,8 +3,6 @@ use std::time::Duration;
 use serde_json::Value;
 #[cfg(feature = "tls")]
 use serde_json::json;
-#[cfg(feature = "tls")]
-use tokio_util::sync::CancellationToken;
 
 #[cfg(feature = "tls")]
 use super::protocol::LIST_TIMEOUT;
@@ -13,8 +11,6 @@ use super::protocol::RequestError;
 use super::rpc::http_status_error;
 #[cfg(feature = "tls")]
 use super::rpc::rpc_outcome;
-#[cfg(feature = "tls")]
-use crate::kernel::transport::{HttpResponse, StreamRequest, http_post};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct McpCaps {
@@ -70,6 +66,7 @@ impl ServerConn {
 
 #[cfg(feature = "tls")]
 pub(super) struct HttpConn {
+    pub(super) client: reqwest::Client,
     pub(super) url: String,
     pub(super) headers: Vec<(String, String)>,
     pub(super) session_id: Option<String>,
@@ -82,41 +79,38 @@ impl HttpConn {
         &mut self,
         body: &Value,
         timeout: Duration,
-    ) -> Result<HttpResponse, RequestError> {
-        let mut headers = vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            (
-                "accept".to_owned(),
-                "application/json, text/event-stream".to_owned(),
-            ),
-        ];
-        headers.extend(self.headers.iter().cloned());
-        if let Some(session) = &self.session_id {
-            headers.push(("mcp-session-id".to_owned(), session.clone()));
+    ) -> Result<reqwest::Response, RequestError> {
+        let mut builder = self
+            .client
+            .post(&self.url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(body.to_string());
+        for (name, value) in &self.headers {
+            builder = builder.header(name.as_str(), value.as_str());
         }
-        let req = StreamRequest {
-            url: self.url.clone(),
-            headers,
-            body: body.to_string().into_bytes(),
-        };
-        let cancel = CancellationToken::new();
-        http_post(req, timeout, &cancel).await.map_err(|err| {
-            let message = if err.message.starts_with("stream failed") {
-                format!("read response failed: {}", err.message)
-            } else {
-                err.message
-            };
-            RequestError::Transport(message)
-        })
+        if let Some(session) = &self.session_id {
+            builder = builder.header("mcp-session-id", session.as_str());
+        }
+        match tokio::time::timeout(timeout, builder.send()).await {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(err)) => Err(RequestError::Transport(format!("request failed: {err}"))),
+            Err(_) => Err(RequestError::Transport(format!(
+                "timed out after {}s",
+                timeout.as_secs()
+            ))),
+        }
     }
 
     async fn notify(&mut self, method: &str) -> Result<(), RequestError> {
         let body = json!({"jsonrpc": "2.0", "method": method});
         let resp = self.post(&body, LIST_TIMEOUT).await?;
-        if !(200..300).contains(&resp.status) {
-            let text = String::from_utf8_lossy(&resp.body);
-            return Err(http_status_error(resp.status, &text));
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(http_status_error(status.as_u16(), &text));
         }
+        let _ = resp.text().await;
         Ok(())
     }
 
@@ -135,19 +129,39 @@ impl HttpConn {
             "params": params,
         });
         let resp = self.post(&body, timeout).await?;
+        let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if method == "initialize"
             && let Some(session) = resp
-                .session_id
-                .as_deref()
-                .filter(|session| !session.is_empty())
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+                .filter(|s| !s.is_empty())
         {
             self.session_id = Some(session.to_owned());
         }
-        let text = String::from_utf8_lossy(&resp.body);
-        if !(200..300).contains(&resp.status) {
-            return Err(http_status_error(resp.status, &text));
+        let text = match tokio::time::timeout(timeout, resp.text()).await {
+            Ok(Ok(text)) => text,
+            Ok(Err(err)) => {
+                return Err(RequestError::Transport(format!(
+                    "read response failed: {err}"
+                )));
+            }
+            Err(_) => {
+                return Err(RequestError::Transport(format!(
+                    "timed out after {}s reading response",
+                    timeout.as_secs()
+                )));
+            }
+        };
+        if !status.is_success() {
+            return Err(http_status_error(status.as_u16(), &text));
         }
-        let content_type = resp.content_type.to_ascii_lowercase();
         let mut messages: Vec<Value> = Vec::new();
         if content_type.starts_with("text/event-stream") {
             let mut parser = crate::kernel::transport::SseParser::new();
