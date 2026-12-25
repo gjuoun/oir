@@ -1,49 +1,20 @@
-const JSDOC_COLUMNS: usize = 100;
-
 /// Prose note for `blocks` rendered in the `<codemode>` section; the
 /// `declare const blocks` type lives in the trailing types block.
-pub(crate) const BLOCKS_NOTE: &str = "Raw text blocks: wrap lines between `// __block.<name>` and `// __end__` (each on its own line). Each block is lifted out of the script into a temp file and exposed as `blocks.<name>`; read the file at `blocks.<name>.path` (`name` and `text` are there too).";
+pub(crate) const BLOCKS_NOTE: &str = "- **Raw text blocks** — wrap lines between `// __block.<name>` and `// __end__` (each on its own line). Each block is lifted out of the script into a temp file and exposed as `blocks.<name>`; read the file at `blocks.<name>.path` (`name` and `text` are there too). E.g.
+// __block.notes
+line one
+line two
+// __end__
+await tools.write({ path: \"notes.md\", content: blocks.notes.text });";
 
-/// Render a tool description as a multi-line JSDoc comment at `indent`
-/// spaces, wrapping lines at about `JSDOC_COLUMNS` columns.
+/// Render a tool description as a single-line JSDoc comment at `indent` spaces.
 pub(crate) fn jsdoc(description: &str, indent: usize) -> String {
     let text = description
         .replace("*/", "*\\/")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let prefix = format!("{} * ", " ".repeat(indent));
-    let width = JSDOC_COLUMNS.saturating_sub(prefix.len()).max(20);
-    let mut lines: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for word in text.split(' ') {
-        if current.is_empty() {
-            current.push_str(word);
-        } else if current.chars().count() + 1 + word.chars().count() <= width {
-            current.push(' ');
-            current.push_str(word);
-        } else {
-            lines.push(std::mem::take(&mut current));
-            current.push_str(word);
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    let pad = " ".repeat(indent);
-    let mut out = format!("{pad}/**");
-    for line in lines {
-        out.push('\n');
-        out.push_str(prefix.trim_end_matches(' '));
-        if !line.is_empty() {
-            out.push(' ');
-            out.push_str(&line);
-        }
-    }
-    out.push('\n');
-    out.push_str(&pad);
-    out.push_str(" */");
-    out
+    format!("{}/** {text} */", " ".repeat(indent))
 }
 
 #[cfg(test)]
@@ -84,16 +55,12 @@ mod tests {
     }
 
     #[test]
-    fn jsdoc_wraps_description_without_headings() {
+    fn jsdoc_is_one_line_without_headings() {
         let doc = jsdoc(&"word ".repeat(60), 2);
-        assert!(doc.starts_with("  /**\n   * "), "{doc}");
-        assert!(doc.ends_with("\n   */"), "{doc}");
+        assert!(doc.starts_with("  /** word word"), "{doc}");
+        assert!(doc.ends_with("word */"), "{doc}");
+        assert_eq!(doc.lines().count(), 1, "{doc}");
         assert!(!doc.contains("### "), "{doc}");
-        assert!(
-            doc.lines()
-                .all(|line| line.chars().count() <= JSDOC_COLUMNS),
-            "{doc}"
-        );
     }
 
     #[test]
@@ -119,7 +86,7 @@ mod tests {
         assert_eq!(block.matches("### ").count(), 0);
         assert_eq!(block.matches("declare const tools").count(), 1);
         assert_eq!(block.matches("```ts").count(), 1);
-        assert!(block.contains("  /**\n   * Read a text file"), "{block}");
+        assert!(block.contains("  /** Read a text file"), "{block}");
     }
 
     #[test]
