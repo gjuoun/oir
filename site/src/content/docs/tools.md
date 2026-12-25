@@ -35,4 +35,4 @@ section: capabilities
 
 ## 分发
 
-向模型广告的工具面为 read / write / edit / bash / process / agent / codemode / list_mcp_resources / read_mcp_resource；其中 agent、codemode 与 MCP 工具由 Turn 循环分发，直接调用本地工具执行入口会返回提示错误。所有工具调用在分发前经过权限 gate，见 [权限](/zh/docs/permissions/)。
+向模型广告的工具面为 read / write / edit / bash / process / agent / codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环分发，直接调用本地工具执行入口会返回提示错误。所有工具调用在分发前经过权限 gate，见 [权限](/zh/docs/permissions/)。

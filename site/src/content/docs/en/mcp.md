@@ -1,7 +1,7 @@
 ---
 
 title: MCP
-description: stdio/HTTP transports, config.json mcp-key config, mcp__ tool naming, resources and prompts.
+description: stdio/HTTP transports, config.json mcp-key config, mcp__ tool naming and prompts.
 order: 8
 section: capabilities
 ---
@@ -24,10 +24,9 @@ The value is a JSON object whose top-level key is `servers` (`mcpServers` is als
 | stdio           | `command`, `args`, `env` | Spawns a child process; stdin/stdout carry JSON-RPC.                                  |
 | streamable HTTP | `url`, `headers`         | Sends requests straight to the URL; legacy HTTP+SSE (`type: "sse"`) is not supported. |
 
-## Tools and resources
+## Tools
 
 - MCP server tools are exposed as `mcp__<server>__<tool>`; calls pass the permission gate as remote tools.
-- Resource tools: `list_mcp_resources` (`server` optional, defaults to listing all servers that declare the resources capability) and `read_mcp_resource` (`server` and `uri` required); both pass the gate as meta tools.
 - MCP prompts currently have only an internal query interface, with no model-facing tool yet (partial).
 - After connecting, the tool catalog snapshot is fixed at startup; servers that fail to connect print one warning line to stderr and are skipped. Unconnected servers contribute no tools, and an unknown `mcp__` name returns an error listing the available names.
 

@@ -78,15 +78,9 @@ impl TurnSetup {
 /// after the builtins (startup snapshot).
 pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
     let show_agent = setup.can_spawn && setup.subagents != Subagents::Off;
-    let show_mcp_resources = setup.mcp.as_ref().is_some_and(|sup| sup.has_servers());
     let mut defs: Vec<ToolDef> = crate::tools::specs()
         .into_iter()
-        .filter(|s| {
-            if s.name == subagent::TOOL_NAME && !show_agent {
-                return false;
-            }
-            !mcp::is_resource_tool_name(s.name) || show_mcp_resources
-        })
+        .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
         .map(|s| ToolDef::new(s.name, s.description, s.schema))
         .collect();
     if let Some(sup) = &setup.mcp {
@@ -102,40 +96,31 @@ pub(crate) fn tool_defs_for(setup: &TurnSetup) -> Vec<ToolDef> {
 }
 
 /// Static tool-def sets for the shared fast path, shared across
-/// sessions (OIR-73): four variants keyed by (show_agent, show_mcp).
-fn cached_tool_defs(show_agent: bool, show_mcp_resources: bool) -> Arc<Vec<ToolDef>> {
+/// sessions (OIR-73): two variants keyed by show_agent.
+fn cached_tool_defs(show_agent: bool) -> Arc<Vec<ToolDef>> {
     static CACHE: std::sync::OnceLock<Vec<Arc<Vec<ToolDef>>>> = std::sync::OnceLock::new();
     let sets = CACHE.get_or_init(|| {
-        (0..4)
+        (0..2)
             .map(|i| {
                 let show_agent = i & 1 == 1;
-                let show_mcp = i & 2 == 2;
                 Arc::new(
                     crate::tools::specs()
                         .into_iter()
-                        .filter(|s| {
-                            if s.name == subagent::TOOL_NAME && !show_agent {
-                                return false;
-                            }
-                            if mcp::is_resource_tool_name(s.name) && !show_mcp {
-                                return false;
-                            }
-                            true
-                        })
+                        .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
                         .map(|s| ToolDef::new(s.name, s.description, s.schema))
                         .collect(),
                 )
             })
             .collect()
     });
-    let idx = usize::from(show_agent) | (usize::from(show_mcp_resources) << 1);
+    let idx = usize::from(show_agent);
     sets[idx].clone()
 }
 
 /// Process-wide shared tool defs for a worker child (no agent tool,
 /// no MCP). Prewarmed by the daemon bundle so children reuse one Arc.
 pub(crate) fn worker_tool_defs() -> Arc<Vec<ToolDef>> {
-    cached_tool_defs(false, false)
+    cached_tool_defs(false)
 }
 
 /// Tool defs for a step: the shared static Arc when there is no MCP
@@ -147,8 +132,7 @@ pub(crate) fn tool_defs_arc(setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
         .as_ref()
         .is_none_or(|sup| sup.catalog().is_empty())
     {
-        let show_mcp = setup.mcp.as_ref().is_some_and(|sup| sup.has_servers());
-        return cached_tool_defs(show_agent, show_mcp);
+        return cached_tool_defs(show_agent);
     }
     Arc::new(tool_defs_for(setup))
 }

@@ -10,44 +10,6 @@ pub async fn execute_mcp_tool_use(
     gate: &GateCtx,
     mcp: Option<&Arc<Supervisor>>,
 ) -> ToolResultPayload {
-    if mcp::is_resource_tool_name(name) {
-        let verdict = gate::check(gate, ToolClass::Meta, name, input);
-        if verdict.decision != Decision::Allow {
-            return verdict_error_payload(id, name, &verdict);
-        }
-        let Some(sup) = mcp else {
-            return ToolResultPayload::error(
-                id,
-                name,
-                format!("{name}: MCP is not configured for this session"),
-            );
-        };
-        let result = if name == mcp::LIST_RESOURCES_TOOL {
-            let server = input
-                .get("server")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
-            sup.list_resources(server).await
-        } else {
-            let server = input.get("server").and_then(Value::as_str).unwrap_or("");
-            let uri = input.get("uri").and_then(Value::as_str).unwrap_or("");
-            if server.is_empty() || uri.is_empty() {
-                Err("read_mcp_resource requires string `server` and `uri`".to_owned())
-            } else {
-                sup.read_resource(server, uri).await
-            }
-        };
-        return match result {
-            Ok(content) => ToolResultPayload {
-                tool_use_id: id.to_owned(),
-                name: name.to_owned(),
-                content,
-                is_error: false,
-                images: Vec::new(),
-            },
-            Err(message) => ToolResultPayload::error(id, name, message),
-        };
-    }
     let catalog_names: Vec<String> = mcp.map_or_default(|sup| {
         sup.catalog()
             .iter()

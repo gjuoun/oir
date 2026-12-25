@@ -17,7 +17,7 @@ fn mcp_dispatch_tool_defs_include_catalog() {
         Some("mcp__echo__echo"),
         "{names:?}"
     );
-    // Worker child has no MCP supervisor (mcp: None): no catalog/resource tools.
+    // Worker child has no MCP supervisor (mcp: None): no catalog tools.
     let child = TurnSetup::worker(
         None,
         1,
@@ -32,7 +32,6 @@ fn mcp_dispatch_tool_defs_include_catalog() {
         ["read", "write", "edit", "bash", "process", "codemode"]
     );
     assert!(!child_names.iter().any(|n| n.starts_with("mcp")));
-    assert!(!child_names.iter().any(|n| n.contains("mcp_resource")));
 }
 
 #[tokio::test]
@@ -92,11 +91,6 @@ async fn mcp_dispatch_turn_loop_calls_stdio_fixture() {
     assert!(
         seen[0].contains("mcp__echo__echo"),
         "tools include MCP tool: {}",
-        seen[0]
-    );
-    assert!(
-        seen[0].contains("list_mcp_resources") && seen[0].contains("read_mcp_resource"),
-        "resource tools advertised with a connected server: {}",
         seen[0]
     );
     assert!(
