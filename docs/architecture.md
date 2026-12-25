@@ -120,6 +120,7 @@
 - 限额：默认堆 64 MiB（`DEFAULT_MEMORY_LIMIT_BYTES`）、墙钟 60 s（`DEFAULT_TIMEOUT_MS`），并有 `CancellationToken` 中断检查；解释器在字节码之间可被中断，同步宿主工具调用本身不可抢占，桥在每次内层调用前后检查 deadline/cancel。异步 `tools.agent` 等 child 的时长在结算时加回 deadline，不消耗脚本自己的 60 s 预算；CPU 死循环仍按剩余 deadline 中断。
 - 持久化：脚本内每次 `tools.<name>` 调用直接走 `dispatch::execute_tool_use`（无权限 gate，before_tool hook 可介入）；`bridge.rs` 注册 `__host_call`/`__host_agent`。`tools.agent` 由 `crates/oir/src/kernel/turn/agent_host.rs` 的 `AgentHost` 执行：复用 `prepare_agent_call` 的深度/subagents 校验与 `parse_spawn_request`，以 detached 模式创建子 session（父会话不写 `agent_spawn`）；默认 background：立即返回 ack，并在 step 边界由既有 `drain_background` 追加 `agent_report`；显式 `background: false` 才等待并只回传最终报告。`turn/agent_slots.rs` 用每个 turn 的 `subagent_max_parallel` 做 FIFO 信号量限流，超出上限的调用排队等待，只有拿到许可才分配 child session/worktree。codemode 不能递归调用自己，`then` 也不能当作工具名。只有外层 `tool_result` 写入 store，内层结果只回传给脚本。
 - 输出格式：每行 console 日志，随后是 `→ ` 前缀的 text/return 行；无输出时显示占位提示；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。
+- system prompt 拼装：root turn 依次为 base preamble → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt` → `<cwd>`（本次 turn 的工作目录绝对路径，取自 `ToolCtx.cwd`，放末尾因为 cwd 可能变动、不扰动前缀缓存）；`<cwd>` 与 `<rules>` 仅 root 有，worker 子会话仍是 base → worker `<codemode>` 段；同一 turn 内各段字节稳定，保持 prompt cache 前缀。
 
 ### compact
 

@@ -118,8 +118,8 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明、12KB 预算压缩、base→段→append 顺序）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline）",
-		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明、12KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline）",
+		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
 		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿",

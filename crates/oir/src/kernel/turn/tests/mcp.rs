@@ -9,7 +9,13 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
         input_schema: json!({"type": "object"}),
     }];
     let sup = Arc::new(Supervisor::with_catalog_for_test(catalog));
-    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
+    let mut setup = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        None,
+        None,
+        Path::new("/work"),
+    );
     setup.mcp = Some(sup.clone());
     setup.apply_codemode_section();
     let names: Vec<String> = tool_defs_for(&setup).into_iter().map(|d| d.name).collect();

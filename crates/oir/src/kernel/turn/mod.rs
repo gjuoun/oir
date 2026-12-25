@@ -43,6 +43,7 @@ mod entry;
 mod hooks_notice;
 mod output_cut;
 mod pre_hooks;
+mod prompt_sections;
 mod setup;
 mod step;
 mod stop_hooks;

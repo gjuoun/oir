@@ -7,7 +7,8 @@ use crate::kernel::turn::turn_subagent::prepare_agent_call;
 async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     let mut fx = fixture("agent-shared-setup");
     let base: Arc<str> = Arc::from("BASE-SHARED");
-    let parent_setup = TurnSetup::root(Limits::default(), Subagents::On, Some(&base), None);
+    let parent_setup =
+        TurnSetup::root(Limits::default(), Subagents::On, Some(&base), None, &fx.dir);
     let hooks = Arc::new(vec![hook(HookEvent::SessionStart, "true".to_owned())]);
     let mut p = params(10);
     p.hooks = hooks.clone();
@@ -86,7 +87,13 @@ fn worker_tool_defs_shared_arc_is_codemode_only() {
     );
     let names: Vec<&str> = defs1.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["codemode"]);
-    let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
+    let root = TurnSetup::root(
+        Limits::default(),
+        Subagents::On,
+        None,
+        None,
+        Path::new("/work"),
+    );
     let root_names: Vec<String> = tool_defs_for(&root).into_iter().map(|d| d.name).collect();
     assert_eq!(root_names, ["codemode"]);
     let child = TurnSetup::worker(
