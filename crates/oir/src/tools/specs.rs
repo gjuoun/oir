@@ -20,7 +20,7 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file (returns numbered lines), view an image file (png, jpeg, gif, webp, bmp, up to 5 MiB; the image is sent to you directly), or list a directory. Use offset/limit (1-based lines) for large text files.",
+            description: "Read a text file (returns numbered lines), view an image file (png, jpeg, gif, webp, bmp; resized to fit 2000x2000 and a 4.5 MiB base64 body, then sent to you directly), or list a directory. Use offset/limit (1-based lines) for large text files.",
             schema: json!({
                 "type": "object",
                 "properties": {
