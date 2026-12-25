@@ -14,7 +14,7 @@ section: capabilities
 
 - 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` / `tools.call(name, args)` 中，不进入顶层 tools 数组。
 - `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt`（root 专属）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动），`<cwd>`/`<rules>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
-- 段内每个可达工具是一块文档：`### \`name\``标题加工具描述。段尾统一一个 ```ts types 块：`type ToolResult = string`、单个 `declare const tools: { ... }`，每个工具一行 `name: (args: { ... }) => Promise<ToolResult>`。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具按对象取参：`tools.read({ path })`，类型见末尾 types 块。
+- 段内不再有每工具 `### name` 分段：prose 头之后只有一个 ```ts types 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是多行 JSDoc（工具描述按约 100 列折行），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具按对象取参：`tools.read({ path })`。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见，且不进入 types 块。
 - 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.all` 并行发起。
 
