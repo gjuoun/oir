@@ -224,6 +224,9 @@ pub(crate) async fn warm_codemode() {
         )
         .await;
     }
+    // Keep one pristine sandbox ready for the first real codemode call so
+    // its runtime/context/prelude build is in the baseline, not the call.
+    let _ = crate::kernel::codemode::warm().await;
 }
 
 pub(super) fn agent_payload(call_id: &str, content: String, is_error: bool) -> String {

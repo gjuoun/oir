@@ -111,9 +111,15 @@ pub(super) fn spawn_agent(
     setup: &TurnSetup,
     detached: bool,
 ) -> Result<PreparedAgent, String> {
-    let parent_head = store
-        .head_path(parent_sid)
-        .map_err(|e| format!("store error: {e}"))?;
+    // Only fork children need the parent history (assistant anchor); fresh
+    // children skip reading/parsing the parent's event chain.
+    let parent_head = if input.get("context").and_then(Value::as_str) == Some("fork") {
+        store
+            .head_path(parent_sid)
+            .map_err(|e| format!("store error: {e}"))?
+    } else {
+        Vec::new()
+    };
     let data_dir = tool_ctx
         .data_dir
         .clone()

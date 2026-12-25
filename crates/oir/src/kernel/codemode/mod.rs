@@ -32,6 +32,7 @@
 mod bridge;
 mod exec;
 mod limits;
+mod sandbox;
 mod support;
 
 #[cfg(test)]
@@ -42,6 +43,7 @@ mod tests;
 pub use bridge::{AgentFuture, AgentHook};
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits};
+pub(crate) use sandbox::warm;
 
 /// Rejection hook used before real inner agent spawning is wired in:
 /// matches `tools::execute("agent", ...)`'s direct-call error.

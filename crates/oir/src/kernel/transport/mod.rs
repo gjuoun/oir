@@ -4,6 +4,7 @@
 //! POST (step 4 of the plan appended below the parser).
 
 mod error;
+mod http1;
 mod post;
 mod sse;
 #[cfg(test)]

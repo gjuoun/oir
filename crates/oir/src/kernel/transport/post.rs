@@ -29,26 +29,6 @@ use super::StreamRequest;
 use super::error::{TransportError, parse_retry_after_ms, retryable_status};
 use super::sse::{SseEvent, SseParser};
 
-impl TransportError {
-    pub fn cancelled() -> Self {
-        Self {
-            status: None,
-            message: "cancelled".to_owned(),
-            retryable: false,
-            retry_after_ms: None,
-        }
-    }
-
-    fn new(status: Option<u16>, message: String, retryable: bool) -> Self {
-        Self {
-            status,
-            message,
-            retryable,
-            retry_after_ms: None,
-        }
-    }
-}
-
 /// POST req as an SSE stream. Feeds every response chunk into an
 /// SseParser and calls on_event per event; stops promptly on cancel.
 /// Connect timeout 30s; per-chunk idle timeout 120s.
@@ -57,6 +37,9 @@ pub async fn post_stream(
     cancel: &CancellationToken,
     mut on_event: impl FnMut(&SseEvent),
 ) -> Result<(), TransportError> {
+    if req.url.starts_with("http://") {
+        return super::http1::post_stream(req, cancel, on_event).await;
+    }
     let client = shared_client()?;
     let mut builder = client.post(&req.url).body(req.body);
     for (name, value) in &req.headers {
