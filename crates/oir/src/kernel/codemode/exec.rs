@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::blocks;
 use super::bridge::{self, AgentHook, Host, RunSlot, ToolHook};
+use super::input_shape;
 use super::limits::Limits;
 use super::sandbox::{self, job_message};
 use super::support::{State, caught_message, format_output};
@@ -57,6 +58,7 @@ pub async fn execute(
         state: state.clone(),
         call_tool,
         call_agent,
+        arg_schemas: Rc::new(input_shape::arg_schemas(tools_json)),
     });
     bridge::install(&sandbox.slot, host);
     {

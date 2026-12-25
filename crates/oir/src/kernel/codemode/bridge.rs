@@ -13,6 +13,7 @@
 //! sandbox (slots are never shared between live executions).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -23,6 +24,7 @@ use rquickjs::{Ctx, Function};
 use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
+use super::input_shape;
 use super::support::{State, expired_message};
 use crate::tools::ToolOutput;
 
@@ -45,6 +47,8 @@ pub(super) struct Host {
     pub(super) state: Rc<RefCell<State>>,
     pub(super) call_tool: ToolHook,
     pub(super) call_agent: AgentHook,
+    /// Tool name to input schema, for shaping bare-value arguments.
+    pub(super) arg_schemas: Rc<HashMap<String, Json>>,
 }
 
 impl Host {
@@ -56,6 +60,7 @@ impl Host {
             state: self.state.clone(),
             call_tool: self.call_tool.clone(),
             call_agent: self.call_agent.clone(),
+            arg_schemas: self.arg_schemas.clone(),
         })
     }
 }
@@ -168,6 +173,10 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
             Err(e) => return error_envelope(&format!("invalid tool arguments JSON: {e}")),
         }
     };
+    let input = match input_shape::shape_input(&host.arg_schemas, name, input) {
+        Ok(input) => input,
+        Err(msg) => return error_envelope(&msg),
+    };
     let out = (host.call_tool)(name, &input).await;
     if expired(host) {
         return error_envelope(&expired_message(
@@ -233,6 +242,10 @@ async fn invoke_agent(host: &Host, input_json: &str) -> String {
         }
     };
     let started = Instant::now();
+    let input = match input_shape::shape_input(&host.arg_schemas, "agent", input) {
+        Ok(input) => input,
+        Err(msg) => return error(msg),
+    };
     let out = (host.call_agent)(&input).await;
     // Waiting on the child does not consume the script's own budget.
     if let Some(deadline) = host.deadline.get() {

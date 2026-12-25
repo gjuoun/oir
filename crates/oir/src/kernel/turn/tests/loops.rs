@@ -19,7 +19,7 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
     assert!(child.system.contains("<codemode>"));
-    assert!(child.system.contains("read(path: string"));
+    assert!(child.system.contains("read: (args: { path: string"));
     assert!(!child.system.contains("<cwd>"));
     assert!(!child.system.contains("<rules>"));
     assert!(!child.system.contains("agent("));
@@ -36,7 +36,7 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     );
     assert_eq!(names(&off), ["codemode"]);
     assert!(!off.system.contains("agent("));
-    assert!(off.system.contains("read(path: string"));
+    assert!(off.system.contains("read: (args: { path: string"));
     // max_depth 0 hides agent from the root section.
     let depth0 = TurnSetup::root(
         Limits::from_parts(6, 0),
@@ -58,7 +58,7 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert!(root.system.starts_with("BASE-WITH-SKILLS"));
     assert!(root.system.contains("<codemode>"));
-    assert!(root.system.contains("agent(task: string"));
+    assert!(root.system.contains("agent: (args: { task: string"));
     let root = TurnSetup::root(
         Limits::default(),
         Subagents::On,

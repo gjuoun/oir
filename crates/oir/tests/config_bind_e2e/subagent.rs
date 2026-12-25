@@ -51,12 +51,12 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
-        parent_system.contains("agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>"),
+        parent_system.contains("agent: (args: { task: string; background?: boolean; context?: \"fresh\" | \"fork\"; description?: string; isolation?: \"none\" | \"worktree\"; output_schema?: object }) => Promise<ToolResult>"),
         "parent section advertises agent: {parent_system}"
     );
     assert!(child_system.contains("<codemode>"), "{child_system}");
     assert!(
-        !child_system.contains("agent(task: string"),
+        !child_system.contains("agent: (args: { task: string"),
         "child section omits agent: {child_system}"
     );
     assert_eq!(tool_names(parent1), ["codemode"]);
