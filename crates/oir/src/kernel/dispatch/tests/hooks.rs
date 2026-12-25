@@ -1,7 +1,7 @@
 use super::*;
 
-#[test]
-fn dispatch_hook_before_tool_deny_blocks_execution() {
+#[tokio::test]
+async fn dispatch_hook_before_tool_deny_blocks_execution() {
     let dir = temp_dir("hook-before-deny");
     let script = hook_script(
         &dir,
@@ -11,7 +11,7 @@ fn dispatch_hook_before_tool_deny_blocks_execution() {
     let specs = vec![hook(HookEvent::BeforeTool, script)];
     let cancel = CancellationToken::new();
     let input = json!({"path": "out.txt", "content": "x"});
-    let out = execute_tool_use("t1", "write", &input, &tool_ctx(&dir), &specs, &cancel);
+    let out = execute_tool_use("t1", "write", &input, &tool_ctx(&dir), &specs, &cancel).await;
     assert!(out.is_error, "{out:?}");
     assert_eq!(out.content, "blocked by hook policy: no writes allowed");
     assert!(
@@ -20,8 +20,8 @@ fn dispatch_hook_before_tool_deny_blocks_execution() {
     );
 }
 
-#[test]
-fn dispatch_hook_before_tool_rewrites_input() {
+#[tokio::test]
+async fn dispatch_hook_before_tool_rewrites_input() {
     let dir = temp_dir("hook-before-rewrite");
     let script = hook_script(
         &dir,
@@ -31,7 +31,7 @@ fn dispatch_hook_before_tool_rewrites_input() {
     let specs = vec![hook(HookEvent::BeforeTool, script)];
     let cancel = CancellationToken::new();
     let input = json!({"path": "a.txt", "content": "orig"});
-    let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &specs, &cancel);
+    let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &specs, &cancel).await;
     assert!(!out.is_error, "rewritten path must execute: {out:?}");
     assert!(
         !dir.join("a.txt").exists(),
@@ -43,8 +43,8 @@ fn dispatch_hook_before_tool_rewrites_input() {
     );
 }
 
-#[test]
-fn dispatch_hook_after_tool_content_and_append() {
+#[tokio::test]
+async fn dispatch_hook_after_tool_content_and_append() {
     let dir = temp_dir("hook-after");
     let replace = hook_script(
         &dir,
@@ -69,7 +69,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert_eq!(out.content, "replaced-result");
 
@@ -83,7 +84,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert!(
         out.content.ends_with("\n[after_tool hook]\nextra-note"),
@@ -99,7 +101,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert!(
         !out.content.contains("[after_tool hook]"),

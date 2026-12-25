@@ -4,13 +4,6 @@ use rquickjs::CaughtError;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use crate::tools::ToolOutput;
-
-/// The caller's tool callback with its lifetime erased to `'static`
-/// (see the SAFETY note in `execute`): JS host functions must look
-/// `'static` to the higher-ranked `Ctx` rquickjs hands out.
-pub(super) type ErasedCall = &'static mut dyn FnMut(&str, &serde_json::Value) -> ToolOutput;
-
 /// Host-side state shared with the JS sandbox through `Rc<RefCell<..>>`;
 /// the JS host functions are plain `Fn` closures holding clones.
 #[derive(Default)]
@@ -26,9 +19,9 @@ pub(super) struct State {
 /// JS prelude defining `fmt`, `console`, `text`, `ALL_TOOLS` and the `tools`
 /// proxy (oi's codemode_prelude surface). `__TOOLS_JSON__` is replaced with
 /// the serialized `tools::specs()` list before eval; ordinary
-/// `tools.<name>(input)` calls dispatch synchronously through
-/// `__host_call`, while `tools.agent(input)` and `tools.call("agent", input)`
-/// go through the async `__host_agent` bridge and return a Promise.
+/// `tools.<name>(input)` calls await the async `__host_call` bridge (a JSON
+/// envelope), while `tools.agent(input)` and `tools.call("agent", input)`
+/// go through the async `__host_agent` bridge.
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
@@ -39,7 +32,11 @@ pub(super) const PRELUDE: &str = r#"(function () {
   globalThis.console = Object.freeze({ log, info: log, warn: log, error: log, debug: log });
   globalThis.text = (v) => __host_text(fmt([v]));
   globalThis.ALL_TOOLS = Object.freeze(__TOOLS_JSON__);
-  const invoke = async (name, input) => await __host_call(String(name), JSON.stringify(input ?? {}));
+  const invoke = async (name, input) => {
+    const res = JSON.parse(await __host_call(String(name), JSON.stringify(input ?? {})));
+    if (res.error !== undefined) throw new Error(res.error);
+    return res.content;
+  };
   const invokeAgent = async (input) => {
     const res = JSON.parse(await __host_agent(JSON.stringify(input ?? {})));
     if (res.error !== undefined) throw new Error(res.error);

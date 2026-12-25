@@ -42,7 +42,9 @@ pub(super) async fn run_tool_calls(
                 Some(input) if call.name == subagent::TOOL_NAME => {
                     match prepare_agent_call(
                         store, sid, &call.id, &input, tool_ctx, params, cancel, setup,
-                    ) {
+                    )
+                    .await
+                    {
                         Err(msg) => agent_payload(&call.id, msg, true),
                         Ok(prep) if prep.plan.request.background => {
                             let ack = background_ack(&prep.plan);
@@ -94,6 +96,7 @@ pub(super) async fn run_tool_calls(
                             &params.hooks,
                             cancel,
                         )
+                        .await
                         .to_payload_json()
                     }
                 }

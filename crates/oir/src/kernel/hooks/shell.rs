@@ -1,8 +1,9 @@
-use std::io::Read;
-use std::process::{Command as ProcessCommand, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Stdio;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, Command as ProcessCommand};
 
 use super::run::merge;
 use super::types::{HookCtx, HookEvent, HookSpec, MAX_HOOK_OUTPUT};
@@ -99,7 +100,7 @@ fn plain_output(
 
 /// Runs one hook command: payload on stdin, stdout and stderr captured
 /// separately, capped at 1 MiB each.
-pub(super) fn run_shell(
+pub(super) async fn run_shell(
     spec: &HookSpec,
     event: HookEvent,
     payload: &Value,
@@ -140,10 +141,7 @@ pub(super) fn run_shell(
         cmd.env("OIR_MESSAGE", message);
     }
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    cmd.process_group(0);
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -158,40 +156,38 @@ pub(super) fn run_shell(
     let pid = child.id();
     let data = stdin_text.as_bytes().to_vec();
     let writer = child.stdin.take().map(|mut stdin| {
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let _ = stdin.write_all(&data);
+        tokio::spawn(async move {
+            let _ = stdin.write_all(&data).await;
         })
     });
-    let stdout_h = spawn_reader(child.stdout.take());
-    let stderr_h = spawn_reader(child.stderr.take());
-    let deadline = Instant::now() + Duration::from_millis(u64::from(spec.timeout_ms));
+    let stdout_h = tokio::spawn(read_capped(child.stdout.take()));
+    let stderr_h = tokio::spawn(read_capped(child.stderr.take()));
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(spec.timeout_ms));
     let mut timed_out = false;
-    let mut waited = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                waited = Some(status);
-                break;
+    let waited = tokio::select! {
+        res = tokio::time::timeout_at(deadline, child.wait()) => {
+            if let Ok(waited) = res {
+                waited.ok()
+            } else {
+                timed_out = true;
+                None
             }
-            Ok(None) => {}
-            Err(_) => break,
         }
-        if Instant::now() >= deadline || ctx.cancel.is_cancelled() {
+        () = ctx.cancel.cancelled() => {
             timed_out = true;
-            kill_process_group(&mut child, pid);
-            break;
+            None
         }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let status = match waited {
-        Some(status) => Some(status),
-        None => child.wait().ok(),
     };
-    let stdout = stdout_h.join().unwrap_or_default();
-    let stderr = stderr_h.join().unwrap_or_default();
+    let status = if timed_out {
+        kill_process_group(&mut child, pid).await;
+        child.wait().await.ok()
+    } else {
+        waited
+    };
+    let stdout = stdout_h.await.unwrap_or_default();
+    let stderr = stderr_h.await.unwrap_or_default();
     if let Some(writer) = writer {
-        let _ = writer.join();
+        let _ = writer.await;
     }
     let code = status.and_then(|s| s.code()).unwrap_or(-1);
     ShellResult {
@@ -202,49 +198,51 @@ pub(super) fn run_shell(
     }
 }
 
-fn spawn_reader<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let Some(mut pipe) = pipe else {
-            return out;
-        };
-        let mut buf = [0u8; 8192];
-        loop {
-            match pipe.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if out.len() < MAX_HOOK_OUTPUT {
-                        let take = (MAX_HOOK_OUTPUT - out.len()).min(n);
-                        out.extend_from_slice(&buf[..take]);
-                    }
+async fn read_capped<R: AsyncRead + Unpin + Send + 'static>(pipe: Option<R>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let Some(mut pipe) = pipe else {
+        return out;
+    };
+    let mut buf = [0u8; 8192];
+    loop {
+        match pipe.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => {
+                if out.len() < MAX_HOOK_OUTPUT {
+                    let take = (MAX_HOOK_OUTPUT - out.len()).min(n);
+                    out.extend_from_slice(&buf[..take]);
                 }
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => break,
             }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
         }
-        out
-    })
+    }
+    out
 }
 
-fn kill_process_group(child: &mut std::process::Child, pid: u32) {
+async fn kill_process_group(child: &mut Child, pid: Option<u32>) {
     #[cfg(unix)]
     {
-        let group_target = format!("-{pid}");
-        let killed = ProcessCommand::new("kill")
-            .args(["-s", "KILL", "--", &group_target])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
+        let mut killed = false;
+        if let Some(pid) = pid {
+            let target = format!("-{pid}");
+            killed = ProcessCommand::new("kill")
+                .args(["-s", "KILL", "--", &target])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await
+                .is_ok_and(|status| status.success());
+        }
         if !killed {
-            let _ = child.kill();
+            let _ = child.start_kill();
         }
     }
     #[cfg(not(unix))]
     {
         let _ = pid;
-        let _ = child.kill();
+        let _ = child.start_kill();
     }
 }
 

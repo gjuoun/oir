@@ -50,7 +50,7 @@ impl ToolResultPayload {
 /// Hook notices are dropped here (the turn path surfaces its own); a
 /// before_tool deny returns "blocked by hook policy" without running the tool.
 #[allow(clippy::too_many_arguments)]
-pub fn execute_tool_use(
+pub async fn execute_tool_use(
     id: &str,
     name: &str,
     input: &Value,
@@ -85,7 +85,8 @@ pub fn execute_tool_use(
             "input": effective_input,
             "session_id": session_id,
         });
-        let out = hooks::run_hooks(hook_specs, HookEvent::BeforeTool, &payload, name, &hook_ctx);
+        let out =
+            hooks::run_hooks(hook_specs, HookEvent::BeforeTool, &payload, name, &hook_ctx).await;
         if let Some(why) = out.get_str("deny") {
             return ToolResultPayload::error(id, name, format!("blocked by hook policy: {why}"));
         }
@@ -93,7 +94,7 @@ pub fn execute_tool_use(
             effective_input = rewritten.clone();
         }
     }
-    let out = tools::execute(name, &effective_input, ctx);
+    let out = tools::execute(name, &effective_input, ctx).await;
     let mut content = out.content;
     let is_error = out.is_error;
     if hooks::any(hook_specs, HookEvent::AfterTool) {
@@ -105,7 +106,8 @@ pub fn execute_tool_use(
             "is_error": is_error,
             "session_id": session_id,
         });
-        let out = hooks::run_hooks(hook_specs, HookEvent::AfterTool, &payload, name, &hook_ctx);
+        let out =
+            hooks::run_hooks(hook_specs, HookEvent::AfterTool, &payload, name, &hook_ctx).await;
         if let Some(replacement) = out.get_str("content") {
             content = replacement.to_owned();
         }

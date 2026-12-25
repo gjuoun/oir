@@ -49,13 +49,13 @@ fn with_exif_orientation(jpeg: &[u8], orientation: u16) -> Vec<u8> {
 
 const OMIT_RESIZED: &str = "Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]";
 
-#[test]
-fn tools_read_png_returns_image_block() {
+#[tokio::test]
+async fn tools_read_png_returns_image_block() {
     let tmp = TempDir::new("read-png");
     let ctx = tmp.ctx();
     let bytes = png_bytes(2, 1);
     std::fs::write(tmp.path().join("pic.png"), &bytes).unwrap();
-    let out = execute("read", &json!({ "path": "pic.png" }), &ctx);
+    let out = execute("read", &json!({ "path": "pic.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(
         out.content,
@@ -69,8 +69,8 @@ fn tools_read_png_returns_image_block() {
     );
 }
 
-#[test]
-fn tools_read_jpeg_gif_webp_passthrough() {
+#[tokio::test]
+async fn tools_read_jpeg_gif_webp_passthrough() {
     let tmp = TempDir::new("read-formats");
     let ctx = tmp.ctx();
     let cases = [
@@ -90,7 +90,7 @@ fn tools_read_jpeg_gif_webp_passthrough() {
     ];
     for (name, bytes, media_type, dims) in cases {
         std::fs::write(tmp.path().join(name), &bytes).unwrap();
-        let out = execute("read", &json!({ "path": name }), &ctx);
+        let out = execute("read", &json!({ "path": name }), &ctx).await;
         assert!(!out.is_error, "{name}: {}", out.content);
         assert_eq!(
             out.content,
@@ -111,13 +111,13 @@ fn dims_parse(dims: &str) -> (u32, u32) {
     (w.parse().unwrap(), h.parse().unwrap())
 }
 
-#[test]
-fn tools_read_bmp_converts_to_png() {
+#[tokio::test]
+async fn tools_read_bmp_converts_to_png() {
     let tmp = TempDir::new("read-bmp");
     let ctx = tmp.ctx();
     let bytes = encoded(3, 2, ImageFormat::Bmp);
     std::fs::write(tmp.path().join("x.bmp"), &bytes).unwrap();
-    let out = execute("read", &json!({ "path": "x.bmp" }), &ctx);
+    let out = execute("read", &json!({ "path": "x.bmp" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert!(
         out.content.starts_with("[image/png image x.bmp, "),
@@ -135,14 +135,14 @@ fn tools_read_bmp_converts_to_png() {
     assert_eq!(decoded_dims(&out.images[0].data), (3, 2));
 }
 
-#[test]
-fn tools_read_exif6_jpeg_rotated() {
+#[tokio::test]
+async fn tools_read_exif6_jpeg_rotated() {
     let tmp = TempDir::new("read-exif6");
     let ctx = tmp.ctx();
     // Stored 8x4 with orientation 6: displayed must be 4x8.
     let jpeg = with_exif_orientation(&encoded(8, 4, ImageFormat::Jpeg), 6);
     std::fs::write(tmp.path().join("exif.jpg"), &jpeg).unwrap();
-    let out = execute("read", &json!({ "path": "exif.jpg" }), &ctx);
+    let out = execute("read", &json!({ "path": "exif.jpg" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains(", 4x8]"), "{}", out.content);
     assert_eq!(out.images.len(), 1);
@@ -150,8 +150,8 @@ fn tools_read_exif6_jpeg_rotated() {
     assert_eq!(decoded_dims(&out.images[0].data), (4, 8));
 }
 
-#[test]
-fn tools_read_truncated_png_omitted() {
+#[tokio::test]
+async fn tools_read_truncated_png_omitted() {
     let tmp = TempDir::new("read-truncated-png");
     let ctx = tmp.ctx();
     // Valid signature + IHDR type, broken body: decode fails -> omit.
@@ -162,15 +162,15 @@ fn tools_read_truncated_png_omitted() {
     for (i, bytes) in cases.iter().enumerate() {
         let name = format!("short{i}.png");
         std::fs::write(tmp.path().join(&name), bytes).unwrap();
-        let out = execute("read", &json!({ "path": name }), &ctx);
+        let out = execute("read", &json!({ "path": name }), &ctx).await;
         assert!(!out.is_error, "{name}: {}", out.content);
         assert_eq!(out.content, OMIT_RESIZED, "{name}");
         assert_eq!(out.images, Vec::new(), "{name}");
     }
 }
 
-#[test]
-fn tools_read_raw_guard_omitted() {
+#[tokio::test]
+async fn tools_read_raw_guard_omitted() {
     let tmp = TempDir::new("read-raw-guard");
     let ctx = tmp.ctx();
     let path = tmp.path().join("big.png");
@@ -178,14 +178,14 @@ fn tools_read_raw_guard_omitted() {
     f.write_all(&png_bytes(2, 1)).unwrap();
     f.set_len(32 * 1024 * 1024 + 1).unwrap();
     drop(f);
-    let out = execute("read", &json!({ "path": "big.png" }), &ctx);
+    let out = execute("read", &json!({ "path": "big.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(out.content, OMIT_RESIZED);
     assert_eq!(out.images, Vec::new());
 }
 
-#[test]
-fn tools_read_pixel_guard_omitted() {
+#[tokio::test]
+async fn tools_read_pixel_guard_omitted() {
     let tmp = TempDir::new("read-pixel-guard");
     let ctx = tmp.ctx();
     // Header claims 10000x10000 (100 MP > 40 MP guard): omit pre-decode.
@@ -193,14 +193,14 @@ fn tools_read_pixel_guard_omitted() {
     bytes[16..20].copy_from_slice(&10000u32.to_be_bytes());
     bytes[20..24].copy_from_slice(&10000u32.to_be_bytes());
     std::fs::write(tmp.path().join("huge.png"), &bytes).unwrap();
-    let out = execute("read", &json!({ "path": "huge.png" }), &ctx);
+    let out = execute("read", &json!({ "path": "huge.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(out.content, OMIT_RESIZED);
     assert_eq!(out.images, Vec::new());
 }
 
-#[test]
-fn tools_read_animated_png_is_binary() {
+#[tokio::test]
+async fn tools_read_animated_png_is_binary() {
     let tmp = TempDir::new("read-animated-png");
     let ctx = tmp.ctx();
     let mut bytes = png_bytes(4, 4);
@@ -212,7 +212,7 @@ fn tools_read_animated_png_is_binary() {
     actl.extend_from_slice(&[0u8; 4]);
     bytes.splice(33..33, actl);
     std::fs::write(tmp.path().join("anim.png"), &bytes).unwrap();
-    let out = execute("read", &json!({ "path": "anim.png" }), &ctx);
+    let out = execute("read", &json!({ "path": "anim.png" }), &ctx).await;
     assert!(out.is_error, "{}", out.content);
     assert!(
         out.content.contains("looks like a binary file"),
@@ -222,13 +222,13 @@ fn tools_read_animated_png_is_binary() {
     assert_eq!(out.images, Vec::new());
 }
 
-#[test]
-fn tools_read_jpeg_f7_is_binary() {
+#[tokio::test]
+async fn tools_read_jpeg_f7_is_binary() {
     let tmp = TempDir::new("read-jpeg-f7");
     let ctx = tmp.ctx();
     let bytes: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xF7, 0, 1, 2, 3];
     std::fs::write(tmp.path().join("x.jpg"), &bytes).unwrap();
-    let out = execute("read", &json!({ "path": "x.jpg" }), &ctx);
+    let out = execute("read", &json!({ "path": "x.jpg" }), &ctx).await;
     assert!(out.is_error, "{}", out.content);
     assert!(
         out.content.contains("looks like a binary file"),
@@ -238,12 +238,12 @@ fn tools_read_jpeg_f7_is_binary() {
     assert_eq!(out.images, Vec::new());
 }
 
-#[test]
-fn tools_read_binary_non_image_rejected() {
+#[tokio::test]
+async fn tools_read_binary_non_image_rejected() {
     let tmp = TempDir::new("read-binary");
     let ctx = tmp.ctx();
     std::fs::write(tmp.path().join("b.bin"), [b'a', 0, b'b']).unwrap();
-    let out = execute("read", &json!({ "path": "b.bin" }), &ctx);
+    let out = execute("read", &json!({ "path": "b.bin" }), &ctx).await;
     assert!(out.is_error, "{}", out.content);
     assert!(
         out.content.contains("looks like a binary file"),
@@ -253,8 +253,8 @@ fn tools_read_binary_non_image_rejected() {
     assert_eq!(out.images, Vec::new());
 }
 
-#[test]
-fn tools_read_text_starting_with_bm_is_text() {
+#[tokio::test]
+async fn tools_read_text_starting_with_bm_is_text() {
     let tmp = TempDir::new("read-bm");
     let ctx = tmp.ctx();
     std::fs::write(
@@ -262,7 +262,7 @@ fn tools_read_text_starting_with_bm_is_text() {
         "BMX bikes are fun, fast and loud\n",
     )
     .unwrap();
-    let out = execute("read", &json!({ "path": "bm.txt" }), &ctx);
+    let out = execute("read", &json!({ "path": "bm.txt" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("BMX bikes"), "{}", out.content);
     assert_eq!(out.images, Vec::new());

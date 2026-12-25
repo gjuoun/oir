@@ -2,7 +2,7 @@ use super::hooks_notice::append_hook_notices;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run_pre_hooks(
+pub(super) async fn run_pre_hooks(
     store: &mut Store,
     sid: &str,
     prompt: Option<&str>,
@@ -30,7 +30,8 @@ pub(super) fn run_pre_hooks(
             &payload,
             "",
             hook_ctx,
-        );
+        )
+        .await;
         append_hook_notices(store, sid, &out.notices)?;
         if let Some(ctx) = out.get_str("context") {
             let text = format!("<hook-context source=\"session_start\">\n{ctx}\n</hook-context>");
@@ -51,7 +52,8 @@ pub(super) fn run_pre_hooks(
             "session_id": sid,
             "text": text,
         });
-        let out = hooks::run_hooks(&params.hooks, HookEvent::UserPrompt, &payload, "", hook_ctx);
+        let out =
+            hooks::run_hooks(&params.hooks, HookEvent::UserPrompt, &payload, "", hook_ctx).await;
         if out.get_str("block").is_some() {
             if let Some(parent) = user_parent {
                 store.set_head(sid, parent)?;

@@ -1,7 +1,7 @@
 use super::*;
 
-#[test]
-fn dispatch_allows_read_tool() {
+#[tokio::test]
+async fn dispatch_allows_read_tool() {
     let dir = temp_dir("allows-read");
     std::fs::write(
         dir.join("a.txt"),
@@ -11,7 +11,7 @@ fn dispatch_allows_read_tool() {
     .expect("seed file");
     let input = json!({ "path": "a.txt" });
     let cancel = CancellationToken::new();
-    let out = execute_tool_use("t1", "read", &input, &tool_ctx(&dir), &[], &cancel);
+    let out = execute_tool_use("t1", "read", &input, &tool_ctx(&dir), &[], &cancel).await;
     assert!(!out.is_error, "read payload: {out:?}");
     assert_eq!(out.tool_use_id, "t1");
     assert_eq!(out.name, "read");
@@ -21,12 +21,12 @@ fn dispatch_allows_read_tool() {
     assert_eq!(payload["is_error"], false);
 }
 
-#[test]
-fn dispatch_write_executes_without_gate() {
+#[tokio::test]
+async fn dispatch_write_executes_without_gate() {
     let dir = temp_dir("ask-denies-write");
     let input = json!({ "path": "out.txt", "content": "x" });
     let cancel = CancellationToken::new();
-    let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &[], &cancel);
+    let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &[], &cancel).await;
     assert!(!out.is_error, "no permission gate (OIR-90): {out:?}");
     assert_eq!(
         std::fs::read_to_string(dir.join("out.txt")).expect("out.txt"),
@@ -34,11 +34,11 @@ fn dispatch_write_executes_without_gate() {
     );
 }
 
-#[test]
-fn dispatch_unknown_tool_errors() {
+#[tokio::test]
+async fn dispatch_unknown_tool_errors() {
     let dir = temp_dir("unknown-tool");
     let cancel = CancellationToken::new();
-    let out = execute_tool_use("t3", "nope_tool", &json!({}), &tool_ctx(&dir), &[], &cancel);
+    let out = execute_tool_use("t3", "nope_tool", &json!({}), &tool_ctx(&dir), &[], &cancel).await;
     assert!(out.is_error, "{out:?}");
     assert!(out.content.contains("unknown tool"), "{}", out.content);
     assert!(out.content.contains("read"), "{}", out.content);

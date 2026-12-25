@@ -3,7 +3,7 @@ use super::*;
 use crate::kernel::llm::StreamResult;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn handle_output_cut(
+pub(super) async fn handle_output_cut(
     store: &mut Store,
     sid: &str,
     result: &StreamResult,
@@ -47,7 +47,7 @@ pub(super) fn handle_output_cut(
                 usage: outcome.usage,
             });
         }
-        notify_turn_end(store, sid, params, hook_ctx, setup, "max_tokens")?;
+        notify_turn_end(store, sid, params, hook_ctx, setup, "max_tokens").await?;
         return Ok(Some(outcome));
     }
     let note = if !result.tool_calls.is_empty() {

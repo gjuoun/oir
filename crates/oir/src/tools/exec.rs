@@ -8,13 +8,13 @@ use crate::tools::{files, shell};
 ///
 /// Unknown names return an error `ToolOutput` rather than panicking. Outputs
 /// larger than [`MAX_OUTPUT`] are saved to disk and replaced by a preview.
-pub fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
+pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let out = match name {
         "read" => files::read(input, ctx),
         "write" => files::write(input, ctx),
         "edit" => files::edit(input, ctx),
-        "bash" => files::bash(input, ctx),
-        "process" => shell::process(input, ctx),
+        "bash" => files::bash(input, ctx).await,
+        "process" => shell::process(input, ctx).await,
         "agent" => ToolOutput::err(
             "the agent tool runs through the turn loop (it spawns a child session); it cannot run as a direct tool call",
         ),

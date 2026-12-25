@@ -9,25 +9,22 @@
 //! follows oi's codemode shape: one line per console call, then one
 //! →-prefixed line per text()/return value, then a `[codemode: ...]` footer.
 //!
-//! Host bridge: ordinary `tools.<name>` calls stay on a synchronous
-//! callback (`__host_call`); `tools.agent(input)` returns a Promise backed
-//! by the async `__host_agent` bridge so a script can `await` it (or run
-//! several with `Promise.all`). Time spent waiting on an async host call
-//! is added back to the script deadline, while CPU-bound JS is interrupted
-//! by the interrupt handler when cancel fires or the deadline passes.
+//! Host bridge: ordinary `tools.<name>` calls and `tools.agent(input)` both
+//! return Promises backed by async host bridges (`__host_call` /
+//! `__host_agent`) so a script can `await` them (or run several with
+//! `Promise.all`); a long inner tool call awaits on the runtime instead of
+//! blocking other sessions. Time spent waiting on an async agent call is
+//! added back to the script deadline, while CPU-bound JS is interrupted by
+//! the interrupt handler when cancel fires or the deadline passes.
 //!
-//! Ownership: `execute` owns the `Runtime`; the caller's sync `call_tool`
-//! callback (`&mut dyn FnMut`) is lifetime-erased once (see the SAFETY note
-//! in `exec::run`) — sound because the runtime, and with it every JS
-//! function that can reach the erased reference, is dropped before
-//! `execute` returns. The async agent hook is an owned `Rc` closure, so no
-//! borrow crosses an await point; shared state uses short `RefCell` borrows.
+//! Ownership: `execute` owns the `Runtime`; the tool and agent hooks are
+//! owned `Rc` closures, so no borrow crosses an await point; shared state
+//! uses short `RefCell` borrows.
 //!
 //! Limits: heap cap (`DEFAULT_MEMORY_LIMIT_BYTES`, 64 MiB), wall-clock
 //! deadline (`DEFAULT_TIMEOUT_MS`, 60 s) and a `CancellationToken` that
-//! interrupts the interpreter between bytecodes. Time spent inside a
-//! synchronous host tool call cannot be preempted; the bridge checks the
-//! deadline and cancel flag around each inner call instead.
+//! interrupts the interpreter between bytecodes; the bridge also checks the
+//! deadline and cancel flag around each inner call.
 
 mod bridge;
 mod exec;
@@ -40,10 +37,29 @@ mod async_tests;
 #[cfg(test)]
 mod tests;
 
-pub use bridge::{AgentFuture, AgentHook};
+pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits};
 pub(crate) use sandbox::warm;
+
+/// Test hook dispatching inner tools through the real async tool layer.
+#[cfg(test)]
+pub(crate) fn tool_hook(ctx: crate::tools::ToolCtx) -> ToolHook {
+    std::rc::Rc::new(move |name: &str, input: &serde_json::Value| {
+        let name = name.to_owned();
+        let input = input.clone();
+        let ctx = ctx.clone();
+        Box::pin(async move { crate::tools::execute(&name, &input, &ctx).await })
+    })
+}
+
+/// Test hook that panics when a script makes an inner tool call.
+#[cfg(test)]
+pub(crate) fn no_tool_calls() -> ToolHook {
+    std::rc::Rc::new(|name: &str, _input: &serde_json::Value| {
+        panic!("no inner tool call expected, got {name}")
+    })
+}
 
 /// Rejection hook used before real inner agent spawning is wired in:
 /// matches `tools::execute("agent", ...)`'s direct-call error.
