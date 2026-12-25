@@ -14,23 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use crate::kernel::agent;
-use crate::kernel::commands::CommandSet;
+use super::bundle::Bundle;
 use crate::kernel::config::{self, CliOverrides, Config, ConfigError};
 use crate::kernel::dispatch;
 use crate::kernel::gate::GateCtx;
-use crate::kernel::llm::ToolDef;
 use crate::kernel::mcp;
-use crate::kernel::skills::Skills;
 use crate::kernel::store::{Store, StoreError};
-
-/// One shared bundle of per-session derivations for a config fingerprint.
-pub(crate) struct Bundle {
-    pub(crate) skills: Arc<Skills>,
-    pub(crate) commands: Arc<CommandSet>,
-    pub(crate) system_prompt: Arc<str>,
-    pub(crate) tool_defs: Arc<Vec<ToolDef>>,
-}
 
 #[derive(Default)]
 struct State {
@@ -213,19 +202,7 @@ impl Shared {
         if let Some(hit) = self.lock_state().bundles.get(&key) {
             return hit.clone();
         }
-        let skills = Arc::new(Skills::load(&cfg.skills, &cfg.cwd, env));
-        let commands = Arc::new(CommandSet::load(
-            config::config_dir_from(env).as_deref(),
-            &cfg.cwd,
-        ));
-        let home = env.get("HOME").map_or_default(PathBuf::from);
-        let section = skills.prompt_section(&cfg.cwd, &home);
-        let bundle = Arc::new(Bundle {
-            skills,
-            commands,
-            system_prompt: Arc::from(agent::system_prompt_with_skills(&section)),
-            tool_defs: Arc::new(agent::tool_defs()),
-        });
+        let bundle = Bundle::build(cfg, env);
         self.lock_state().bundles.insert(key, bundle.clone());
         bundle
     }

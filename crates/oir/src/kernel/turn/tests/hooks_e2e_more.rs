@@ -12,7 +12,7 @@ async fn hooks_e2e_after_tool_append_visible() {
     let mut spec = hook(HookEvent::AfterTool, cmd);
     spec.matcher = "write".to_owned();
     let mut p = params(5);
-    p.hooks = vec![spec];
+    p.hooks = Arc::new(vec![spec]);
     let (base, bodies, server) = start_mock(move |n| {
         if n == 1 {
             http_response(
@@ -77,7 +77,7 @@ async fn hooks_e2e_stop_continue_then_finish() {
         ),
     );
     let mut p = params(10);
-    p.hooks = vec![hook(HookEvent::Stop, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::Stop, cmd)]);
     let (base, bodies, server) = start_mock(move |n| {
         if n == 1 {
             http_response(
@@ -132,7 +132,7 @@ async fn hooks_e2e_notification_marker() {
         &format!("cat > '{}'", marker.display()),
     );
     let mut p = params(3);
-    p.hooks = vec![hook(HookEvent::Notification, cmd)];
+    p.hooks = Arc::new(vec![hook(HookEvent::Notification, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
             "200 OK",

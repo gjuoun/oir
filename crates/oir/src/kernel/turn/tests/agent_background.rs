@@ -55,7 +55,7 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
     let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
     assert_eq!(report["agent_id"], child_id);
     assert_eq!(report["report"], "BG REPORT");
-    assert_eq!(report["agent"], "general");
+    assert_eq!(report["agent"], "worker");
     assert!(!report["status"].as_str().unwrap().is_empty(), "{report}");
     assert_eq!(report["usage"]["input_tokens"], 13, "{report}");
     assert!(report_ev.tainted, "agent_report appended tainted");

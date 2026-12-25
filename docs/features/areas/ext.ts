@@ -48,11 +48,11 @@ export const ext = area("扩展面", {
 	}),
 	"subagent-profiles": feature({
 		status: "done",
-		does: "扩展面 subagent profiles：frontmatter 定义的 agent 类型，含内置 general/explore",
+		does: "扩展面 subagent：唯一内置 worker 类型（继承父工具与权限，不派生子 agent）",
 		ui: "crates/oir/src/kernel/subagent/profile.rs",
-		api: 'name: "explore"',
+		api: 'pub const NAME: &str = "worker"',
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → 内置 general/explore profile 用例绿",
+		expect: "cargo test -p oir subagent → worker 单类型/无 type schema 用例绿",
 	}),
 	"mcp-server": feature({
 		status: "done",

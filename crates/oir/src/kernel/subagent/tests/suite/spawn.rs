@@ -9,7 +9,7 @@ mod suite {
     fn subagent_spawn_fresh_creates_child_session() {
         let (dir, mut store, sid, _assistant) = spawn_fixture("fresh");
         let parent_head = store.head_path(&sid).unwrap();
-        let input = json!({"task": "find the thing", "type": "general"});
+        let input = json!({"task": "find the thing"});
         let mut runner = |_args: &[&str]| -> Option<String> { None };
         let plan = prepare_spawn(
             &mut store,
@@ -32,7 +32,7 @@ mod suite {
             .expect("child session");
         assert_eq!(child.parent_session, sid);
         assert_eq!(child.spawn_event, plan.spawn_event_id);
-        assert_eq!(child.agent, "general");
+        assert_eq!(child.agent, "worker");
         assert_eq!(child.cwd, dir.to_string_lossy());
         assert_eq!(child.head, "");
         assert_eq!(child.title, "find the thing");
@@ -45,6 +45,7 @@ mod suite {
         let payload: Value = serde_json::from_str(&spawn_ev.payload).unwrap();
         assert_eq!(payload["child"], plan.child_id);
         assert_eq!(payload["call_id"], "call_1");
+        assert_eq!(payload["agent"], "worker");
         assert_eq!(payload["context"], "fresh");
         assert_eq!(store.head_path(&plan.child_id).unwrap(), []);
     }
@@ -53,7 +54,7 @@ mod suite {
     fn subagent_spawn_fork_anchors_on_parent_assistant() {
         let (dir, mut store, sid, assistant) = spawn_fixture("fork");
         let parent_head = store.head_path(&sid).unwrap();
-        let input = json!({"task": "continue research", "type": "general", "context": "fork"});
+        let input = json!({"task": "continue research", "type": "explore", "context": "fork"});
         let mut runner = |_args: &[&str]| -> Option<String> { None };
         let plan = prepare_spawn(
             &mut store,
@@ -95,7 +96,7 @@ mod suite {
             seed["content"]
                 .as_str()
                 .unwrap()
-                .contains("forked sub-agent (general)"),
+                .contains("forked sub-agent (worker)"),
             "{seed}"
         );
         assert!(

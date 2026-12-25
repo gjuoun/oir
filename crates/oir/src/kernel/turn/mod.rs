@@ -32,7 +32,7 @@ use crate::kernel::llm::{
 use crate::kernel::mcp::{self, Supervisor};
 use crate::kernel::store::{AppendOptions, Store, StoreError};
 use crate::kernel::subagent::{self, Limits};
-use crate::kernel::types::{Decision, PermissionMode, ToolClass, kind};
+use crate::kernel::types::{Decision, ToolClass, kind};
 use crate::tools::{ToolCtx, ToolOutput};
 
 mod compact;
@@ -56,7 +56,7 @@ pub(crate) use setup::tool_defs_for;
 pub use setup::{
     DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, TurnParams, user_event_payload,
 };
-pub(crate) use setup::{TurnSetup, tool_defs_arc};
+pub(crate) use setup::{TurnSetup, tool_defs_arc, worker_tool_defs};
 
 use turn_loop::loop_impl;
 

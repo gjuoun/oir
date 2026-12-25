@@ -1,0 +1,97 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::super::shared::Shared;
+use crate::kernel::config::CliOverrides;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("oir-bundle-{name}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write_config(cfg_dir: &Path, hook_cmd: &str) {
+    let text = serde_json::json!({
+        "model": "m/one",
+        "providers": {"p": {"api": "openai-compatible", "base_url": "http://127.0.0.1:9/v1", "api_key": "k"}},
+        "models": {"m/one": {"provider": "p"}},
+        "hooks": {"session_start": [hook_cmd]},
+    })
+    .to_string();
+    std::fs::write(cfg_dir.join("config.json"), text).unwrap();
+}
+
+fn fixture(name: &str, hook_cmd: &str) -> (PathBuf, PathBuf, BTreeMap<String, String>) {
+    let root = temp_dir(name);
+    let cfg_dir = root.join("cfg");
+    let work = root.join("work");
+    let home = root.join("home");
+    for d in [&cfg_dir, &work, &home] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    write_config(&cfg_dir, hook_cmd);
+    let env = BTreeMap::from([
+        ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
+        ("HOME".to_string(), home.display().to_string()),
+    ]);
+    (cfg_dir, work, env)
+}
+
+#[test]
+fn bundle_sessions_share_arc_and_hooks() {
+    let (_cfg_dir, work, env) = fixture("shared", "true");
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(Arc::ptr_eq(&cfg1, &cfg2));
+    let b1 = shared.bundle(&cfg1, &env);
+    let b2 = shared.bundle(&cfg2, &env);
+    assert!(
+        Arc::ptr_eq(&b1, &b2),
+        "same fingerprint hits the same bundle"
+    );
+    assert!(
+        Arc::ptr_eq(&b1.hooks, &b2.hooks),
+        "hooks Arc shared across sessions"
+    );
+    assert_eq!(b1.hooks.len(), 1);
+    assert_eq!(b1.hooks[0].command, "true");
+    assert!(
+        Arc::ptr_eq(&b1.tool_defs, &b2.tool_defs),
+        "root tool defs shared"
+    );
+}
+
+#[test]
+fn bundle_hooks_reflect_config_change() {
+    let (cfg_dir, work, env) = fixture("hookschange", "echo old");
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let b1 = shared.bundle(&cfg1, &env);
+    assert_eq!(b1.hooks.len(), 1);
+    assert_eq!(b1.hooks[0].command, "echo old");
+
+    write_config(&cfg_dir, "echo new-longer-command");
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let b2 = shared.bundle(&cfg2, &env);
+    assert!(!Arc::ptr_eq(&b1, &b2), "config change builds a new bundle");
+    assert!(!Arc::ptr_eq(&b1.hooks, &b2.hooks));
+    assert_eq!(b2.hooks.len(), 1);
+    assert_eq!(b2.hooks[0].command, "echo new-longer-command");
+    assert_eq!(b1.hooks[0].command, "echo old", "old bundle unaffected");
+}

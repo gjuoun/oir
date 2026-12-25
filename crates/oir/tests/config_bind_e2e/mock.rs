@@ -168,6 +168,67 @@ pub fn last_json_line(stdout: &str) -> serde_json::Value {
     json_lines(stdout).pop().expect("a JSON line on stdout")
 }
 
+pub fn request_json(body: &str) -> serde_json::Value {
+    serde_json::from_str(body).expect("request json")
+}
+
+/// System prompt text from a captured completions request.
+pub fn system_text(body: &str) -> String {
+    request_json(body)["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["role"] == "system")
+        .filter_map(|m| m["content"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Joined string content of every message in a captured request.
+pub fn message_texts(body: &str) -> String {
+    request_json(body)["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["content"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Tool names advertised in a captured request.
+pub fn tool_names(body: &str) -> Vec<String> {
+    request_json(body)["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Parameters schema of the agent tool in a captured request.
+pub fn agent_parameters(body: &str) -> serde_json::Value {
+    request_json(body)["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["function"]["name"] == "agent")
+        .map(|t| t["function"]["parameters"].clone())
+        .expect("agent tool schema in parent request")
+}
+
+/// Content of the last tool-result message in a captured request.
+pub fn last_tool_content(body: &str) -> String {
+    request_json(body)["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["role"] == "tool")
+        .filter_map(|m| m["content"].as_str())
+        .next_back()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 fn sse_data(chunks: &[serde_json::Value]) -> String {
     let mut out = String::new();
     for chunk in chunks {

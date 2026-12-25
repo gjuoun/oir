@@ -95,11 +95,11 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：启动子 agent（fresh/fork/worktree/background）；父子会话与 worktree 在 turn loop 内处理",
+		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree/background）；父子会话与 worktree 在 turn loop 内处理",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "worktree",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → spawn/worktree/profile 用例绿",
+		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",

@@ -1,29 +1,58 @@
 mod suite {
+    use serde_json::json;
+
     use crate::kernel::config::Subagents;
     use crate::kernel::subagent::{
-        Context, Limits, SubagentError, builtin_profiles, find_profile, profile_names,
+        Context, DEFAULT_CONTEXT, Limits, MAX_STEPS, NAME, SubagentError, parse_spawn_request,
+        tool_description, tool_schema,
     };
-    use crate::kernel::types::PermissionMode;
 
     #[test]
-    fn subagent_profiles_builtins() {
-        let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 2);
-        let general = find_profile("general").expect("general");
-        assert_eq!(general.max_steps, 50);
-        assert_eq!(general.context, Context::Fresh);
-        assert!(general.tools.is_none());
-        assert!(general.mode.is_none());
-        assert!(!general.spawn);
-        assert_eq!(general.source, "builtin");
-        let explore = find_profile("explore").expect("explore");
-        assert_eq!(explore.max_steps, 40);
-        assert_eq!(explore.mode, Some(PermissionMode::ReadOnly));
-        assert_eq!(explore.tools, Some(vec!["read", "bash"]));
-        assert!(!explore.spawn);
-        assert!(explore.body.contains("never modify"));
-        assert!(find_profile("nope").is_none());
-        assert_eq!(profile_names(), ["general", "explore"]);
+    fn subagent_worker_single_type() {
+        assert_eq!(NAME, "worker");
+        assert_eq!(MAX_STEPS, 50);
+        assert_eq!(DEFAULT_CONTEXT, Context::Fresh);
+        let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
+        assert_eq!(req.context, Context::Fresh);
+        assert!(!req.worktree);
+        assert!(!req.background);
+        // Old type values and unknown ones are ignored: one type only.
+        for legacy in ["general", "explore", "worker", "bogus"] {
+            let req = parse_spawn_request(&json!({"task": "t", "type": legacy})).unwrap();
+            assert_eq!(req.task, "t", "{legacy}");
+            assert_eq!(req.context, Context::Fresh, "{legacy}");
+        }
+    }
+
+    #[test]
+    fn subagent_schema_has_no_type_and_description_matches_specs() {
+        let schema = tool_schema(Subagents::On);
+        assert!(schema["properties"].get("type").is_none(), "{schema}");
+        let props = schema["properties"].as_object().unwrap();
+        let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "background",
+                "context",
+                "description",
+                "isolation",
+                "output_schema",
+                "task"
+            ]
+        );
+        assert_eq!(schema["required"], json!(["task"]));
+        let desc = tool_description(Subagents::On);
+        assert!(!desc.contains("Types:"), "{desc}");
+        let specs = crate::tools::specs();
+        let agent = specs
+            .iter()
+            .find(|s| s.name == crate::kernel::subagent::TOOL_NAME)
+            .expect("agent spec");
+        assert_eq!(agent.description, desc);
+        assert!(!tool_description(Subagents::Explicit).contains("Types:"));
+        assert!(tool_description(Subagents::Explicit).contains("explicitly asks"));
     }
 
     #[test]
@@ -46,9 +75,8 @@ mod suite {
             Err(SubagentError::DepthReached)
         );
         let deep = Limits::from_parts(6, 2);
-        let explore = find_profile("explore").unwrap();
         assert_eq!(
-            deep.check_spawn(Subagents::On, 1, explore.spawn),
+            deep.check_spawn(Subagents::On, 1, false),
             Err(SubagentError::NotAllowedToSpawn)
         );
         assert!(deep.check_spawn(Subagents::On, 1, true).is_ok());
@@ -77,9 +105,10 @@ mod suite {
         }
         .to_string();
         assert!(
-            unknown.contains("bogus") && unknown.contains("general"),
+            unknown.contains("bogus") && unknown.contains("known: worker"),
             "{unknown}"
         );
+        assert!(!unknown.contains("general") && !unknown.contains("explore"));
         assert_eq!(
             SubagentError::InvalidContext(String::new()).to_string(),
             "context must be fresh or fork"
