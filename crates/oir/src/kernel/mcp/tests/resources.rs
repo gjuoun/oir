@@ -16,41 +16,6 @@ for line in sys.stdin:
 "#;
 
 #[tokio::test]
-async fn mcp_resources_list_read_and_errors() {
-    let dir = TestDir::new("resources");
-    let script = dir.write_fixture();
-    let cfg = stdio_config("echo", &script, vec![]);
-    let sup = Supervisor::connect(&[cfg], &dir.0).await;
-
-    let list = sup
-        .list_resources(Some("echo"))
-        .await
-        .expect("list resources");
-    assert!(list.contains("echo://note"), "{list}");
-    let all = sup.list_resources(None).await.expect("list all resources");
-    assert!(all.contains("[echo] echo://note"), "{all}");
-
-    let read = sup
-        .read_resource("echo", "echo://note")
-        .await
-        .expect("read resource");
-    assert!(read.contains("fixture-note"), "{read}");
-
-    let unknown = sup.list_resources(Some("nope")).await.unwrap_err();
-    assert!(unknown.contains("unknown MCP server \"nope\""), "{unknown}");
-    let unknown = sup.read_resource("nope", "echo://note").await.unwrap_err();
-    assert!(unknown.contains("unknown MCP server \"nope\""), "{unknown}");
-
-    let tscript = dir.0.join("tools_only.py");
-    std::fs::write(&tscript, TOOL_ONLY_FIXTURE).expect("write tool-only fixture");
-    let only = Supervisor::connect(&[stdio_config("tools", &tscript, vec![])], &dir.0).await;
-    let err = only.list_resources(Some("tools")).await.unwrap_err();
-    assert!(err.contains("does not provide resources"), "{err}");
-    let err = only.read_resource("tools", "x://y").await.unwrap_err();
-    assert!(err.contains("does not provide resources"), "{err}");
-}
-
-#[tokio::test]
 async fn mcp_prompts_list_and_get() {
     let dir = TestDir::new("prompts");
     let script = dir.write_fixture();

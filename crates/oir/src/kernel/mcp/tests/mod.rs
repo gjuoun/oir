@@ -30,7 +30,7 @@ for line in sys.stdin:
     req = json.loads(line)
     m, i = req.get("method"), req.get("id")
     if m == "initialize":
-        reply(i, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "echo", "version": "1"}})
+        reply(i, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "echo", "version": "1"}})
     elif m == "notifications/initialized":
         pass
     elif m == "tools/list":
@@ -50,10 +50,6 @@ for line in sys.stdin:
             except Exception as e:
                 reply(i, {"content": [{"type": "text", "text": "blocked: " + str(e)}], "isError": True})
         else: reply(i, error={"code": -32602, "message": "unknown tool " + name})
-    elif m == "resources/list":
-        reply(i, {"resources": [{"uri": "echo://note", "name": "note", "mimeType": "text/plain"}]})
-    elif m == "resources/read":
-        reply(i, {"contents": [{"uri": req["params"].get("uri", ""), "mimeType": "text/plain", "text": "fixture-note"}]})
     elif m == "prompts/list":
         reply(i, {"prompts": [{"name": "greet", "arguments": [{"name": "who", "required": True}]}]})
     elif m == "prompts/get":

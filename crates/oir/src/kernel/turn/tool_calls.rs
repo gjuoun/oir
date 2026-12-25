@@ -76,9 +76,7 @@ pub(super) async fn run_tool_calls(
                         )
                         .await
                         .to_payload_json()
-                    } else if mcp::is_mcp_tool_name(&call.name)
-                        || mcp::is_resource_tool_name(&call.name)
-                    {
+                    } else if mcp::is_mcp_tool_name(&call.name) {
                         dispatch::execute_mcp_tool_use(
                             &call.id,
                             &call.name,

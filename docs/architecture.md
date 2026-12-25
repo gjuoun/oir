@@ -30,7 +30,7 @@
 | gate | `crates/oir/src/kernel/gate` | 能力门唯一权限决策点；`check` 按硬限制→规则（deny > ask > allow）→权限模式返回 `Verdict`；`GateCtx`、`canonical_path`、`is_protected`、`is_sensitive`。 |
 | hooks | `crates/oir/src/kernel/hooks` | 六个生命周期事件 session_start / user_prompt / before_tool / after_tool / stop / notification；`run_hooks` 合并 plugin 与 shell hook 答案，`notify` 触发通知事件，`HookSpec`/`HookCtx`/`HookEvent` 定义模型。 |
 | llm | `crates/oir/src/kernel/llm` | LLM supervisor；`stream_with` 解析模型与凭据、按 wire 构请求、驱动 transport/parser、转发 delta 并收尾；`RetryPolicy` 最多 8 次，仅在任何输出 delta 之前重试；`Request`/`StreamResult`/`ToolCallAccum`/`Usage`。 |
-| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport（HTTP 需 `tls` feature），`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/resources/prompts 调用与渲染。 |
+| mcp | `crates/oir/src/kernel/mcp` | MCP 客户端；解析 config.json 的 `mcp` 键，支持 stdio 与 HTTP 两种 transport（HTTP 需 `tls` feature），`Supervisor::connect` 建立启动时的工具 catalog 快照，并提供 tools/prompts 调用与渲染。 |
 | rules | `crates/oir/src/kernel/rules` | allow/ask/deny 权限规则；`Rules::add_config`/`decide`/`decide_reviewed`，`parse` 解析 `tool` 或 `tool(spec)`，shell 复合命令逐段匹配且含命令替换不放行 allow，路径用 `globset` 匹配，`suggest` 生成“always allow”规则。 |
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
 | skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
@@ -49,7 +49,7 @@
 | files | `crates/oir/src/tools/files` | read（文本按行、目录列表）、write（创建/覆盖并建父目录）、edit（精确替换，默认要求唯一匹配）、bash（cwd 内执行、合并 stdout/stderr、超时杀进程组）；路径解析、输出捕获与大文本快照。 |
 | shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed；process 支持 list/status/kill。 |
 
-`tools::specs` 广告的工具面为 read/write/edit/bash/process/agent/codemode/list_mcp_resources/read_mcp_resource；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（30,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
+`tools::specs` 广告的工具面为 read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（30,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
 
 ### 2.3 client
 
@@ -73,7 +73,7 @@
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
    - **无 tool_calls 结束**：进入 `crates/oir/src/kernel/turn/stop_hooks.rs`。仅当 `stop_reason=end_turn`、存在 stop hook、连续次数小于上限（8）且仍有 step 预算时运行 stop hooks；返回非空 `continue` 会追加 `<stop-hook-feedback>` context 并继续下一 step。否则 drain 后台工作、发出 `TurnEnd` 事件、触发 `turn_end` notification hook，并以模型 stop_reason 结束。
-   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate；脚本内 `tools.agent(input)` 经 `turn/agent_host.rs` 的 `AgentHost` 异步运行 detached 前台子 session（或入队 background），并发受 `subagent_max_parallel` 限流（FIFO 排队），不向父 store 写 `agent_spawn`/内层 `tool_result`。MCP 工具走 `mcp__<server>__<tool>`，resources 工具走 list/read 专用入口。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
+   - **执行 tool_calls**：`crates/oir/src/kernel/turn/tool_calls.rs` 按顺序处理每个调用并逐个写入 `tool_result` 事件（标记 tainted）。`agent` 经 `subagent` 准备子 session：前台 child 立即在当前循环内递归运行并只回传最终报告，后台 child 入队等待后续 step 的 drain；子 session 为单一 worker 类型，支持 fresh/fork、继承父工具与权限、深度/并行限制及可选 worktree。`codemode` 外层按 Meta gate 检查后执行脚本，脚本内每次 `tools.<name>` 调用再单独过 gate；脚本内 `tools.agent(input)` 经 `turn/agent_host.rs` 的 `AgentHost` 异步运行 detached 前台子 session（或入队 background），并发受 `subagent_max_parallel` 限流（FIFO 排队），不向父 store 写 `agent_spawn`/内层 `tool_result`。MCP 工具走 `mcp__<server>__<tool>`。其余内建工具走 `crates/oir/src/kernel/dispatch/tool_use.rs`：before_tool hook 可否决或改写输入，gate 给出 allow 才执行，执行后 after_tool hook 可替换或追加结果；Deny/Ask/Review 都转为错误 `tool_result`（headless 没有交互审批或 reviewer）。
 4. **max_steps 用尽**：drain 后台工作，触发 `turn_end` notification hook，并以 `stop_reason=max_steps` 结束。
 
 取消统一使用 `tokio_util::sync::CancellationToken`（`Scope` 封装）。step 开始、模型流等待/读取、工具执行前都会检查取消；取消会让 Turn 返回 `TurnError::Cancelled`。子 agent 使用父 token 的 `child_token`，父取消会传播到所有子任务。

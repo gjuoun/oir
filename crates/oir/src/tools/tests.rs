@@ -68,8 +68,6 @@ fn tools_specs_in_order() {
         ("process", ToolClass::Shell, vec!["action"]),
         ("agent", ToolClass::Meta, vec!["task"]),
         ("codemode", ToolClass::Meta, vec!["code"]),
-        ("list_mcp_resources", ToolClass::Meta, vec![]),
-        ("read_mcp_resource", ToolClass::Meta, vec!["server", "uri"]),
     ];
     assert_eq!(list.len(), expected.len());
     for (spec, (name, class, required)) in list.iter().zip(expected) {

@@ -11,7 +11,7 @@ oir 是 oi 的 Rust 原生单二进制 coding agent（Rust-native coding agent r
 - **内建文件与 shell**：`read`（读取文本/列出目录，支持 offset/limit）、`write`、`edit`（精确替换，默认要求唯一匹配）、`bash`（同步执行或 `background: true`）、`process`（后台任务 `list` / `status` / `kill`）。
 - **codemode**：在 rquickjs 沙箱内运行 async JavaScript，脚本内通过 `tools.<name>` 逐个调用工具，每次内层调用单独过权限 gate；默认堆 64 MiB、墙钟 60 s。
 - **agent**：子 agent 工具；内置唯一 `worker` 类型（继承父 agent 的工具与权限，max_steps 50，默认 fresh，不派生子 agent），支持 fresh/fork 上下文、background 与 worktree 隔离，受 `subagent_max_parallel`（默认 6）和 `subagent_max_depth`（默认 1）限制。
-- **MCP**：服务器工具以 `mcp__<server>__<tool>` 暴露，另有 `list_mcp_resources` / `read_mcp_resource` 访问 resources；连接成功后在启动时固定工具 catalog 快照。
+- **MCP**：服务器工具以 `mcp__<server>__<tool>` 暴露；连接成功后在启动时固定工具 catalog 快照。
 
 ## 配置面
 

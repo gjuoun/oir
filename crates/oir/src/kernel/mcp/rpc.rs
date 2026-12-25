@@ -180,12 +180,10 @@ pub(super) fn parse_caps(init: &Value) -> McpCaps {
     match init.get("capabilities").and_then(Value::as_object) {
         Some(caps) => McpCaps {
             tools: caps.contains_key("tools"),
-            resources: caps.contains_key("resources"),
             prompts: caps.contains_key("prompts"),
         },
         None => McpCaps {
             tools: true,
-            resources: false,
             prompts: false,
         },
     }
