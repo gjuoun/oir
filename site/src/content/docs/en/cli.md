@@ -8,14 +8,14 @@ section: config
 
 # CLI reference
 
-`oir` parses CLI arguments, loads config and sends every headless command to a local daemon to run a single Turn; there are no subcommands, and interactive mode is not wired up yet.
+`oir` parses CLI arguments, loads config and sends every headless command to a local daemon to run a single Turn; the `oir serve` subcommand controls the daemon; interactive mode is not wired up yet.
 
 ## Daemon mode
 
 Every `oir -p` / `--prompt-file` command runs through a local daemon, isolated per config directory (each `OIR_CONFIG_DIR` has its own daemon) and reached over a Unix domain socket in that directory. `--version`, `--help` and `-p "/skills"` are still handled locally.
 
 - The first call auto-spawns the daemon; later calls reuse the same process. When the daemon is absent, a previous run left a stale socket, or a binary upgrade causes a version mismatch, the client cleans up and restarts it (a version mismatch is retried once automatically).
-- The daemon stays active while any session runs; after the last session ends it stays alive for 1 hour (overridable with `OIR_DAEMON_IDLE_MS` in milliseconds), then exits and removes the socket.
+- The daemon stays resident until explicitly stopped; there is no idle auto-exit. Use `oir serve <start|stop|restart|status>` to control or inspect it: `start` spawns the daemon (or reports the running one) and prints pid/socket once ready; `stop` makes the daemon flush every store, exit, and waits for the socket and pid file to disappear; `restart` stops then starts; `status` prints running state, pid, socket path and version. `serve` loads no config and locates the daemon via `OIR_CONFIG_DIR` only.
 - Per config directory observables: `daemon.sock` (socket), `daemon.pid` (pid), `daemon.log` (daemon log); for very long config-dir paths the socket falls back to `/tmp/oir-<hash>.sock`.
 - The daemon is spawned by the first client and inherits its environment; requests carry the client environment for config resolution, but tool and hook subprocesses still inherit the daemon process environment (known limitation).
 - Output formats, stderr shape and exit codes are identical to in-process execution.

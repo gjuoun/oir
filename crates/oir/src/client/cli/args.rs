@@ -47,6 +47,29 @@ impl Effort {
     }
 }
 
+/// Top-level commands beside the default prompt/flags surface.
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
+pub enum Command {
+    /// Control the local daemon (start, stop, restart, status)
+    Serve {
+        #[command(subcommand)]
+        action: ServeAction,
+    },
+}
+
+/// Actions for `oir serve`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::Subcommand)]
+pub enum ServeAction {
+    /// Spawn the daemon (reports the running one if already up)
+    Start,
+    /// Gracefully stop the daemon (flushes stores, waits for the socket to go)
+    Stop,
+    /// Stop then start the daemon
+    Restart,
+    /// Show daemon running state, pid, socket path and version
+    Status,
+}
+
 /// Command-line flags parsed by clap.
 #[derive(Debug, Parser)]
 #[command(
@@ -56,6 +79,9 @@ impl Effort {
 )]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
     /// Run one prompt non-interactively and exit
     #[arg(short = 'p', long = "print", value_name = "PROMPT")]
     pub prompt: Option<String>,
@@ -111,6 +137,9 @@ pub struct Cli {
 
 /// Cross-flag conflicts clap cannot phrase the oi way; checked in run().
 pub(super) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
+    if cli.command.is_some() && (cli.prompt.is_some() || cli.prompt_file.is_some()) {
+        return Err("serve cannot be used with -p or --prompt-file".to_string());
+    }
     if cli.prompt.is_some() && cli.prompt_file.is_some() {
         return Err("cannot use both -p and --prompt-file".to_string());
     }

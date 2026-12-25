@@ -1,6 +1,6 @@
 // docs/features/areas/cli.ts — 「CLI 命令」27 行（原 docs/feature-map.md 表）：
 // 15 个子命令（cli-sub-*）+ 12 个 slash 命令（cli-slash-*）。oir 目前只有 clap flag、
-// 没有子命令与 REPL：除 /skills 外全部是 todo（未做）或 gap（M2 决定不做 dropped）。
+// serve 子命令与 /skills：其余全部是 todo（未做）或 gap（M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import { STATUSES } from "../status.ts";
 
@@ -11,16 +11,17 @@ const NO_SUBCOMMAND = "oir <name> → clap 报 unexpected argument（无子命�
 export const cli = area("CLI 命令", {
 	daemon: feature({
 		status: "done",
-		does: "默认 daemon 模式：每条 oir -p 发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源）；首次调用自动拉起与版本不一致重建，最后 session 结束后 1 小时 idle debounce 退出（OIR_DAEMON_IDLE_MS 覆盖）",
+		does: "默认 daemon 模式：每条 oir -p 发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源）；首次调用自动拉起与版本不一致重建；常驻直到 oir serve stop 显式停止（先 flush 全部 store，再退出并删除 socket/pid）",
 		ui: [
 			"crates/oir/src/client/daemon/server.rs",
+			"crates/oir/src/client/daemon/connection.rs",
 			"crates/oir/src/client/daemon/client.rs",
+			"crates/oir/src/client/daemon/spawn.rs",
 			"crates/oir/src/client/daemon/paths.rs",
-			"crates/oir/src/client/daemon/idle.rs",
 		],
 		api: "__daemon",
 		fields: ["oi: src/main.zig"],
-		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；rg -n '\"__daemon\"' crates/oir/src/client/cli/run.rs → 命中",
+		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；oir serve status → daemon running/not running",
 	}),
 	"sub-sessions": feature({
 		status: "gap",
@@ -74,11 +75,17 @@ export const cli = area("CLI 命令", {
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-serve": feature({
-		status: "gap",
-		does: "子命令 serve（本地 HTTP 守护进程）——缺失",
-		at: "crate::client::serve（计划）",
+		status: "done",
+		does: "子命令 serve start|stop|restart|status：开关/查询本地 daemon（不加载配置；stop 先 flush 全部 store 再退出并等 socket 消失）；不做 HTTP API",
+		at: "crate::client::cli::args::Command",
+		ui: [
+			"crates/oir/src/client/cli/args.rs",
+			"crates/oir/src/client/cli/run.rs",
+			"crates/oir/src/client/daemon/spawn.rs",
+			"crates/oir/src/client/daemon/client.rs",
+		],
 		fields: ["oi: src/serve.zig"],
-		expect: NO_SUBCOMMAND,
+		expect: "oir serve status → daemon not running；oir serve start → daemon started pid=… socket=…；oir serve stop → daemon stopped",
 	}),
 	"sub-replay": feature({
 		status: "todo",

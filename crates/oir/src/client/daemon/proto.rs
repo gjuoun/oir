@@ -79,6 +79,9 @@ impl RunOverrides {
 }
 
 /// One client request line.
+// Run carries the full prompt/overrides/env payload; Shutdown is a unit
+// variant on the same wire enum, so the size gap is intentional.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
@@ -90,6 +93,8 @@ pub enum Request {
         #[serde(default)]
         env: BTreeMap<String, String>,
     },
+    /// Graceful stop: the daemon flushes every store, acks, and exits.
+    Shutdown,
 }
 
 /// Result metadata as serialized in result lines.
@@ -190,6 +195,7 @@ pub enum Line {
         kind: ErrorKind,
         message: String,
     },
+    Shutdown,
 }
 
 impl Line {

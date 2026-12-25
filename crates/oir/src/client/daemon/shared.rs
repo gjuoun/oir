@@ -260,8 +260,8 @@ impl Shared {
         Ok(store)
     }
 
-    /// Flushes every shared Store before the daemon exits on idle so any
-    /// buffered pending events become durable.
+    /// Flushes every shared Store before the daemon exits on shutdown so
+    /// any buffered pending events become durable.
     pub(crate) fn flush_stores(&self) {
         let stores: Vec<Store> = {
             let state = self.lock_state();

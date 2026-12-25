@@ -11,6 +11,7 @@ use super::paths::DaemonPaths;
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Connects to the daemon, detaching a fresh daemon when none is listening.
 pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<UnixStream, String> {
@@ -36,6 +37,85 @@ pub(crate) fn spawn_daemon() -> Result<(), String> {
     Ok(())
 }
 
+/// Reads the daemon pid file, when one was written.
+pub(crate) fn read_pid(paths: &DaemonPaths) -> Option<u32> {
+    std::fs::read_to_string(&paths.pid)
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}
+
+/// Snapshot of the daemon's running state.
+pub(crate) struct DaemonStatus {
+    pub running: bool,
+    pub pid: Option<u32>,
+}
+
+/// Probes the daemon socket: a successful connect means it is running.
+pub(crate) async fn status(paths: &DaemonPaths) -> DaemonStatus {
+    if UnixStream::connect(&paths.socket).await.is_ok() {
+        return DaemonStatus {
+            running: true,
+            pid: read_pid(paths),
+        };
+    }
+    DaemonStatus {
+        running: false,
+        pid: None,
+    }
+}
+
+/// Outcome of `serve start`: a fresh daemon or one already listening.
+pub(crate) enum StartOutcome {
+    Started { pid: Option<u32> },
+    AlreadyRunning { pid: Option<u32> },
+}
+
+/// Starts the daemon (or reports the live one) and waits until it is ready.
+pub(crate) async fn start(paths: &DaemonPaths) -> Result<StartOutcome, String> {
+    if UnixStream::connect(&paths.socket).await.is_ok() {
+        return Ok(StartOutcome::AlreadyRunning {
+            pid: read_pid(paths),
+        });
+    }
+    spawn_daemon()?;
+    drop(wait_ready(&paths.socket).await?);
+    Ok(StartOutcome::Started {
+        pid: wait_pid(paths).await,
+    })
+}
+
+/// Polls for the pid file the daemon writes right before it accepts.
+async fn wait_pid(paths: &DaemonPaths) -> Option<u32> {
+    let start = tokio::time::Instant::now();
+    loop {
+        if let Some(pid) = read_pid(paths) {
+            return Some(pid);
+        }
+        if start.elapsed() >= READY_TIMEOUT {
+            return None;
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+/// Waits until the daemon stops accepting and removes its pid file.
+pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
+    let start = tokio::time::Instant::now();
+    loop {
+        let socket_gone = UnixStream::connect(&paths.socket).await.is_err();
+        if socket_gone && !paths.pid.exists() {
+            return Ok(());
+        }
+        if start.elapsed() >= STOP_TIMEOUT {
+            return Err(format!(
+                "daemon did not stop within {}s",
+                STOP_TIMEOUT.as_secs()
+            ));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
 /// Polls until the daemon accepts a connection (25 ms interval, 5 s cap).
 pub(crate) async fn wait_ready(socket: &Path) -> Result<UnixStream, String> {
     let start = tokio::time::Instant::now();
@@ -54,3 +134,7 @@ pub(crate) async fn wait_ready(socket: &Path) -> Result<UnixStream, String> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/serve.rs"]
+mod tests;

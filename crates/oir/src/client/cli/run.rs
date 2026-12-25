@@ -4,11 +4,12 @@ use std::io::Write as _;
 use std::process::ExitCode;
 
 use crate::client::daemon::paths::DaemonPaths;
-use crate::client::daemon::proto::Line;
+use crate::client::daemon::proto::{Line, VERSION};
+use crate::client::daemon::{client, spawn};
 use crate::kernel::config::{self, Config};
 use crate::kernel::skills::{self, Skills};
 
-use super::args::{Cli, validate_cli_conflicts};
+use super::args::{Cli, Command, ServeAction, validate_cli_conflicts};
 use super::prompt::{PromptParts, assemble_prompt_parts};
 use super::render::Renderer;
 
@@ -33,6 +34,10 @@ pub fn run() -> ExitCode {
     if let Err(msg) = validate_cli_conflicts(&cli) {
         eprintln!("oir: {msg}");
         return ExitCode::from(2);
+    }
+
+    if let Some(command) = &cli.command {
+        return run_command(command);
     }
 
     let cwd = match std::env::current_dir() {
@@ -81,6 +86,98 @@ pub fn run() -> ExitCode {
         eprintln!("oir: interactive mode not wired yet (use -p <prompt>)");
         ExitCode::from(2)
     }
+}
+
+/// Runs a top-level subcommand (`oir serve ...`); no config is loaded.
+fn run_command(command: &Command) -> ExitCode {
+    match command {
+        Command::Serve { action } => run_serve(*action),
+    }
+}
+
+fn run_serve(action: ServeAction) -> ExitCode {
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("oir: failed to start runtime: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let paths = DaemonPaths::from_env(&env);
+    match rt.block_on(serve_action(action, &paths)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("oir: {msg}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn pid_text(pid: Option<u32>) -> String {
+    pid.map_or_else(|| "unknown".to_owned(), |pid| pid.to_string())
+}
+
+async fn serve_action(action: ServeAction, paths: &DaemonPaths) -> Result<(), String> {
+    let socket = paths.socket.display();
+    match action {
+        ServeAction::Status => {
+            let state = spawn::status(paths).await;
+            if state.running {
+                println!(
+                    "daemon running pid={} socket={socket} version={VERSION}",
+                    pid_text(state.pid)
+                );
+            } else {
+                println!("daemon not running socket={socket}");
+            }
+        }
+        ServeAction::Start => match spawn::start(paths).await? {
+            spawn::StartOutcome::Started { pid } => {
+                println!(
+                    "daemon started pid={} socket={socket} version={VERSION}",
+                    pid_text(pid)
+                );
+            }
+            spawn::StartOutcome::AlreadyRunning { pid } => {
+                println!(
+                    "daemon already running pid={} socket={socket} version={VERSION}",
+                    pid_text(pid)
+                );
+            }
+        },
+        ServeAction::Stop => match client::shutdown(paths).await? {
+            Some(pid) => println!("daemon stopped pid={pid} socket={socket}"),
+            None => println!("daemon not running socket={socket}"),
+        },
+        ServeAction::Restart => {
+            let stopped = client::shutdown(paths).await?;
+            match spawn::start(paths).await? {
+                spawn::StartOutcome::Started { pid } if stopped.is_some() => {
+                    println!(
+                        "daemon restarted pid={} socket={socket} version={VERSION}",
+                        pid_text(pid)
+                    );
+                }
+                spawn::StartOutcome::Started { pid } => {
+                    println!(
+                        "daemon started pid={} socket={socket} version={VERSION}",
+                        pid_text(pid)
+                    );
+                }
+                spawn::StartOutcome::AlreadyRunning { pid } => {
+                    println!(
+                        "daemon already running pid={} socket={socket} version={VERSION}",
+                        pid_text(pid)
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Sends the request to the per-config-dir daemon and renders its lines.
