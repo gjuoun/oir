@@ -12,7 +12,7 @@
 
 依赖方向为 `crates/oir/src/client/cli` → `crates/oir/src/kernel` → `crates/oir/src/tools`。`crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得引用 `crate::client`，由 `scripts/check.sh` 的 boundary stage 强制检查。三层之间通过 `ToolCtx`、`ToolOutput` 等纯数据类型交互。
 
-**Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls"]`，唯一 feature 是 `tls`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）。lite 构建用 `cargo build --no-default-features`。
+**Cargo features（lite 构建）**：`crates/oir/Cargo.toml` 的 `default = ["tls"]`，唯一 feature 是 `tls`（默认行为不变）。关掉 `tls` 时只走自有 `http1` 客户端，https 请求与 MCP HTTP transport 返回明确错误（不 panic）。lite 构建用 `cargo build --no-default-features`。`tls` 下的 reqwest 开 `rustls-no-provider`，crypto provider 是 rustls 的 ring：`kernel/transport/post.rs` 与 `kernel/mcp/rpc.rs` 在建 client 前各 `install_default()` 一次（进程级，重复调用返回 Err 忽略；OIR-103，换掉默认的 aws-lc-rs 以减小二进制）。
 
 ## 2. 模块表
 
