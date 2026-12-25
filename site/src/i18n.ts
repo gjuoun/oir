@@ -64,6 +64,8 @@ export interface UiCopy {
   prevLabel: string;
   nextLabel: string;
   prevNextAria: string;
+  copyCode: string;
+  copied: string;
   footerSource: string;
   home: HomeCopy;
   docsIndex: DocsIndexCopy;
@@ -149,6 +151,8 @@ export const ui: Record<Lang, UiCopy> = {
     prevLabel: "上一页",
     nextLabel: "下一页",
     prevNextAria: "上一页与下一页",
+    copyCode: "复制代码",
+    copied: "已复制",
     footerSource: "源码",
     home: {
       eyebrow: "Rust-native coding agent runtime",
@@ -193,6 +197,8 @@ export const ui: Record<Lang, UiCopy> = {
     prevLabel: "Previous",
     nextLabel: "Next",
     prevNextAria: "Previous and next",
+    copyCode: "Copy code",
+    copied: "Copied",
     footerSource: "Source",
     home: {
       eyebrow: "Rust-native coding agent runtime",
