@@ -1,6 +1,8 @@
 //! Config-based model resolution (OIR-65): model id -> models entry ->
 //! provider entry -> ModelSpec. No id-prefix guessing.
 
+use std::collections::BTreeMap;
+
 use crate::kernel::catalog::{CatalogError, ModelSpec};
 
 use super::types::Config;
@@ -9,6 +11,19 @@ impl Config {
     /// Configured model ids, sorted (BTreeMap order).
     pub fn known_model_ids(&self) -> Vec<String> {
         self.models.keys().cloned().collect()
+    }
+
+    /// Resolves the `media_read` per-kind map into model specs (OIR-108).
+    /// An unknown model id is an error naming the config key.
+    pub fn resolve_media_read(&self) -> Result<BTreeMap<String, ModelSpec>, String> {
+        let mut out = BTreeMap::new();
+        for (kind, id) in &self.media_read {
+            let spec = self.resolve_model(id).map_err(|err| {
+                format!("media_read.{kind}: {err} (config key media_read.{kind})")
+            })?;
+            out.insert(kind.clone(), spec);
+        }
+        Ok(out)
     }
 
     /// Resolves a configured model id to its spec. Unknown model errors

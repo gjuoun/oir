@@ -171,6 +171,14 @@ export const config = area("配置键", {
 		expect: "cargo test -p oir config → 含 skills 的 config 报错且点名 skills 与 removed",
 		see: ["ext-skills"],
 	}),
+	"media-read": feature({
+		status: "done",
+		does: "配置键 media_read（OIR-108）：per-kind 专用模型 map（{\"image\": \"<model id>\"}，今天仅 image）——media_read 看图时用该模型发一次新的模型请求；未配置或缺 kind 用会话模型；未知 model id 报配置错误（点名 media_read.image），未知 kind 报配置错误",
+		ui: [CFG, APPLY, "crates/oir/src/kernel/config/resolve.rs", "crates/oir/src/client/daemon/session.rs"],
+		api: "pub media_read: BTreeMap<String, String>",
+		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
+		expect: "cargo test -p oir config_media_read → 解析/合并/非法值/resolve 用例绿；cargo test -p oir --test config_bind_e2e read_image → media_read.image 专用模型 e2e 绿",
+	}),
 	subagents: feature({
 		status: "done",
 		does: "配置键 subagents：on / explicit / off",
@@ -214,11 +222,11 @@ export const config = area("配置键", {
 	}),
 	input: feature({
 		status: "done",
-		does: "配置键 input：模型输入模态（text/image，默认 [text]）——仅元数据：照旧解析、不再用于任何能力门（图片由 read 工具的 image block 直发）",
-		ui: [CFG, "crates/oir/src/kernel/catalog/caps.rs"],
+		does: "配置键 input：模型输入模态（text/image，默认 [text]）——media_read（OIR-108）用它做能力门：所选模型 input 不含 image 时 media_read 报错 string；其余请求不门控",
+		ui: [CFG, "crates/oir/src/kernel/catalog/caps.rs", "crates/oir/src/kernel/turn/media_read.rs"],
 		api: "accepts_image",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir catalog → input 解析照旧；grep -rn check_image_input crates/oir/src → 零命中",
+		expect: "cargo test -p oir catalog → input 解析照旧；cargo test -p oir turn::tests::media_read → input 不含 image 的 media_read 报错 string",
 	}),
 	cost: feature({
 		status: "done",

@@ -21,6 +21,8 @@ pub fn convert_messages(messages: &Value) -> Value {
         let mut tool_results: Vec<Value> = Vec::new();
         let mut tool_media: Vec<Value> = Vec::new();
         let mut reasoning_parts: Vec<String> = Vec::new();
+        let mut content_parts: Vec<Value> = Vec::new();
+        let mut has_image = false;
         match content {
             Some(Value::String(s)) => text_parts.push(s.clone()),
             Some(Value::Array(blocks)) => {
@@ -96,9 +98,26 @@ pub fn convert_messages(messages: &Value) -> Value {
                                 "content": text,
                             }));
                         }
+                        // Canonical anthropic-shaped image block (OIR-108):
+                        // a user message carrying media_read's image plus
+                        // its query becomes an image_url data-URL part.
+                        Some("image") => {
+                            has_image = true;
+                            let source = block.get("source").cloned().unwrap_or(json!({}));
+                            let media_type = source
+                                .get("media_type")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            let data = source.get("data").and_then(Value::as_str).unwrap_or("");
+                            content_parts.push(json!({
+                                "type": "image_url",
+                                "image_url": {"url": format!("data:{media_type};base64,{data}")},
+                            }));
+                        }
                         _ => {
                             if let Some(t) = block.get("text").and_then(Value::as_str) {
                                 text_parts.push(t.to_owned());
+                                content_parts.push(json!({"type": "text", "text": t}));
                             }
                         }
                     }
@@ -116,7 +135,12 @@ pub fn convert_messages(messages: &Value) -> Value {
             out.push(json!({"role": "user", "content": tool_media}));
         }
         if !tool_calls.is_empty() || !text_parts.is_empty() || !reasoning_parts.is_empty() {
-            let mut m = json!({"role": role, "content": text_parts.join("")});
+            let content = if has_image {
+                json!(content_parts)
+            } else {
+                json!(text_parts.join(""))
+            };
+            let mut m = json!({"role": role, "content": content});
             if !tool_calls.is_empty() {
                 m["tool_calls"] = json!(tool_calls);
             }

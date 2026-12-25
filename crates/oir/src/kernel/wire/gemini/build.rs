@@ -74,6 +74,17 @@ pub fn convert_contents(messages: &Value) -> Value {
                         parts.push(json!({"text": t}));
                     }
                 }
+                // Canonical anthropic-shaped image block (OIR-108):
+                // media_read's fresh request carries image + query.
+                Some("image") => {
+                    let source = block.get("source").cloned().unwrap_or(json!({}));
+                    parts.push(json!({
+                        "inlineData": {
+                            "mimeType": source.get("media_type").and_then(Value::as_str).unwrap_or(""),
+                            "data": source.get("data").and_then(Value::as_str).unwrap_or(""),
+                        }
+                    }));
+                }
                 Some("tool_use") => {
                     let id = block
                         .get("id")

@@ -82,6 +82,20 @@ pub fn convert_input(messages: &Value) -> Value {
                             parts.push(json!({"type": "input_text", "text": t}));
                         }
                     }
+                    // Canonical anthropic-shaped image block (OIR-108):
+                    // media_read's fresh request carries image + query.
+                    Some("image") => {
+                        let source = block.get("source").cloned().unwrap_or(json!({}));
+                        let media_type = source
+                            .get("media_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let data = source.get("data").and_then(Value::as_str).unwrap_or("");
+                        parts.push(json!({
+                            "type": "input_image",
+                            "image_url": format!("data:{media_type};base64,{data}"),
+                        }));
+                    }
                     Some("tool_result") => {
                         out.push(function_call_output(block));
                     }

@@ -23,9 +23,9 @@ pub(crate) fn documented_declaration(def: &ToolDef) -> String {
     out
 }
 
-/// Render one tool as `name(params): Promise<ToolResult>`.
+/// Render one tool as `name(params): Promise<string>`.
 pub(crate) fn ts_declaration(name: &str, schema: &Value) -> String {
-    format!("{name}({}): Promise<ToolResult>", params(schema))
+    format!("{name}({}): Promise<string>", params(schema))
 }
 
 fn params(schema: &Value) -> String {
@@ -160,13 +160,14 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "declare const tools: { read(path: string, limit?: number, offset?: number): Promise<ToolResult>; };",
-                "declare const tools: { write(path: string, content: string): Promise<ToolResult>; };",
-                "declare const tools: { edit(path: string, old_string: string, new_string: string, replace_all?: boolean): Promise<ToolResult>; };",
-                "declare const tools: { bash(command: string, background?: boolean, timeout_ms?: number, write_paths?: array): Promise<ToolResult>; };",
-                "declare const tools: { process(action: \"list\"|\"status\"|\"kill\", job_id?: string, tail_lines?: number): Promise<ToolResult>; };",
-                "declare const tools: { agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<ToolResult>; };",
-                "declare const tools: { codemode(code: string): Promise<ToolResult>; };",
+                "declare const tools: { read(path: string, limit?: number, offset?: number): Promise<string>; };",
+                "declare const tools: { media_read(path: string, query?: string): Promise<string>; };",
+                "declare const tools: { write(path: string, content: string): Promise<string>; };",
+                "declare const tools: { edit(path: string, old_string: string, new_string: string, replace_all?: boolean): Promise<string>; };",
+                "declare const tools: { bash(command: string, background?: boolean, timeout_ms?: number, write_paths?: array): Promise<string>; };",
+                "declare const tools: { process(action: \"list\"|\"status\"|\"kill\", job_id?: string, tail_lines?: number): Promise<string>; };",
+                "declare const tools: { agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>; };",
+                "declare const tools: { codemode(code: string): Promise<string>; };",
             ]
         );
         let first = &blocks[0];
@@ -191,7 +192,7 @@ mod tests {
         });
         assert_eq!(
             ts_declaration("pick", &schema),
-            "pick(mode: \"a\"|\"b\", count?: number): Promise<ToolResult>"
+            "pick(mode: \"a\"|\"b\", count?: number): Promise<string>"
         );
     }
 
@@ -199,11 +200,11 @@ mod tests {
     fn declare_non_object_schema() {
         assert_eq!(
             ts_declaration("scalar", &json!({"type": "string"})),
-            "scalar(input: object): Promise<ToolResult>"
+            "scalar(input: object): Promise<string>"
         );
         assert_eq!(
             ts_declaration("empty", &json!({})),
-            "empty(input: object): Promise<ToolResult>"
+            "empty(input: object): Promise<string>"
         );
     }
 
@@ -221,7 +222,7 @@ mod tests {
         });
         assert_eq!(
             ts_declaration("weird", &schema),
-            "weird(foo_bar: string, $name?: string, alpha?: any, zulu?: boolean): Promise<ToolResult>"
+            "weird(foo_bar: string, $name?: string, alpha?: any, zulu?: boolean): Promise<string>"
         );
     }
 }

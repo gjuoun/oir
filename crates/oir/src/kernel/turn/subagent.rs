@@ -146,6 +146,7 @@ pub(super) async fn spawn_agent(
     Ok(PreparedAgent {
         params: TurnParams {
             model: params.model.clone(),
+            media_read: params.media_read.clone(),
             max_steps: subagent::MAX_STEPS.min(params.max_steps),
             max_tokens: params.max_tokens,
             context_window: params.context_window,

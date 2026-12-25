@@ -126,6 +126,7 @@ async fn live_magpie_codemode() {
     let cancel = CancellationToken::new();
     let live_params = TurnParams {
         model: "group/flash".to_owned(),
+        media_read: std::collections::BTreeMap::new(),
         max_steps: 5,
         max_tokens: 2000,
         context_window: 0,

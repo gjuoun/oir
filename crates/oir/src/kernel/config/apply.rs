@@ -134,6 +134,9 @@ pub(super) fn apply_json(
             }
         };
     }
+    if let Some(value) = obj.get("media_read") {
+        cfg.media_read.extend(parse_media_read(path, value)?);
+    }
     if let Some(value) = obj.get("prompt_cache") {
         let s = string_value(path, "prompt_cache", value)?;
         cfg.prompt_cache = PromptCache::parse(&s).ok_or_else(|| ConfigError::InvalidValue {
@@ -185,6 +188,40 @@ pub(super) fn apply_json(
         cfg.append_system_prompt = Some(text);
     }
     Ok(())
+}
+
+/// Parses the `media_read` per-kind map (OIR-108): kind -> model id.
+/// Today only the `image` kind exists; unknown kinds are a config error.
+fn parse_media_read(path: &Path, value: &Value) -> Result<BTreeMap<String, String>, ConfigError> {
+    let Some(obj) = value.as_object() else {
+        return Err(ConfigError::InvalidType {
+            path: path.to_path_buf(),
+            key: "media_read".to_string(),
+            expected: "an object of kind -> model id",
+        });
+    };
+    let mut out = BTreeMap::new();
+    for (kind, value) in obj {
+        if kind != "image" {
+            return Err(ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: format!("media_read.{kind}"),
+                message: format!(
+                    "unsupported media kind {kind:?}: media_read supports images only"
+                ),
+            });
+        }
+        let id = string_value(path, "media_read.image", value)?;
+        if id.trim().is_empty() {
+            return Err(ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: "media_read.image".to_string(),
+                message: "must be a non-empty model id".to_string(),
+            });
+        }
+        out.insert(kind.clone(), id);
+    }
+    Ok(out)
 }
 
 /// Parses the `append_system_prompt` pair: inline text, or a file path

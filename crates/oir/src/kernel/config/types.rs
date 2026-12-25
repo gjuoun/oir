@@ -59,6 +59,10 @@ pub struct Config {
     /// Configured models (models key), merged key-by-key across layers.
     pub models: BTreeMap<String, ModelConfig>,
     pub prompt_cache: PromptCache,
+    /// Per-kind media_read model overrides (`media_read` key): kind ->
+    /// model id (today only `image`); empty = media_read uses the session
+    /// model.
+    pub media_read: BTreeMap<String, String>,
     /// Sub-agent spawning (`subagents` key; oi default `on`).
     pub subagents: Subagents,
     /// Max sub-agents running at once (`subagent_max_parallel`, default 20).

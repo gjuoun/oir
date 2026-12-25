@@ -128,8 +128,18 @@ pub(crate) async fn run_session(
     };
     let scope = Scope::root();
     let (max_steps, max_tokens) = limit_params(cfg, &spec.caps);
+    // media_read model overrides resolve here (OIR-108): an unknown
+    // model id is a runtime error naming the config key.
+    let media_read = match cfg.resolve_media_read() {
+        Ok(map) => map,
+        Err(message) => {
+            runtime_error(emit, message);
+            return;
+        }
+    };
     let params = TurnParams {
         model: model.clone(),
+        media_read,
         max_steps,
         max_tokens,
         context_window: spec.caps.context_window,

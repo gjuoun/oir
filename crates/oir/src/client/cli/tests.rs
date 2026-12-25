@@ -23,6 +23,7 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         providers: std::collections::BTreeMap::new(),
         models: std::collections::BTreeMap::new(),
         prompt_cache: crate::kernel::config::PromptCache::default(),
+        media_read: std::collections::BTreeMap::new(),
         subagents: crate::kernel::config::Subagents::On,
         subagent_max_parallel: 20,
         subagent_max_depth: 1,

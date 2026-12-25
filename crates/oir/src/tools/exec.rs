@@ -11,6 +11,7 @@ use crate::tools::{files, shell};
 pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let out = match name {
         "read" => files::read(input, ctx),
+        "media_read" => files::media_read(input, ctx),
         "write" => files::write(input, ctx),
         "edit" => files::edit(input, ctx),
         "bash" => files::bash(input, ctx).await,
@@ -20,7 +21,7 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
         ),
         "codemode" => ToolOutput::err("codemode must be invoked through the turn loop"),
         other => ToolOutput::err(format!(
-            "unknown tool `{other}`; available: read, write, edit, bash, process, agent, codemode"
+            "unknown tool `{other}`; available: read, media_read, write, edit, bash, process, agent, codemode"
         )),
     };
     spill_if_needed(name, out, ctx)

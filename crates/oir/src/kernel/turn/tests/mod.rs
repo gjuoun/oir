@@ -26,6 +26,7 @@ mod codemode_only;
 mod codemode_timeout;
 #[cfg(feature = "tls")]
 mod mcp;
+mod media_read;
 
 mod compact_prefix;
 mod compaction;
@@ -225,6 +226,7 @@ fn opts_for(base: String) -> StreamOptions {
 fn params(max_steps: usize) -> TurnParams {
     TurnParams {
         model: "group/flash".to_owned(),
+        media_read: std::collections::BTreeMap::new(),
         max_steps,
         max_tokens: 1024,
         context_window: 0,

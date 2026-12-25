@@ -20,6 +20,7 @@ fn prompt_sent_verbatim_without_command_expansion() {
     assert!(value.get("command").is_none(), "{value}");
     let params = TurnParams {
         model: "group/flash".to_owned(),
+        media_read: std::collections::BTreeMap::new(),
         max_steps: 1,
         max_tokens: 1,
         context_window: 0,

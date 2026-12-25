@@ -200,39 +200,31 @@ async fn warm_pool_serves_two_distinct_sandboxes() {
         );
     }
 }
-
 #[tokio::test]
-async fn codemode_return_image_bearer_surfaces_images() {
+async fn codemode_results_are_strings_and_image_surface_is_gone() {
+    // OIR-108 rollback: every call resolves to a plain string; the
+    // image-bearing surface (inspect/__surfaceReturn/__host_image) and the
+    // images field are gone.
     let limits = Limits::default();
     let cancel = CancellationToken::new();
-    let cases: [(&str, usize, &str); 3] = [
-        (
-            "return { text: 'hi', images: [{ media_type: 'image/png', data: 'AAAA' }] };",
-            1,
-            "hi",
-        ),
-        ("return 'plain';", 0, "plain"),
-        (
-            "return [{ media_type: 'image/jpeg', data: 'BBBB' }];",
-            1,
-            "",
-        ),
-    ];
-    for (script, want_images, needle) in cases {
-        let out = execute(
-            script,
-            "[]",
-            &limits,
-            &cancel,
-            no_tool_calls(),
-            unavailable_agent(),
-        )
-        .await;
-        assert!(!out.is_error, "{script}: {}", out.content);
-        assert_eq!(out.images.len(), want_images, "{script}: {}", out.content);
-        assert!(out.content.contains(needle), "{script}: {}", out.content);
-        assert!(!out.content.contains("AAAA"), "{script}: {}", out.content);
-    }
+    let out = execute(
+        "return [typeof inspect, typeof __surfaceReturn, typeof __host_image].join(',');",
+        "[]",
+        &limits,
+        &cancel,
+        no_tool_calls(),
+        unavailable_agent(),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(
+        out.content.lines().last(),
+        Some("\u{2192} undefined,undefined,undefined")
+    );
+    assert!(out.images.is_empty(), "no image surface: {}", out.content);
+
+    // An image-bearing return value is just a value: text-serialized, no
+    // images on the result.
     let out = execute(
         "return { text: 'hi', images: [{ media_type: 'image/png', data: 'AAAA' }] };",
         "[]",
@@ -242,46 +234,7 @@ async fn codemode_return_image_bearer_surfaces_images() {
         unavailable_agent(),
     )
     .await;
-    assert_eq!(out.images[0].media_type, "image/png");
-    assert_eq!(out.images[0].data, "AAAA");
-}
-
-#[tokio::test]
-async fn codemode_inspect_surfaces_images_and_noops_otherwise() {
-    let limits = Limits::default();
-    let cancel = CancellationToken::new();
-    let out = execute(
-        "inspect({ text: 'seen', images: [{ media_type: 'image/jpeg', data: 'BBBB' }] }); inspect({ a: 1 }); return 'done';",
-        "[]",
-        &limits,
-        &cancel,
-        no_tool_calls(),
-        unavailable_agent(),
-    )
-    .await;
     assert!(!out.is_error, "{}", out.content);
-    assert_eq!(out.images.len(), 1, "{}", out.content);
-    assert_eq!(out.images[0].media_type, "image/jpeg");
-    assert!(out.content.contains("seen"), "{}", out.content);
-    assert!(out.content.contains("done"), "{}", out.content);
-    assert!(!out.content.contains("BBBB"), "{}", out.content);
-}
-
-#[tokio::test]
-async fn codemode_error_keeps_surfaced_images() {
-    let limits = Limits::default();
-    let cancel = CancellationToken::new();
-    let out = execute(
-        "inspect({ text: 'seen', images: [{ media_type: 'image/png', data: 'CCCC' }] }); throw new Error('boom');",
-        "[]",
-        &limits,
-        &cancel,
-        no_tool_calls(),
-        unavailable_agent(),
-    )
-    .await;
-    assert!(out.is_error, "{}", out.content);
-    assert!(out.content.contains("boom"), "{}", out.content);
-    assert_eq!(out.images.len(), 1, "{}", out.content);
-    assert_eq!(out.images[0].data, "CCCC");
+    assert!(out.images.is_empty(), "{}", out.content);
+    assert!(out.content.contains("hi"), "{}", out.content);
 }

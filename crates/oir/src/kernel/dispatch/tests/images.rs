@@ -22,7 +22,7 @@ async fn dispatch_tool_result_payload_carries_images() {
     let cancel = CancellationToken::new();
     let out = execute_tool_use(
         "t1",
-        "read",
+        "media_read",
         &json!({ "path": "pic.png" }),
         &tool_ctx(&dir),
         &[],

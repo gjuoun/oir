@@ -59,3 +59,42 @@ fn wire_completions_tool_result_images_follow_up_user_message() {
     );
     assert_eq!(messages.len(), 5, "{messages:?}");
 }
+
+#[test]
+fn wire_completions_user_image_block_becomes_image_url_part() {
+    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
+    use crate::kernel::llm::Request;
+    use crate::kernel::wire::WireOptions;
+    let spec = ModelSpec {
+        id: "group/flash".to_owned(),
+        wire: WireApi::Completions,
+        base_url: "http://x/v1".to_owned(),
+        credential: Credential::ApiKey("k".to_owned()),
+        caps: ModelCaps::default(),
+    };
+    let req = Request {
+        model: "group/flash".to_owned(),
+        system: None,
+        messages: serde_json::json!([
+            {"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBOR"}},
+                {"type": "text", "text": "Describe this image."}
+            ]}
+        ]),
+        tools: std::sync::Arc::default(),
+        max_tokens: 256,
+    };
+    let built = build_request(&spec, "k", &req, &WireOptions::default()).expect("builds");
+    let body: serde_json::Value = serde_json::from_slice(&built.body).expect("json");
+    let messages = body["messages"].as_array().expect("messages");
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let parts = messages[0]["content"].as_array().expect("content parts");
+    assert_eq!(
+        parts[0],
+        serde_json::json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBOR"}})
+    );
+    assert_eq!(
+        parts[1],
+        serde_json::json!({"type": "text", "text": "Describe this image."})
+    );
+}

@@ -177,6 +177,9 @@ pub const DEFAULT_MAX_STEPS: usize = 200;
 #[derive(Debug, Clone)]
 pub struct TurnParams {
     pub model: String,
+    /// Resolved media_read per-kind model specs (config `media_read`);
+    /// empty = media_read answers with the session model.
+    pub media_read: std::collections::BTreeMap<String, crate::kernel::catalog::ModelSpec>,
     pub max_steps: usize,
     pub max_tokens: u32,
     /// Model context window in tokens (0 = unknown). With `max_tokens` it
