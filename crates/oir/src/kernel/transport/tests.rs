@@ -123,16 +123,9 @@ mod suite {
     #[cfg(feature = "tls")]
     #[test]
     fn transport_stream_parse_retry_after_seconds() {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::RETRY_AFTER,
-            reqwest::header::HeaderValue::from_static("3"),
-        );
+        let mut headers = vec![("Retry-After".to_owned(), "3".to_owned())];
         assert_eq!(super::parse_retry_after_ms(&headers), Some(3000));
-        headers.insert(
-            "retry-after-ms",
-            reqwest::header::HeaderValue::from_static("42"),
-        );
+        headers.push(("retry-after-ms".to_owned(), "42".to_owned()));
         assert_eq!(super::parse_retry_after_ms(&headers), Some(42));
     }
 
