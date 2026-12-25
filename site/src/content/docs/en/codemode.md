@@ -26,7 +26,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 ## Calling tools
 
-- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge, and independent calls can be batched with `Promise.all`.
+- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge. One script per phase: put every independent call known at this step in that one script — do not write one script per call: `const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); text(a); text(b);` Chain dependent calls inside the script instead of ending the turn to inspect intermediates.
 - The reachable set is every tool in the session: builtins read/media_read/write/edit/bash/process/agent plus MCP wire names (`mcp__<server>__<tool>`); with `subagents: "off"` or when spawning is unavailable, `agent` is omitted from both the section and the reachable set. `tools.media_read({path, query?})` looks at an image and answers: the image goes out with one fresh model request and the tool returns that model's text answer; the dedicated model comes from the `media_read` config key (see [Configuration](/docs/configuration/)).
 - MCP tools are callable only from scripts (e.g. `await tools.mcp__<server>__<tool>({ ... })`), through the same supervisor as a direct MCP call; they are not top-level declared but appear in the `<codemode>` section and `ALL_TOOLS`.
 - Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks still intervene for builtins.
