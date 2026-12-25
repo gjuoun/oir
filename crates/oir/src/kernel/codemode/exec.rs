@@ -36,7 +36,9 @@ pub async fn execute(
         },
     };
     let deadline = Rc::new(Cell::new(
-        Instant::now() + Duration::from_millis(limits.timeout_ms),
+        limits
+            .timeout_ms
+            .map(|ms| Instant::now() + Duration::from_millis(ms)),
     ));
     let state = Rc::new(RefCell::new(State::default()));
     let host = Rc::new(Host {
@@ -58,7 +60,10 @@ pub async fn execute(
         sandbox
             .rt
             .set_interrupt_handler(Some(Box::new(move || {
-                cancel_handler.is_cancelled() || Instant::now() >= handler_deadline.get()
+                cancel_handler.is_cancelled()
+                    || handler_deadline
+                        .get()
+                        .is_some_and(|deadline| Instant::now() >= deadline)
             })))
             .await;
         let outcome = sandbox
@@ -101,14 +106,23 @@ impl Drop for ActiveGuard<'_> {
     }
 }
 
-fn classify(msg: &str, cancel: &CancellationToken, deadline: Instant, timeout_ms: u64) -> String {
+fn classify(
+    msg: &str,
+    cancel: &CancellationToken,
+    deadline: Option<Instant>,
+    timeout_ms: Option<u64>,
+) -> String {
+    let timed_out = timeout_ms.is_some()
+        && (deadline.is_some_and(|d| Instant::now() >= d)
+            || msg.contains("interrupted")
+            || msg.contains("timed out after"));
     if cancel.is_cancelled() {
         "error: cancelled".to_owned()
-    } else if Instant::now() >= deadline
-        || msg.contains("interrupted")
-        || msg.contains("timed out after")
-    {
-        format!("error: timed out after {timeout_ms} ms")
+    } else if timed_out {
+        format!(
+            "error: timed out after {} ms",
+            timeout_ms.unwrap_or_default()
+        )
     } else {
         format!("error: {msg}")
     }

@@ -1,7 +1,7 @@
 ---
 
 title: codemode 沙箱
-description: 独立 JavaScript 沙箱、64 MiB 堆 / 60 s 墙钟与 tools 调用。
+description: 独立 JavaScript 沙箱、64 MiB 堆、无墙钟上限与 tools 调用。
 order: 6
 section: capabilities
 ---
@@ -14,8 +14,8 @@ section: capabilities
 
 - 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` / `tools.call(name, args)` 中，不进入顶层 tools 数组。
 - `<codemode>` 段由 kernel 在每个 turn 动态注入，顺序是 base → `<codemode>` 段 → `append_system_prompt`（root 专属）；段在会话内字节稳定，不扰动 prompt cache。
-- 段内每个可达工具占一行 TypeScript 声明：object schema 的参数按 required 数组序在前、可选参数按字母序在后，支持 string/number/boolean/array/object/any 与 enum 字面量并集，返回恒为 `Promise<string>`；非 object schema 记为 `(input: object)`。
-- 段有 12,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见。
+- 段内每个可达工具是一块文档（学 pi 的段形状）：`### \`name\``标题、工具描述，以及`codemode tool declaration:`后的一段 ```ts 代码围栏，内含单条`declare const tools: { name(params): Promise<string>; };`声明。object schema 的参数按 required 数组序在前、可选参数按字母序在后，支持 string/number/boolean/array/object/any 与 enum 字面量并集，返回恒为`Promise<string>`；非 object schema 记为 `(input: object)`。
+- 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见。
 - 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.allSettled` 并行发起。
 
 ## 执行模型
@@ -38,12 +38,12 @@ section: capabilities
 - `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.allSettled(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。
 - 普通工具（read/write/edit/bash/process）与 MCP 同样返回 Promise，统一用 `await` 或 `Promise.allSettled` 编排。
 - 并发受 `subagent_max_parallel` 限制，超出的调用按先进先出排队等待而不是被拒绝。
-- 等待子 agent 的时间不消耗脚本的 60 秒预算；脚本自己的 CPU 死循环仍按剩余预算超时。
+- 等待子 agent 的时间不消耗脚本预算（默认无墙钟上限）；只有显式设置脚本墙钟时，等待子 agent 的时间才不计入预算，脚本自己的 CPU 死循环仍按剩余预算超时。
 - 子 agent 的会话事件与父会话隔离：父会话只拿到外层 `codemode` 的结果，子 agent 的最终报告只回传给脚本；脚本自行决定如何聚合或写入文件。
 - `background: true` 立即返回启动回执，报告在子 agent 完成后作为下一条消息到达。
 - 深度限制、`fork`、`worktree` 与 `output_schema` 的语义与直接调用 `agent` 相同；`subagents: "off"` 时脚本会拿到可捕获的错误。
 
 ## 限额与输出
 
-- 默认堆 64 MiB、墙钟 60 s；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline 与取消信号。
+- 默认堆 64 MiB、无墙钟上限（`Limits.timeout_ms` 默认 `None`；设为 `Some(ms)` 时恢复 deadline 与中断逻辑）；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline（设置时）与取消信号。
 - 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行；末尾固定一行 `[codemode: N tool call(s), heap X KiB]`。

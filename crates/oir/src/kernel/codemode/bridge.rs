@@ -39,9 +39,9 @@ pub type ToolHook = Rc<dyn Fn(&str, &Json) -> ToolFuture>;
 /// async tool/agent hooks). Owned clones only: nothing borrows the caller
 /// across an await point.
 pub(super) struct Host {
-    pub(super) deadline: Rc<Cell<Instant>>,
+    pub(super) deadline: Rc<Cell<Option<Instant>>>,
     pub(super) cancel: CancellationToken,
-    pub(super) timeout_ms: u64,
+    pub(super) timeout_ms: Option<u64>,
     pub(super) state: Rc<RefCell<State>>,
     pub(super) call_tool: ToolHook,
     pub(super) call_agent: AgentHook,
@@ -204,7 +204,11 @@ fn register_agent(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
 }
 
 fn expired(host: &Host) -> bool {
-    host.cancel.is_cancelled() || Instant::now() >= host.deadline.get()
+    host.cancel.is_cancelled()
+        || host
+            .deadline
+            .get()
+            .is_some_and(|deadline| Instant::now() >= deadline)
 }
 
 async fn invoke_agent(host: &Host, input_json: &str) -> String {
@@ -228,7 +232,9 @@ async fn invoke_agent(host: &Host, input_json: &str) -> String {
     let started = Instant::now();
     let out = (host.call_agent)(&input).await;
     // Waiting on the child does not consume the script's own budget.
-    host.deadline.set(host.deadline.get() + started.elapsed());
+    if let Some(deadline) = host.deadline.get() {
+        host.deadline.set(Some(deadline + started.elapsed()));
+    }
     if expired(host) {
         return error(expired_message(
             &host.cancel,

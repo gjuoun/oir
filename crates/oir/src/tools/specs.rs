@@ -97,7 +97,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "codemode",
-            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work, call other tools with tools.<name>(args) (e.g. const out = await tools.read({ path: \"x\" })), and hand results back with text(), console.log or return. ALL_TOOLS lists the callable tools with their descriptions. Defaults: 64 MiB heap, 60 s wall clock; every inner call is dispatched individually. Batch independent tool calls with Promise.allSettled.",
+            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work, call other tools with tools.<name>(args) (e.g. const out = await tools.read({ path: \"x\" })), and hand results back with text(), console.log or return. ALL_TOOLS lists the callable tools with their descriptions. Defaults: 64 MiB heap, no wall-clock limit; every inner call is dispatched individually. Batch independent tool calls with Promise.allSettled.",
             schema: json!({
                 "type": "object",
                 "properties": {

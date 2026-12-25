@@ -2,11 +2,25 @@ use serde_json::Value;
 
 use crate::kernel::llm::ToolDef;
 
-/// Render every tool as a TypeScript signature line in declaration order.
-pub(crate) fn declarations(defs: &[ToolDef]) -> Vec<String> {
-    defs.iter()
-        .map(|def| ts_declaration(&def.name, &def.input_schema))
-        .collect()
+/// Render every tool in declaration order, in pi's per-tool shape.
+pub(crate) fn documented_declarations(defs: &[ToolDef]) -> Vec<String> {
+    defs.iter().map(documented_declaration).collect()
+}
+
+/// Render one tool as a heading, its description, and a fenced
+/// `declare const tools: { ... };` block (pi's `<codemode>` section shape).
+pub(crate) fn documented_declaration(def: &ToolDef) -> String {
+    let name = def.name.replace('`', "'");
+    let description = def.description.trim();
+    let mut out = format!("### `{name}`\n");
+    if !description.is_empty() {
+        out.push_str(description);
+        out.push_str("\n\n");
+    }
+    out.push_str("codemode tool declaration:\n```ts\ndeclare const tools: { ");
+    out.push_str(&ts_declaration(&name, &def.input_schema));
+    out.push_str("; };\n```");
+    out
 }
 
 /// Render one tool as `name(params): Promise<string>`.
@@ -132,19 +146,37 @@ mod tests {
 
     #[test]
     fn declare_builtin_specs_render() {
-        let lines = declarations(&builtins());
+        let blocks = documented_declarations(&builtins());
+        let lines: Vec<&str> = blocks
+            .iter()
+            .map(|block| {
+                block
+                    .lines()
+                    .find(|line| line.contains("declare const tools:"))
+                    .expect("declaration line")
+                    .trim()
+            })
+            .collect();
         assert_eq!(
             lines,
             [
-                "read(path: string, limit?: number, offset?: number): Promise<string>",
-                "write(path: string, content: string): Promise<string>",
-                "edit(path: string, old_string: string, new_string: string, replace_all?: boolean): Promise<string>",
-                "bash(command: string, background?: boolean, timeout_ms?: number, write_paths?: array): Promise<string>",
-                "process(action: \"list\"|\"status\"|\"kill\", job_id?: string, tail_lines?: number): Promise<string>",
-                "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
-                "codemode(code: string): Promise<string>",
+                "declare const tools: { read(path: string, limit?: number, offset?: number): Promise<string>; };",
+                "declare const tools: { write(path: string, content: string): Promise<string>; };",
+                "declare const tools: { edit(path: string, old_string: string, new_string: string, replace_all?: boolean): Promise<string>; };",
+                "declare const tools: { bash(command: string, background?: boolean, timeout_ms?: number, write_paths?: array): Promise<string>; };",
+                "declare const tools: { process(action: \"list\"|\"status\"|\"kill\", job_id?: string, tail_lines?: number): Promise<string>; };",
+                "declare const tools: { agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>; };",
+                "declare const tools: { codemode(code: string): Promise<string>; };",
             ]
         );
+        let first = &blocks[0];
+        assert!(first.starts_with("### `read`\n"), "{first}");
+        assert!(first.contains("Read a text file"), "{first}");
+        assert!(
+            first.contains("codemode tool declaration:\n```ts\ndeclare const tools: { read("),
+            "{first}"
+        );
+        assert!(first.ends_with("; };\n```"), "{first}");
     }
 
     #[test]

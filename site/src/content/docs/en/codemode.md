@@ -1,7 +1,7 @@
 ---
 
 title: codemode sandbox
-description: The standalone JavaScript sandbox, 64 MiB heap / 60 s wall clock, and tools calls.
+description: The standalone JavaScript sandbox, 64 MiB heap, no wall-clock limit, and tools calls.
 order: 6
 section: capabilities
 ---
@@ -14,8 +14,8 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 - Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)` / `tools.call(name, args)`.
 - The kernel injects the `<codemode>` section dynamically on every turn in the order base → `<codemode>` section → `append_system_prompt` (root only); the section is byte-stable within a session, so the prompt cache prefix is undisturbed.
-- Each reachable tool is one TypeScript declaration line: object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return `Promise<string>`; a non-object schema becomes `(input: object)`.
-- The section has a 12,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible.
+- Each reachable tool is one documented block (in pi's section shape): a `### \`name\``heading, the tool description, and, after`codemode tool declaration:`, a ```ts fenced block holding a single `declare const tools: { name(params): Promise<string>; };`declaration. Object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return`Promise<string>`; a non-object schema becomes `(input: object)`.
+- The section has a 16,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible.
 - Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.allSettled`.
 
 ## Execution model
@@ -38,12 +38,12 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.allSettled(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
 - Ordinary tools (read/write/edit/bash/process) and MCP tools also return Promises, orchestrated uniformly with `await` or `Promise.allSettled`.
 - Concurrency is bounded by `subagent_max_parallel`; calls beyond the limit wait in FIFO order instead of being rejected.
-- Time spent waiting on a subagent does not consume the script's 60-second budget; a CPU-bound loop in the script still times out on the remaining budget.
+- Time spent waiting on a subagent does not consume the script budget (there is no wall-clock limit by default); only when a script wall clock is set is waiting time excluded, and a CPU-bound loop still times out on the remaining budget.
 - Subagent session events are isolated from the parent: the parent only gets the outer `codemode` result, and the subagent's final report goes back to the script only; the script decides how to aggregate or write files.
 - `background: true` returns a start acknowledgement immediately, and the report arrives later as a following message.
 - Permission checks, depth limits, `fork`, `worktree` and `output_schema` keep the same semantics as calling `agent` directly; with `subagents: "off"` the script gets a catchable error.
 
 ## Limits and output
 
-- Default heap 64 MiB, wall clock 60 s; the interpreter responds to cancellation between bytecodes, and the bridge checks the deadline and cancellation before and after every inner call.
+- Default heap 64 MiB, no wall-clock limit (`Limits.timeout_ms` defaults to `None`; `Some(ms)` restores the deadline and interrupt behaviour); the interpreter responds to cancellation between bytecodes, and the bridge checks the deadline (when set) and cancellation before and after every inner call.
 - Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `; the final line is always `[codemode: N tool call(s), heap X KiB]`.

@@ -32,7 +32,7 @@ where
     let mut pending = Vec::new();
     let input = json!({ "code": script });
     let limits = crate::kernel::codemode::Limits {
-        timeout_ms,
+        timeout_ms: Some(timeout_ms),
         ..crate::kernel::codemode::Limits::default()
     };
     let started = Instant::now();

@@ -108,13 +108,13 @@ pub(super) fn format_output(
 /// The expiry message for the host bridge's cancel/deadline checks.
 pub(super) fn expired_message(
     cancel: &CancellationToken,
-    deadline: Instant,
-    timeout_ms: u64,
+    deadline: Option<Instant>,
+    timeout_ms: Option<u64>,
 ) -> String {
     if cancel.is_cancelled() {
         "cancelled".to_owned()
-    } else if Instant::now() >= deadline {
-        format!("timed out after {timeout_ms} ms")
+    } else if deadline.is_some_and(|d| Instant::now() >= d) {
+        format!("timed out after {} ms", timeout_ms.unwrap_or_default())
     } else {
         "expired".to_owned()
     }
