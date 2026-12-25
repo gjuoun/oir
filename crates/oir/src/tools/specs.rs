@@ -92,7 +92,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "agent",
-            description: "Delegate a self-contained task to a sub-agent (sees only the task, returns one report; parallel within a turn). Use for broad searches or independent work; do small lookups yourself. Parallel writers need disjoint files or isolation \"worktree\". background reports arrive later.",
+            description: "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: the call returns an ack immediately and the report arrives later as a message; pass background: false to wait for its one report in this turn. Use for broad searches or independent work; do small lookups yourself. Parallel writers need disjoint files or isolation \"worktree\".",
             schema: subagent::tool_schema(Subagents::On),
         },
         ToolSpec {

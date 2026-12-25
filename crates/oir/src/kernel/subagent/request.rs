@@ -43,7 +43,9 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
             return Err(SubagentError::InvalidIsolation(other.to_owned()));
         }
     };
-    let background = matches!(input.get("background"), Some(Value::Bool(true)));
+    // Background is the default (OIR-94): only an explicit `background: false`
+    // runs the child in the foreground and waits for its report.
+    let background = !matches!(input.get("background"), Some(Value::Bool(false)));
     let description = input
         .get("description")
         .and_then(Value::as_str)

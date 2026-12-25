@@ -32,7 +32,7 @@ fn config_bind_subagent_worker_spawn_e2e() {
         1 => completions_tool_call(
             "call_a",
             "agent",
-            &json!({"task": "find x", "description": "find x"}),
+            &json!({"task": "find x", "description": "find x", "background": false}),
         ),
         2 => completions_text("CHILD REPORT"),
         _ => completions_text("FINAL"),
@@ -81,7 +81,7 @@ fn config_bind_subagent_fork_e2e() {
         1 => completions_tool_call(
             "call_f",
             "agent",
-            &json!({"task": "continue", "context": "fork"}),
+            &json!({"task": "continue", "context": "fork", "background": false}),
         ),
         2 => completions_text("FORK CHILD REPORT"),
         _ => completions_text("PARENT FINAL"),
@@ -165,7 +165,7 @@ fn config_bind_subagent_worktree_e2e() {
         1 => completions_tool_call(
             "call_wt",
             "agent",
-            &json!({"task": "inspect worktree", "isolation": "worktree"}),
+            &json!({"task": "inspect worktree", "isolation": "worktree", "background": false}),
         ),
         2 => completions_tool_call(
             "call_top",
@@ -247,7 +247,7 @@ fn config_bind_subagent_output_schema_e2e() {
         1 => completions_tool_call(
             "call_s",
             "agent",
-            &json!({"task": "structured", "output_schema": schema.clone()}),
+            &json!({"task": "structured", "output_schema": schema.clone(), "background": false}),
         ),
         2 => completions_text("{\"ok\":true}"),
         _ => completions_text("PARENT FINAL"),

@@ -61,7 +61,7 @@ where
 async fn codemode_timeout_slow_child_extends_deadline() {
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-slow",
-        "return await tools.agent({ task: 'slow child' });",
+        "return await tools.agent({ task: 'slow child', background: false });",
         50,
         |_body| {
             Box::pin(async {
@@ -90,7 +90,7 @@ async fn codemode_timeout_slow_child_extends_deadline() {
 async fn codemode_timeout_cpu_spin_after_child_still_times_out() {
     let (payload, elapsed, _requests) = run_script(
         "cm-timeout-spin",
-        "await tools.agent({ task: 'job' }); while (true) {}",
+        "await tools.agent({ task: 'job', background: false }); while (true) {}",
         50,
         |_body| Box::pin(async { sse_resp(&text_sse("CHILD OK")) }),
         CancellationToken::new(),
@@ -111,7 +111,7 @@ async fn codemode_timeout_cancel_during_child_returns_cancelled() {
     let handler_cancel = cancel.clone();
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-cancel",
-        "return await tools.agent({ task: 'slow child' });",
+        "return await tools.agent({ task: 'slow child', background: false });",
         5_000,
         move |_body| {
             let c = handler_cancel.clone();

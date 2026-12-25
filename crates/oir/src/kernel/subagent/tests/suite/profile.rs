@@ -15,7 +15,7 @@ mod suite {
         let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
         assert_eq!(req.context, Context::Fresh);
         assert!(!req.worktree);
-        assert!(!req.background);
+        assert!(req.background, "background defaults to true (OIR-94)");
         // Old type values and unknown ones are ignored: one type only.
         for legacy in ["general", "explore", "worker", "bogus"] {
             let req = parse_spawn_request(&json!({"task": "t", "type": legacy})).unwrap();

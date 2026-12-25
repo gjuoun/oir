@@ -13,5 +13,6 @@ mod models;
 mod read_image;
 mod removed;
 mod subagent;
+mod subagent_default;
 mod turn;
 mod wire;

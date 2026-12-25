@@ -103,11 +103,11 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree/background）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话与 worktree 在 turn loop 内处理",
+		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话与 worktree 在 turn loop 内处理",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "worktree",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
+		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",

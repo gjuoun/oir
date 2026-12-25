@@ -64,3 +64,45 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
         "no parent agent_spawn event"
     );
 }
+
+#[tokio::test]
+async fn codemode_agent_default_background_returns_ack_and_reports_later() {
+    // No `background` input: the shared spawn parser defaults to background
+    // (OIR-94), so the inner call returns the ack and the report lands later.
+    let responses = vec![
+        codemode_sse(
+            "call_cm",
+            "return await tools.agent({ task: 'default bg work' });",
+        ),
+        sse_resp(&text_sse("DEFAULT BG REPORT")),
+        sse_resp(&text_sse("FINAL")),
+    ];
+    let (fx, bodies, outcome) = run_with_responses(
+        "cm-agent-default-bg",
+        responses,
+        "delegate default bg via codemode",
+        Limits::default(),
+        Subagents::On,
+    )
+    .await;
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let seen = bodies.lock().expect("bodies").clone();
+    assert_eq!(seen.len(), 3, "parent+child+parent requests");
+    assert!(
+        seen[2].contains("DEFAULT BG REPORT"),
+        "next parent request carries the report: {}",
+        seen[2]
+    );
+    let events = fx.store.head_path(&fx.sid).unwrap();
+    let ack: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    assert_eq!(ack["name"], "codemode", "{ack}");
+    assert_eq!(ack["is_error"], false, "{ack}");
+    let ack_text = ack["content"].as_str().unwrap_or_default();
+    assert!(
+        ack_text.contains("Started background agent"),
+        "inner call returns the ack: {ack_text}"
+    );
+    assert!(!ack_text.contains("DEFAULT BG REPORT"), "{ack_text}");
+    let reports: Vec<_> = events.iter().filter(|e| e.kind == "agent_report").collect();
+    assert_eq!(reports.len(), 1, "report as agent_report: {events:?}");
+}
