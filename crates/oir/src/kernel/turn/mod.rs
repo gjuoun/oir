@@ -41,6 +41,7 @@ mod codemode_prompt;
 mod compact;
 mod entry;
 mod hooks_notice;
+mod media_read;
 mod output_cut;
 mod pre_hooks;
 mod prompt_sections;

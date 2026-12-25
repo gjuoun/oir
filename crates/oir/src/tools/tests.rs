@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::{ToolCtx, execute, specs};
 
 mod bash;
+mod media_read;
 mod read_image;
 mod read_image_resize;
 
@@ -52,6 +53,7 @@ async fn tools_specs_in_order() {
     let list = specs();
     let expected = [
         ("read", vec!["path"]),
+        ("media_read", vec!["path"]),
         ("write", vec!["path", "content"]),
         ("edit", vec!["path", "old_string", "new_string"]),
         ("bash", vec!["command"]),
@@ -75,11 +77,11 @@ async fn tools_specs_in_order() {
         assert_eq!(actual, required);
     }
     assert_eq!(
-        list[3].schema["properties"]["timeout_ms"]["description"],
+        list[4].schema["properties"]["timeout_ms"]["description"],
         "ms (default 120000, max 1800000)"
     );
-    assert_eq!(list[6].name, "codemode");
-    let required: Vec<&str> = list[6].schema["required"]
+    assert_eq!(list[7].name, "codemode");
+    let required: Vec<&str> = list[7].schema["required"]
         .as_array()
         .expect("required array")
         .iter()

@@ -13,11 +13,19 @@ const NOT_SUNK = "rg -n \"<name>\" crates/oir/src/tools → 零命中（未下�
 export const tools = area("工具", {
 	read: feature({
 		status: "done",
-		does: "工具 read：读文本（offset/limit）/列目录/看图（png/jpeg/gif/webp/bmp，pi 管线：bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样发、否则 PNG/JPEG 候选缩放；超限/守卫走 omit 文本；以 image block 发给模型，四家 wire 承载，重放保留）",
-		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/tools/files/image_meta.rs", "crates/oir/src/tools/specs.rs"],
+		does: "工具 read：读文本（offset/limit）/列目录；图片文件（png/jpeg/gif/webp/bmp，sniff 命中）报错 x.png is an image file; use media_read，普通 binary 保持 binary-file 错误",
+		ui: [FILES, REGISTRY, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
-		fields: ["oi: src/tools.zig", "oi: src/media.zig"],
-		expect: "cargo test -p oir tools::tests::read_image → png/jpeg/gif/webp/bmp、缩放/转换/omit/EXIF 与二进制非图片用例绿；bash scripts/oir-read-image-e2e.sh → 真二进制 e2e 绿",
+		fields: ["oi: src/tools.zig"],
+		expect: "cargo test -p oir tools::tests::read_image → 图片指向 media_read、binary 与 BM 文本用例绿",
+	}),
+	"media-read": feature({
+		status: "done",
+		does: "工具 media_read(path, query?)（OIR-108）：数据半（tools/files/media_read.rs）嗅探 magic bytes 并走 pi 管线（bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样、否则 PNG/JPEG 候选缩放；超限/守卫报错）得 image block；turn 循环特判拦截（kernel/turn/media_read.rs）：选模型（config media_read.image 专用，否则会话模型；input 不含 image 报错 string）→ stream_with 一次新模型请求（user = 图片 block + query，缺省 Describe this image.）→ 文本回答作为工具结果（恒 string，不带图）；四家 wire 承载 user 图片 block",
+		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/media_read.rs", "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/kernel/turn/media_read.rs", "crates/oir/src/kernel/turn/compact.rs", "crates/oir/src/tools/specs.rs"],
+		api: 'name: "media_read"',
+		fields: ["oi: src/media.zig"],
+		expect: "cargo test -p oir tools::tests::media_read → png/jpeg/gif/webp/bmp、缩放/转换/omit/EXIF 与非图片报错用例绿；cargo test -p oir turn::tests::media_read → mock 请求含图片 block + query、文本回答为 tool result、text-only 模型报错、专用模型生效用例绿；cargo test -p oir --test config_bind_e2e read_image → 真二进制 e2e 绿",
 	}),
 	write: feature({
 		status: "done",
@@ -110,10 +118,10 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明、12KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；工具结果为 ToolResult union（无图 string、有图 {text, images}），return/inspect 带图值进 ToolOutput.images）",
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明 Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
-		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_return_image_bearer_surfaces_images → return/inspect 带图与无图 string 用例绿",
+		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_results_are_strings_and_image_surface_is_gone → string 结果与 image surface 移除用例绿",
 	}),
 });

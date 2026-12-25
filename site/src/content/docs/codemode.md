@@ -14,7 +14,7 @@ section: capabilities
 
 - 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` / `tools.call(name, args)` 中，不进入顶层 tools 数组。
 - `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt`（root 专属）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动），`<cwd>`/`<rules>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
-- 段内每个可达工具是一块文档（学 pi 的段形状）：`### \`name\``标题、工具描述，以及`codemode tool declaration:`后的一段 ```ts 代码围栏，内含单条`declare const tools: { name(params): Promise<ToolResult>; };`声明。object schema 的参数按 required 数组序在前、可选参数按字母序在后，支持 string/number/boolean/array/object/any 与 enum 字面量并集，返回恒为`Promise<ToolResult>`，其中`type ToolResult = string | { text: string; images: { media_type: string; data: string }[] }`：无图回旧 string，有图回`{ text, images }`；非 object schema 记为 `(input: object)`。
+- 段内每个可达工具是一块文档（学 pi 的段形状）：`### \`name\``标题、工具描述，以及`codemode tool declaration:`后的一段 ```ts 代码围栏，内含单条`declare const tools: { name(params): Promise<string>; };`声明。object schema 的参数按 required 数组序在前、可选参数按字母序在后，支持 string/number/boolean/array/object/any 与 enum 字面量并集，返回恒为`Promise<string>`；非 object schema 记为 `(input: object)`。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见。
 - 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.all` 并行发起。
 
@@ -22,12 +22,12 @@ section: capabilities
 
 - 每次调用都新建一个 JavaScript 运行时与上下文，调用之间不保留 JS 状态。
 - 脚本作为 async IIFE 执行，因此 top-level `await` 与 `return` 可用；微任务会在返回前跑完。
-- prelude 提供 `console`（映射到日志）、`text(v)`、`inspect(v)`、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description}` 列表）。
+- prelude 提供 `console`（映射到日志）、`text(v)`、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description}` 列表）。
 
 ## 调用工具
 
 - 脚本里用 `tools.<name>(input)` 或 `tools.call(name, input)` 调用工具，两者都返回 Promise 并经宿主桥分发；独立调用可批量用 `Promise.all`。
-- 可达集是会话全部工具：内建 read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。
+- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` hook 仍可介入。
 - codemode 不能递归调用自己；`then` 也不是合法工具名（会抛错）。
@@ -46,4 +46,4 @@ section: capabilities
 ## 限额与输出
 
 - 默认堆 64 MiB、无墙钟上限（`Limits.timeout_ms` 默认 `None`；设为 `Some(ms)` 时恢复 deadline 与中断逻辑）；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline（设置时）与取消信号。
-- 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行。脚本 `return` 或 `inspect(value)` 带回的 image-bearing 值（`{ text, images }` 或 image 数组）会收进该次结果的 images 并随外层 tool_result 送到模型，base64 不进文本行。
+- 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行。所有工具调用（含 `tools.media_read`）都 resolve 到 string，结果不再携带 image block。

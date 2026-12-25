@@ -1,15 +1,20 @@
-//! Real-binary e2e for OIR-72 image reads: the mock completions server
-//! answers request 1 with a read tool_call; request 2 (carrying the
-//! tool_result) must carry the processed image per pi semantics.
+//! Real-binary e2e for OIR-108 media_read: the mock completions server
+//! answers request 1 with a codemode tool_call running tools.media_read;
+//! request 2 is media_read's own model request and must carry the image
+//! plus the query; request 3 carries the answer as the codemode tool result.
 
 use std::io::Cursor;
 
 use image::{DynamicImage, GenericImageView, ImageFormat, RgbImage};
 use serde_json::json;
 
-use super::mock::{MockServer, TempTree, completions_text, completions_tool_call, run_oir};
+use super::mock::{
+    MockServer, TempTree, completions_text, completions_tool_call, run_oir, system_text,
+};
 
 const MAX_B64: usize = 4 * 1024 * 1024 + 512 * 1024;
+
+const ANSWER: &str = "a red image";
 
 fn noise_png(w: u32, h: u32) -> Vec<u8> {
     let mut buf = RgbImage::new(w, h);
@@ -39,15 +44,21 @@ fn solid_bmp(w: u32, h: u32) -> Vec<u8> {
     out.into_inner()
 }
 
-/// Run one read through the real binary; return the second request body.
-fn read_second_body(tree: &TempTree, file: &str) -> String {
-    let file = file.to_string();
-    let server = MockServer::start(move |n, _, _| {
-        if n == 1 {
-            completions_tool_call("call_img", "read", &json!({"path": file}))
-        } else {
-            completions_text("done")
-        }
+/// Run one media_read through the real binary; returns (bodies, stdout).
+fn media_read_run(tree: &TempTree, file: &str, query: Option<&str>) -> (Vec<String>, String) {
+    let mut call = json!({ "path": file });
+    if let Some(q) = query {
+        call["query"] = json!(q);
+    }
+    let script = format!(
+        "return await tools.media_read({});",
+        serde_json::to_string(&call).unwrap()
+    );
+    let answer = ANSWER.to_string();
+    let server = MockServer::start(move |n, _, _| match n {
+        1 => completions_tool_call("call_img", "codemode", &json!({"code": script})),
+        2 => completions_text(&answer),
+        _ => completions_text("done"),
     });
     let out = run_oir(
         tree,
@@ -57,12 +68,8 @@ fn read_second_body(tree: &TempTree, file: &str) -> String {
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let requests = server.requests();
-    assert!(
-        requests.len() >= 2,
-        "expected >=2 requests, got {}",
-        requests.len()
-    );
-    requests[1].body.clone()
+    let bodies: Vec<String> = requests.iter().map(|r| r.body.clone()).collect();
+    (bodies, out.stdout)
 }
 
 /// Extract (media_type, base64) from the data URL in a completions body.
@@ -116,42 +123,139 @@ fn decoded_dims(b64: &str) -> (u32, u32) {
 }
 
 #[test]
-fn config_bind_read_image_e2e_big_png_resized() {
-    let tree = TempTree::new("read-image-big");
+fn config_bind_media_read_e2e_big_png_resized() {
+    let tree = TempTree::new("media-read-big");
     std::fs::write(tree.work().join("big.png"), noise_png(3000, 3000)).unwrap();
-    let body = read_second_body(&tree, "big.png");
-    let (_media, b64) = extract_image(&body);
+    let (bodies, _) = media_read_run(&tree, "big.png", Some("What is in this image?"));
+    assert!(
+        bodies.len() >= 3,
+        "outer + media request + outer: {}",
+        bodies.len()
+    );
+    let (media, b64) = extract_image(&bodies[1]);
+    assert!(
+        media == "image/png" || media == "image/jpeg",
+        "resized candidate media {media}"
+    );
     assert!(b64.len() < MAX_B64, "b64 len {}", b64.len());
     let (w, h) = decoded_dims(&b64);
     assert!(w <= 2000 && h <= 2000, "dims {w}x{h}");
-    let scale = 3000.0 / f64::from(w);
-    let hint = format!(
-        "[Image: original 3000x3000, displayed at {w}x{h}. Multiply coordinates by {scale:.2} to map to original image.]"
+    assert!(
+        bodies[1].contains("What is in this image?"),
+        "query in media request: {}",
+        &bodies[1][..bodies[1].len().min(400)]
     );
-    assert!(body.contains(&hint), "hint {hint} in body");
 }
 
 #[test]
-fn config_bind_read_image_e2e_bmp_converted() {
-    let tree = TempTree::new("read-image-bmp");
+fn config_bind_media_read_e2e_bmp_converted() {
+    let tree = TempTree::new("media-read-bmp");
     std::fs::write(tree.work().join("x.bmp"), solid_bmp(3, 2)).unwrap();
-    let body = read_second_body(&tree, "x.bmp");
-    let (media, b64) = extract_image(&body);
+    let (bodies, _) = media_read_run(&tree, "x.bmp", None);
+    assert!(
+        bodies.len() >= 3,
+        "outer + media request + outer: {}",
+        bodies.len()
+    );
+    let (media, b64) = extract_image(&bodies[1]);
     assert_eq!(media, "image/png");
     assert_eq!(decoded_dims(&b64), (3, 2));
     assert!(
-        body.contains("[Image converted from image/bmp to image/png.]"),
-        "body: {body}"
+        bodies[1].contains("Describe this image."),
+        "default query in media request"
     );
 }
 
 #[test]
-fn config_bind_read_image_e2e_tiny_png_passthrough() {
-    let tree = TempTree::new("read-image-tiny");
+fn config_bind_media_read_e2e_tiny_png_passthrough() {
+    let tree = TempTree::new("media-read-tiny");
     let bytes = solid_png(4, 3);
     std::fs::write(tree.work().join("tiny.png"), &bytes).unwrap();
-    let body = read_second_body(&tree, "tiny.png");
-    let (media, b64) = extract_image(&body);
+    let (bodies, _) = media_read_run(&tree, "tiny.png", None);
+    assert!(
+        bodies.len() >= 3,
+        "outer + media request + outer: {}",
+        bodies.len()
+    );
+    let (media, b64) = extract_image(&bodies[1]);
     assert_eq!(media, "image/png");
     assert_eq!(b64_decode(&b64), bytes);
+}
+
+#[test]
+fn config_bind_media_read_e2e_answer_reaches_parent_request() {
+    let tree = TempTree::new("media-read-answer");
+    std::fs::write(tree.work().join("pic.png"), solid_png(2, 1)).unwrap();
+    let (bodies, _) = media_read_run(&tree, "pic.png", None);
+    assert!(
+        bodies.len() >= 3,
+        "outer + media request + outer: {}",
+        bodies.len()
+    );
+    assert!(
+        bodies[2].contains(ANSWER),
+        "parent request carries the media_read answer as the tool result"
+    );
+    assert!(
+        !bodies[2].contains("data:image/"),
+        "no image data reaches the parent request: {}",
+        &bodies[2][..bodies[2].len().min(400)]
+    );
+}
+
+#[test]
+fn config_bind_media_read_e2e_configured_model_and_text_only_error() {
+    let tree = TempTree::new("media-read-config");
+    std::fs::write(tree.work().join("pic.png"), solid_png(2, 1)).unwrap();
+    let cfg = json!({
+        "model": "group/flash",
+        "media_read": {"image": "vision"},
+        "providers": {
+            "magpie": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
+        },
+        "models": {
+            "group/flash": {"provider": "magpie", "input": ["text", "image"]},
+            "vision": {"provider": "magpie", "input": ["text", "image"]},
+            "textonly": {"provider": "magpie"}
+        }
+    });
+    tree.write("cfg/config.json", &cfg.to_string());
+    let (bodies, _) = media_read_run(&tree, "pic.png", Some("What color?"));
+    assert!(
+        bodies.len() >= 3,
+        "outer + media request + outer: {}",
+        bodies.len()
+    );
+    let body = serde_json::from_str::<serde_json::Value>(&bodies[1]).expect("media request json");
+    assert_eq!(body["model"], "vision", "{}", bodies[1]);
+    assert!(bodies[1].contains("What color?"), "query forwarded");
+    let system = system_text(&bodies[1]);
+    assert!(system.is_empty(), "media request carries no system prompt");
+    drop(bodies);
+
+    // A text-only session model (no media_read override) is an err string.
+    tree.write(
+        "cfg/config.json",
+        &json!({
+            "model": "textonly",
+            "providers": {
+                "magpie": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
+            },
+            "models": {
+                "textonly": {"provider": "magpie"}
+            }
+        })
+        .to_string(),
+    );
+    let (bodies, _) = media_read_run(&tree, "pic.png", None);
+    assert_eq!(bodies.len(), 2, "no media request for a text-only model");
+    assert!(
+        !bodies[1].contains("data:image/"),
+        "no media request for a text-only model"
+    );
+    assert!(
+        bodies[1].contains("model textonly does not accept image input"),
+        "err string in tool result: {}",
+        &bodies[1][..bodies[1].len().min(400)]
+    );
 }

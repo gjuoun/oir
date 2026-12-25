@@ -2,7 +2,7 @@
 //! dimensions and the base64 image block the model sees
 //! (owner: OIR-68; processing in image_resize, OIR-72).
 
-use crate::tools::types::{ImageBlock, ToolOutput};
+use crate::tools::types::ToolOutput;
 
 /// pi resize limits (OIR-72): the sent image must fit 2000x2000 with a
 /// base64 body strictly below 4.5 MiB (headroom under provider caps).
@@ -112,37 +112,6 @@ pub(crate) fn omitted(
         is_error: false,
         change: None,
         images: Vec::new(),
-    }
-}
-
-/// The tool result for a sniffed image: process it pi-style (OIR-72) and
-/// send the first line describing the sent image, plus any hint lines,
-/// with the single base64 image block. Omitted images are text-only.
-pub(crate) fn output(p: &str, format: Format, data: &[u8]) -> ToolOutput {
-    match super::image_resize::process(format, data) {
-        super::image_resize::Outcome::Send {
-            media_type,
-            data: bytes,
-            displayed,
-            hints,
-        } => {
-            let (w, h) = displayed;
-            let mut content = format!("[{media_type} image {p}, {} bytes, {w}x{h}]", bytes.len());
-            for hint in &hints {
-                content.push('\n');
-                content.push_str(hint);
-            }
-            ToolOutput {
-                content,
-                is_error: false,
-                change: None,
-                images: vec![ImageBlock {
-                    media_type: media_type.to_owned(),
-                    data: base64(&bytes),
-                }],
-            }
-        }
-        super::image_resize::Outcome::Omit { reason } => omitted(p, format, reason),
     }
 }
 

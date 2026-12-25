@@ -135,6 +135,10 @@ const negatives: [string, unknown][] = [
   ],
   ["append_system_prompt number", { append_system_prompt: 42 }],
   ["append_system_prompt_file empty", { append_system_prompt_file: "" }],
+  ["media_read unknown kind", { media_read: { pdf: "m" } }],
+  ["media_read image empty", { media_read: { image: "" } }],
+  ["media_read image number", { media_read: { image: 42 } }],
+  ["media_read array", { media_read: [] }],
 ];
 
 for (const [label, value] of negatives) {
@@ -205,6 +209,7 @@ const full = {
   subagents: "explicit",
   subagent_max_parallel: 6,
   subagent_max_depth: 1,
+  media_read: { image: "m" },
   hooks: {
     session_start: ["echo start"],
     user_prompt: [{ command: "echo prompt", matcher: "*", timeout_ms: 5000 }],

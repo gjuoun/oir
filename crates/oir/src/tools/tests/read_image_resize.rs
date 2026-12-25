@@ -31,7 +31,7 @@ async fn tools_read_oversize_png_resized() {
     let tmp = TempDir::new("read-resize-big");
     let ctx = tmp.ctx();
     std::fs::write(tmp.path().join("big.png"), noise_png(3000, 200)).unwrap();
-    let out = execute("read", &json!({ "path": "big.png" }), &ctx).await;
+    let out = execute("media_read", &json!({ "path": "big.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(out.images.len(), 1, "{}", out.content);
     assert!(
@@ -54,7 +54,7 @@ async fn tools_read_base64_cap_same_dims_resized() {
     // 1200x1000 noise: within dimension limits, but the PNG base64 is
     // over the 4.5 MiB cap, so the candidate loop must shrink the body.
     std::fs::write(tmp.path().join("cap.png"), noise_png(1200, 1000)).unwrap();
-    let out = execute("read", &json!({ "path": "cap.png" }), &ctx).await;
+    let out = execute("media_read", &json!({ "path": "cap.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(out.images.len(), 1, "{}", out.content);
     assert!(

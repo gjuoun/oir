@@ -57,3 +57,33 @@ fn wire_gemini_tool_result_images_inline_data() {
         serde_json::json!("plain text result")
     );
 }
+
+#[test]
+fn wire_gemini_user_image_block_becomes_inline_data() {
+    use crate::kernel::llm::Request;
+    use crate::kernel::wire::WireOptions;
+    use crate::kernel::wire::gemini::build_request;
+
+    let req = Request {
+        model: "gemini-2.5-pro".to_owned(),
+        system: None,
+        messages: serde_json::json!([
+            {"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBOR"}},
+                {"type": "text", "text": "Describe this image."}
+            ]}
+        ]),
+        tools: std::sync::Arc::default(),
+        max_tokens: 512,
+    };
+    let built = build_request(&spec(), "test-key", &req, &WireOptions::default()).expect("builds");
+    let body: serde_json::Value = serde_json::from_slice(&built.body).expect("JSON");
+    let contents = body["contents"].as_array().expect("contents");
+    assert_eq!(contents.len(), 1, "{contents:?}");
+    let parts = contents[0]["parts"].as_array().expect("parts");
+    assert_eq!(
+        parts[0]["inlineData"],
+        serde_json::json!({"mimeType": "image/png", "data": "iVBOR"})
+    );
+    assert_eq!(parts[1]["text"], serde_json::json!("Describe this image."));
+}

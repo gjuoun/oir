@@ -142,11 +142,15 @@ pub(super) async fn codemode_result(
     let hooks_owned = params.hooks.clone();
     let cancel_owned = cancel.clone();
     let mcp_owned = setup.mcp.clone();
+    let opts_owned = opts.clone();
+    let params_owned = params.clone();
     let call_tool: codemode::ToolHook = std::rc::Rc::new(move |name: &str, input: &Value| {
         let tool_ctx = ctx_owned.clone();
         let hooks = hooks_owned.clone();
         let cancel = cancel_owned.clone();
         let mcp = mcp_owned.clone();
+        let opts = opts_owned.clone();
+        let params = params_owned.clone();
         let name = name.to_owned();
         let input = input.clone();
         Box::pin(async move {
@@ -167,6 +171,11 @@ pub(super) async fn codemode_result(
                 )
                 .await
             };
+            // media_read answers through a fresh model request owned by
+            // the turn loop (OIR-108); the data half stays in tools.
+            if name == "media_read" {
+                return media_read::answer(inner, &input, &params, &opts, &cancel).await;
+            }
             ToolOutput {
                 content: inner.content,
                 is_error: inner.is_error,

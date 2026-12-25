@@ -103,7 +103,10 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
     }
     obj.entry("models".to_string()).or_insert_with(|| {
         serde_json::json!({
-            "group/flash": {"provider": "magpie"},
+            // group/flash accepts image input so media_read can answer
+            // through the session model in the e2e fixtures.
+            "group/flash": {"provider": "magpie", "input": ["text", "image"]},
+            "textonly": {"provider": "magpie"},
             "group/pinned": {"provider": "magpie"},
             "gpt-5": {"provider": "openai", "fast": "service_tier"},
             "claude-sonnet-4-5": {"provider": "anthropic", "fast": "speed"},

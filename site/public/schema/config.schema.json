@@ -293,6 +293,18 @@
       "maximum": 255,
       "description": "Maximum subagent nesting depth."
     },
+    "media_read": {
+      "type": "object",
+      "description": "Per-kind dedicated models for the media_read tool (OIR-108): kind -> model id. Today only image; unset kinds fall back to the session model.",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Model id media_read uses for image files; must match an entry in models. Defaults to the session model."
+        }
+      }
+    },
     "hooks": {
       "type": "object",
       "description": "Lifecycle hooks grouped by event name.",
