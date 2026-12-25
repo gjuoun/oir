@@ -73,7 +73,9 @@ pub fn make_worktree(
 
 /// Validate limits/profile, optionally create the worktree, record the
 /// parent agent_spawn event, create the child session, and seed a fork
-/// child with its task tool_result plus sibling placeholders.
+/// child with its task tool_result plus sibling placeholders. Blocking:
+/// worktree creation runs git via Command::output; async callers offload
+/// this to a blocking thread (turn/subagent.rs spawn_agent).
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_spawn(
     store: &mut Store,

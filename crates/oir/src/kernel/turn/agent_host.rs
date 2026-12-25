@@ -109,7 +109,9 @@ impl AgentHost {
             &self.params,
             &self.setup,
             true,
-        ) {
+        )
+        .await
+        {
             Ok(p) => p,
             Err(msg) => return ToolOutput::err(msg),
         };

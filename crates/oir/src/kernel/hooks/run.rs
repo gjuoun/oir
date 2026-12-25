@@ -7,7 +7,7 @@ use super::types::{HookCtx, HookEvent, HookOutcome, HookSpec, PLUGIN_HOOK, any, 
 /// said anything). Never fails: a broken hook becomes a notice and is
 /// skipped. Plugin hooks run first, then matching shell hooks in config
 /// order. A deny/block stops the chain.
-pub fn run_hooks(
+pub async fn run_hooks(
     specs: &[HookSpec],
     event: HookEvent,
     payload: &Value,
@@ -29,7 +29,7 @@ pub fn run_hooks(
                 continue;
             }
             let payload_text = payload.to_string();
-            let res = run_shell(spec, event, &payload, tool, ctx, &payload_text);
+            let res = run_shell(spec, event, &payload, tool, ctx, &payload_text).await;
             apply_result(
                 &mut merged,
                 &mut payload,
@@ -52,7 +52,12 @@ pub fn run_hooks(
 
 /// Fire-and-forget notification hooks (approval waiting, turn finished).
 /// The answer is ignored; notices are returned for the caller to surface.
-pub fn notify(specs: &[HookSpec], kind: &str, message: &str, ctx: &HookCtx<'_>) -> HookOutcome {
+pub async fn notify(
+    specs: &[HookSpec],
+    kind: &str,
+    message: &str,
+    ctx: &HookCtx<'_>,
+) -> HookOutcome {
     if !any(specs, HookEvent::Notification) {
         return HookOutcome::empty();
     }
@@ -61,7 +66,7 @@ pub fn notify(specs: &[HookSpec], kind: &str, message: &str, ctx: &HookCtx<'_>) 
         "message": message,
         "session_id": ctx.session_id,
     });
-    run_hooks(specs, HookEvent::Notification, &payload, "", ctx)
+    run_hooks(specs, HookEvent::Notification, &payload, "", ctx).await
 }
 
 /// Folds one answer object into the merged result (oi Run.merge).

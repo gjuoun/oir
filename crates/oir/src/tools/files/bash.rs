@@ -1,9 +1,9 @@
-use std::io::Read;
-use std::process::{Child, Command as ProcessCommand, ExitStatus, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{ExitStatus, Stdio};
+use std::time::Duration;
 
 use serde_json::Value;
+use tokio::io::AsyncReadExt;
+use tokio::process::{Child, Command};
 
 use super::capture::Capture;
 use crate::tools::{ToolCtx, ToolOutput};
@@ -12,7 +12,7 @@ const DEFAULT_BASH_TIMEOUT_MS: i64 = 120_000;
 
 const MAX_BASH_TIMEOUT_MS: i64 = 1_800_000;
 
-pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
+pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let command = input.get("command").and_then(Value::as_str).unwrap_or("");
     if command.is_empty() {
         return ToolOutput::err("command is required");
@@ -26,6 +26,8 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             .and_then(Value::as_bool)
             .unwrap_or(false);
     if background {
+        // Starting a background job only forks the shell and registers two
+        // watcher threads; nothing waits on the child here.
         return match crate::tools::shell::spawn_background(command, &ctx.cwd, ctx.session.clone()) {
             Ok(handle) => ToolOutput::ok(format!(
                 "[job {} pid {}]\nUse process {{action: \"status\", job_id: \"{}\"}} to read output.",
@@ -47,7 +49,7 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/sh".to_string());
-    let mut cmd = ProcessCommand::new("/bin/sh");
+    let mut cmd = Command::new("/bin/sh");
     cmd.arg("-c")
         .arg("exec 2>&1; exec \"$1\" -c \"$2\"")
         .arg("oir-shell")
@@ -58,21 +60,19 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    cmd.process_group(0);
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => return ToolOutput::err(format!("failed to start shell: {err}")),
     };
+    let pid = child.id();
     let stdout = child.stdout.take();
-    let reader = thread::spawn(move || {
+    let reader = tokio::spawn(async move {
         let mut capture = Capture::default();
         if let Some(mut stdout) = stdout {
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                match stdout.read(&mut buf) {
+                match stdout.read(&mut buf).await {
                     Ok(0) => break,
                     Ok(n) => capture.add(&buf[..n]),
                     Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
@@ -82,32 +82,16 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         }
         capture
     });
-    let started = Instant::now();
     let limit = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
-    let mut finished: Option<ExitStatus> = None;
     let mut timed_out = false;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                finished = Some(status);
-                break;
-            }
-            Ok(None) => {}
-            Err(_) => break,
-        }
-        if started.elapsed() >= limit {
-            timed_out = true;
-            kill_process_group(&mut child);
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    let capture = reader.join().unwrap_or_default();
-    let status = if finished.is_some() {
-        finished
+    let status = if let Ok(res) = tokio::time::timeout(limit, child.wait()).await {
+        res.ok()
     } else {
-        child.wait().ok()
+        timed_out = true;
+        kill_process_group(&mut child, pid).await;
+        child.wait().await.ok()
     };
+    let capture = reader.await.unwrap_or_default();
     let text_bytes = capture.text();
     let text = String::from_utf8_lossy(&text_bytes);
     if timed_out {
@@ -129,24 +113,29 @@ pub(crate) fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     }
 }
 
-fn kill_process_group(child: &mut Child) {
+async fn kill_process_group(child: &mut Child, pid: Option<u32>) {
     #[cfg(unix)]
     {
-        let pgid = format!("-{}", child.id());
-        let killed = ProcessCommand::new("kill")
-            .args(["-s", "KILL", "--", &pgid])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
+        let mut killed = false;
+        if let Some(pid) = pid {
+            let target = format!("-{pid}");
+            killed = Command::new("kill")
+                .args(["-s", "KILL", "--", &target])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .await
+                .is_ok_and(|status| status.success());
+        }
         if !killed {
-            let _ = child.kill();
+            let _ = child.start_kill();
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = child.kill();
+        let _ = pid;
+        let _ = child.start_kill();
     }
 }
 

@@ -79,6 +79,9 @@ pub(super) fn registry() -> &'static Mutex<Registry> {
     })
 }
 
+/// Starts a background shell: only the quick fork/exec runs on the caller
+/// thread; stdout reading and exit waiting live on dedicated OS threads, so
+/// no async runtime thread ever blocks on the job.
 pub fn spawn_background(
     command: &str,
     cwd: &Path,
