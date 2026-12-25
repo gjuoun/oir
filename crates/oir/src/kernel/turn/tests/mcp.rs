@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn mcp_dispatch_tool_defs_include_catalog() {
+fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
     let catalog = vec![McpToolDef {
         server: "echo".to_owned(),
         name: "echo".to_owned(),
@@ -11,13 +11,15 @@ fn mcp_dispatch_tool_defs_include_catalog() {
     let sup = Arc::new(Supervisor::with_catalog_for_test(catalog));
     let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     setup.mcp = Some(sup.clone());
+    setup.apply_codemode_section();
     let names: Vec<String> = tool_defs_for(&setup).into_iter().map(|d| d.name).collect();
-    assert_eq!(
-        names.last().map(String::as_str),
-        Some("mcp__echo__echo"),
-        "{names:?}"
+    assert_eq!(names, ["codemode"], "{names:?}");
+    assert!(
+        setup.system.contains("mcp__echo__echo"),
+        "MCP declaration missing from section: {}",
+        setup.system
     );
-    // Worker child has no MCP supervisor (mcp: None): no catalog tools.
+    // Worker child has no MCP supervisor (mcp: None): no catalog declaration.
     let child = TurnSetup::worker(
         None,
         1,
@@ -27,11 +29,8 @@ fn mcp_dispatch_tool_defs_include_catalog() {
     );
     assert!(child.mcp.is_none());
     let child_names: Vec<String> = tool_defs_for(&child).into_iter().map(|d| d.name).collect();
-    assert_eq!(
-        child_names,
-        ["read", "write", "edit", "bash", "process", "codemode"]
-    );
-    assert!(!child_names.iter().any(|n| n.starts_with("mcp")));
+    assert_eq!(child_names, ["codemode"]);
+    assert!(!child.system.contains("mcp__echo__echo"));
 }
 
 #[tokio::test]
@@ -79,14 +78,82 @@ async fn mcp_dispatch_turn_loop_calls_http_fixture() {
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 2, "two model requests");
+    let first_body: serde_json::Value = serde_json::from_str(
+        seen[0]
+            .split("\r\n\r\n")
+            .nth(1)
+            .unwrap_or(&seen[0])
+            .trim_start(),
+    )
+    .expect("first request json");
+    let tools = first_body["tools"].as_array().expect("tools array");
+    assert_eq!(tools.len(), 1, "{tools:?}");
+    assert_eq!(tools[0]["function"]["name"], "codemode");
     assert!(
         seen[0].contains("mcp__echo__echo"),
-        "tools include MCP tool: {}",
+        "MCP declaration should be in the codemode section: {}",
         seen[0]
     );
     assert!(
         seen[1].contains("echo: hi"),
         "tool result reaches model: {}",
+        seen[1]
+    );
+}
+
+#[tokio::test]
+async fn codemode_inner_mcp_call_succeeds() {
+    let mut fx = fixture("mcp-codemode-inner");
+    let (mcp_url, _mcp_log, _mcp_handle) =
+        crate::kernel::mcp::tests::http::start_http_mcp_mock(false, None, false).await;
+    let cfg = crate::kernel::mcp::tests::http::http_config("echo", mcp_url);
+    let sup = Arc::new(Supervisor::connect(&[cfg], &fx.dir).await);
+    let script = r#"return await tools.mcp__echo__echo({ msg: "hi" });"#;
+    let first = codemode_sse("call_cm_mcp", script);
+    let (base, bodies, server) = start_mock(move |n| {
+        if n == 1 {
+            first.clone()
+        } else {
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &text_sse("mcp done"),
+            )
+        }
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            "echo via codemode",
+            &params(10),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            Some(sup),
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let seen = bodies.lock().expect("bodies");
+    assert_eq!(seen.len(), 2, "two model requests");
+    assert!(
+        seen[0].contains("mcp__echo__echo"),
+        "MCP declaration should be in the codemode section: {}",
+        seen[0]
+    );
+    assert!(
+        seen[1].contains("echo: hi"),
+        "inner MCP result reaches model: {}",
         seen[1]
     );
 }

@@ -204,17 +204,6 @@ pub fn tool_names(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// Parameters schema of the agent tool in a captured request.
-pub fn agent_parameters(body: &str) -> serde_json::Value {
-    request_json(body)["tools"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|t| t["function"]["name"] == "agent")
-        .map(|t| t["function"]["parameters"].clone())
-        .expect("agent tool schema in parent request")
-}
-
 /// Content of the last tool-result message in a captured request.
 pub fn last_tool_content(body: &str) -> String {
     request_json(body)["messages"]

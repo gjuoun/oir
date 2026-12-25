@@ -8,7 +8,7 @@ fn turn_tool_defs_filter_profile_and_spawn() {
             .map(|d| d.name.clone())
             .collect()
     };
-    // Worker child: inherits parent tools and gate, no spawn, agent hidden.
+    // Worker child: codemode-only projection; section omits agent and MCP.
     let child = TurnSetup::worker(
         None,
         1,
@@ -18,20 +18,22 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     );
     assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
-    assert!(Arc::ptr_eq(&child.system, &child.base_system));
+    assert!(child.system.contains("<codemode>"));
+    assert!(child.system.contains("read(path: string"));
+    assert!(!child.system.contains("agent("));
+    assert!(!Arc::ptr_eq(&child.system, &child.base_system));
     assert!(!child.can_spawn);
-    assert_eq!(
-        names(&child),
-        ["read", "write", "edit", "bash", "process", "codemode"]
-    );
-    // Subagents Off hides agent at root.
+    assert_eq!(names(&child), ["codemode"]);
+    // Subagents Off hides agent from the root section.
     let off = TurnSetup::root(Limits::default(), Subagents::Off, None, None);
-    assert!(!names(&off).contains(&"agent".to_string()));
-    assert!(names(&off).contains(&"read".to_string()));
-    // max_depth 0 hides agent at root.
+    assert_eq!(names(&off), ["codemode"]);
+    assert!(!off.system.contains("agent("));
+    assert!(off.system.contains("read(path: string"));
+    // max_depth 0 hides agent from the root section.
     let depth0 = TurnSetup::root(Limits::from_parts(6, 0), Subagents::On, None, None);
-    assert!(!names(&depth0).contains(&"agent".to_string()));
-    // Root defaults show agent then codemode last.
+    assert_eq!(names(&depth0), ["codemode"]);
+    assert!(!depth0.system.contains("agent("));
+    // Root defaults show agent in the section and declare only codemode.
     let root = TurnSetup::root(
         Limits::default(),
         Subagents::On,
@@ -39,15 +41,11 @@ fn turn_tool_defs_filter_profile_and_spawn() {
         None,
     );
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
-    assert_eq!(root.system.as_ref(), "BASE-WITH-SKILLS");
+    assert!(root.system.starts_with("BASE-WITH-SKILLS"));
+    assert!(root.system.contains("<codemode>"));
+    assert!(root.system.contains("agent(task: string"));
     let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
-    let root_names = names(&root);
-    assert_eq!(
-        root_names,
-        [
-            "read", "write", "edit", "bash", "process", "agent", "codemode"
-        ]
-    );
+    assert_eq!(names(&root), ["codemode"]);
 }
 
 #[tokio::test]

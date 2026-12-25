@@ -22,6 +22,7 @@ async fn codemode_default_limits() {
     for script in ["", "   ", "\n\t"] {
         let out = execute(
             script,
+            "[]",
             &limits,
             &cancel,
             no_calls.clone(),
@@ -44,6 +45,7 @@ async fn codemode_script_text_console_return() {
     let no_calls = no_tool_calls();
     let out = execute(
         "console.log(\"line1\", {a:1}); console.warn(\"line2\"); text(\"note\"); return \"value\";",
+        "[]",
         &limits,
         &cancel,
         no_calls.clone(),
@@ -68,6 +70,7 @@ async fn codemode_script_text_console_return() {
     let boom_calls = no_tool_calls();
     let boom = execute(
         "throw new Error(\"boom\")",
+        "[]",
         &limits,
         &cancel,
         boom_calls.clone(),
@@ -104,6 +107,7 @@ async fn codemode_tools_read_image_is_text_only() {
     let cancel = CancellationToken::new();
     let out = execute(
         "return await tools.read({ path: \"pic.png\" });",
+        "[]",
         &limits,
         &cancel,
         tool_hook(tool_ctx),
@@ -142,6 +146,7 @@ async fn codemode_tools_read_return() {
     let cancel = CancellationToken::new();
     let out = execute(
         "console.log(ALL_TOOLS.map(t => t.name).sort().join(\",\")); return await tools.read({ path: \"seed.txt\" });",
+        r#"[{"name":"read","description":"Read a file"},{"name":"write","description":"Write a file"}]"#,
         &limits,
         &cancel,
         tool_hook(tool_ctx),
@@ -187,6 +192,7 @@ async fn codemode_bash_background_and_process() {
     );
     let out = execute(
         script,
+        "[]",
         &limits,
         &cancel,
         tool_hook(tool_ctx),
@@ -216,6 +222,7 @@ async fn codemode_limits_memory() {
     let no_calls = no_tool_calls();
     let out = execute(
         "const keep=[]; for(;;) keep.push(\"x\".repeat(256 * 1024));",
+        "[]",
         &limits,
         &cancel,
         no_calls.clone(),
@@ -237,6 +244,7 @@ async fn codemode_limits_timeout() {
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
+        "[]",
         &limits,
         &cancel,
         no_calls.clone(),
@@ -269,6 +277,7 @@ async fn codemode_limits_cancel() {
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
+        "[]",
         &limits,
         &cancel,
         no_calls.clone(),

@@ -8,7 +8,7 @@ section: capabilities
 
 # 子 agent
 
-`agent` 工具把自包含的任务委派给子 agent：子 agent 只看到任务（或按 `fork` 看到父对话），只回传一份最终报告。
+`agent` 工具把自包含的任务委派给子 agent：子 agent 只看到任务（或按 `fork` 看到父对话），只回传一份最终报告。它不在顶层 tools 数组声明，只出现在 system prompt 的 `<codemode>` 段中，并通过脚本 `tools.agent(input)` 调用。
 
 ## 调用形态
 
@@ -27,10 +27,10 @@ section: capabilities
 
 | 类型     | 工具                | max_steps | 默认 context |
 | -------- | ------------------- | --------- | ------------ |
-| `worker` | 继承父 agent 的工具 | 50        | `fresh`      |
+| `worker` | 继承父 base + worker codemode 段（无 agent/MCP） | 50        | `fresh`      |
 
-- `worker` 不派生子 agent，没有自己的 profile body；它的提示词就是共享的 base system prompt，只有本次调用带 `output_schema` 时才追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
-- 子会话与父会话使用同一工具面；`worktree` 子 agent 的 cwd 切换到该 worktree 路径。
+- `worker` 不派生子 agent，没有自己的 profile body；它的提示词是共享的 base system prompt + worker 自己的 `<codemode>` 段（内建工具去掉 agent、无 MCP），只有本次调用带 `output_schema` 时才再追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
+- 父子会话顶层都只声明 `codemode`；worker 的 `<codemode>` 段不含 agent 与 MCP 工具；`worktree` 子 agent 的 cwd 切换到该 worktree 路径。
 
 ## 配置与限制
 
