@@ -33,6 +33,12 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - codemode cannot call itself recursively; `then` is not a valid tool name either (it throws).
 - Only the outer tool result is written to the event store; inner tool results are returned to the script only.
 
+## Raw text blocks
+
+- Wrap raw text between own-line `// __block.<name>` and `// __end__` markers: the block (markers included) is removed from the script, its raw lines are written to `<temp_dir>/jun-blocks-<session>/<name>`, and the script gets a `const blocks = { <name>: { name, text, path } };` global at the top.
+- Read the file path from `blocks.<name>.path` (e.g. to hand to `tools.read` / `tools.bash`); a repeated name keeps the later text and prefixes the output with a `[blocks] block "<name>" declared twice — later wins` warning.
+- An open marker with no `__end__` stays in the script untouched (no error); block names are `[A-Za-z_][A-Za-z0-9_.-]*`; `<session>` is the session id (or `default`), with any character outside `[A-Za-z0-9_.-]` replaced by `_`.
+
 ## Parallel subagents
 
 - `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.all(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.

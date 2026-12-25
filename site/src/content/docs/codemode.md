@@ -33,6 +33,12 @@ section: capabilities
 - codemode 不能递归调用自己；`then` 也不是合法工具名（会抛错）。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
 
+## 原始文本块
+
+- 脚本里用独立成行的 `// __block.<name>` 与 `// __end__` 包住原始文本：整块从脚本中抽走（含两行标记），块内原始行写到 `<temp_dir>/jun-blocks-<session>/<name>`，脚本顶部注入 `const blocks = { <name>: { name, text, path } };`。
+- 用 `blocks.<name>.path` 拿文件路径（例如交给 `tools.read` / `tools.bash`）；同名块重复声明时后者胜，输出前加一行 `[blocks] block "<name>" declared twice — later wins` 警告。
+- 没有 `__end__` 的 `__block` 行原样留在脚本里（不报错）；块名只允许 `[A-Za-z_][A-Za-z0-9_.-]*`；`<session>` 取当前会话 id（无则 `default`），`[A-Za-z0-9_.-]` 之外的字符替换成 `_`。
+
 ## 并行调用子 agent
 
 - `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。

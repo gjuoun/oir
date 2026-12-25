@@ -37,11 +37,11 @@ export const tools = area("工具", {
 	}),
 	edit: feature({
 		status: "done",
-		does: "工具 edit：精确串替换（old_string/new_string/replace_all）",
-		ui: [FILES, "crates/oir/src/tools/specs.rs"],
+		does: "工具 edit：\u0060edits: [{old_string, new_string}, …]\u0060 数组多块替换（每条唯一命中、区间互不重叠、空 new_string 删除、no-op 报错、全有或全无）",
+		ui: [FILES, "crates/oir/src/tools/files/edit.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "edit"',
 		fields: ["oi: src/tools.zig"],
-		expect: "cargo test -p oir tools → edit 唯一匹配/replace_all 用例绿",
+		expect: "cargo test -p oir tools::tests::edit → 多条 edits/唯一命中/重叠/no-op/原子性用例绿",
 	}),
 	bash: feature({
 		status: "partial",
@@ -118,8 +118,8 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明 Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
-		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（TS 声明 Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
+		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/blocks.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
 		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_results_are_strings_and_image_surface_is_gone → string 结果与 image surface 移除用例绿",

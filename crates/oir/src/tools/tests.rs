@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::{ToolCtx, execute, specs};
 
 mod bash;
+mod edit;
 mod media_read;
 mod read_image;
 mod read_image_resize;
@@ -55,7 +56,7 @@ async fn tools_specs_in_order() {
         ("read", vec!["path"]),
         ("media_read", vec!["path"]),
         ("write", vec!["path", "content"]),
-        ("edit", vec!["path", "old_string", "new_string"]),
+        ("edit", vec!["path", "edits"]),
         ("bash", vec!["command"]),
         ("process", vec!["action"]),
         ("agent", vec!["task"]),
@@ -180,14 +181,14 @@ async fn tools_read_write_edit_roundtrip() {
 
     let edited = execute(
         "edit",
-        &json!({"path": "d/f.txt", "old_string": "two", "new_string": "2"}),
+        &json!({"path": "d/f.txt", "edits": [{"old_string": "two", "new_string": "2"}]}),
         &ctx,
     )
     .await;
     assert!(!edited.is_error, "{}", edited.content);
     assert_eq!(
         edited.content,
-        "Edited d/f.txt: 1 replacement (first at line 2)"
+        "edited d/f.txt — replaced 1 block(s) (+1 -1)"
     );
     let change = edited.change.expect("edit change");
     assert_eq!(change.path, target);
@@ -196,7 +197,7 @@ async fn tools_read_write_edit_roundtrip() {
 
     let missing = execute(
         "edit",
-        &json!({"path": "d/f.txt", "old_string": "zzz", "new_string": "x"}),
+        &json!({"path": "d/f.txt", "edits": [{"old_string": "zzz", "new_string": "x"}]}),
         &ctx,
     )
     .await;
@@ -212,33 +213,12 @@ async fn tools_read_write_edit_roundtrip() {
     assert!(!multi.is_error);
     let ambiguous = execute(
         "edit",
-        &json!({"path": "d/multi.txt", "old_string": "x", "new_string": "y"}),
+        &json!({"path": "d/multi.txt", "edits": [{"old_string": "x", "new_string": "y"}]}),
         &ctx,
     )
     .await;
     assert!(ambiguous.is_error);
     assert!(ambiguous.content.contains("matches 3 places"));
-
-    let all = execute(
-        "edit",
-        &json!({
-            "path": "d/multi.txt",
-            "old_string": "x",
-            "new_string": "y",
-            "replace_all": true
-        }),
-        &ctx,
-    )
-    .await;
-    assert!(!all.is_error, "{}", all.content);
-    assert_eq!(
-        all.content,
-        "Edited d/multi.txt: 3 replacements (first at line 1)"
-    );
-    assert_eq!(
-        std::fs::read_to_string(tmp.path().join("d/multi.txt")).unwrap(),
-        "y y y\n"
-    );
 
     let overwrite = execute(
         "write",

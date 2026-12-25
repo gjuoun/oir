@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use rquickjs::{CatchResultExt, Ctx, Value};
 use tokio_util::sync::CancellationToken;
 
+use super::blocks;
 use super::bridge::{self, AgentHook, Host, RunSlot, ToolHook};
 use super::limits::Limits;
 use super::sandbox::{self, job_message};
@@ -13,12 +14,16 @@ use crate::tools::ToolOutput;
 
 /// Run `script` (the body of an async function) in a fresh sandbox.
 ///
-/// `call_tool` runs one inner `tools.<name>` call as a future; `call_agent`
-/// runs one inner `tools.agent(input)` call as a future and settles the
-/// Promise with its result. Inner results are returned to the script, never
-/// written to the store: only the outer codemode tool_result is.
+/// `// __block.<name>` … `// __end__` regions are lifted out into
+/// `<temp_dir>/jun-blocks-<session>/<name>` and the script gets a
+/// `const blocks = …;` prefix; extraction warnings are prefixed `[blocks] `
+/// ahead of the output. `call_tool` runs one inner `tools.<name>` call as a
+/// future; `call_agent` runs one inner `tools.agent(input)` call as a future
+/// and settles the Promise with its result. Inner results are returned to the
+/// script, never written to the store: only the outer codemode tool_result is.
 pub async fn execute(
     script: &str,
+    session: &str,
     tools_json: &str,
     limits: &Limits,
     cancel: &CancellationToken,
@@ -28,6 +33,10 @@ pub async fn execute(
     if script.trim().is_empty() {
         return ToolOutput::err("code is required");
     }
+    let dir = blocks::dir_for(session);
+    let (stripped, blocks, warnings) = blocks::strip(script, &dir);
+    let prefix = blocks::materialize(&blocks);
+    let script = format!("{prefix}{stripped}");
     let sandbox = match sandbox::take_warm() {
         Some(sandbox) => sandbox,
         None => match sandbox::build().await {
@@ -73,10 +82,10 @@ pub async fn execute(
                 ctx.eval::<Value, _>(inject.as_str())
                     .catch(&ctx)
                     .map_err(caught_message)?;
-                run(&ctx, script).await
+                run(&ctx, &script).await
             })
             .await;
-        match outcome {
+        let out = match outcome {
             Ok(Ok(())) => {
                 let state = state.borrow();
                 ToolOutput::ok(format_output(&state.logs, &state.texts))
@@ -86,8 +95,25 @@ pub async fn execute(
                 let msg = job_message(&sandbox.ctx, &job).await;
                 error_output(classify(&msg, cancel, deadline.get(), limits.timeout_ms))
             }
-        }
+        };
+        with_warnings(out, &warnings)
     }
+}
+
+/// Prefix one `[blocks] ` line per extraction warning ahead of the output.
+fn with_warnings(mut out: ToolOutput, warnings: &[String]) -> ToolOutput {
+    if warnings.is_empty() {
+        return out;
+    }
+    let mut content = String::new();
+    for warning in warnings {
+        content.push_str("[blocks] ");
+        content.push_str(warning);
+        content.push('\n');
+    }
+    content.push_str(&out.content);
+    out.content = content;
+    out
 }
 
 /// The wrapped error string for a failed script run.

@@ -19,7 +19,7 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file (returns numbered lines) or list a directory. Use offset/limit (1-based lines) for large text files. For image files use media_read.",
+            description: "Read a text file as numbered lines, or list a directory. Use offset/limit (1-based lines) for large files; for images use media_read.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -32,7 +32,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "media_read",
-            description: "Look at an image file (png, jpeg, gif, webp, bmp) and answer a question about it: a fresh model request carries the image plus your query and this tool returns the model's text answer. The query is optional (default: describe the image). Images only; other media types are an error.",
+            description: "Look at an image file (png, jpeg, gif, webp, bmp) and answer a question about it: one fresh model request carries the image plus your optional query (default: describe the image) and returns the model's text answer. Images only.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -44,7 +44,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "write",
-            description: "Create or overwrite a file with the given content. Parent directories are created.",
+            description: "Create or overwrite a file with the given content; parent directories are created.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -56,21 +56,29 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "edit",
-            description: "Replace an exact string in a file. old_string must match exactly once unless replace_all is true. Read the file first.",
+            description: "Replace exact substrings in a file with edits: [{ old_string, new_string }, …]. Each old_string must match exactly once, edits must not overlap, and all apply atomically; read the file first.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "path": {"type": "string"},
-                    "old_string": {"type": "string"},
-                    "new_string": {"type": "string"},
-                    "replace_all": {"type": "boolean"}
+                    "edits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old_string": {"type": "string"},
+                                "new_string": {"type": "string"}
+                            },
+                            "required": ["old_string", "new_string"]
+                        }
+                    }
                 },
-                "required": ["path", "old_string", "new_string"]
+                "required": ["path", "edits"]
             }),
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace. Returns combined stdout/stderr and the exit code. Set background: true for servers and watchers: it returns a [job <id> pid <n>] handle at once without blocking; read output with the process tool (action status) and stop it with process kill.",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. Set background: true for servers and watchers — it returns a [job <id> pid <n>] handle at once (read with process status, stop with process kill).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -91,7 +99,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "process",
-            description: "Manage background bash jobs started with bash background: true. action list shows jobs (id, status, pid, elapsed, command); status shows the tail of a job's output (job_id, tail_lines default 50); kill terminates a job's whole process group (job_id).",
+            description: "Manage background bash jobs. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -104,12 +112,12 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "agent",
-            description: "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: the call returns an ack immediately and the report arrives later as a message; pass background: false to wait for its one report in this turn. Use for broad searches or independent work; do small lookups yourself. Parallel writers need disjoint files or isolation \"worktree\".",
+            description: "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: returns an ack at once and the report arrives later as a message; pass background: false to wait for the report. Use for broad searches or independent work; parallel writers need disjoint files or isolation \"worktree\".",
             schema: subagent::tool_schema(Subagents::On),
         },
         ToolSpec {
             name: "codemode",
-            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work, call other tools with tools.<name>(args) (e.g. const out = await tools.read({ path: \"x\" })), and hand results back with text(), console.log or return. ALL_TOOLS lists the callable tools with their descriptions. Defaults: 64 MiB heap, no wall-clock limit; every inner call is dispatched individually. Batch independent tool calls with Promise.all.",
+            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work; call other tools with tools.<name>(args) and hand results back with text(), console.log or return. Batch independent calls with Promise.all. ALL_TOOLS lists the callable tools. Raw text blocks between `// __block.<name>` and `// __end__` are lifted into files and exposed as blocks.<name>.path.",
             schema: json!({
                 "type": "object",
                 "properties": {

@@ -8,7 +8,7 @@ use super::profile::Context;
 
 /// Description for the agent tool (one built-in worker type, no list).
 pub fn tool_description(mode: Subagents) -> String {
-    let mut desc = "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: the call returns an ack immediately and the report arrives later as a message; pass background: false to wait for its one report in this turn. Use for broad searches or independent work; do small lookups yourself. Parallel writers need disjoint files or isolation \"worktree\".".to_owned();
+    let mut desc = "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: returns an ack at once and the report arrives later as a message; pass background: false to wait for the report. Use for broad searches or independent work; parallel writers need disjoint files or isolation \"worktree\".".to_owned();
     if mode == Subagents::Explicit {
         desc.push_str(
             " Only use this tool when the user explicitly asks for sub-agents or delegation.",

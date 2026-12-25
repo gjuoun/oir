@@ -28,6 +28,7 @@
 //! the interpreter between bytecodes; the bridge also checks the deadline
 //! (when set) and cancel flag around each inner call.
 
+mod blocks;
 mod bridge;
 mod declare;
 mod exec;
@@ -38,10 +39,12 @@ mod support;
 #[cfg(test)]
 mod async_tests;
 #[cfg(test)]
+mod blocks_tests;
+#[cfg(test)]
 mod tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
-pub(crate) use declare::documented_declarations;
+pub(crate) use declare::{BLOCKS_NOTE, documented_declarations};
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, Limits};
 pub(crate) use sandbox::warm;
