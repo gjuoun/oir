@@ -3,10 +3,8 @@
 mod bash;
 mod capture;
 pub(crate) mod image;
-#[cfg(feature = "image")]
 pub(crate) mod image_meta;
 pub(crate) mod image_resize;
-#[cfg(feature = "image")]
 mod image_resize_impl;
 mod path;
 mod read;

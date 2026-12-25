@@ -67,7 +67,7 @@ export const ext = area("扩展面", {
 		ui: ["crates/oir/Cargo.toml", "crates/oir/src/kernel/transport/post.rs", "crates/oir/src/kernel/mcp/rpc.rs", "crates/oir/src/kernel/mcp/transport.rs"],
 		api: 'tls = ["dep:reqwest"]',
 		fields: ["crate: kernel::transport::post"],
-		expect: "cargo check -p oir --no-default-features --features image → exit 0；bash scripts/oir-test.sh --no-default-features lite_ → test ok: 3 passed",
+		expect: "cargo check -p oir --no-default-features --features tls → exit 0；bash scripts/oir-test.sh --no-default-features lite_ → test ok: 2 passed",
 	}),
 	"wire-api": feature({
 		status: "done",

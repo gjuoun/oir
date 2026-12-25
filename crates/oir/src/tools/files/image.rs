@@ -6,18 +6,13 @@ use crate::tools::types::{ImageBlock, ToolOutput};
 
 /// pi resize limits (OIR-72): the sent image must fit 2000x2000 with a
 /// base64 body strictly below 4.5 MiB (headroom under provider caps).
-#[cfg(feature = "image")]
 pub(crate) const MAX_BASE64_BYTES: usize = 4 * 1024 * 1024 + 512 * 1024;
-#[cfg(feature = "image")]
 pub(crate) const MAX_W: u32 = 2000;
-#[cfg(feature = "image")]
 pub(crate) const MAX_H: u32 = 2000;
-#[cfg(feature = "image")]
 pub(crate) const JPEG_QUALITY: u8 = 80;
 /// Loose pre-read guards (OIR-72 answers): beyond these the image is
 /// omitted as text without reading or decoding it.
 pub(crate) const MAX_RAW_BYTES: u64 = 32 * 1024 * 1024;
-#[cfg(feature = "image")]
 pub(crate) const MAX_PIXELS: u64 = 40_000_000;
 
 const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -183,7 +178,6 @@ fn is_bmp(d: &[u8]) -> bool {
     planes == 1 && matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32)
 }
 
-#[cfg(feature = "image")]
 pub(crate) fn be16(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }

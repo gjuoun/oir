@@ -10,7 +10,6 @@ mod bash;
 mod codemode;
 mod mock;
 mod models;
-#[cfg(feature = "image")]
 mod read_image;
 mod removed;
 mod subagent;
