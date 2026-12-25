@@ -4,7 +4,8 @@
 //! rebuilt per session.
 //!
 //! Fingerprints are file metadata only (mtime_ns + len) for the config
-//! files, SKILL.md files, and command files involved — the same
+//! files, the `append_system_prompt_file` target they name, SKILL.md files,
+//! and command files involved — the same
 //! trade-off accepted in answers.md. A changed fingerprint rebuilds the
 //! entry; the old Arc stays alive until in-flight sessions drop it.
 //! Cache building lives only here; the CLI path never touches this code.
@@ -37,7 +38,7 @@ pub(crate) struct Shared {
     state: Mutex<State>,
 }
 
-fn file_fp(path: &Path) -> String {
+pub(super) fn file_fp(path: &Path) -> String {
     match std::fs::metadata(path) {
         Ok(m) => {
             let ns = m
@@ -56,8 +57,11 @@ fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     let mut fp = String::new();
     if let Some(p) = &user {
         fp.push_str(&file_fp(p));
+        super::bundle::append_file_fp(p, &mut fp);
     }
-    fp.push_str(&file_fp(&cwd.join(".oir").join("config.json")));
+    let project = cwd.join(".oir").join("config.json");
+    fp.push_str(&file_fp(&project));
+    super::bundle::append_file_fp(&project, &mut fp);
     fp
 }
 

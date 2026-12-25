@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod append_prompt;
 mod integrations;
 mod m2_keys;
 mod models;

@@ -25,21 +25,22 @@ fn turn_tool_defs_filter_profile_and_spawn() {
         ["read", "write", "edit", "bash", "process", "codemode"]
     );
     // Subagents Off hides agent at root.
-    let off = TurnSetup::root(Limits::default(), Subagents::Off, None);
+    let off = TurnSetup::root(Limits::default(), Subagents::Off, None, None);
     assert!(!names(&off).contains(&"agent".to_string()));
     assert!(names(&off).contains(&"read".to_string()));
     // max_depth 0 hides agent at root.
-    let depth0 = TurnSetup::root(Limits::from_parts(6, 0), Subagents::On, None);
+    let depth0 = TurnSetup::root(Limits::from_parts(6, 0), Subagents::On, None, None);
     assert!(!names(&depth0).contains(&"agent".to_string()));
     // Root defaults show agent then codemode last.
     let root = TurnSetup::root(
         Limits::default(),
         Subagents::On,
         Some(&Arc::from("BASE-WITH-SKILLS")),
+        None,
     );
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert_eq!(root.system.as_ref(), "BASE-WITH-SKILLS");
-    let root = TurnSetup::root(Limits::default(), Subagents::On, None);
+    let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     let root_names = names(&root);
     assert_eq!(
         root_names,

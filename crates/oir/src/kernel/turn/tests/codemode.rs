@@ -141,6 +141,7 @@ async fn live_magpie_codemode() {
         context_window: 0,
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
+        append_system_prompt: None,
         command: None,
     };
     let mut texts: Vec<String> = Vec::new();

@@ -32,6 +32,7 @@ fn commands_wiring_expand_records_command_in_payload() {
         context_window: 0,
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
+        append_system_prompt: None,
         command: prepared.command.clone(),
     };
     assert_eq!(params.command.as_deref(), Some("/foo bar baz"));

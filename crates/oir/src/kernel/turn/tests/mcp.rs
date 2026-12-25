@@ -9,7 +9,7 @@ fn mcp_dispatch_tool_defs_include_catalog() {
         input_schema: json!({"type": "object"}),
     }];
     let sup = Arc::new(Supervisor::with_catalog_for_test(catalog));
-    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None);
+    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     setup.mcp = Some(sup.clone());
     let names: Vec<String> = tool_defs_for(&setup).into_iter().map(|d| d.name).collect();
     assert_eq!(

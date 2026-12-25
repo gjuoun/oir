@@ -7,7 +7,7 @@ use crate::kernel::turn::turn_subagent::{child_gate, prepare_agent_call};
 async fn turn_worker_setup_inherits_base_prompt_hooks_and_gate_mode() {
     let mut fx = fixture("agent-shared-setup");
     let base: Arc<str> = Arc::from("BASE-SHARED");
-    let parent_setup = TurnSetup::root(Limits::default(), Subagents::On, Some(&base));
+    let parent_setup = TurnSetup::root(Limits::default(), Subagents::On, Some(&base), None);
     let hooks = Arc::new(vec![hook(HookEvent::SessionStart, "true".to_owned())]);
     let mut p = params(10);
     p.hooks = hooks.clone();
@@ -128,7 +128,7 @@ fn worker_tool_defs_shared_arc_is_root_minus_agent() {
         names,
         ["read", "write", "edit", "bash", "process", "codemode"]
     );
-    let root = TurnSetup::root(Limits::default(), Subagents::On, None);
+    let root = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     let root_names: Vec<String> = tool_defs_for(&root).into_iter().map(|d| d.name).collect();
     assert_eq!(
         root_names,

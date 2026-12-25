@@ -18,6 +18,7 @@ pub async fn run_turn(
         Limits::default(),
         Subagents::On,
         params.system_prompt.as_ref(),
+        params.append_system_prompt.as_ref(),
     );
     loop_boxed(
         store,
@@ -50,7 +51,12 @@ pub async fn run_turn_with_limits(
     subagents: Subagents,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<TurnOutcome, TurnError> {
-    let setup = TurnSetup::root(limits, subagents, params.system_prompt.as_ref());
+    let setup = TurnSetup::root(
+        limits,
+        subagents,
+        params.system_prompt.as_ref(),
+        params.append_system_prompt.as_ref(),
+    );
     loop_boxed(
         store,
         sid,
@@ -110,7 +116,12 @@ pub async fn run_turn_with_events_mcp(
     on_text: &mut dyn FnMut(&str),
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
-    let mut setup = TurnSetup::root(limits, subagents, params.system_prompt.as_ref());
+    let mut setup = TurnSetup::root(
+        limits,
+        subagents,
+        params.system_prompt.as_ref(),
+        params.append_system_prompt.as_ref(),
+    );
     setup.mcp = mcp;
     loop_boxed(
         store,
@@ -193,11 +204,12 @@ pub(crate) async fn warm_codemode() {
             context_window: 0,
             hooks: Arc::new(Vec::new()),
             system_prompt: None,
+            append_system_prompt: None,
             command: None,
         };
         let gate = GateCtx::new(".", crate::kernel::types::PermissionMode::Ask);
         let tool_ctx = ToolCtx::default();
-        let setup = TurnSetup::root(Limits::default(), Subagents::Off, None);
+        let setup = TurnSetup::root(Limits::default(), Subagents::Off, None, None);
         let opts = StreamOptions::default();
         let cancel = CancellationToken::new();
         let slots = super::agent_slots::AgentSlots::new(setup.limits.max_parallel);

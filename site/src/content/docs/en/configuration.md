@@ -67,10 +67,29 @@ From lowest to highest:
 | `effort` / `fast` / `prompt_cache`                           | Reasoning effort (default `high`), fast mode (default `false`), prompt cache `5m` (default) / `1h` / `off`.                                                                                                                                                                     |
 | `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (default) / `explicit` / `off`; parallel 20; depth 1.                                                                                                                                                                                                                      |
 | `hooks` / `skills`                                           | Lifecycle hooks and skill discovery settings; see [Hooks](/docs/hooks/) and [commands and skills](/docs/prompts/).                                                                                                                                                              |
+| `append_system_prompt` / `append_system_prompt_file`         | Text appended to the end of the **root session's** system prompt (after the preamble and skills); see below. Not passed to subagents.                                                                                                                                           |
 | `permissions`                                                | `allow` / `ask` / `deny` rule list; see [Permissions](/docs/permissions/).                                                                                                                                                                                                      |
 
 - `db`, `budget_usd`, `auto_mode` and `compact_threshold` are removed (`compact_threshold` per OIR-79: the trigger now derives from the model's `contextWindow` and `maxTokens`), and the top-level `base_url` key is retired too (base URL belongs to a provider): any of them in `config.json` is a config error naming the key.
 - Unknown keys are ignored; type errors and invalid values (unknown `permission_mode`, unknown provider `api`, a model pointing at an undefined provider) are config errors naming the file and key.
 - `--no-save` switches the event store to in-memory `:memory:` (nothing on disk) and cannot be combined with `-c/--continue` or `-s/--session`.
+
+## Appending to the system prompt
+
+A harness can append a fixed block of text to the end of the **root session's** system prompt (after the preamble and the skills section), verbatim, without rewriting the preamble itself. Pick one of two forms:
+
+- `append_system_prompt`: an inline string.
+- `append_system_prompt_file`: a file path; relative paths resolve against the directory holding `config.json` (the config dir), absolute paths are used as-is.
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "append_system_prompt_file": "persona.md"
+}
+```
+
+Both keys in the same `config.json`, or an unreadable file, is a config error naming the key and the file; an empty string is the same as unset. Only the user layer may set them: an untrusted project config (`<cwd>/.oir/config.json`) setting either key is a config error.
+
+The appended text goes to the **root session only**: subagents spawned through the `agent` tool still get the shared base system prompt (preamble + skills) without the append; see [Subagents](/docs/subagents/).
 
 For command and skill directory search rules see [commands and skills](/docs/prompts/); for all CLI flags see [CLI reference](/docs/cli/).

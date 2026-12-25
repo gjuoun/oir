@@ -169,7 +169,68 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("skills") {
         apply_skills(cfg, path, value, trusted)?;
     }
+    if !trusted
+        && (obj.contains_key("append_system_prompt")
+            || obj.contains_key("append_system_prompt_file"))
+    {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "append_system_prompt".to_string(),
+            message: "only allowed in the user config layer (an untrusted project config \
+                      cannot inject system prompt text)"
+                .to_string(),
+        });
+    }
+    if let Some(text) = append_system_prompt_value(path, obj)? {
+        cfg.append_system_prompt = Some(text);
+    }
     Ok(())
+}
+
+/// Parses the `append_system_prompt` pair: inline text, or a file path
+/// resolved against the config file's own directory (absolute as-is) and
+/// read verbatim. Exactly one key per config object; an unreadable file is
+/// a config error naming the file. An empty result leaves the key unset.
+fn append_system_prompt_value(
+    path: &Path,
+    obj: &Map<String, Value>,
+) -> Result<Option<String>, ConfigError> {
+    let inline = obj.get("append_system_prompt");
+    let file = obj.get("append_system_prompt_file");
+    if inline.is_some() && file.is_some() {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "append_system_prompt".to_string(),
+            message: "set either `append_system_prompt` or `append_system_prompt_file`, not both"
+                .to_string(),
+        });
+    }
+    let text = if let Some(value) = inline {
+        string_value(path, "append_system_prompt", value)?
+    } else if let Some(value) = file {
+        let raw = string_value(path, "append_system_prompt_file", value)?;
+        if raw.is_empty() {
+            return Err(ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: "append_system_prompt_file".to_string(),
+                message: "must be a non-empty path".to_string(),
+            });
+        }
+        let raw_path = Path::new(&raw);
+        let file_path = if raw_path.is_absolute() {
+            raw_path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(Path::new(".")).join(raw_path)
+        };
+        std::fs::read_to_string(&file_path).map_err(|source| ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "append_system_prompt_file".to_string(),
+            message: format!("failed to read {}: {source}", file_path.display()),
+        })?
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(text).filter(|t| !t.is_empty()))
 }
 
 /// Lexical check (oi isProjectSubpath): relative path resolving inside cwd.

@@ -27,7 +27,7 @@ where
     let gate = GateCtx::new(&fx.dir, PermissionMode::Ask);
     let tctx = tool_ctx(&fx.dir);
     let p = params(10);
-    let setup = TurnSetup::root(Limits::default(), Subagents::On, None);
+    let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None);
     let opts = opts_for(base);
     let slots = AgentSlots::new(1);
     let mut pending = Vec::new();

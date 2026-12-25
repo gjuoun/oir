@@ -47,5 +47,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         skills: crate::kernel::config::SkillsConfig::default(),
+        append_system_prompt: None,
     }
 }

@@ -125,6 +125,12 @@ const negatives: [string, unknown][] = [
     "model compat supportsDeveloperRole string",
     { models: { m: { provider: "p", compat: { supportsDeveloperRole: "yes" } } } },
   ],
+  [
+    "both append_system_prompt and append_system_prompt_file",
+    { append_system_prompt: "x", append_system_prompt_file: "persona.md" },
+  ],
+  ["append_system_prompt number", { append_system_prompt: 42 }],
+  ["append_system_prompt_file empty", { append_system_prompt_file: "" }],
 ];
 
 for (const [label, value] of negatives) {
@@ -208,6 +214,7 @@ const full = {
     notification: ["echo note"],
   },
   skills: { shared_roots: false, exclude: ["hidden"], roots: ["skills/local"] },
+  append_system_prompt: "You are running inside a harness; keep answers terse.",
   permissions: { allow: ["read"], ask: ["bash(npm test)"], deny: ["bash(rm *)"] },
 };
 
@@ -229,6 +236,7 @@ const positives: [string, unknown][] = [
   ["config with unknown extra keys", extras],
   ["fast boolean", { fast: true, subagents: false }],
   ["mode alias read_only", { mode: "read_only" }],
+  ["append_system_prompt_file", { append_system_prompt_file: "persona.md" }],
   [
     "model with pi-aligned fields",
     {
