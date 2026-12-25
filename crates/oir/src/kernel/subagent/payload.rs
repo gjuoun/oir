@@ -27,7 +27,7 @@ pub fn tool_schema(mode: Subagents) -> Value {
             "task": {"type": "string", "description": "complete instructions: goal, paths, constraints, what to report"},
             "context": {"type": "string", "enum": ["fresh", "fork"], "description": "fork: start from this whole conversation"},
             "background": {"type": "boolean", "description": "default true: start the sub-agent in the background, return an ack at once and get its report later as a message; false: run it in the foreground and wait for the report here"},
-            "isolation": {"type": "string", "enum": ["none", "worktree"]},
+            "isolation": {"type": "string", "enum": ["none", "worktree"], "description": "worktree: run in an isolated git worktree; none: share the workspace (default)."},
             "output_schema": {"type": "object", "description": "JSON Schema for a structured report"}
         },
         "required": ["task"]

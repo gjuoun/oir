@@ -46,7 +46,7 @@ mod blocks_tests;
 mod tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
-pub(crate) use declare::{BLOCKS_NOTE, documented_declarations};
+pub(crate) use declare::BLOCKS_NOTE;
 pub(crate) use declare_types::{tool_line, types_block};
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, Limits};

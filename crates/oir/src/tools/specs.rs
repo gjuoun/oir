@@ -23,7 +23,7 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string"},
+                    "path": {"type": "string", "description": "Path to the file or directory (relative to the workspace, or absolute)."},
                     "start_line": {"type": "integer", "description": "1-indexed line to start reading from (default 1)."},
                     "end_line": {"type": "integer", "description": "Inclusive 1-indexed line to stop at; omit to read to end of file. An inverted window is auto-swapped; out-of-range lines clamp to the file."}
                 },
@@ -36,8 +36,8 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string"},
-                    "query": {"type": "string"}
+                    "path": {"type": "string", "description": "Path to the image file (relative to the workspace, or absolute)."},
+                    "query": {"type": "string", "description": "What to ask about the image; defaults to describing it."}
                 },
                 "required": ["path"]
             }),
@@ -48,8 +48,8 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string"},
-                    "content": {"type": "string"}
+                    "path": {"type": "string", "description": "Path to the file to create or overwrite (relative to the workspace, or absolute)."},
+                    "content": {"type": "string", "description": "Full file contents to write."}
                 },
                 "required": ["path", "content"]
             }),
@@ -60,14 +60,15 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string"},
+                    "path": {"type": "string", "description": "Path to the file to edit (relative to the workspace, or absolute)."},
                     "edits": {
                         "type": "array",
+                        "description": "One or more targeted replacements — always an array; there is no single-pair form.",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "old_string": {"type": "string"},
-                                "new_string": {"type": "string"}
+                                "old_string": {"type": "string", "description": "Exact text to find; must occur exactly once."},
+                                "new_string": {"type": "string", "description": "Replacement text; an empty string deletes the match."}
                             },
                             "required": ["old_string", "new_string"]
                         }
@@ -82,7 +83,7 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string"},
+                    "command": {"type": "string", "description": "Shell command to run (executed via `bash -lc`)."},
                     "timeout_ms": {
                         "type": "integer",
                         "description": "ms (default 120000, max 1800000)"
@@ -103,8 +104,8 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["list", "status", "kill"]},
-                    "job_id": {"type": "string"},
+                    "action": {"type": "string", "enum": ["list", "status", "kill"], "description": "list the session's background jobs, read one job's state and output tail, or kill one job's process group."},
+                    "job_id": {"type": "string", "description": "Job id from `bash({ background: true })`. Required for status and kill."},
                     "tail_lines": {"type": "integer", "description": "status only: number of trailing output lines to return (default 50, max 1000)"}
                 },
                 "required": ["action"]
@@ -121,7 +122,7 @@ fn build_specs() -> Vec<ToolSpec> {
             schema: json!({
                 "type": "object",
                 "properties": {
-                    "code": {"type": "string"}
+                    "code": {"type": "string", "description": "Async JavaScript body to run in the sandbox; top-level await and return work."}
                 },
                 "required": ["code"]
             }),

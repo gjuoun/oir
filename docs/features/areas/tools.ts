@@ -118,7 +118,7 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（段尾 types 块 Promise<ToolResult>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（段尾单个 types 块：成员 JSDoc + 字段行内 // 注释、Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/blocks.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/declare_types.rs", "crates/oir/src/kernel/codemode/input_shape.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
