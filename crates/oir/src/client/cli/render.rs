@@ -48,7 +48,8 @@ impl<'a> Renderer<'a> {
             Line::TextDelta { .. }
             | Line::ToolCall { .. }
             | Line::ToolResult { .. }
-            | Line::TurnEnd { .. } => {
+            | Line::TurnEnd { .. }
+            | Line::Shutdown => {
                 if self.is_stream() {
                     self.write_encoded(line)?;
                 }

@@ -98,6 +98,7 @@ fn proto_each_line_roundtrips() {
             kind: ErrorKind::Config,
             message: "bad config".to_owned(),
         },
+        Line::Shutdown,
     ];
     for line in &lines {
         assert_eq!(&roundtrip_line(line), line);
@@ -106,6 +107,21 @@ fn proto_each_line_roundtrips() {
         serde_json::from_str(&encode_line(&lines[4]).expect("encode result")).expect("json");
     assert_eq!(result_json["type"], "result");
     assert_eq!(result_json["cost"]["cacheRead"], 0.0);
+}
+
+#[test]
+fn proto_shutdown_request_roundtrip() {
+    let encoded = encode_request(&Request::Shutdown).expect("encode shutdown");
+    assert_eq!(encoded, r#"{"type":"shutdown"}"#);
+    assert_eq!(
+        decode_request(&encoded).expect("decode shutdown"),
+        Request::Shutdown
+    );
+    assert_eq!(
+        roundtrip_line(&Line::Shutdown),
+        Line::Shutdown,
+        "shutdown ack must roundtrip"
+    );
 }
 
 #[test]

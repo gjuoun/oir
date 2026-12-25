@@ -206,7 +206,6 @@ fn base_command(tree: &TempTree, args: &[&str]) -> Command {
         .env("OIR_CONFIG_DIR", tree.cfg())
         .env("XDG_CONFIG_HOME", tree.root.join("xdg"))
         .env("XDG_DATA_HOME", tree.root.join("data"))
-        .env("OIR_DAEMON_IDLE_MS", "300")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

@@ -134,7 +134,6 @@ pub fn run_oir_with(
         .env("OIR_CONFIG_DIR", tree.cfg())
         .env("XDG_CONFIG_HOME", tree.root().join("xdg"))
         .env("XDG_DATA_HOME", tree.root().join("data"))
-        .env("OIR_DAEMON_IDLE_MS", "300")
         .stdin(Stdio::null());
     for (k, v) in set_env {
         cmd.env(k, v);

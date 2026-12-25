@@ -49,6 +49,34 @@ fn lost(err: impl std::fmt::Display) -> String {
     format!("daemon connection lost: {err}")
 }
 
+/// Sends the shutdown request and waits until the socket and pid file are
+/// gone. Returns the stopped daemon's pid, or None when nothing was listening.
+pub(crate) async fn shutdown(paths: &DaemonPaths) -> Result<Option<u32>, String> {
+    let Ok(mut stream) = UnixStream::connect(&paths.socket).await else {
+        return Ok(None);
+    };
+    let pid = spawn::read_pid(paths);
+    let encoded = proto::encode_request(&Request::Shutdown)
+        .map_err(|e| format!("failed to encode request: {e}"))?;
+    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
+    stream.write_all(b"\n").await.map_err(lost)?;
+    stream.flush().await.map_err(lost)?;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    if reader.read_line(&mut line).await.map_err(lost)? == 0 {
+        return Err("daemon closed the connection before the shutdown ack".to_owned());
+    }
+    let response = proto::decode_line(line.trim_end())
+        .map_err(|e| format!("daemon sent invalid line: {e}"))?;
+    if !matches!(response, Line::Shutdown) {
+        return Err(format!(
+            "unexpected daemon response to shutdown: {response:?}"
+        ));
+    }
+    spawn::wait_gone(paths).await?;
+    Ok(pid)
+}
+
 async fn attempt_request(
     paths: &DaemonPaths,
     cwd: &Path,

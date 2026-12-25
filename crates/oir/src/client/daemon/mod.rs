@@ -2,7 +2,7 @@
 
 pub mod bundle;
 pub mod client;
-pub mod idle;
+pub mod connection;
 pub mod paths;
 pub mod proto;
 pub mod server;

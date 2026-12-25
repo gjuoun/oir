@@ -22,7 +22,7 @@ The three layers interact only through plain data (tool call requests, tool resu
 
 ## Default daemon mode
 
-The CLI process does not run Turns itself: every `-p` command sends its arguments to a local daemon isolated per config directory, and inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). Lifecycle and socket details are under Daemon mode in the [CLI reference](/docs/cli/).
+The CLI process does not run Turns itself: every `-p` command sends its arguments to a local daemon isolated per config directory, and inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). The daemon stays resident until explicitly stopped with `oir serve stop` (it flushes every store, then exits and removes its socket); `oir serve start|restart|status` start, restart or inspect it. Lifecycle and socket details are under Daemon mode in the [CLI reference](/docs/cli/).
 
 ## Turn lifecycle
 

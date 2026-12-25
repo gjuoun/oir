@@ -1,7 +1,7 @@
 use clap::Parser as _;
 use std::path::PathBuf;
 
-use super::super::args::{Cli, OutputFormat, validate_cli_conflicts};
+use super::super::args::{Cli, Command, OutputFormat, ServeAction, validate_cli_conflicts};
 use super::super::prompt::{assemble_prompt, assemble_prompt_parts, read_prompt_file};
 use crate::kernel::config;
 use crate::kernel::types::PermissionMode;
@@ -232,4 +232,34 @@ fn cli_prompt_file_and_attachments() {
     assert_eq!(err, "--file needs a prompt (-p or --prompt-file)");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_serve_actions_parse() {
+    for (args, expected) in [
+        (["oir", "serve", "start"], ServeAction::Start),
+        (["oir", "serve", "stop"], ServeAction::Stop),
+        (["oir", "serve", "restart"], ServeAction::Restart),
+        (["oir", "serve", "status"], ServeAction::Status),
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert_eq!(cli.command, Some(Command::Serve { action: expected }));
+        assert!(cli.prompt.is_none());
+        assert!(validate_cli_conflicts(&cli).is_ok());
+    }
+    assert!(
+        Cli::try_parse_from(["oir", "serve"]).is_err(),
+        "serve requires an action"
+    );
+    assert!(
+        Cli::try_parse_from(["oir", "serve", "bogus"]).is_err(),
+        "unknown serve action must fail"
+    );
+}
+
+#[test]
+fn cli_serve_conflicts_with_prompt() {
+    let cli = Cli::try_parse_from(["oir", "-p", "hi", "serve", "status"]).unwrap();
+    let err = validate_cli_conflicts(&cli).unwrap_err();
+    assert!(err.contains("serve cannot be used with -p"), "{err}");
 }

@@ -8,14 +8,14 @@ section: config
 
 # CLI 参考
 
-`oir` 解析 CLI 参数、加载配置并把每条 headless 命令发给本地 daemon 运行一次 Turn；没有子命令，交互模式尚未接线。
+`oir` 解析 CLI 参数、加载配置并把每条 headless 命令发给本地 daemon 运行一次 Turn；另有 `oir serve` 子命令开关 daemon；交互模式尚未接线。
 
 ## Daemon 模式
 
 每条 `oir -p` / `--prompt-file` 命令都经本地 daemon 执行；按配置目录隔离（不同 `OIR_CONFIG_DIR` 各自一个 daemon），通过配置目录下的 Unix domain socket 通信。`--version`、`--help` 与 `-p "/skills"` 仍在本地处理。
 
 - daemon 首次调用自动拉起；后续调用复用同一进程。daemon 不在、上次被强杀留下 stale socket、或二进制升级导致版本不一致时，客户端会清理并重新拉起（版本不一致时自动重试一次）。
-- daemon 只要有 session 在跑就保持活跃；最后一个 session 结束后再保活 1 小时（`OIR_DAEMON_IDLE_MS` 毫秒可覆盖）后退出并删除 socket。
+- daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与版本。`serve` 不需要加载配置，只按 `OIR_CONFIG_DIR` 定位 daemon。
 - 每个配置目录下的观测点：`daemon.sock`（socket）、`daemon.pid`（进程号）、`daemon.log`（daemon 日志）；配置目录路径过长时 socket 回退到 `/tmp/oir-<hash>.sock`。
 - daemon 由首个客户端拉起并继承其环境；请求会携带客户端环境变量供配置解析，但工具与 hook 子进程仍继承 daemon 进程的环境（已知限制）。
 - 输出格式、stderr 形状与退出码与进程内运行完全一致。
