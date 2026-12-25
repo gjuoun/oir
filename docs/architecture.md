@@ -33,7 +33,7 @@
 | scope | `crates/oir/src/kernel/scope.rs` | `Scope` 包装 `CancellationToken`；`root`/`child`/`child_token`，父取消传播到所有子孙，子取消不影响父子或兄弟。 |
 | skills | `crates/oir/src/kernel/skills` | `SKILL.md` frontmatter 注册表；`Skills::load` 按根目录顺序加载（同名后者覆盖），`prompt_section` 输出 name/description/path，`render`/`expand_slash` 展开 `/name` 及文件清单。 |
 | store | `crates/oir/src/kernel/store` | SQLite 事件溯源树；`Store::open` 建表并执行 user_version v1–v4 迁移，`append` 插入事件并原子移动 head，`path`/`head_path`/`set_head` 读取或移动 head，`put_blob`/`get_blob` 按 SHA-256 去重。 |
-| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具与权限，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=6、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 复用父 `GateCtx` 与进程级共享的 worker tool defs。 |
+| subagent | `crates/oir/src/kernel/subagent` | 子 agent profile 与 spawn 准备；唯一内置 worker 类型（继承父工具与权限，max_steps 50，默认 fresh，不派生子 agent）、`Limits`（默认 max_parallel=20、max_depth=1；`subagents` 支持 on/explicit/off），`prepare_spawn` 建子 session（fresh/fork、可选 git worktree 与 background），`report_payload` 生成报告事件；child 复用父 `GateCtx` 与进程级共享的 worker tool defs。 |
 | transport | `crates/oir/src/kernel/transport` | HTTP + SSE；`post_stream` 用 reqwest 流式 POST（连接超时 30 s、请求与空闲超时 120 s、可取消），`SseParser` 增量解析 event/data 行并忽略无 data 事件。 |
 | turn | `crates/oir/src/kernel/turn` | Turn 状态机；入口 `run_turn`/`run_turn_with_events_mcp`，公开 `TurnParams`/`TurnOutcome`/`TurnEvent`/`TurnError`；子步骤位于 `loop`/`step`/`compact`/`pre_hooks`/`stop_hooks`/`output_cut`/`tool_calls`/`subagent`/`setup`/`entry`。 |
 | types | `crates/oir/src/kernel/types.rs` | 共享词表：`ToolClass`、`Decision`、`Verdict`、`PermissionMode`（ask/auto/yolo/read-only）与事件 `kind` 常量（user/assistant/tool_result/compaction/context/steer/title）。 |
@@ -54,8 +54,8 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`run`/`turn` 拆分。 |
-| args | `crates/oir/src/client/cli/args.rs` | clap 参数定义：`-p/--print`、`--prompt-file`、`-m/--model`、`-s/--session`、`-c/--continue`、`--read-only`、`-y/--yes`、`--yolo`、`--output-format`、`--image`、`--file`、`--no-save`、`--effort`、`--fast`，以及冲突校验与 `CliOverrides` 映射。 |
-| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与 --file 附件（1 MiB、拒绝二进制）、--image 占位；加载 custom commands、展开 slash 命令、选择命令固定模型并把附件前缀与主体重新拼接。 |
+| args | `crates/oir/src/client/cli/args.rs` | clap 参数定义：`-p/--print`、`--prompt-file`、`-m/--model`、`-s/--session`、`-c/--continue`、`--read-only`、`-y/--yes`、`--yolo`、`--output-format`、`--file`、`--no-save`、`--effort`、`--fast`，以及冲突校验与 `CliOverrides` 映射。 |
+| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与 --file 附件（1 MiB、拒绝二进制）；加载 custom commands、展开 slash 命令、选择命令固定模型并把附件前缀与主体重新拼接。 |
 | run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；处理 headless `/skills` 列表，或在 current_thread runtime 上执行 `run_once`；配置/参数错误退出码 2，运行错误退出码 1；交互模式尚未接线。 |
 | turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：打开 Store、恢复/创建 session、加载 skills、连接 MCP Supervisor、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）、执行 Turn，并输出 text / json / stream-json 事件与最终 result。 |
 
@@ -135,8 +135,8 @@
 
 ## 8. 权限 gate、规则与 hooks
 
-- **gate**（`crates/oir/src/kernel/gate/check.rs`）：`check(ctx, class, name, input)` 先应用硬限制（read-only 拒绝写/shell/MCP；受保护敏感目录拒绝读写；路径先规范化并解析最长存在前缀的符号链接以阻止逃逸），再按规则 deny > ask > allow 覆盖默认权限模式决策。write 默认受 `GateCtx.write_roots` 约束（`GateCtx::new` 默认只把 cwd 加入写根）；Auto 模式允许写根内非受保护写、其他高风险调用返回 Review；Ask 模式读自动允许，写/shell/MCP 需询问；Yolo 全放行（硬限制和 deny 仍生效）。headless dispatch 没有 prompter/reviewer，Ask 与 Review 都返回带原因的错误 tool_result。
-- **rules**（`crates/oir/src/kernel/rules`）：规则写作 `tool` 或 `tool(spec)`，tool 可用 `*` 通配；shell 规格支持 `*` 通配与尾部 ` *` 裸前缀，复合命令拆成多段，allow 必须覆盖每段且不能含命令替换/重定向，任一段命中 deny 整条拒绝；路径规格用 `globset` 匹配（相对路径按 cwd 展开，接受绝对路径与 `~/`）；web_fetch 支持 `domain:host`；其他工具按工具名匹配。`decide_reviewed` 在 Auto 模式忽略宽泛 shell allow，避免绕过 reviewer 接口。
+- **gate**（`crates/oir/src/kernel/gate/check.rs`）：`check(ctx, class, name, input)` 先应用硬限制（read-only 拒绝写/shell/MCP；受保护敏感目录拒绝读写；路径先规范化并解析最长存在前缀的符号链接以阻止逃逸），再按规则 deny > ask > allow 覆盖默认权限模式决策。write 默认受 `GateCtx.write_roots` 约束（`GateCtx::new` 默认只把 cwd 加入写根）；Auto 模式允许写根内非受保护写、其他高风险调用返回 Review；Ask 模式读自动允许，写/shell/MCP 返回拒绝（错误 tool_result）；Yolo 全放行（硬限制和 deny 仍生效）。headless dispatch 没有 prompter/reviewer，Ask 与 Review 都返回带原因的错误 tool_result。
+- **rules**（`crates/oir/src/kernel/rules`）：规则写作 `tool` 或 `tool(spec)`，tool 可用 `*` 通配；shell 规格支持 `*` 通配与尾部 ` *` 裸前缀，复合命令拆成多段，allow 必须覆盖每段且不能含命令替换/重定向，任一段命中 deny 整条拒绝；路径规格用 `globset` 匹配（相对路径按 cwd 展开，接受绝对路径与 `~/`）；web_fetch 规则支持 `domain:host`（工具本身未实现，仅保留规则名）；其他工具按工具名匹配。`decide_reviewed` 在 Auto 模式忽略宽泛 shell allow，避免绕过 reviewer 接口。
 - **hooks**（`crates/oir/src/kernel/hooks`）：六个事件接收 JSON payload 于 stdin，并通过 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`、`OIR_TOOL_NAME`、`OIR_FILE`、`OIR_MESSAGE` 等环境变量传上下文。exit 0 为成功（非 JSON stdout 在 session_start/user_prompt 作为 context），exit 2 表示阻断/继续工作，其他退出码转为 notice 并忽略；答案对象可含 context、block/deny、input、content、append、continue。项目共享 hook 只有在 trusted allow 规则、yolo 模式等批准下才运行。
 - **dispatch**（`crates/oir/src/kernel/dispatch/tool_use.rs`）：未知工具名返回带可用工具列表的错误；before_tool hook 可以 deny 或重写 input；gate Allow 后调用 `tools::execute`；after_tool hook 可替换 content 或追加 `[after_tool hook]` 文本；Ask/Review 会触发 approval notification hook 并返回阻断结果。
 

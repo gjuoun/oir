@@ -1,7 +1,7 @@
 ---
 
 title: Quick start
-description: Install oir in one line with curl, resolve the config directory, and run your first headless prompt.
+description: Install oir in one line with curl, write config.json to configure a model, and run your first headless prompt.
 order: 1
 section: start
 ---
@@ -21,6 +21,28 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.1` to pick a version and `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64/arm64; Intel Mac is not supported (no build).
 
 After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.1`.
+
+## Configure
+
+The config directory defaults to `$HOME/.config/oir` and can be overridden with `OIR_CONFIG_DIR`; for the full resolution order and config keys see [Configuration](/docs/configuration/). Declare the provider, model and credentials in `config.json` there; the `$schema` line lets editors validate and autocomplete the file:
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash",
+  "providers": {
+    "magpie": {
+      "api": "openai-compatible",
+      "base_url": "http://qinglong:3425/v1",
+      "api_key_env": "MAGPIE_API_KEY"
+    }
+  },
+  "models": {
+    "group/flash": { "provider": "magpie", "reasoning": true }
+  },
+  "mcp": { "mcpServers": {} }
+}
+```
 
 ## First prompt
 
@@ -42,34 +64,6 @@ See [Permissions](/docs/permissions/) for modes and rule details.
 
 ```bash
 OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "read-only check of README.md"
-```
-
-## Config directory
-
-The config directory is resolved in this order:
-
-1. `$OIR_CONFIG_DIR` (used when non-empty; errors if set but the directory does not exist)
-2. `$XDG_CONFIG_HOME/oir`
-3. `$HOME/.config/oir`
-
-`config.json` and the event store `oir.db` are both relative to that directory; the local daemon's `daemon.sock`, `daemon.pid` and `daemon.log` also live there (when all three variables are unavailable the database falls back to the relative path `oir/oir.db`). Models and MCP servers are declared in `config.json` too:
-
-```json
-{
-  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash",
-  "providers": {
-    "magpie": {
-      "api": "openai-compatible",
-      "base_url": "http://qinglong:3425/v1",
-      "api_key_env": "MAGPIE_API_KEY"
-    }
-  },
-  "models": {
-    "group/flash": { "provider": "magpie", "reasoning": true }
-  },
-  "mcp": { "mcpServers": {} }
-}
 ```
 
 ## Next steps

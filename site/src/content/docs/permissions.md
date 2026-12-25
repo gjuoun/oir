@@ -28,7 +28,7 @@ section: config
 - `tool` 可用 `*` 通配（如 `mcp__github__*`）。
 - 路径工具 `read` / `write` / `edit`：`spec` 是相对 cwd 展开的 glob 模式（支持绝对路径与 `~/`）；`*` 不跨 `/`。
 - `bash`：`spec` 是命令模式，`*` 匹配任意字符，尾部 ` *` 也匹配裸前缀；复合命令（`&&`、`||`、`;`、`|`、换行）拆成逐段检查，allow 必须覆盖每一段，任一段命中 deny 则整条拒绝；含命令替换（`$(...)`、反引号、`<(...)`）的命令不会被 allow 放行（但仍可被 deny）。
-- `web_fetch`：`domain:host`（含子域）；其他工具直接写工具名。
+- `web_fetch`：`domain:host`（含子域）；该工具未实现（M2 dropped），权限 gate 只保留规则名；其他工具直接写工具名。
 - 判定顺序 `deny > ask > allow`，高于权限模式的默认决策；规则不会放宽 read-only 模式的硬限制。Auto 模式会忽略过宽的 shell allow 规则。
 
 ## 路径保护与写根

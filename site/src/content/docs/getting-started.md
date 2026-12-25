@@ -1,7 +1,7 @@
 ---
 
 title: 快速开始
-description: 用 curl 一键安装 oir，解析配置目录，并运行第一个 headless prompt。
+description: 用 curl 一键安装 oir，写好 config.json 配置模型，再运行第一个 headless prompt。
 order: 1
 section: start
 ---
@@ -21,6 +21,28 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.1` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64/arm64；Intel Mac 不支持（无构建）。
 
 安装后可运行 `oir --version` 确认版本，当前输出为 `oir 0.0.1`。
+
+## 配置
+
+配置目录默认是 `$HOME/.config/oir`，可用 `OIR_CONFIG_DIR` 覆盖；完整解析顺序与配置键见 [配置指南](/zh/docs/configuration/)。在其中的 `config.json` 里声明 provider、model 与凭据，`$schema` 行让编辑器校验与补全该文件：
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash",
+  "providers": {
+    "magpie": {
+      "api": "openai-compatible",
+      "base_url": "http://qinglong:3425/v1",
+      "api_key_env": "MAGPIE_API_KEY"
+    }
+  },
+  "models": {
+    "group/flash": { "provider": "magpie", "reasoning": true }
+  },
+  "mcp": { "mcpServers": {} }
+}
+```
 
 ## 第一个 prompt
 
@@ -42,34 +64,6 @@ OIR_CONFIG_DIR=~/.config/oir oir -p "把 TODO 整理成 notes.md" -y
 
 ```bash
 OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "只读检查 README.md"
-```
-
-## 配置目录
-
-配置目录按以下顺序解析：
-
-1. `$OIR_CONFIG_DIR`（非空即用；已设置但目录不存在时报错）
-2. `$XDG_CONFIG_HOME/oir`
-3. `$HOME/.config/oir`
-
-`config.json` 与事件库 `oir.db` 都以该目录为基准；本地 daemon 的 `daemon.sock`、`daemon.pid` 与 `daemon.log` 也落在该目录（三个变量都不可用时数据库退化为相对路径 `oir/oir.db`）。模型与 MCP server 都在 `config.json` 里声明：
-
-```json
-{
-  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash",
-  "providers": {
-    "magpie": {
-      "api": "openai-compatible",
-      "base_url": "http://qinglong:3425/v1",
-      "api_key_env": "MAGPIE_API_KEY"
-    }
-  },
-  "models": {
-    "group/flash": { "provider": "magpie", "reasoning": true }
-  },
-  "mcp": { "mcpServers": {} }
-}
 ```
 
 ## 下一步
