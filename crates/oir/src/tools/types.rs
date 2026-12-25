@@ -4,7 +4,7 @@ use serde_json::Value;
 
 /// The most tool output that goes back to the model whole (bytes); a longer
 /// result is spilled to a file and previewed.
-pub const MAX_OUTPUT: usize = 30_000;
+pub const MAX_OUTPUT: usize = 50_000;
 
 /// A file a write or edit changed: what it held before (for rewinding the
 /// workspace with the conversation) and after (to detect later edits).
