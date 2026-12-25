@@ -8,7 +8,9 @@ pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 const PREAMBLE: &str =
     "The codemode tool is the only tool declared to you. Every other tool is callable
 only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)),
-returning a Promise; batch independent calls with Promise.all.";
+returning a Promise; batch independent calls with Promise.all.
+type ToolResult = string | { text: string; images: { media_type: string; data: string }[] };
+Each call resolves to a ToolResult: the tool's text, or — when the tool produced images — { text, images }. Returning an image-bearing value (or inspecting it with inspect(value)) puts its images in front of the model.";
 
 /// Render the <codemode> block: preamble, one per-tool documented block
 /// (heading + description + fenced TS declaration) per reachable tool, and
@@ -75,9 +77,12 @@ mod tests {
             "</codemode>",
             "The codemode tool is the only tool declared to you.",
             "Promise.all",
-            "read(path: string, limit?: number, offset?: number): Promise<string>",
-            "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>",
-            "mcp__slim__tools_search($name: string, query?: string): Promise<string>",
+            "type ToolResult = string | { text: string; images: { media_type: string; data: string }[] };",
+            "the tool's text, or — when the tool produced images — { text, images }",
+            "inspect(value)",
+            "read(path: string, limit?: number, offset?: number): Promise<ToolResult>",
+            "agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<ToolResult>",
+            "mcp__slim__tools_search($name: string, query?: string): Promise<ToolResult>",
             "### `read`",
             "Read a text file",
             "codemode tool declaration:",

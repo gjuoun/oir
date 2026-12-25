@@ -14,7 +14,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 - Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)` / `tools.call(name, args)`.
 - The kernel injects the `<codemode>` section dynamically on every turn; the root system prompt order is base → `<rules>` (batch, concise, clear paths, read-not-cat) → `<codemode>` section → `append_system_prompt` (root only) → `<cwd>` (absolute working directory, last because it may change), with `<cwd>`/`<rules>` root-only; the sections are byte-stable within a session, so the prompt cache prefix is undisturbed.
-- Each reachable tool is one documented block (in pi's section shape): a `### \`name\``heading, the tool description, and, after`codemode tool declaration:`, a ```ts fenced block holding a single `declare const tools: { name(params): Promise<string>; };`declaration. Object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return`Promise<string>`; a non-object schema becomes `(input: object)`.
+- Each reachable tool is one documented block (in pi's section shape): a `### \`name\``heading, the tool description, and, after`codemode tool declaration:`, a ```ts fenced block holding a single `declare const tools: { name(params): Promise<ToolResult>; };`declaration. Object schema parameters put required fields first in their array order and optional fields after alphabetically, map string/number/boolean/array/object/any and enum literal unions, and always return`Promise<ToolResult>`, where `type ToolResult = string | { text: string; images: { media_type: string; data: string }[] }`: no images keeps the plain string, images return `{ text, images }`; a non-object schema becomes `(input: object)`.
 - The section has a 16,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible.
 - Both the section preamble and the `codemode` tool description state the batching rule: run independent calls with `Promise.all`.
 
@@ -22,7 +22,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 - Every call creates a fresh JavaScript runtime and context; no JS state is kept between calls.
 - The script runs as an async IIFE, so top-level `await` and `return` are available; microtasks are drained before returning.
-- The prelude provides `console` (mapped to logging), `text(v)`, an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description}`).
+- The prelude provides `console` (mapped to logging), `text(v)`, `inspect(v)`, an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description}`).
 
 ## Calling tools
 
@@ -46,4 +46,4 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 ## Limits and output
 
 - Default heap 64 MiB, no wall-clock limit (`Limits.timeout_ms` defaults to `None`; `Some(ms)` restores the deadline and interrupt behaviour); the interpreter responds to cancellation between bytecodes, and the bridge checks the deadline (when set) and cancellation before and after every inner call.
-- Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `.
+- Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `. An image-bearing value ( `{ text, images }` or an image array) returned by the script or passed to `inspect(value)` is collected into that result's images and reaches the model with the outer tool_result; base64 never enters the text lines.

@@ -78,18 +78,32 @@ pub async fn execute(
             .await;
         match outcome {
             Ok(Ok(())) => {
-                let state = state.borrow();
-                ToolOutput::ok(format_output(&state.logs, &state.texts))
+                let mut state = state.borrow_mut();
+                let mut out = ToolOutput::ok(format_output(&state.logs, &state.texts));
+                out.images = std::mem::take(&mut state.images);
+                out
             }
-            Ok(Err(msg)) => {
-                ToolOutput::err(classify(&msg, cancel, deadline.get(), limits.timeout_ms))
-            }
+            Ok(Err(msg)) => error_output(
+                classify(&msg, cancel, deadline.get(), limits.timeout_ms),
+                &state,
+            ),
             Err(job) => {
                 let msg = job_message(&sandbox.ctx, &job).await;
-                ToolOutput::err(classify(&msg, cancel, deadline.get(), limits.timeout_ms))
+                error_output(
+                    classify(&msg, cancel, deadline.get(), limits.timeout_ms),
+                    &state,
+                )
             }
         }
     }
+}
+
+/// An error result that still carries the images the script surfaced before
+/// it failed (xiaoyi keeps them on the error envelope too).
+fn error_output(message: String, state: &Rc<RefCell<State>>) -> ToolOutput {
+    let mut out = ToolOutput::err(message);
+    out.images = std::mem::take(&mut state.borrow_mut().images);
+    out
 }
 
 /// Clears the sandbox's active run before the sandbox is dropped, on every
@@ -130,7 +144,7 @@ fn classify(
 /// promise. `'js` is the Ctx lifetime.
 async fn run(ctx: &Ctx<'_>, script: &str) -> Result<(), String> {
     let wrapped = format!(
-        "(async () => {{\nconst r = await (async () => {{\n{script}\n}})();\nif (r !== undefined) text(r);\n}})();"
+        "(async () => {{\nconst r = await (async () => {{\n{script}\n}})();\nif (r !== undefined && !globalThis.__surfaceReturn(r)) text(r);\n}})();"
     );
     let value: Value = ctx
         .eval(wrapped.as_str())

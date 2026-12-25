@@ -76,9 +76,10 @@ async fn codemode_script_text_console_return() {
 }
 
 #[tokio::test]
-async fn codemode_tools_read_image_is_text_only() {
-    // Q2 default: tools.read on an image returns the text line to the
-    // script and does not throw; the base64 data never reaches JS.
+async fn codemode_tools_read_image_returns_union_images() {
+    // tools.read on an image resolves to {text, images} in the script;
+    // returning it surfaces the image in ToolOutput.images while the
+    // text content stays the one-line summary (no base64 in content).
     let dir: PathBuf =
         std::env::temp_dir().join(format!("oir-codemode-image-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -119,8 +120,15 @@ async fn codemode_tools_read_image_is_text_only() {
     );
     assert!(
         !out.content.contains("iVBOR"),
-        "base64 data must not reach the script: {}",
+        "base64 must stay out of the text content: {}",
         out.content
+    );
+    assert_eq!(out.images.len(), 1, "{}", out.content);
+    assert_eq!(out.images[0].media_type, "image/png");
+    assert!(
+        out.images[0].data.starts_with("iVBORw0KGgo"),
+        "image data: {}",
+        out.images[0].data
     );
 }
 
@@ -148,6 +156,7 @@ async fn codemode_tools_read_return() {
     .await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
+    assert!(out.images.is_empty(), "text read carries no images");
     assert!(out.content.contains("hello from seed"), "{}", out.content);
     assert!(!out.content.contains("KiB"), "footer: {}", out.content);
     assert!(

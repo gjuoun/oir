@@ -171,7 +171,7 @@ pub(super) async fn codemode_result(
                 content: inner.content,
                 is_error: inner.is_error,
                 change: None,
-                images: Vec::new(),
+                images: inner.images,
             }
         })
     });
@@ -186,6 +186,6 @@ pub(super) async fn codemode_result(
         name: "codemode".to_owned(),
         content: out.content,
         is_error: out.is_error,
-        images: Vec::new(),
+        images: out.images,
     }
 }
