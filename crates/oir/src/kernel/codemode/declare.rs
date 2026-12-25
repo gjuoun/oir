@@ -2,6 +2,13 @@ use serde_json::Value;
 
 use crate::kernel::llm::ToolDef;
 
+/// The `blocks` global note + declaration rendered once in the `<codemode>`
+/// section (it is not a tool: the script itself declares the blocks).
+pub(crate) const BLOCKS_NOTE: &str = "Raw text blocks: wrap lines between `// __block.<name>` and `// __end__` (each on its own line). Each block is lifted out of the script into a temp file and exposed as `blocks.<name>`; read the file at `blocks.<name>.path` (`name` and `text` are there too).
+```ts
+declare const blocks: Record<string, { name: string; text: string; path: string }>;
+```";
+
 /// Render every tool in declaration order, in pi's per-tool shape.
 pub(crate) fn documented_declarations(defs: &[ToolDef]) -> Vec<String> {
     defs.iter().map(documented_declaration).collect()
@@ -163,7 +170,7 @@ mod tests {
                 "declare const tools: { read(path: string, limit?: number, offset?: number): Promise<string>; };",
                 "declare const tools: { media_read(path: string, query?: string): Promise<string>; };",
                 "declare const tools: { write(path: string, content: string): Promise<string>; };",
-                "declare const tools: { edit(path: string, old_string: string, new_string: string, replace_all?: boolean): Promise<string>; };",
+                "declare const tools: { edit(path: string, edits: array): Promise<string>; };",
                 "declare const tools: { bash(command: string, background?: boolean, timeout_ms?: number, write_paths?: array): Promise<string>; };",
                 "declare const tools: { process(action: \"list\"|\"status\"|\"kill\", job_id?: string, tail_lines?: number): Promise<string>; };",
                 "declare const tools: { agent(task: string, background?: boolean, context?: \"fresh\"|\"fork\", description?: string, isolation?: \"none\"|\"worktree\", output_schema?: object): Promise<string>; };",

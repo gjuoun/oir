@@ -38,6 +38,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
     let cancel = CancellationToken::new();
     let out = execute(
         "const rs = await Promise.all([1,2,3].map(n => tools.agent({ task: 't', n }))); return rs.join(',');",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -58,6 +59,7 @@ async fn codemode_async_agent_error_rejects_and_catches() {
     let cancel = CancellationToken::new();
     let out = execute(
         "try { await tools.agent({ task: 'x' }); return 'no-error'; } catch (e) { return 'caught:' + e.message; }",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -88,6 +90,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
     let cancel = CancellationToken::new();
     let out = execute(
         "return await tools.agent({ task: 'slow' });",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -109,6 +112,7 @@ async fn codemode_async_cpu_spin_still_times_out() {
     let started = Instant::now();
     let out = execute(
         "while (true) {}",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -140,6 +144,7 @@ async fn codemode_async_tools_call_agent_uses_bridge() {
     let cancel = CancellationToken::new();
     let out = execute(
         "const a = await tools.call('agent', { task: 'hello' }); const b = await tools.agent({ task: 'world' }); return a + '|' + b;",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -162,6 +167,7 @@ async fn all_tools_reflects_injected_set() {
     let tools_json = r#"[{"name":"read","description":"Read a file"},{"name":"mcp__echo__echo","description":"Echo"}]"#;
     let out = execute(
         "return ALL_TOOLS.length + ':' + ALL_TOOLS.map(t => t.name).join(',');",
+        "default",
         tools_json,
         &limits,
         &cancel,
@@ -209,6 +215,7 @@ async fn codemode_results_are_strings_and_image_surface_is_gone() {
     let cancel = CancellationToken::new();
     let out = execute(
         "return [typeof inspect, typeof __surfaceReturn, typeof __host_image].join(',');",
+        "default",
         "[]",
         &limits,
         &cancel,
@@ -227,6 +234,7 @@ async fn codemode_results_are_strings_and_image_surface_is_gone() {
     // images on the result.
     let out = execute(
         "return { text: 'hi', images: [{ media_type: 'image/png', data: 'AAAA' }] };",
+        "default",
         "[]",
         &limits,
         &cancel,
