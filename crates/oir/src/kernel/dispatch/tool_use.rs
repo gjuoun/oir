@@ -80,7 +80,7 @@ pub fn verdict_error_payload(id: &str, name: &str, verdict: &Verdict) -> ToolRes
 /// its own); a before_tool deny returns "blocked by hook policy" without
 /// consulting the gate or running the tool.
 #[allow(clippy::too_many_arguments)]
-pub fn execute_tool_use(
+pub async fn execute_tool_use(
     id: &str,
     name: &str,
     input: &Value,
@@ -118,7 +118,8 @@ pub fn execute_tool_use(
             "input": effective_input,
             "session_id": session_id,
         });
-        let out = hooks::run_hooks(hook_specs, HookEvent::BeforeTool, &payload, name, &hook_ctx);
+        let out =
+            hooks::run_hooks(hook_specs, HookEvent::BeforeTool, &payload, name, &hook_ctx).await;
         if let Some(why) = out.get_str("deny") {
             return ToolResultPayload::error(id, name, format!("blocked by hook policy: {why}"));
         }
@@ -129,7 +130,7 @@ pub fn execute_tool_use(
     let verdict = gate::check(gate, spec.class, name, &effective_input);
     match verdict.decision {
         Decision::Allow => {
-            let out = tools::execute(name, &effective_input, ctx);
+            let out = tools::execute(name, &effective_input, ctx).await;
             let mut content = out.content;
             let is_error = out.is_error;
             if hooks::any(hook_specs, HookEvent::AfterTool) {
@@ -142,7 +143,8 @@ pub fn execute_tool_use(
                     "session_id": session_id,
                 });
                 let out =
-                    hooks::run_hooks(hook_specs, HookEvent::AfterTool, &payload, name, &hook_ctx);
+                    hooks::run_hooks(hook_specs, HookEvent::AfterTool, &payload, name, &hook_ctx)
+                        .await;
                 if let Some(replacement) = out.get_str("content") {
                     content = replacement.to_owned();
                 }
@@ -165,7 +167,7 @@ pub fn execute_tool_use(
                 } else {
                     verdict.summary.as_str()
                 };
-                let _ = hooks::notify(hook_specs, "approval", message, &hook_ctx);
+                let _ = hooks::notify(hook_specs, "approval", message, &hook_ctx).await;
             }
             verdict_error_payload(id, name, &verdict)
         }

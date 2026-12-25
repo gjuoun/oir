@@ -6,27 +6,28 @@ use super::super::output::spill_if_needed;
 use super::super::{MAX_OUTPUT, ToolCtx, ToolOutput, execute};
 use super::TempDir;
 
-#[test]
-fn tools_bash_exit_code() {
+#[tokio::test]
+async fn tools_bash_exit_code() {
     let tmp = TempDir::new("bash-exit");
     let ctx = tmp.ctx();
     let out = execute(
         "bash",
         &json!({"command": "printf out; printf err >&2; exit 7"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(out.is_error, "{}", out.content);
     assert!(out.content.contains("out"), "{}", out.content);
     assert!(out.content.contains("err"), "{}", out.content);
     assert!(out.content.contains("[exit code 7]"), "{}", out.content);
 
-    let ok = execute("bash", &json!({"command": "echo ok"}), &ctx);
+    let ok = execute("bash", &json!({"command": "echo ok"}), &ctx).await;
     assert!(!ok.is_error, "{}", ok.content);
     assert_eq!(ok.content, "ok\n[exit code 0]");
 }
 
-#[test]
-fn tools_bash_timeout() {
+#[tokio::test]
+async fn tools_bash_timeout() {
     let tmp = TempDir::new("bash-timeout");
     let ctx = tmp.ctx();
     let started = std::time::Instant::now();
@@ -34,7 +35,8 @@ fn tools_bash_timeout() {
         "bash",
         &json!({"command": "sleep 5", "timeout_ms": 100}),
         &ctx,
-    );
+    )
+    .await;
     let elapsed = started.elapsed();
     assert!(out.is_error, "{}", out.content);
     assert!(
@@ -49,13 +51,13 @@ fn tools_bash_timeout() {
     );
 }
 
-#[test]
-fn config_bind_bash_timeout_uses_ctx_default() {
+#[tokio::test]
+async fn config_bind_bash_timeout_uses_ctx_default() {
     let tmp = TempDir::new("bash-ctx-timeout");
     let mut ctx = tmp.ctx();
     ctx.bash_timeout_ms = Some(150);
     let started = std::time::Instant::now();
-    let out = execute("bash", &json!({"command": "sleep 5"}), &ctx);
+    let out = execute("bash", &json!({"command": "sleep 5"}), &ctx).await;
     let elapsed = started.elapsed();
     assert!(out.is_error, "{}", out.content);
     assert!(
@@ -75,7 +77,8 @@ fn config_bind_bash_timeout_uses_ctx_default() {
         "bash",
         &json!({"command": "sleep 5", "timeout_ms": 400}),
         &ctx,
-    );
+    )
+    .await;
     let elapsed = started.elapsed();
     assert!(out.is_error, "{}", out.content);
     assert!(
@@ -90,17 +93,17 @@ fn config_bind_bash_timeout_uses_ctx_default() {
     );
 }
 
-#[test]
-fn tools_bash_background_and_process() {
+#[tokio::test]
+async fn tools_bash_background_and_process() {
     fn job_id_of(content: &str) -> String {
         let start = content.find("[job ").expect("job handle") + 5;
         let rest = &content[start..];
         rest[..rest.find(' ').expect("job id terminator")].to_string()
     }
-    fn poll_status(ctx: &ToolCtx, id: &str, needle: &str) -> String {
+    async fn poll_status(ctx: &ToolCtx, id: &str, needle: &str) -> String {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let out = execute("process", &json!({"action": "status", "job_id": id}), ctx);
+            let out = execute("process", &json!({"action": "status", "job_id": id}), ctx).await;
             if out.content.contains(needle) {
                 return out.content;
             }
@@ -109,7 +112,7 @@ fn tools_bash_background_and_process() {
                 "timed out waiting for {needle:?} in {}",
                 out.content
             );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
     let tmp = TempDir::new("bash-bg");
@@ -120,7 +123,8 @@ fn tools_bash_background_and_process() {
         "bash",
         &json!({"command": "printf started; sleep 30", "background": true}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{}", out.content);
     assert!(
         started.elapsed() < std::time::Duration::from_secs(2),
@@ -131,33 +135,34 @@ fn tools_bash_background_and_process() {
     assert!(out.content.contains(" pid "), "{}", out.content);
     let id = job_id_of(&out.content);
 
-    let list = execute("process", &json!({"action": "list"}), &ctx);
+    let list = execute("process", &json!({"action": "list"}), &ctx).await;
     assert!(!list.is_error, "{}", list.content);
     assert!(list.content.contains(&id), "{}", list.content);
 
-    let status = poll_status(&ctx, &id, "started");
+    let status = poll_status(&ctx, &id, "started").await;
     assert!(status.contains(&id), "{status}");
 
-    let killed = execute("process", &json!({"action": "kill", "job_id": id}), &ctx);
+    let killed = execute("process", &json!({"action": "kill", "job_id": id}), &ctx).await;
     assert!(!killed.is_error, "{}", killed.content);
     assert_eq!(killed.content, format!("[job {id} killed]"));
-    let after = poll_status(&ctx, &id, "killed");
+    let after = poll_status(&ctx, &id, "killed").await;
     assert!(after.contains("killed"), "{after}");
 
     let done = execute(
         "bash",
         &json!({"command": "printf done; exit 3", "background": true}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!done.is_error, "{}", done.content);
     let done_id = job_id_of(&done.content);
-    let finished = poll_status(&ctx, &done_id, "completed");
+    let finished = poll_status(&ctx, &done_id, "completed").await;
     assert!(finished.contains("exit 3"), "{finished}");
     assert!(finished.contains("done"), "{finished}");
 }
 
-#[test]
-fn tools_bash_spill_readable() {
+#[tokio::test]
+async fn tools_bash_spill_readable() {
     let tmp = TempDir::new("bash-spill");
     let ctx = tmp.ctx();
     let command = "awk 'BEGIN { for (i = 1; i <= 16000; i++) printf \"row %05d %040d\\n\", i, i }'";
@@ -165,7 +170,8 @@ fn tools_bash_spill_readable() {
         "bash",
         &json!({"command": command, "timeout_ms": 30000}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.len() < MAX_OUTPUT, "len {}", out.content.len());
     assert!(out.content.contains("[… "), "{}", out.content);
@@ -182,7 +188,8 @@ fn tools_bash_spill_readable() {
         "read",
         &json!({"path": saved_str, "offset": 15995, "limit": 10}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!next.is_error, "{}", next.content);
     assert!(next.content.contains("row 15995"), "{}", next.content);
     assert!(next.content.contains("row 16000"), "{}", next.content);

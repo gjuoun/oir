@@ -27,6 +27,7 @@ async fn turn_worker_setup_inherits_base_prompt_hooks_and_gate_mode() {
         &cancel,
         &parent_setup,
     )
+    .await
     .expect("prepare worker");
     assert!(
         Arc::ptr_eq(&prep.setup.system, &parent_setup.base_system),
@@ -51,6 +52,7 @@ async fn turn_worker_setup_inherits_base_prompt_hooks_and_gate_mode() {
         &cancel,
         &parent_setup,
     )
+    .await
     .expect("prepare worker with schema");
     assert!(
         prep2

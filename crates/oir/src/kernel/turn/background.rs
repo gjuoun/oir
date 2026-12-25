@@ -1,0 +1,67 @@
+use super::turn_subagent::{PreparedAgent, run_prepared_child};
+use super::*;
+
+/// Drain queued background children at a step boundary: run at most
+/// max_parallel (FIFO), append each agent_report to the parent. A
+/// cancelled parent marks every queued child cancelled instead.
+pub(super) async fn drain_background(
+    store: &mut Store,
+    pending: &mut Vec<PreparedAgent>,
+    parent_sid: &str,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+    limits: &Limits,
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> Result<(), TurnError> {
+    if cancel.is_cancelled() {
+        while !pending.is_empty() {
+            let prep = pending.remove(0);
+            let payload = subagent::report_payload(
+                &prep.plan.child_id,
+                subagent::NAME,
+                &prep.plan.request.description,
+                "cancelled",
+                "cancelled: parent turn cancelled before the agent ran",
+                "",
+                &json!({"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}),
+            );
+            store.append(
+                parent_sid,
+                subagent::KIND_REPORT,
+                &payload,
+                AppendOptions {
+                    tainted: true,
+                    ..Default::default()
+                },
+            )?;
+        }
+        return Ok(());
+    }
+    let budget = limits.max_parallel.max(1);
+    for _ in 0..budget {
+        if pending.is_empty() {
+            break;
+        }
+        let prep = pending.remove(0);
+        let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
+        let payload = subagent::report_payload(
+            &prep.plan.child_id,
+            subagent::NAME,
+            &prep.plan.request.description,
+            &out.status,
+            &out.content,
+            "",
+            &json!({"input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cache_read_tokens": out.usage.cache_read_tokens, "cache_write_tokens": out.usage.cache_write_tokens}),
+        );
+        store.append(
+            parent_sid,
+            subagent::KIND_REPORT,
+            &payload,
+            AppendOptions {
+                tainted: true,
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
+}

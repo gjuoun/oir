@@ -1,7 +1,7 @@
 use super::*;
 
-#[test]
-fn dispatch_hook_before_tool_deny_blocks_execution() {
+#[tokio::test]
+async fn dispatch_hook_before_tool_deny_blocks_execution() {
     let dir = temp_dir("hook-before-deny");
     let script = hook_script(
         &dir,
@@ -20,7 +20,8 @@ fn dispatch_hook_before_tool_deny_blocks_execution() {
         &tool_ctx(&dir),
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(out.is_error, "{out:?}");
     assert_eq!(out.content, "blocked by hook policy: no writes allowed");
     assert!(
@@ -29,8 +30,8 @@ fn dispatch_hook_before_tool_deny_blocks_execution() {
     );
 }
 
-#[test]
-fn dispatch_hook_before_tool_rewrites_input() {
+#[tokio::test]
+async fn dispatch_hook_before_tool_rewrites_input() {
     let dir = temp_dir("hook-before-rewrite");
     let script = hook_script(
         &dir,
@@ -55,7 +56,8 @@ fn dispatch_hook_before_tool_rewrites_input() {
         &tool_ctx(&dir),
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "rewritten path must pass the gate: {out:?}");
     assert!(
         !dir.join("a.txt").exists(),
@@ -67,8 +69,8 @@ fn dispatch_hook_before_tool_rewrites_input() {
     );
 }
 
-#[test]
-fn dispatch_hook_after_tool_content_and_append() {
+#[tokio::test]
+async fn dispatch_hook_after_tool_content_and_append() {
     let dir = temp_dir("hook-after");
     let replace = hook_script(
         &dir,
@@ -95,7 +97,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert_eq!(out.content, "replaced-result");
 
@@ -110,7 +113,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert!(
         out.content.ends_with("\n[after_tool hook]\nextra-note"),
@@ -127,7 +131,8 @@ fn dispatch_hook_after_tool_content_and_append() {
         &ctx,
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(!out.is_error, "{out:?}");
     assert!(
         !out.content.contains("[after_tool hook]"),
@@ -136,8 +141,8 @@ fn dispatch_hook_after_tool_content_and_append() {
     );
 }
 
-#[test]
-fn dispatch_hook_notification_on_ask() {
+#[tokio::test]
+async fn dispatch_hook_notification_on_ask() {
     let dir = temp_dir("hook-notify-ask");
     let capture = dir.join("notify.json");
     let script = hook_script(&dir, "notify.sh", &format!("cat > '{}'", capture.display()));
@@ -153,7 +158,8 @@ fn dispatch_hook_notification_on_ask() {
         &tool_ctx(&dir),
         &specs,
         &cancel,
-    );
+    )
+    .await;
     assert!(out.is_error, "{out:?}");
     let payload: Value =
         serde_json::from_str(&std::fs::read_to_string(&capture).expect("notify payload"))

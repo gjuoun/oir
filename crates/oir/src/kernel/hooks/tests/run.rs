@@ -1,7 +1,7 @@
 use super::*;
 
-#[test]
-fn hooks_captures_stdin_and_env() {
+#[tokio::test]
+async fn hooks_captures_stdin_and_env() {
     let tmp = TempDir::new("stdin-env");
     let stdin_path = tmp.0.join("stdin.json");
     let env_path = tmp.0.join("env.txt");
@@ -24,7 +24,7 @@ fn hooks_captures_stdin_and_env() {
         "message": "hi-msg"
     });
     let h = spec(HookEvent::BeforeTool, command);
-    let out = run_hooks(&[h], HookEvent::BeforeTool, &payload, "write", &c);
+    let out = run_hooks(&[h], HookEvent::BeforeTool, &payload, "write", &c).await;
     assert_eq!(out.answer, json!({}));
     let captured: Value =
         serde_json::from_str(&std::fs::read_to_string(&stdin_path).expect("stdin file"))
@@ -34,8 +34,8 @@ fn hooks_captures_stdin_and_env() {
     assert_eq!(env, "before_tool|sid-test|write|a.txt|hi-msg");
 }
 
-#[test]
-fn hooks_merges_json_and_plain_output() {
+#[tokio::test]
+async fn hooks_merges_json_and_plain_output() {
     let tmp = TempDir::new("merge");
     let first = tmp.script(
         "first.sh",
@@ -53,7 +53,7 @@ fn hooks_merges_json_and_plain_output() {
         spec(HookEvent::AfterTool, first),
         spec(HookEvent::AfterTool, second),
     ];
-    let out = run_hooks(&specs, HookEvent::AfterTool, &json!({}), "write", &c);
+    let out = run_hooks(&specs, HookEvent::AfterTool, &json!({}), "write", &c).await;
     assert_eq!(out.answer["context"], "first\nsecond");
     assert_eq!(out.answer["append"], "a\nb");
     assert!(out.notices.is_empty(), "{:?}", out.notices);
@@ -64,7 +64,8 @@ fn hooks_merges_json_and_plain_output() {
         &json!({}),
         "",
         &c,
-    );
+    )
+    .await;
     assert_eq!(out.answer["context"], "plain-out");
 
     let out = run_hooks(
@@ -73,7 +74,8 @@ fn hooks_merges_json_and_plain_output() {
         &json!({}),
         "write",
         &c,
-    );
+    )
+    .await;
     assert_eq!(out.answer, json!({}));
     assert!(
         out.notices.iter().any(|n| n.contains("plain-out")),
@@ -82,8 +84,8 @@ fn hooks_merges_json_and_plain_output() {
     );
 }
 
-#[test]
-fn hooks_exit_two_maps_per_event() {
+#[tokio::test]
+async fn hooks_exit_two_maps_per_event() {
     let tmp = TempDir::new("exit2");
     let err_cmd = tmp.script("err.sh", "cat >/dev/null; printf 'why-err' >&2; exit 2");
     let out_cmd = tmp.script("out.sh", "cat >/dev/null; printf 'why-out'; exit 2");
@@ -98,16 +100,16 @@ fn hooks_exit_two_maps_per_event() {
     ];
     for (event, field) in cases {
         let h = spec(event, err_cmd.clone());
-        let out = run_hooks(&[h], event, &json!({}), "", &c);
+        let out = run_hooks(&[h], event, &json!({}), "", &c).await;
         assert_eq!(out.answer[field], "why-err", "{event:?}");
     }
     let h = spec(HookEvent::AfterTool, out_cmd);
-    let out = run_hooks(&[h], HookEvent::AfterTool, &json!({}), "write", &c);
+    let out = run_hooks(&[h], HookEvent::AfterTool, &json!({}), "write", &c).await;
     assert_eq!(out.answer["append"], "why-out");
 
     for event in [HookEvent::SessionStart, HookEvent::Notification] {
         let h = spec(event, err_cmd.clone());
-        let out = run_hooks(&[h], event, &json!({}), "", &c);
+        let out = run_hooks(&[h], event, &json!({}), "", &c).await;
         assert_eq!(out.answer, json!({}), "{event:?}");
         assert!(
             out.notices.iter().any(|n| n.contains("why-err")),
@@ -117,8 +119,8 @@ fn hooks_exit_two_maps_per_event() {
     }
 }
 
-#[test]
-fn hooks_other_exit_is_notice_and_timeout_kills() {
+#[tokio::test]
+async fn hooks_other_exit_is_notice_and_timeout_kills() {
     let tmp = TempDir::new("exit1-timeout");
     let fail_cmd = tmp.script("fail.sh", "cat >/dev/null; printf 'oops' >&2; exit 1");
     let slow_cmd = tmp.script("slow.sh", "cat >/dev/null; sleep 10");
@@ -131,7 +133,8 @@ fn hooks_other_exit_is_notice_and_timeout_kills() {
         &json!({}),
         "write",
         &c,
-    );
+    )
+    .await;
     assert_eq!(out.answer, json!({}));
     assert!(
         out.notices
@@ -144,7 +147,7 @@ fn hooks_other_exit_is_notice_and_timeout_kills() {
     let mut slow = spec(HookEvent::AfterTool, slow_cmd);
     slow.timeout_ms = 50;
     let started = Instant::now();
-    let out = run_hooks(&[slow], HookEvent::AfterTool, &json!({}), "write", &c);
+    let out = run_hooks(&[slow], HookEvent::AfterTool, &json!({}), "write", &c).await;
     assert!(
         out.notices.iter().any(|n| n.contains("timed out")),
         "{:?}",
@@ -153,8 +156,8 @@ fn hooks_other_exit_is_notice_and_timeout_kills() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
-#[test]
-fn hooks_deny_stops_chain() {
+#[tokio::test]
+async fn hooks_deny_stops_chain() {
     let tmp = TempDir::new("deny-chain");
     let marker = tmp.0.join("second-ran");
     let first = tmp.script("first.sh", "cat >/dev/null; printf '{\"deny\":\"stop\"}'");
@@ -169,13 +172,13 @@ fn hooks_deny_stops_chain() {
         spec(HookEvent::BeforeTool, first),
         spec(HookEvent::BeforeTool, second),
     ];
-    let out = run_hooks(&specs, HookEvent::BeforeTool, &json!({}), "write", &c);
+    let out = run_hooks(&specs, HookEvent::BeforeTool, &json!({}), "write", &c).await;
     assert_eq!(out.answer["deny"], "stop");
     assert!(!marker.exists(), "second hook must not run after deny");
 }
 
-#[test]
-fn hooks_input_rewrite_visible_to_next() {
+#[tokio::test]
+async fn hooks_input_rewrite_visible_to_next() {
     let tmp = TempDir::new("input-rewrite");
     let capture = tmp.0.join("captured.json");
     let first = tmp.script(
@@ -191,7 +194,7 @@ fn hooks_input_rewrite_visible_to_next() {
         spec(HookEvent::BeforeTool, second),
     ];
     let payload = json!({"event": "before_tool", "name": "write", "input": {"path": "a.txt"}});
-    let out = run_hooks(&specs, HookEvent::BeforeTool, &payload, "write", &c);
+    let out = run_hooks(&specs, HookEvent::BeforeTool, &payload, "write", &c).await;
     assert_eq!(
         out.get_input().and_then(|v| v.get("path")),
         Some(&json!("b.txt"))
@@ -202,8 +205,8 @@ fn hooks_input_rewrite_visible_to_next() {
     assert_eq!(captured["input"]["path"], "b.txt");
 }
 
-#[test]
-fn hooks_untrusted_approval_modes_and_rules() {
+#[tokio::test]
+async fn hooks_untrusted_approval_modes_and_rules() {
     let tmp = TempDir::new("approval");
     let marker = tmp.0.join("ran");
     let command = tmp.script(
@@ -222,7 +225,8 @@ fn hooks_untrusted_approval_modes_and_rules() {
         &json!({}),
         "",
         &c,
-    );
+    )
+    .await;
     assert!(!marker.exists());
     assert!(
         out.notices.iter().any(|n| n.contains("hook skipped")),
@@ -237,7 +241,8 @@ fn hooks_untrusted_approval_modes_and_rules() {
         &json!({}),
         "",
         &c,
-    );
+    )
+    .await;
     assert!(!marker.exists());
     assert!(
         out.notices.iter().any(|n| n.contains("read-only")),
@@ -252,7 +257,8 @@ fn hooks_untrusted_approval_modes_and_rules() {
         &json!({}),
         "",
         &c,
-    );
+    )
+    .await;
     assert!(marker.exists(), "yolo runs project hooks");
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     let _ = std::fs::remove_file(&marker);
@@ -269,7 +275,8 @@ fn hooks_untrusted_approval_modes_and_rules() {
         &json!({}),
         "",
         &c,
-    );
+    )
+    .await;
     assert!(marker.exists(), "trusted allow rule runs project hook");
     let _ = std::fs::remove_file(&marker);
 
@@ -279,7 +286,7 @@ fn hooks_untrusted_approval_modes_and_rules() {
     rule.trusted = true;
     deny_rules.add(rule);
     let c = ctx(&tmp.0, &cancel, PermissionMode::Yolo, &deny_rules);
-    let out = run_hooks(&[untrusted], HookEvent::BeforeTool, &json!({}), "", &c);
+    let out = run_hooks(&[untrusted], HookEvent::BeforeTool, &json!({}), "", &c).await;
     assert!(!marker.exists(), "deny rule beats yolo");
     assert!(
         out.notices.iter().any(|n| n.contains("denied by rule")),

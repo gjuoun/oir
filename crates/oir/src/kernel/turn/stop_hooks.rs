@@ -3,7 +3,7 @@ use super::*;
 use crate::kernel::llm::StreamResult;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run_stop_hooks(
+pub(super) async fn run_stop_hooks(
     store: &mut Store,
     sid: &str,
     result: &StreamResult,
@@ -30,7 +30,7 @@ pub(super) fn run_stop_hooks(
             "last_message": result.text.clone(),
             "stop_hook_active": *stop_continues > 0,
         });
-        let out = hooks::run_hooks(&params.hooks, HookEvent::Stop, &payload, "", hook_ctx);
+        let out = hooks::run_hooks(&params.hooks, HookEvent::Stop, &payload, "", hook_ctx).await;
         if let Some(more) = out.get_str("continue").map(str::to_owned)
             && !cancel.is_cancelled()
         {

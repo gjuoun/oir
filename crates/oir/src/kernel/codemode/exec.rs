@@ -3,27 +3,25 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use rquickjs::{CatchResultExt, Ctx, Value};
-use serde_json::Value as Json;
 use tokio_util::sync::CancellationToken;
 
-use super::bridge::{self, AgentHook, Host, RunSlot};
+use super::bridge::{self, AgentHook, Host, RunSlot, ToolHook};
 use super::limits::Limits;
 use super::sandbox::{self, job_message};
-use super::support::{ErasedCall, State, caught_message, format_output};
+use super::support::{State, caught_message, format_output};
 use crate::tools::ToolOutput;
 
 /// Run `script` (the body of an async function) in a fresh sandbox.
 ///
-/// `call_tool` dispatches one inner `tools.<name>` call synchronously;
-/// `call_agent` runs one inner `tools.agent(input)` call as a future and
-/// settles the Promise with its result. Inner results are returned to the
-/// script, never written to the store: only the outer codemode tool_result is.
-#[allow(unsafe_code)]
+/// `call_tool` runs one inner `tools.<name>` call as a future; `call_agent`
+/// runs one inner `tools.agent(input)` call as a future and settles the
+/// Promise with its result. Inner results are returned to the script, never
+/// written to the store: only the outer codemode tool_result is.
 pub async fn execute(
     script: &str,
     limits: &Limits,
     cancel: &CancellationToken,
-    call_tool: &mut dyn FnMut(&str, &Json) -> ToolOutput,
+    call_tool: ToolHook,
     call_agent: AgentHook,
 ) -> ToolOutput {
     if script.trim().is_empty() {
@@ -45,17 +43,10 @@ pub async fn execute(
         cancel: cancel.clone(),
         timeout_ms: limits.timeout_ms,
         state: state.clone(),
+        call_tool,
         call_agent,
     });
-    let callback_dyn: &mut dyn FnMut(&str, &Json) -> ToolOutput = call_tool;
-    // SAFETY: erase the callback's lifetime so the JS host function (which
-    // must look 'static to the higher-ranked Ctx) can reach it. Sound because
-    // the run is cleared from the sandbox slot before `execute` returns and
-    // the sandbox is dropped with it, while call_tool's borrow outlives the
-    // `execute` future; all dereferences happen on this thread inside the
-    // sandbox's lifetime. Validated by the /tmp/jun/oir76/probe Step 1 probe.
-    let erased: ErasedCall = unsafe { std::mem::transmute(callback_dyn) };
-    bridge::install(&sandbox.slot, host, erased);
+    bridge::install(&sandbox.slot, host);
     {
         let _active = ActiveGuard {
             slot: &sandbox.slot,

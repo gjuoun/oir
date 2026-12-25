@@ -15,12 +15,12 @@ const PNG_1X1: &[u8] = &[
     0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
-#[test]
-fn lite_image_disabled_read_omits() {
+#[tokio::test]
+async fn lite_image_disabled_read_omits() {
     let tmp = TempDir::new("lite-image-off");
     let ctx = tmp.ctx();
     std::fs::write(tmp.path().join("pic.png"), PNG_1X1).unwrap();
-    let out = execute("read", &json!({ "path": "pic.png" }), &ctx);
+    let out = execute("read", &json!({ "path": "pic.png" }), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(
         out.content,

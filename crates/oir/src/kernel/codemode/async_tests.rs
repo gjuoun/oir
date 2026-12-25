@@ -5,14 +5,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::{AgentHook, Limits, execute};
+use super::{AgentHook, Limits, execute, no_tool_calls};
 use crate::tools::ToolOutput;
-
-fn no_tool_calls() -> impl FnMut(&str, &Value) -> ToolOutput {
-    |name: &str, _input: &Value| -> ToolOutput {
-        panic!("no sync inner tool call expected, got {name}")
-    }
-}
 
 fn no_agent() -> AgentHook {
     Rc::new(|_input: &Value| Box::pin(async { ToolOutput::err("agent not expected") }))
@@ -46,7 +40,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
         "const rs = await Promise.all([1,2,3].map(n => tools.agent({ task: 't', n }))); return rs.join(',');",
         &limits,
         &cancel,
-        &mut no_tool_calls(),
+        no_tool_calls(),
         hook,
     )
     .await;
@@ -65,7 +59,7 @@ async fn codemode_async_agent_error_rejects_and_catches() {
         "try { await tools.agent({ task: 'x' }); return 'no-error'; } catch (e) { return 'caught:' + e.message; }",
         &limits,
         &cancel,
-        &mut no_tool_calls(),
+        no_tool_calls(),
         hook,
     )
     .await;
@@ -94,7 +88,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
         "return await tools.agent({ task: 'slow' });",
         &limits,
         &cancel,
-        &mut no_tool_calls(),
+        no_tool_calls(),
         hook,
     )
     .await;
@@ -114,7 +108,7 @@ async fn codemode_async_cpu_spin_still_times_out() {
         "while (true) {}",
         &limits,
         &cancel,
-        &mut no_tool_calls(),
+        no_tool_calls(),
         no_agent(),
     )
     .await;
@@ -144,7 +138,7 @@ async fn codemode_async_tools_call_agent_uses_bridge() {
         "const a = await tools.call('agent', { task: 'hello' }); const b = await tools.agent({ task: 'world' }); return a + '|' + b;",
         &limits,
         &cancel,
-        &mut no_tool_calls(),
+        no_tool_calls(),
         hook,
     )
     .await;

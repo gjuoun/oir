@@ -132,7 +132,6 @@ pub(super) async fn codemode_result(
     slots: &AgentSlots,
     limits: &codemode::Limits,
 ) -> dispatch::ToolResultPayload {
-    let hook_specs = &params.hooks;
     let error = |content: String| dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),
         name: "codemode".to_owned(),
@@ -161,30 +160,43 @@ pub(super) async fn codemode_result(
             decision_label(verdict.decision)
         ));
     }
-    let mut call_tool = |name: &str, inner_input: &Value| -> ToolOutput {
-        if name == "codemode" {
-            return ToolOutput::err("codemode cannot call itself");
-        }
-        let inner = dispatch::execute_tool_use(
-            "__codemode_inner__",
-            name,
-            inner_input,
-            gate,
-            tool_ctx,
-            hook_specs,
-            cancel,
-        );
-        ToolOutput {
-            content: inner.content,
-            is_error: inner.is_error,
-            change: None,
-            images: Vec::new(),
-        }
-    };
+    let gate_owned = gate.clone();
+    let ctx_owned = tool_ctx.clone();
+    let hooks_owned = params.hooks.clone();
+    let cancel_owned = cancel.clone();
+    let call_tool: codemode::ToolHook = std::rc::Rc::new(move |name: &str, input: &Value| {
+        let gate = gate_owned.clone();
+        let tool_ctx = ctx_owned.clone();
+        let hooks = hooks_owned.clone();
+        let cancel = cancel_owned.clone();
+        let name = name.to_owned();
+        let input = input.clone();
+        Box::pin(async move {
+            if name == "codemode" {
+                return ToolOutput::err("codemode cannot call itself");
+            }
+            let inner = dispatch::execute_tool_use(
+                "__codemode_inner__",
+                &name,
+                &input,
+                &gate,
+                &tool_ctx,
+                &hooks,
+                &cancel,
+            )
+            .await;
+            ToolOutput {
+                content: inner.content,
+                is_error: inner.is_error,
+                change: None,
+                images: Vec::new(),
+            }
+        })
+    });
     let host = AgentHost::new(
         store, sid, id, params, gate, tool_ctx, setup, opts, cancel, slots,
     );
-    let out = codemode::execute(code, limits, cancel, &mut call_tool, host.hook()).await;
+    let out = codemode::execute(code, limits, cancel, call_tool, host.hook()).await;
     // Background children started inside the script join the parent turn's
     // queue and are drained (and reported) at the next step boundary.
     pending_background.extend(host.take_background());

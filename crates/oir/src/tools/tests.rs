@@ -53,8 +53,8 @@ impl Drop for TempDir {
     }
 }
 
-#[test]
-fn tools_specs_in_order() {
+#[tokio::test]
+async fn tools_specs_in_order() {
     let list = specs();
     let expected = [
         ("read", ToolClass::Read, vec!["path"]),
@@ -101,11 +101,11 @@ fn tools_specs_in_order() {
         .collect();
     assert_eq!(required, vec!["code"]);
     let ctx = ToolCtx::default();
-    let unknown = execute("no_such_tool", &json!({}), &ctx);
+    let unknown = execute("no_such_tool", &json!({}), &ctx).await;
     assert!(unknown.is_error);
     assert!(unknown.content.contains("unknown tool"));
     assert!(unknown.content.contains("codemode"));
-    let direct = execute("codemode", &json!({"code": "return 1"}), &ctx);
+    let direct = execute("codemode", &json!({"code": "return 1"}), &ctx).await;
     assert!(direct.is_error);
     assert!(
         direct
@@ -114,16 +114,16 @@ fn tools_specs_in_order() {
     );
 }
 
-#[test]
-fn tools_agent_execute_points_to_turn() {
+#[tokio::test]
+async fn tools_agent_execute_points_to_turn() {
     let ctx = ToolCtx::default();
-    let out = execute("agent", &json!({"task": "x"}), &ctx);
+    let out = execute("agent", &json!({"task": "x"}), &ctx).await;
     assert!(out.is_error);
     assert!(out.content.contains("turn loop"), "{}", out.content);
 }
 
-#[test]
-fn tools_read_text_offset_and_dir() {
+#[tokio::test]
+async fn tools_read_text_offset_and_dir() {
     let tmp = TempDir::new("read");
     std::fs::write(tmp.path().join("a.txt"), "one\ntwo\nthree\n").unwrap();
     std::fs::write(tmp.path().join("empty.txt"), "").unwrap();
@@ -132,7 +132,7 @@ fn tools_read_text_offset_and_dir() {
     std::fs::write(tmp.path().join("sub/x.txt"), "x\n").unwrap();
     let ctx = tmp.ctx();
 
-    let full = execute("read", &json!({"path": "a.txt"}), &ctx);
+    let full = execute("read", &json!({"path": "a.txt"}), &ctx).await;
     assert!(!full.is_error, "{}", full.content);
     assert_eq!(full.content, "     1\tone\n     2\ttwo\n     3\tthree\n");
 
@@ -140,18 +140,19 @@ fn tools_read_text_offset_and_dir() {
         "read",
         &json!({"path": "a.txt", "offset": 2, "limit": 1}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!window.is_error);
     assert_eq!(
         window.content,
         "     2\ttwo\n[showing lines 2-2 of 3; continue with offset=3]\n"
     );
 
-    let empty = execute("read", &json!({"path": "empty.txt"}), &ctx);
+    let empty = execute("read", &json!({"path": "empty.txt"}), &ctx).await;
     assert!(!empty.is_error);
     assert_eq!(empty.content, "[empty file]\n");
 
-    let binary = execute("read", &json!({"path": "b.bin"}), &ctx);
+    let binary = execute("read", &json!({"path": "b.bin"}), &ctx).await;
     assert!(binary.is_error);
     assert!(
         binary
@@ -161,13 +162,13 @@ fn tools_read_text_offset_and_dir() {
         binary.content
     );
 
-    let dir = execute("read", &json!({"path": "."}), &ctx);
+    let dir = execute("read", &json!({"path": "."}), &ctx).await;
     assert!(!dir.is_error);
     assert_eq!(dir.content, "a.txt\nb.bin\nempty.txt\nsub/\n");
 }
 
-#[test]
-fn tools_read_write_edit_roundtrip() {
+#[tokio::test]
+async fn tools_read_write_edit_roundtrip() {
     let tmp = TempDir::new("rw");
     let ctx = tmp.ctx();
     let target = tmp.path().join("d/f.txt");
@@ -176,7 +177,8 @@ fn tools_read_write_edit_roundtrip() {
         "write",
         &json!({"path": "d/f.txt", "content": "one\ntwo\n"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!written.is_error, "{}", written.content);
     assert_eq!(written.content, "Created d/f.txt (8 bytes, 3 lines)");
     let change = written.change.expect("write change");
@@ -185,14 +187,15 @@ fn tools_read_write_edit_roundtrip() {
     assert_eq!(change.before, None);
     assert_eq!(change.after, "one\ntwo\n");
 
-    let read = execute("read", &json!({"path": "d/f.txt"}), &ctx);
+    let read = execute("read", &json!({"path": "d/f.txt"}), &ctx).await;
     assert_eq!(read.content, "     1\tone\n     2\ttwo\n");
 
     let edited = execute(
         "edit",
         &json!({"path": "d/f.txt", "old_string": "two", "new_string": "2"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!edited.is_error, "{}", edited.content);
     assert_eq!(
         edited.content,
@@ -207,7 +210,8 @@ fn tools_read_write_edit_roundtrip() {
         "edit",
         &json!({"path": "d/f.txt", "old_string": "zzz", "new_string": "x"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(missing.is_error);
     assert!(missing.content.contains("not found"));
 
@@ -215,13 +219,15 @@ fn tools_read_write_edit_roundtrip() {
         "write",
         &json!({"path": "d/multi.txt", "content": "x x x\n"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!multi.is_error);
     let ambiguous = execute(
         "edit",
         &json!({"path": "d/multi.txt", "old_string": "x", "new_string": "y"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(ambiguous.is_error);
     assert!(ambiguous.content.contains("matches 3 places"));
 
@@ -234,7 +240,8 @@ fn tools_read_write_edit_roundtrip() {
             "replace_all": true
         }),
         &ctx,
-    );
+    )
+    .await;
     assert!(!all.is_error, "{}", all.content);
     assert_eq!(
         all.content,
@@ -249,13 +256,14 @@ fn tools_read_write_edit_roundtrip() {
         "write",
         &json!({"path": "d/f.txt", "content": "final\n"}),
         &ctx,
-    );
+    )
+    .await;
     assert!(!overwrite.is_error);
     assert!(overwrite.content.starts_with("Overwrote d/f.txt"));
     let change = overwrite.change.expect("overwrite change");
     assert_eq!(change.before.as_deref(), Some("one\n2\n"));
     assert_eq!(change.after, "final\n");
 
-    let ls = execute("read", &json!({"path": "."}), &ctx);
+    let ls = execute("read", &json!({"path": "."}), &ctx).await;
     assert_eq!(ls.content, "d/\n");
 }
