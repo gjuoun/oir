@@ -8,7 +8,7 @@ section: capabilities
 
 # 内建工具
 
-模型可直接调用的本地工具是 read / write / edit / bash / process；codemode、子 agent 与 MCP 工具由 Turn 循环分发，分别见 [codemode](/zh/docs/codemode/)、[子 agent](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/)。
+模型顶层只声明 `codemode` 一个工具；本地工具 read / write / edit / bash / process、子 agent 与 MCP 工具都通过 codemode 脚本调用，分别见 [codemode](/zh/docs/codemode/)、[子 agent](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/)。
 
 ## 工具表
 
@@ -35,4 +35,4 @@ section: capabilities
 
 ## 分发
 
-向模型广告的工具面为 read / write / edit / bash / process / agent / codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环分发，直接调用本地工具执行入口会返回提示错误。所有工具调用直接分发执行（无权限 gate）；`before_tool` hook 可否决或改写调用，见 [Hooks](/zh/docs/hooks/)。
+向模型广告的工具面只有 `codemode`（没有 config 开关）：read / write / edit / bash / process / agent 与 MCP wire 名只出现在 system prompt 的 `<codemode>` 段与脚本 `tools.<name>(args)` 可达集中，由 Turn 循环分发。直接调用本地工具执行入口仍可执行（kernel 不做 call-time 门）；所有工具调用直接分发执行（无权限 gate），内建工具的 `before_tool` hook 可否决或改写调用，见 [Hooks](/zh/docs/hooks/)。

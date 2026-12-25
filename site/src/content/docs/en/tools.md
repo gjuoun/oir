@@ -8,7 +8,7 @@ section: capabilities
 
 # Built-in tools
 
-The local tools the model can call directly are read / write / edit / bash / process; codemode, subagents and MCP tools are dispatched by the Turn loop, described in [codemode](/docs/codemode/), [Subagents](/docs/subagents/) and [MCP](/docs/mcp/) respectively.
+The model's only top-level declared tool is `codemode`; the local tools read / write / edit / bash / process, subagents and MCP tools are all called from codemode scripts, described in [codemode](/docs/codemode/), [Subagents](/docs/subagents/) and [MCP](/docs/mcp/) respectively.
 
 ## Tool table
 
@@ -35,4 +35,4 @@ When a local tool's output exceeds 30,000 bytes, the full result is saved to a f
 
 ## Dispatch
 
-The advertised tool surface is read / write / edit / bash / process / agent / codemode; agent, codemode and MCP tools are dispatched by the Turn loop, and calling the local tool execution entry directly returns a hint error. All tool calls dispatch directly (no permission gate); a `before_tool` hook can still deny or rewrite a call, see [Hooks](/docs/hooks/).
+The advertised tool surface is only `codemode` (there is no config switch): read / write / edit / bash / process / agent and MCP wire names appear only in the system prompt's `<codemode>` section and in the script-accessible set via `tools.<name>(args)`, dispatched by the Turn loop. Calling the local tool execution entry directly still works (the kernel has no call-time gate); all tool calls dispatch directly (no permission gate), and a `before_tool` hook can still deny or rewrite builtin calls, see [Hooks](/docs/hooks/).

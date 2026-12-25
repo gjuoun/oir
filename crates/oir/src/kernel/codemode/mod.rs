@@ -27,6 +27,7 @@
 //! deadline and cancel flag around each inner call.
 
 mod bridge;
+mod declare;
 mod exec;
 mod limits;
 mod sandbox;
@@ -38,9 +39,11 @@ mod async_tests;
 mod tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
+pub(crate) use declare::declarations;
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, DEFAULT_TIMEOUT_MS, Limits};
 pub(crate) use sandbox::warm;
+pub(crate) use support::all_tools_json;
 
 /// Test hook dispatching inner tools through the real async tool layer.
 #[cfg(test)]

@@ -117,6 +117,7 @@ pub async fn run_turn_with_events_mcp(
         params.append_system_prompt.as_ref(),
     );
     setup.mcp = mcp;
+    setup.apply_codemode_section();
     loop_boxed(
         store,
         sid,

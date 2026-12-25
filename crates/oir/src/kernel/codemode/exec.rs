@@ -19,6 +19,7 @@ use crate::tools::ToolOutput;
 /// written to the store: only the outer codemode tool_result is.
 pub async fn execute(
     script: &str,
+    tools_json: &str,
     limits: &Limits,
     cancel: &CancellationToken,
     call_tool: ToolHook,
@@ -62,7 +63,13 @@ pub async fn execute(
             .await;
         let outcome = sandbox
             .ctx
-            .async_with(async |ctx: Ctx<'_>| run(&ctx, script).await)
+            .async_with(async |ctx: Ctx<'_>| {
+                let inject = format!("globalThis.ALL_TOOLS = Object.freeze({tools_json});");
+                ctx.eval::<Value, _>(inject.as_str())
+                    .catch(&ctx)
+                    .map_err(caught_message)?;
+                run(&ctx, script).await
+            })
             .await;
         match outcome {
             Ok(Ok(())) => {

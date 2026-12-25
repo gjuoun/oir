@@ -16,12 +16,12 @@ pub(super) struct State {
     pub(super) calls: usize,
 }
 
-/// JS prelude defining `fmt`, `console`, `text`, `ALL_TOOLS` and the `tools`
-/// proxy (oi's codemode_prelude surface). `__TOOLS_JSON__` is replaced with
-/// the serialized `tools::specs()` list before eval; ordinary
-/// `tools.<name>(input)` calls await the async `__host_call` bridge (a JSON
-/// envelope), while `tools.agent(input)` and `tools.call("agent", input)`
-/// go through the async `__host_agent` bridge.
+/// JS prelude defining `fmt`, `console`, `text`, an empty `ALL_TOOLS` and
+/// the `tools` proxy (oi's codemode_prelude surface). `execute` injects the
+/// reachable tool list before each script; ordinary `tools.<name>(input)`
+/// calls await the async `__host_call` bridge (a JSON envelope), while
+/// `tools.agent(input)` and `tools.call("agent", input)` go through the
+/// async `__host_agent` bridge.
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
@@ -31,7 +31,7 @@ pub(super) const PRELUDE: &str = r#"(function () {
   const log = (...a) => __host_log(fmt(a));
   globalThis.console = Object.freeze({ log, info: log, warn: log, error: log, debug: log });
   globalThis.text = (v) => __host_text(fmt([v]));
-  globalThis.ALL_TOOLS = Object.freeze(__TOOLS_JSON__);
+  globalThis.ALL_TOOLS = Object.freeze([]);
   const invoke = async (name, input) => {
     const res = JSON.parse(await __host_call(String(name), JSON.stringify(input ?? {})));
     if (res.error !== undefined) throw new Error(res.error);
@@ -68,11 +68,11 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
     }
 }
 
-/// The `ALL_TOOLS` payload: `{name, description}` for every registered tool.
-pub(super) fn all_tools_json() -> String {
-    let list: Vec<serde_json::Value> = crate::tools::specs()
-        .into_iter()
-        .map(|s| json!({ "name": s.name, "description": s.description }))
+/// The `ALL_TOOLS` payload: `{name, description}` for the reachable set.
+pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
+    let list: Vec<serde_json::Value> = defs
+        .iter()
+        .map(|d| json!({ "name": d.name, "description": d.description }))
         .collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
 }
