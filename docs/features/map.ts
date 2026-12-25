@@ -52,11 +52,11 @@ const build = area("构建", {
 	}),
 	"release-profile": feature({
 		status: "done",
-		does: "release profile：opt-level z、lto fat、codegen-units 1、panic abort、strip",
-		ui: "Cargo.toml",
+		does: "release profile：opt-level z、lto fat、codegen-units 1、panic abort、strip；Linux 发布为 musl 静态（x86_64 + aarch64），CI 用 cargo-zigbuild 在 ubuntu-latest 交叉编译，macOS 原生 arm64，资产名不变；build job 按基线 +5% 做产物大小门禁",
+		ui: ["Cargo.toml", ".github/workflows/release.yml"],
 		api: 'opt-level = "z"',
 		fields: ["oi: docs/architecture.md"],
-		expect: 'rg -n \'lto = "fat"\' Cargo.toml → 1 行；cargo build --release 产物为 strip 后的单二进制',
+		expect: 'rg -n \'lto = "fat"\' Cargo.toml → 1 行；rg -n "cargo zigbuild" .github/workflows/release.yml → 命中；cargo build --release 产物为 strip 后的单二进制',
 	}),
 	toolchain: feature({
 		status: "done",

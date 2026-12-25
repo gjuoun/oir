@@ -1,9 +1,10 @@
 name: release
 
-# Pushing a tag such as v0.0.1 publishes native binaries for Linux x64/arm64
-# and macOS arm64 plus checksums.txt to a GitHub Release. Each platform builds
-# natively on its own runner (no cross-compilation). The installer lives on
-# the website (site/public/install.sh -> https://oir.qqntt.com/install.sh).
+# Pushing a tag such as v0.0.1 publishes static musl Linux x64/arm64 binaries
+# and a native macOS arm64 binary plus checksums.txt to a GitHub Release.
+# Both Linux legs cross-compile on ubuntu-latest with cargo-zigbuild; macOS
+# builds natively on macos-latest. The installer lives on the website
+# (site/public/install.sh -> https://oir.qqntt.com/install.sh).
 # Before pushing the first tag, run workflow_dispatch once after merge to
 # prove all three legs build and smoke; the release job stays tag-gated.
 
@@ -21,9 +22,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-latest, asset: oir-linux-x64 }
-          - { runner: ubuntu-24.04-arm, asset: oir-linux-arm64 }
-          - { runner: macos-latest, asset: oir-darwin-arm64 }
+          # max_size = measured baseline + 5% (bytes):
+          #   oir-linux-x64 7,448,400 -> 7,820,820
+          #   oir-linux-arm64 6,247,496 -> 6,559,871
+          #   oir-darwin-arm64 5,141,280 -> 5,398,344
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 7820820 }
+          - { runner: ubuntu-latest, target: aarch64-unknown-linux-musl, asset: oir-linux-arm64, max_size: 6559871 }
+          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 5398344 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -33,12 +38,51 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
 
+      - name: Add Linux cross target
+        if: matrix.target
+        run: rustup target add "${{ matrix.target }}"
+
+      - name: Install zig
+        if: matrix.target
+        uses: mlugg/setup-zig@v2
+        with:
+          version: "0.14.1"
+
+      - name: Install cargo-zigbuild
+        if: matrix.target
+        run: cargo install --locked cargo-zigbuild
+
       - name: Build release binary
+        env:
+          TARGET: ${{ matrix.target }}
+          ASSET: ${{ matrix.asset }}
         run: |
           set -euo pipefail
-          cargo build --release -p oir
           mkdir -p dist
-          cp target/release/oir "dist/${{ matrix.asset }}"
+          if [ -n "$TARGET" ]; then
+            cargo zigbuild --release -p oir --target "$TARGET"
+            cp "target/$TARGET/release/oir" "dist/$ASSET"
+          else
+            cargo build --release -p oir
+            cp target/release/oir "dist/$ASSET"
+          fi
+
+      - name: Size gate
+        env:
+          ASSET: ${{ matrix.asset }}
+          MAX_SIZE: ${{ matrix.max_size }}
+        run: |
+          set -euo pipefail
+          file="dist/$ASSET"
+          size=$(stat -c%s "$file" 2>/dev/null || stat -f%z "$file")
+          limit="$MAX_SIZE"
+          size_mb=$(awk -v b="$size" 'BEGIN { printf "%.2f", b / 1000000 }')
+          limit_mb=$(awk -v b="$limit" 'BEGIN { printf "%.2f", b / 1000000 }')
+          echo "size gate: $ASSET = $size bytes (${size_mb} MB), limit $limit bytes (${limit_mb} MB)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::$ASSET is $size bytes (${size_mb} MB), over the $limit byte (${limit_mb} MB) limit by $((size - limit)) bytes"
+            exit 1
+          fi
 
       - name: Smoke test
         run: |
