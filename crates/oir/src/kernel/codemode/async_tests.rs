@@ -176,3 +176,27 @@ async fn all_tools_reflects_injected_set() {
         out.content
     );
 }
+
+#[tokio::test]
+async fn warm_pool_serves_two_distinct_sandboxes() {
+    // The pool is per-thread; libtest gives each test its own thread, but
+    // drain first so an earlier test on this thread cannot leak into ours.
+    while super::sandbox::take_warm().is_some() {}
+    assert!(super::warm().await.is_ok(), "warm must fill the pool");
+    // Idempotent: already full, so this fills nothing and drops nothing.
+    assert!(super::warm().await.is_ok(), "second warm must be a no-op");
+    let first = super::sandbox::take_warm();
+    let second = super::sandbox::take_warm();
+    let third = super::sandbox::take_warm();
+    assert!(third.is_none(), "pool holds exactly WARM_POOL sandboxes");
+    assert!(
+        first.is_some() && second.is_some(),
+        "warm pool must serve two takes"
+    );
+    if let (Some(a), Some(b)) = (first, second) {
+        assert!(
+            !Rc::ptr_eq(&a.slot, &b.slot),
+            "two takes must be distinct sandboxes"
+        );
+    }
+}

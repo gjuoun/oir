@@ -1,10 +1,11 @@
-//! Sandbox construction and the per-thread warm pool (OIR-80): building a
-//! QuickJS runtime/context and evaluating the prelude is a large transient
-//! allocation. The daemon pre-builds one pristine sandbox during startup
-//! warm-up and keeps it ready; the next `execute` takes it (a sandbox is
-//! never reused between scripts) so that cost lands in the daemon baseline
-//! instead of the first user codemode call. Calls without a warm sandbox
-//! (or concurrent ones) build a fresh one exactly as before.
+//! Sandbox construction and the per-thread warm pool (OIR-80 / OIR-98):
+//! building a QuickJS runtime/context and evaluating the prelude is a large
+//! transient allocation. The daemon pre-builds up to `WARM_POOL` pristine
+//! sandboxes during startup warm-up and keeps them ready; each `execute`
+//! takes one (a sandbox is never reused between scripts) so that cost lands
+//! in the daemon baseline instead of the first user codemode calls. Calls
+//! without a warm sandbox (or concurrent ones) build a fresh one exactly as
+//! before.
 
 use std::cell::RefCell;
 
@@ -21,8 +22,11 @@ pub(super) struct Sandbox {
     pub(super) slot: RunSlot,
 }
 
+/// Capacity of the per-thread warm sandbox pool (OIR-98).
+pub(crate) const WARM_POOL: usize = 2;
+
 thread_local! {
-    static WARM: RefCell<Option<Sandbox>> = const { RefCell::new(None) };
+    static WARM: RefCell<Vec<Sandbox>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Build a fresh sandbox: runtime, context, host bridges and the prelude.
@@ -49,21 +53,21 @@ pub(super) async fn build() -> Result<Sandbox, String> {
     }
 }
 
-/// Pre-build one pristine sandbox for this thread's next `execute`.
+/// Fill this thread's warm pool to `WARM_POOL` pristine sandboxes.
 pub(crate) async fn warm() -> Result<(), String> {
-    if WARM.with(|pool| pool.borrow().is_some()) {
-        return Ok(());
+    loop {
+        let have = WARM.with(|pool| pool.borrow().len());
+        if have >= WARM_POOL {
+            return Ok(());
+        }
+        let sandbox = build().await?;
+        WARM.with(|pool| pool.borrow_mut().push(sandbox));
     }
-    let sandbox = build().await?;
-    WARM.with(|pool| {
-        *pool.borrow_mut() = Some(sandbox);
-    });
-    Ok(())
 }
 
-/// Take the pre-warmed sandbox, if any (consumed once, never shared).
+/// Take one pre-warmed sandbox, if any (consumed once, never shared).
 pub(super) fn take_warm() -> Option<Sandbox> {
-    WARM.with(|pool| pool.borrow_mut().take())
+    WARM.with(|pool| pool.borrow_mut().pop())
 }
 
 /// Message of an uncaught job rejection: `name: message`, `Error: message`
