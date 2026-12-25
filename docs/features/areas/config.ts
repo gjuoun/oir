@@ -121,13 +121,13 @@ export const config = area("配置键", {
 		expect: "cargo test -p oir config_bind_turn_e2e_max_steps_max_tokens → max_steps=1 只发 1 次请求且 stop_reason=max_steps",
 	}),
 	"compact-threshold": feature({
-		status: "done",
-		does: "配置键 compact_threshold：触发压缩的上下文阈值（未设时由模型 contextWindow 推导；threshold→clamp→compaction + cutoff/overflow 重试）",
-		ui: [CFG, "crates/oir/src/kernel/context/mod.rs", "crates/oir/src/kernel/turn/compact.rs"],
-		api: "pub compact_threshold: i64",
+		status: "gap",
+		does: "配置键 compact_threshold（压缩触发阈值）——OIR-79 删除：阈值改由模型 contextWindow 与 maxTokens 推导（预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%；窗口 0 不压缩）；config 出现该键直接报配置错误（错误点名 OIR-79）",
+		ui: [APPLY, CFG],
+		api: 'contains_key("compact_threshold")',
 		fields: ["oi: src/config.zig", "oi: src/context.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir compaction → threshold 触发用例绿",
-		see: ["session-compaction"],
+		expect: "cargo test -p oir config_compact_threshold_removed → 含 compact_threshold 的 config 报错且错误点名 OIR-79",
+		see: ["session-compaction", "config-context-window"],
 	}),
 	"bash-timeout-ms": feature({
 		status: "done",
@@ -197,11 +197,11 @@ export const config = area("配置键", {
 	}),
 	"context-window": feature({
 		status: "done",
-		does: "配置键 contextWindow：模型上下文窗口（默认 128000）——compact_threshold 未设（0）时经 effective_threshold 推导默认压缩阈值（(window - reserve) × 85%），显式 compact_threshold 为上限",
+		does: "配置键 contextWindow：模型上下文窗口（默认 128000）——与 maxTokens 经 context::threshold 推导压缩阈值（OIR-79：预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%），窗口 0 不压缩",
 		ui: [CFG, "crates/oir/src/kernel/context/tokens.rs", "crates/oir/src/kernel/turn/step.rs"],
 		api: "contextWindow",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir context_effective_threshold → 默认模型压缩点 94873、tiny 637",
+		expect: "cargo test -p oir context_threshold_derived → 默认模型压缩点 83712、1M/384k 332288、1024 小窗 870",
 	}),
 	input: feature({
 		status: "done",

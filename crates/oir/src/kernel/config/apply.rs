@@ -10,8 +10,8 @@ use super::providers::parse_providers;
 use super::skills::apply_skills;
 use super::types::{Config, ConfigError, PromptCache};
 use super::values::{
-    bool_value, mode_value, nonneg_u32, positive_i64_value, string_list, string_value,
-    subagents_value, u8_value, u32_value,
+    bool_value, mode_value, nonneg_u32, string_list, string_value, subagents_value, u8_value,
+    u32_value,
 };
 use crate::kernel::mcp;
 
@@ -60,6 +60,15 @@ pub(super) fn apply_json(
                 .to_string(),
         });
     }
+    if obj.contains_key("compact_threshold") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "compact_threshold".to_string(),
+            message: "the `compact_threshold` key was removed (OIR-79): the compaction \
+                      threshold now derives from the model's contextWindow and maxTokens"
+                .to_string(),
+        });
+    }
     if let Some(value) = obj.get("session") {
         cfg.session = Some(string_value(path, "session", value)?);
     }
@@ -78,9 +87,6 @@ pub(super) fn apply_json(
     }
     if let Some(value) = obj.get("max_tokens") {
         cfg.max_tokens = nonneg_u32(path, "max_tokens", value)?;
-    }
-    if let Some(value) = obj.get("compact_threshold") {
-        cfg.compact_threshold = positive_i64_value(path, "compact_threshold", value)?;
     }
     if let Some(value) = obj.get("bash_timeout_ms") {
         cfg.bash_timeout_ms = nonneg_u32(path, "bash_timeout_ms", value)?;

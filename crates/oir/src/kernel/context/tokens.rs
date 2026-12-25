@@ -1,8 +1,5 @@
 use super::*;
 
-/// Default compaction threshold (oi config compact_threshold default).
-pub const DEFAULT_COMPACT_THRESHOLD_TOKENS: i64 = 400_000;
-
 /// Rough token count for a byte length (oi tokensOf: bytes / 4).
 pub fn tokens_of_bytes(n: usize) -> i64 {
     i64::try_from(n / 4).unwrap_or(i64::MAX)
@@ -200,30 +197,42 @@ pub fn fits(window: i64, input: i64, output: i64) -> bool {
     window == 0 || input + output <= window
 }
 
-/// The input size at which the conversation is compacted: the configured
-/// cap, or less when the model's window is smaller. The window must also
-/// hold the response, and estimates can run short, so the point sits at
-/// 85% of what remains after reserving output.
-pub fn limit(threshold: i64, window: i64, max_output: u32) -> i64 {
-    let mut n = threshold;
-    if window > 0 {
-        let out = i64::from(max_output);
-        let reserve = out.max(8192).min(window / 4);
-        n = n.min((window - reserve) * 85 / 100);
-    }
-    n.max(1)
-}
+/// Small-window tier: windows below this use a higher trigger ratio.
+pub const SMALL_WINDOW_LIMIT: i64 = 512_000;
+/// Trigger ratio for windows below `SMALL_WINDOW_LIMIT` (percent).
+pub const SMALL_WINDOW_RATIO: i64 = 75;
+/// Trigger ratio for windows at or above `SMALL_WINDOW_LIMIT` (percent).
+pub const LARGE_WINDOW_RATIO: i64 = 50;
+/// Floor for the trigger, so a large window still compacts before it is
+/// nearly full; never above the cap.
+pub const MIN_THRESHOLD_TOKENS: i64 = 64_000;
+/// Cap for the trigger as a share of the budget (percent), leaving room for
+/// estimation error.
+pub const MAX_THRESHOLD_RATIO: i64 = 85;
 
-/// Effective compaction threshold: an explicit `configured` value (>0) is
-/// the cap; when unset (0) the model's `window` drives the default. Both
-/// pass through `limit` so the window still holds the response. With no
-/// configured value and no window (0), compaction stays disabled (0).
-pub fn effective_threshold(configured: i64, window: i64, max_output: u32) -> i64 {
-    if configured <= 0 && window <= 0 {
+/// Trigger threshold derived from the model's context window and output cap.
+/// The reserve for the response is `max_output` tokens; the ratio is 75% of
+/// the window below `SMALL_WINDOW_LIMIT` and 50% at or above it, floored at
+/// `MIN_THRESHOLD_TOKENS` and capped at `MAX_THRESHOLD_RATIO` of the budget.
+/// When the window is unknown (`<= 0`) compaction stays disabled (0).
+pub fn threshold(window: i64, max_output: u32) -> i64 {
+    if window <= 0 {
         return 0;
     }
-    let base = if configured > 0 { configured } else { window };
-    limit(base, window, max_output)
+    let effective = window - i64::from(max_output);
+    let budget = if effective > 0 { effective } else { window };
+    let ratio = if window < SMALL_WINDOW_LIMIT {
+        SMALL_WINDOW_RATIO
+    } else {
+        LARGE_WINDOW_RATIO
+    };
+    let pct = budget * ratio / 100;
+    let cap = budget * MAX_THRESHOLD_RATIO / 100;
+    let n = pct.max(MIN_THRESHOLD_TOKENS.min(cap));
+    if n >= budget {
+        return cap.min(budget - 1).max(1);
+    }
+    n
 }
 
 /// Estimate the visible context size on a path. With a compaction, the

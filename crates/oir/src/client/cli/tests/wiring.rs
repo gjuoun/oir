@@ -29,7 +29,6 @@ fn commands_wiring_expand_records_command_in_payload() {
         model: "group/flash".to_owned(),
         max_steps: 1,
         max_tokens: 1,
-        compact_threshold: 0,
         context_window: 0,
         hooks: Arc::new(Vec::new()),
         system_prompt: None,

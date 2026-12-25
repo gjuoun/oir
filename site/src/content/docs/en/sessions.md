@@ -39,7 +39,8 @@ oir saves every session as an immutable tree of events in SQLite: Turns, tool re
 
 ## Compaction threshold
 
-- `compact_threshold` controls the token threshold that triggers context compaction, default 400,000.
+- The trigger derives from the model's `contextWindow` and `maxTokens` (no longer a config key since OIR-79; the removed key is listed under [Configuration](/docs/configuration/)): reserve `maxTokens` for the output, take 75% of what remains below a 512k window and 50% at or above it, floored at min(64k, 85% of the budget) and capped at 85% of the budget. An unknown window (0) disables compaction.
+- Examples: 128k window / 16,384 output → 83,712; 200k / 16,384 → 137,712; 1M / 384k → 332,288.
 - The compaction result is written as a `compaction` event (with summary, keep start, mode, etc.); when messages are rebuilt later, the summary is merged with the visible history after the keep start.
 
 For the two compaction modes see [How it works](/docs/architecture/), and for config keys see [Configuration](/docs/configuration/).

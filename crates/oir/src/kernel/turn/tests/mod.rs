@@ -185,7 +185,6 @@ fn params(max_steps: usize) -> TurnParams {
         model: "group/flash".to_owned(),
         max_steps,
         max_tokens: 1024,
-        compact_threshold: context::DEFAULT_COMPACT_THRESHOLD_TOKENS,
         context_window: 0,
         hooks: Arc::new(Vec::new()),
         system_prompt: None,

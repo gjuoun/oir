@@ -67,7 +67,7 @@
 2. **pre-hooks**：`crates/oir/src/kernel/turn/pre_hooks.rs` 在第一个 step 前执行。根 Turn 首次进入进程时触发 `session_start`；每次带 prompt 时触发 `user_prompt`，其 `block` 会把 head 退回用户事件父节点并以 `stop_reason=blocked` 结束；`context` 作为 `context` 事件注入。
 3. **每个 step 的循环**（`crates/oir/src/kernel/turn/loop.rs`，step 上限默认 200）：
    - **drain 后台工作**：`crates/oir/src/kernel/turn/subagent.rs` 的 `drain_background` 在 step 边界最多按 `max_parallel`（FIFO）运行排队中的后台子 agent，并把 `agent_report` 追加到父 session；同时 `take_completed` 把已完成或被杀的后台 shell job 以 `<harness-note>` context 形式写入。
-   - **step 内压缩与模型流**：`crates/oir/src/kernel/turn/step.rs` 从 store head path 重建可见上下文并估算 token。超过 `compact_threshold` 且 `minimal_cut` 允许裁掉前缀时，先以 `CompactMode::Cached` 压缩（见第 7 节）；随后用 `agent::build_messages` 或 `context::replay_messages` 重建消息，调用 `llm::stream_with` 流式请求模型并把 text delta 转发给回调。若请求报 overflow，则用 `CompactMode::Condensed` 再压缩并重试，最多 2 次；仍 overflow 则返回明确错误。
+   - **step 内压缩与模型流**：`crates/oir/src/kernel/turn/step.rs` 从 store head path 重建可见上下文并估算 token。超过由模型 `contextWindow` 与 `maxTokens` 推导的压缩阈值（`context::threshold`，OIR-79）且 `minimal_cut` 允许裁掉前缀时，先以 `CompactMode::Cached` 压缩（见第 7 节）；随后用 `agent::build_messages` 或 `context::replay_messages` 重建消息，调用 `llm::stream_with` 流式请求模型并把 text delta 转发给回调。若请求报 overflow，则用 `CompactMode::Condensed` 再压缩并重试，最多 2 次；仍 overflow 则返回明确错误。
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
    - **无 tool_calls 结束**：进入 `crates/oir/src/kernel/turn/stop_hooks.rs`。仅当 `stop_reason=end_turn`、存在 stop hook、连续次数小于上限（8）且仍有 step 预算时运行 stop hooks；返回非空 `continue` 会追加 `<stop-hook-feedback>` context 并继续下一 step。否则 drain 后台工作、发出 `TurnEnd` 事件、触发 `turn_end` notification hook，并以模型 stop_reason 结束。
@@ -109,7 +109,7 @@
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型、base URL 与权限模式没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、permission_mode（别名 mode）、max_steps、max_tokens、compact_threshold、bash_timeout_ms、write_roots、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、hooks、skills 与 permissions（permissions 由 `crates/oir/src/kernel/dispatch/gate_ctx.rs` 读取；用户层 trusted、项目层 untrusted，坏规则会中止启动；`db`、`budget_usd`、`auto_mode` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型、base URL 与权限模式没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、permission_mode（别名 mode）、max_steps、max_tokens、bash_timeout_ms、write_roots、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、hooks、skills 与 permissions（permissions 由 `crates/oir/src/kernel/dispatch/gate_ctx.rs` 读取；用户层 trusted、项目层 untrusted，坏规则会中止启动；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
 
 **commands 目录**：`<config dir>/commands` 先加载，`<cwd>/.oir/commands` 后加载并覆盖同名命令。`review.md` → `/review`，子目录 `git/commit.md` → `/git:commit`；命令名限 `[a-z0-9_-]` 与作为子目录分隔的 `:`，`compact` 与 `skills` 为保留名；文件上限 1 MiB、目录递归深度上限 4；frontmatter 支持 description、argument-hint、model，正文模板中 `$ARGUMENTS` 为整串参数、`$1..$9` 为空白分词（引号分组），无占位符时自动追加参数。
 
@@ -127,7 +127,7 @@
 
 ### compact
 
-`crates/oir/src/kernel/context` 负责上下文估算与压缩。阈值默认 400,000 tokens（`DEFAULT_COMPACT_THRESHOLD_TOKENS`），可由 `compact_threshold` 覆盖；估算优先采用最近一次 assistant 事件报告的实际 usage（tokens_in + tokens_out）作为锚点，再加其后事件的字节估算（约 4 字节/token 加每事件开销），没有锚点时逐事件求和。压缩后可见上下文由最新 `compaction` 事件的 `keep_from` 指针决定（summary + 保留前缀之后的切片）。
+`crates/oir/src/kernel/context` 负责上下文估算与压缩。压缩阈值由模型 `contextWindow` 与 `maxTokens` 推导（`context::threshold`，OIR-79）：先为输出预留 `maxTokens`，窗口 < 512k 时取剩余的 75%、≥ 512k 时取 50%，下限 min(64k, 预算 × 85%)，上限预算 × 85%；窗口未知 (0) 时不压缩。估算优先采用最近一次 assistant 事件报告的实际 usage（tokens_in + tokens_out）作为锚点，再加其后事件的字节估算（约 4 字节/token 加每事件开销），没有锚点时逐事件求和。压缩后可见上下文由最新 `compaction` 事件的 `keep_from` 指针决定（summary + 保留前缀之后的切片）。
 
 - **Cached 模式**：复用当前 system prompt、工具列表与历史消息，把分节压缩指令 `COMPACTION_PROMPT` 作为 user 文本追加，摘要输出预算 32,000 tokens（`SUMMARY_MAX_TOKENS`）。触发条件为 step 开始时估算达到阈值，且 `minimal_cut` 表明至少可以裁掉一个消息边界。
 - **Condensed 模式**：用于历史已经无法重发（request overflow）的情况。构造一段裁剪后的纯文本 transcript：长消息与工具输出截断、省略 reasoning、按预算从最旧条目开始省略并保留上一份摘要；以 `CONDENSED_SYSTEM` 为 system、不携带工具列表。step 内 overflow 最多重试 2 次，并把压缩请求上限压到当前请求估算的一半；Cached 压缩本身遇到 overflow 也会改用 Condensed。

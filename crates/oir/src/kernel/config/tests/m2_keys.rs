@@ -20,7 +20,6 @@ fn config_m2_keys_parse_and_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_steps, 200);
     assert_eq!(cfg.max_tokens, 0);
-    assert_eq!(cfg.compact_threshold, 0);
     assert_eq!(cfg.bash_timeout_ms, 120_000);
     assert_eq!(cfg.write_roots, [] as [std::path::PathBuf; 0]);
     assert_eq!(cfg.effort, "high");
@@ -33,7 +32,7 @@ fn config_m2_keys_parse_and_precedence() {
     write(
         &xdg_config.join("oir").join("config.json"),
         r#"{
-                "max_steps": 7, "max_tokens": 1234, "compact_threshold": 999,
+                "max_steps": 7, "max_tokens": 1234,
                 "bash_timeout_ms": 5000,
                 "write_roots": ["/tmp/a", "/tmp/b"], "effort": "low",
                 "fast": "on", "prompt_cache": "1h",
@@ -43,7 +42,6 @@ fn config_m2_keys_parse_and_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_steps, 7);
     assert_eq!(cfg.max_tokens, 1234);
-    assert_eq!(cfg.compact_threshold, 999);
     assert_eq!(cfg.bash_timeout_ms, 5000);
     assert_eq!(
         cfg.write_roots,
@@ -150,7 +148,7 @@ fn config_bind_removed_keys_rejected() {
 }
 
 #[test]
-fn config_compact_threshold() {
+fn config_compact_threshold_removed() {
     let tmp = TempDir::new("compact-threshold");
     let home = tmp.0.join("home");
     let xdg_config = tmp.0.join("xdg-config");
@@ -160,26 +158,20 @@ fn config_compact_threshold() {
     let env = env_with(&home, &xdg_config, &xdg_data);
     let cli = CliOverrides::default();
 
-    let cfg = load_with(&cwd, &cli, &env).unwrap();
-    assert_eq!(cfg.compact_threshold, 0, "default threshold is unset (0)");
+    // Without the key the config loads; the threshold is no longer a config field.
+    load_with(&cwd, &cli, &env).unwrap();
 
-    write(
-        &xdg_config.join("oir").join("config.json"),
-        r#"{"compact_threshold": 180000}"#,
-    );
-    let cfg = load_with(&cwd, &cli, &env).unwrap();
-    assert_eq!(cfg.compact_threshold, 180_000, "user config");
+    // The user config is rejected and the error names the key, OIR-79 and the derivation.
+    let user = xdg_config.join("oir").join("config.json");
+    write(&user, r#"{"compact_threshold": 180000}"#);
+    let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
+    assert!(err.contains("compact_threshold"), "unexpected error: {err}");
+    assert!(err.contains("OIR-79"), "unexpected error: {err}");
+    assert!(err.contains("contextWindow"), "unexpected error: {err}");
+    assert!(err.contains("maxTokens"), "unexpected error: {err}");
 
-    write(
-        &cwd.join(".oir").join("config.json"),
-        r#"{"compact_threshold": 120000}"#,
-    );
-    let cfg = load_with(&cwd, &cli, &env).unwrap();
-    assert_eq!(
-        cfg.compact_threshold, 120_000,
-        "project config overrides user config"
-    );
-
+    // Any value is rejected, 0 included, and the project config is checked too.
+    let _ = fs::remove_file(&user);
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{"compact_threshold": 0}"#,
@@ -187,11 +179,4 @@ fn config_compact_threshold() {
     let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
     assert!(err.contains("compact_threshold"), "unexpected error: {err}");
     assert!(err.contains(".oir/config.json"), "unexpected error: {err}");
-
-    write(
-        &cwd.join(".oir").join("config.json"),
-        r#"{"compact_threshold": "big"}"#,
-    );
-    let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
-    assert!(err.contains("compact_threshold"), "unexpected error: {err}");
 }

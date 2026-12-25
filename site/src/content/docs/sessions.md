@@ -39,7 +39,8 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 压缩阈值
 
-- `compact_threshold` 控制触发上下文压缩的 token 阈值，默认 400,000。
+- 压缩阈值由模型的 `contextWindow` 与 `maxTokens` 推导（OIR-79 起不再是配置键，已删键见 [配置](/zh/docs/configuration/)）：先为输出预留 `maxTokens`，窗口 < 512k 时取剩余的 75%、≥ 512k 时取 50%，下限 min(64k, 预算 × 85%)，上限预算 × 85%；窗口未知 (0) 时不压缩。
+- 样例：128k 窗口 / 16,384 输出 → 83,712；200k / 16,384 → 137,712；1M / 384k → 332,288。
 - 压缩结果写成 `compaction` 事件（含摘要、保留起点与模式等）；后续重建消息时，把摘要与保留起点之后的可见历史合并。
 
 压缩的两种模式见 [工作原理](/zh/docs/architecture/)，配置键见 [配置](/zh/docs/configuration/)。

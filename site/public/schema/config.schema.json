@@ -244,11 +244,6 @@
       "maximum": 4294967295,
       "description": "Single-output token cap; 0 falls back to the model's maxTokens."
     },
-    "compact_threshold": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "Compaction threshold in tokens; unset derives from the model's contextWindow."
-    },
     "bash_timeout_ms": {
       "type": "integer",
       "minimum": 0,
@@ -381,7 +376,8 @@
     "db": false,
     "budget_usd": false,
     "auto_mode": false,
-    "base_url": false
+    "base_url": false,
+    "compact_threshold": false
   },
   "$defs": {
     "permissionMode": {

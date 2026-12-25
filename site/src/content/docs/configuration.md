@@ -62,7 +62,6 @@ oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server
 | `permission_mode` (别名 `mode`)                              | `ask` (默认) / `auto` / `yolo` / `read-only`。                                                                                                                                                                                          |
 | `session` / `continue_last`                                  | 会话 id 与继续最近会话开关 (对应 `-s` / `-c`)。                                                                                                                                                                                         |
 | `max_steps` / `max_tokens`                                   | 每 Turn 步数上限 200；单次输出上限 0 表示回退模型 `maxTokens`（默认 16,384）。                                                                                                                                                          |
-| `compact_threshold`                                          | 压缩阈值，未设时按模型 `contextWindow` 推导（默认窗口 128,000）；显式值为上限。                                                                                                                                                         |
 | `bash_timeout_ms`                                            | bash 默认超时，默认 120,000。                                                                                                                                                                                                           |
 | `write_roots`                                                | 追加可写根目录 (写根默认 cwd)。                                                                                                                                                                                                         |
 | `effort` / `fast` / `prompt_cache`                           | 推理强度 (默认 `high`)、fast 模式 (默认 `false`)、prompt 缓存 `5m` (默认) / `1h` / `off`。                                                                                                                                              |
@@ -70,7 +69,7 @@ oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server
 | `hooks` / `skills`                                           | 生命周期 hook 与 skill 发现设置，见 [Hooks](/zh/docs/hooks/) 与 [commands 与 skills](/zh/docs/prompts/)。                                                                                                                               |
 | `permissions`                                                | `allow` / `ask` / `deny` 规则列表，见 [权限](/zh/docs/permissions/)。                                                                                                                                                                   |
 
-- `db`、`budget_usd` 与 `auto_mode` 已删除，顶层 `base_url` 也已退休 (base URL 归 provider)：`config.json` 里出现任意一个都会直接报配置错误并点名该键。
+- `db`、`budget_usd`、`auto_mode` 与 `compact_threshold` 已删除（`compact_threshold` 见 OIR-79：压缩阈值改由模型 `contextWindow` 与 `maxTokens` 推导），顶层 `base_url` 也已退休 (base URL 归 provider)：`config.json` 里出现任意一个都会直接报配置错误并点名该键。
 - 未知键会被忽略；类型错误或非法取值 (如未知 `permission_mode`、未知 provider 的 `api`、模型指向未定义的 provider) 同样报配置错误并点名文件与键。
 - `--no-save` 把事件库切到内存 `:memory:` (不落盘)，不能与 `-c/--continue` 或 `-s/--session` 同时使用。
 

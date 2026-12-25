@@ -88,8 +88,6 @@ pub struct Config {
     pub continue_last: bool,
     pub max_steps: u32,
     pub max_tokens: u32,
-    /// Context tokens at which the Turn compacts the conversation.
-    pub compact_threshold: i64,
     pub bash_timeout_ms: u32,
     pub write_roots: Vec<PathBuf>,
     pub effort: String,

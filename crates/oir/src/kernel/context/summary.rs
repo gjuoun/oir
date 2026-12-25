@@ -1,6 +1,10 @@
 use super::compaction::push_user_text;
 use super::*;
 
+/// Token budget for the condensed transcript: the value the old fixed
+/// compaction threshold produced (400,000 × 6/10, capped at 120,000).
+const CONDENSED_TRANSCRIPT_BUDGET_TOKENS: i64 = 120_000;
+
 /// The summary request. A cached request reuses the loop's system prompt,
 /// tools and history with the instruction appended; a condensed one sends
 /// a cut-down transcript instead.
@@ -30,9 +34,7 @@ pub fn compaction_request(
                 .and_then(|ci| serde_json::from_str::<Value>(&path[ci].payload).ok())
                 .and_then(|v| v.get("summary").and_then(Value::as_str).map(str::to_owned))
                 .unwrap_or_default();
-            let mut budget = (limit(DEFAULT_COMPACT_THRESHOLD_TOKENS, 0, SUMMARY_MAX_TOKENS) * 6
-                / 10)
-                .min(120_000);
+            let mut budget = CONDENSED_TRANSCRIPT_BUDGET_TOKENS;
             if cap > 0 {
                 budget = budget.min(cap);
             }
