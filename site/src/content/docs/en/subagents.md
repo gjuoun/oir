@@ -35,5 +35,5 @@ There is one built-in type, `worker` (custom profiles are not implemented):
 ## Config and limits
 
 - `subagents`: `on` (default) / `explicit` (only delegate when the user explicitly asks; the tool description gets an added hint) / `off` (spawning is forbidden and errors out directly).
-- `subagent_max_parallel` defaults to 6, `subagent_max_depth` defaults to 1; depth is counted from root 0, and spawning is rejected once `max_depth` is reached.
+- `subagent_max_parallel` defaults to 20, `subagent_max_depth` defaults to 1; depth is counted from root 0, and spawning is rejected once `max_depth` is reached.
 - Child sessions link to the parent Turn through the parent session, spawn event and agent fields (see [Sessions and event store](/docs/sessions/)).

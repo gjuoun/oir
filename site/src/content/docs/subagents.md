@@ -35,5 +35,5 @@ section: capabilities
 ## 配置与限制
 
 - `subagents`：`on`（默认）/ `explicit`（仅在用户明确要求委派时使用，工具描述会追加提示）/ `off`（禁止派生，直接报错）。
-- `subagent_max_parallel` 默认 6，`subagent_max_depth` 默认 1；深度从根 0 起算，达到 `max_depth` 即拒绝派生。
+- `subagent_max_parallel` 默认 20，`subagent_max_depth` 默认 1；深度从根 0 起算，达到 `max_depth` 即拒绝派生。
 - 子会话以父会话、spawn 事件与 agent 字段关联父 Turn（见 [会话与事件存储](/zh/docs/sessions/)）。
