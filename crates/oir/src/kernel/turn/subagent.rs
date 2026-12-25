@@ -101,7 +101,6 @@ pub(super) fn prepare_agent_call(
             model: params.model.clone(),
             max_steps: subagent::MAX_STEPS.min(params.max_steps),
             max_tokens: params.max_tokens,
-            compact_threshold: params.compact_threshold,
             context_window: params.context_window,
             hooks: params.hooks.clone(),
             system_prompt: params.system_prompt.clone(),

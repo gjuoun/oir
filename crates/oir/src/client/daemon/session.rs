@@ -149,7 +149,6 @@ pub(crate) async fn run_session(
         model: model.clone(),
         max_steps,
         max_tokens,
-        compact_threshold: cfg.compact_threshold,
         context_window: spec.caps.context_window,
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),

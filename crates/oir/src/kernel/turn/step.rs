@@ -20,11 +20,7 @@ pub(super) async fn run_step(
         let mut events = store.head_path(sid)?;
         let mut vis = context::visible(&events);
         let mut estimate = context::estimate_visible(&events);
-        let threshold = context::effective_threshold(
-            params.compact_threshold,
-            params.context_window,
-            params.max_tokens,
-        );
+        let threshold = context::threshold(params.context_window, params.max_tokens);
         if context::over_threshold(estimate, threshold)
             && context::minimal_cut(&events, vis.start) > vis.start
         {

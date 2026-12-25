@@ -32,7 +32,7 @@ Each Turn advances serially on the current thread, executing tool calls one by o
 2. **Pre-hooks**: the first entry triggers `session_start`; every prompt triggers `user_prompt`, where `block` rewinds head and ends the Turn, and `context` is injected as a context event.
 3. **Step loop** (default cap `max_steps = 200`):
    - Drain background work: run queued background subagents by `max_parallel` and collect finished background shell jobs.
-   - Compaction and model stream: estimate tokens, compact first when `compact_threshold` is reached, and retry with stronger compaction if the request overflows, at most 2 times.
+   - Compaction and model stream: estimate tokens, compact first when the trigger derived from the model's `contextWindow` and `maxTokens` is reached, and retry with stronger compaction if the request overflows, at most 2 times.
    - Write the result as an `assistant` event and record usage.
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
    - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, drain background work, emit `TurnEnd` and finish.
@@ -47,7 +47,7 @@ Sessions are stored as an event-sourced tree in SQLite: the database lives at `<
 
 ## Context compaction
 
-The compaction threshold defaults to 400,000 tokens (overridable via `compact_threshold`), estimated against the most recent model reply's usage as anchor. Cached compaction reuses the system prompt, tool definitions and history and appends a compaction instruction (summary budget 32,000 tokens); on overflow it switches to condensed compaction and builds a trimmed plain-text transcript. The summary is written as a `compaction` event and replayed as `<conversation-summary>` merged with the visible history; the keep budget takes the minimum of 20,000 tokens, threshold/8 and estimate/4.
+The compaction trigger derives from the model's `contextWindow` and `maxTokens` (OIR-79; no longer a config key): reserve `maxTokens` for the output, take 75% of what remains below a 512k window and 50% at or above it, floored at min(64k, 85% of the budget) and capped at 85% of the budget; an unknown window (0) disables compaction. Tokens are estimated against the most recent model reply's usage as anchor. Cached compaction reuses the system prompt, tool definitions and history and appends a compaction instruction (summary budget 32,000 tokens); on overflow it switches to condensed compaction and builds a trimmed plain-text transcript. The summary is written as a `compaction` event and replayed as `<conversation-summary>` merged with the visible history; the keep budget takes the minimum of 20,000 tokens, threshold/8 and estimate/4.
 
 ## codemode sandbox
 

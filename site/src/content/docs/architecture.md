@@ -32,7 +32,7 @@ CLI 进程本身不跑 Turn：每条 `-p` 命令把参数打包发给按配置�
 2. **前置 hooks**：首次进入触发 `session_start`；每次带 prompt 触发 `user_prompt`，`block` 会把 head 退回并结束 Turn，`context` 作为上下文事件注入。
 3. **步骤循环**（默认上限 `max_steps = 200`）：
    - 回收后台工作：按 `max_parallel` 运行排队中的后台子 agent，回收完成的后台 shell 任务。
-   - 压缩与模型流：估算 token，达到 `compact_threshold` 时先做压缩；若请求溢出则用更强的压缩重试，最多 2 次。
+   - 压缩与模型流：估算 token，达到由模型 `contextWindow` 与 `maxTokens` 推导的阈值时先做压缩；若请求溢出则用更强的压缩重试，最多 2 次。
    - 把结果写成 `assistant` 事件并记录 usage。
    - 模型因 `max_tokens` 截断时，未完成的工具调用写成“未执行”错误结果；连续 3 次截断即以 `max_tokens` 结束，否则注入续写提示进入下一步。
    - 没有工具调用时运行 stop hooks（连续上限 8）；没有 `continue` 则回收后台工作、发出 `TurnEnd` 并结束。
@@ -47,7 +47,7 @@ CLI 进程本身不跑 Turn：每条 `-p` 命令把参数打包发给按配置�
 
 ## 上下文压缩
 
-压缩阈值默认 400,000 tokens（可用 `compact_threshold` 覆盖），以最近一次模型回复的 usage 为锚点估算。缓存式压缩复用系统提示、工具定义与历史并追加压缩指令（摘要预算 32,000 tokens）；请求溢出时改用精简式压缩，构造裁剪后的纯文本对话记录。摘要写成 `compaction` 事件，回放时以 `<conversation-summary>` 与可见历史合并；保留预算取 20,000 tokens、阈值/8、估算值/4 中的最小值。
+压缩阈值由模型 `contextWindow` 与 `maxTokens` 推导（OIR-79，不再是配置键）：先为输出预留 `maxTokens`，窗口 < 512k 时取剩余的 75%、≥ 512k 时取 50%，下限 min(64k, 预算 × 85%)，上限预算 × 85%；窗口未知 (0) 时不压缩。token 估算以最近一次模型回复的 usage 为锚点。缓存式压缩复用系统提示、工具定义与历史并追加压缩指令（摘要预算 32,000 tokens）；请求溢出时改用精简式压缩，构造裁剪后的纯文本对话记录。摘要写成 `compaction` 事件，回放时以 `<conversation-summary>` 与可见历史合并；保留预算取 20,000 tokens、阈值/8、估算值/4 中的最小值。
 
 ## codemode 沙箱
 

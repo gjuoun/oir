@@ -61,7 +61,10 @@ async fn turn_compacts_over_threshold() {
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let p = TurnParams {
-        compact_threshold: 200,
+        // A 1024-token window derives a threshold of 870; the seeded
+        // history estimates well above it, so the first step compacts.
+        context_window: 1024,
+        max_tokens: 0,
         ..params(10)
     };
     let outcome = tokio::time::timeout(
@@ -196,7 +199,10 @@ async fn turn_compaction_falls_back_to_condensed() {
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
     let p = TurnParams {
-        compact_threshold: 200,
+        // A 1024-token window derives a threshold of 870; the seeded
+        // history estimates well above it, so the first step compacts.
+        context_window: 1024,
+        max_tokens: 0,
         ..params(10)
     };
     let outcome = tokio::time::timeout(

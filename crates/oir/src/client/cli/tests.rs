@@ -32,7 +32,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         continue_last: cont,
         max_steps: 200,
         max_tokens: 0,
-        compact_threshold: 0,
         bash_timeout_ms: 120_000,
         write_roots: Vec::new(),
         effort: "high".to_owned(),
