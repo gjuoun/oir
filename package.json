@@ -13,5 +13,8 @@
     "@gjuoun/domain-ts": "github:gjuoun/domain-ts",
     "@types/bun": "^1.4.4",
     "typescript": "^5"
-  }
+  },
+  "trustedDependencies": [
+    "@gjuoun/domain-ts"
+  ]
 }
