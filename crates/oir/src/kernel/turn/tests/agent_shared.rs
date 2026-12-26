@@ -44,8 +44,14 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
 
 #[test]
 fn worker_tool_defs_shared_arc_is_codemode_only() {
-    let defs1 = worker_tool_defs();
-    let defs2 = worker_tool_defs();
+    let child = TurnSetup::worker(
+        1,
+        Subagents::On,
+        Limits::default(),
+        &Arc::from(agent::system_prompt()),
+    );
+    let defs1 = tool_defs_arc(&child);
+    let defs2 = tool_defs_arc(&child);
     assert!(
         Arc::ptr_eq(&defs1, &defs2),
         "worker defs are process-shared"
@@ -61,12 +67,6 @@ fn worker_tool_defs_shared_arc_is_codemode_only() {
     );
     let root_names: Vec<String> = tool_defs_for(&root).into_iter().map(|d| d.name).collect();
     assert_eq!(root_names, ["codemode"]);
-    let child = TurnSetup::worker(
-        1,
-        Subagents::On,
-        Limits::default(),
-        &Arc::from(agent::system_prompt()),
-    );
     let child_defs = tool_defs_arc(&child);
     assert!(
         Arc::ptr_eq(&child_defs, &defs1),

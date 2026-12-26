@@ -4,8 +4,10 @@ use serde_json::Value;
 
 pub(super) const PROTOCOL_VERSION: &str = "2025-11-25";
 pub(super) const LEGACY_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
-pub(super) const INIT_TIMEOUT: Duration = Duration::from_secs(30);
-pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const INIT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Overall cap on one server's connect handshake (initialize → initialized → tools/list).
+pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// One tool advertised by an MCP server.

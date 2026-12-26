@@ -10,8 +10,6 @@ use std::sync::Arc;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 
-use crate::kernel::config;
-
 use super::connection::handle_connection;
 use super::paths::DaemonPaths;
 use super::proto::VERSION;
@@ -112,8 +110,10 @@ async fn run_daemon() -> ExitCode {
     // first use, so an idle daemon neither retains the root store or
     // pristine QuickJS sandboxes nor fragments the malloc zone with
     // transient warm-up allocations.
+    // No config/bundle warm at startup (SU-3): config, prompt bundle and
+    // AGENTS.md project context build lazily on the first request, so an
+    // idle daemon never retains a large AGENTS.md in RSS.
     let shared = Arc::new(Shared::default());
-    warm_shared(&shared, &env);
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
         let _ = std::fs::remove_file(&paths.socket);
@@ -150,21 +150,6 @@ async fn run_daemon() -> ExitCode {
     let _ = std::fs::remove_file(&paths.pid);
     append_log(&paths.log, "daemon stopped");
     ExitCode::SUCCESS
-}
-
-/// Pre-builds only the shared prompt bundle before the first session.
-/// (SZ-3: the discarded `:memory:` store open and the codemode warm-up
-/// runs used to churn the allocator here; both are gone — the bundle
-/// itself is retained live state every session shares.)
-fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
-    let Ok(cwd) = std::env::current_dir() else {
-        return;
-    };
-    let overrides = config::CliOverrides::default();
-    let Ok(cfg) = shared.config(&cwd, &overrides, env) else {
-        return;
-    };
-    shared.warm(&cfg, env);
 }
 
 #[cfg(test)]

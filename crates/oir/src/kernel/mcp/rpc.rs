@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use super::config::{McpServerConfig, McpTransport};
 #[cfg(feature = "tls")]
 use super::protocol::RequestError;
-use super::protocol::{INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION};
+use super::protocol::{
+    CONNECT_TIMEOUT, INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION,
+};
 #[cfg(feature = "tls")]
 use super::transport::HttpConn;
 use super::transport::{McpCaps, Server, ServerConn};
@@ -40,8 +42,24 @@ pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
     Ok(msg.get("result").cloned().unwrap_or(Value::Null))
 }
 
-#[allow(unreachable_code)] // lite build: the match above always returns Err
+/// Connects one server; the whole handshake is capped at `CONNECT_TIMEOUT`
+/// so a slow or silent server cannot stall the first turn past that bound.
 pub(super) async fn connect_server(
+    cfg: &McpServerConfig,
+    cwd: &Path,
+) -> Result<(Server, Vec<McpToolDef>), String> {
+    match tokio::time::timeout(CONNECT_TIMEOUT, connect_handshake(cfg, cwd)).await {
+        Ok(result) => result,
+        Err(_) => Err(format!(
+            "MCP server {} timed out after {}s connecting",
+            cfg.name,
+            CONNECT_TIMEOUT.as_secs()
+        )),
+    }
+}
+
+#[allow(unreachable_code)] // lite build: the match above always returns Err
+async fn connect_handshake(
     cfg: &McpServerConfig,
     _cwd: &Path,
 ) -> Result<(Server, Vec<McpToolDef>), String> {

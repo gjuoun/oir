@@ -28,6 +28,6 @@ mod tests;
 mod types;
 mod values;
 
-pub use load::{config_dir_from, load, load_with};
+pub use load::{apply_overrides, config_dir_from, load, load_base, load_with};
 pub use providers::{ModelConfig, ProviderConfig};
 pub use types::{CliOverrides, Config, ConfigError, PromptCache, Subagents};

@@ -18,6 +18,14 @@ pub fn load_with(
     cli: &CliOverrides,
     env: &BTreeMap<String, String>,
 ) -> Result<Config, ConfigError> {
+    let mut cfg = load_base(cwd, env)?;
+    apply_cli(&mut cfg, cli);
+    Ok(cfg)
+}
+
+/// Loads only the file layers (defaults → user config → project config)
+/// without CLI flag overrides. Cached by the daemon per config fingerprint.
+pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, ConfigError> {
     let user_config_dir = config_dir(env)?;
     let db = user_config_dir.as_deref().map_or_else(
         || PathBuf::from("oir").join("oir.db"),
@@ -70,7 +78,17 @@ pub fn load_with(
     // layers merge, so a project model may use a user-layer provider).
     validate_model_providers(&cfg, user_config_dir.as_ref(), cwd)?;
 
-    // 3. CLI flags.
+    Ok(cfg)
+}
+
+/// Applies CLI flag overrides on top of a file-layer config (cloned).
+pub fn apply_overrides(base: &Config, cli: &CliOverrides) -> Config {
+    let mut cfg = base.clone();
+    apply_cli(&mut cfg, cli);
+    cfg
+}
+
+fn apply_cli(cfg: &mut Config, cli: &CliOverrides) {
     if let Some(model) = &cli.model {
         cfg.model = Some(model.clone());
     }
@@ -89,8 +107,6 @@ pub fn load_with(
     if let Some(output_format) = &cli.output_format {
         cfg.output_format = output_format.clone();
     }
-
-    Ok(cfg)
 }
 
 fn validate_model_providers(

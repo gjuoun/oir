@@ -157,3 +157,27 @@ fn bundle_append_system_prompt_follows_config_and_file() {
         Some("PERSONA-TWO-LONGER")
     );
 }
+
+#[test]
+fn bundle_agents_md_change_rebuilds_root_system() {
+    let (_cfg_dir, work, env) = fixture("agentsfp", "true");
+    std::fs::write(work.join("AGENTS.md"), "RULES-ONE").unwrap();
+    let shared = Shared::default();
+    let cfg = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let b1 = shared.bundle(&cfg, &env);
+    let r1 = b1.root_system.as_ref().expect("no mcp -> root system");
+    assert!(r1.contains("RULES-ONE"), "root system embeds AGENTS.md");
+    std::fs::write(work.join("AGENTS.md"), "RULES-TWO-LONGER").unwrap();
+    let b2 = shared.bundle(&cfg, &env);
+    assert!(
+        !Arc::ptr_eq(&b1, &b2),
+        "AGENTS.md edit must rebuild the cached bundle"
+    );
+    let r2 = b2.root_system.as_ref().expect("no mcp -> root system");
+    assert!(
+        r2.contains("RULES-TWO-LONGER") && !r2.contains("RULES-ONE"),
+        "root system reflects the edited AGENTS.md"
+    );
+}

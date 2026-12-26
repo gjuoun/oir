@@ -38,6 +38,9 @@ pub(crate) struct Shared {
     pub(crate) sessions: Arc<Sessions>,
     /// Process environment collected once (not per session/turn).
     env: OnceLock<Arc<BTreeMap<String, String>>>,
+    /// Count of file-layer config parses (tests prove warm + first Run share one).
+    #[cfg(test)]
+    base_loads: std::sync::atomic::AtomicUsize,
 }
 
 pub(super) fn file_fp(path: &Path) -> String {
@@ -68,7 +71,9 @@ fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
 }
 
 fn bundle_fp(cfg: &Config, env: &BTreeMap<String, String>) -> String {
-    config_fp(&cfg.cwd, env)
+    let mut fp = config_fp(&cfg.cwd, env);
+    fp.push_str(&crate::kernel::turn::context_fingerprint(&cfg.cwd, env));
+    fp
 }
 
 fn canonical_db(db: &Path) -> PathBuf {
@@ -95,18 +100,32 @@ impl Shared {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    /// Config for cwd/overrides/env, cached by cwd + overrides + env +
-    /// config-file fingerprint. A changed config file misses and the
-    /// new value is what the next session sees.
+    /// Config for cwd/overrides/env. The file-layer Config is cached by
+    /// cwd + config-file fingerprint + env hash; per-request CLI overrides
+    /// are applied on a clone of that base, so warm (default overrides) and
+    /// the first Run share one parsed Config. A changed config file misses
+    /// and the new value is what the next session sees.
     pub(crate) fn config(
         &self,
         cwd: &Path,
         overrides: &CliOverrides,
         env: &BTreeMap<String, String>,
     ) -> Result<Arc<Config>, ConfigError> {
-        // Hash cwd/overrides/env instead of formatting the whole env map
-        // (Debug of a full process env is several KiB per request).
-        let mut key = format!("{}|{:?}|{}", cwd.display(), overrides, config_fp(cwd, env));
+        let base = self.base_config(cwd, env)?;
+        if overrides == &CliOverrides::default() {
+            return Ok(base);
+        }
+        Ok(Arc::new(config::apply_overrides(&base, overrides)))
+    }
+
+    fn base_config(
+        &self,
+        cwd: &Path,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Arc<Config>, ConfigError> {
+        // Hash env instead of formatting the whole map (Debug of a full
+        // process env is several KiB per request).
+        let mut key = format!("{}|{}", cwd.display(), config_fp(cwd, env));
         key.push('|');
         let hash = {
             use std::hash::{Hash, Hasher};
@@ -121,9 +140,17 @@ impl Shared {
         if let Some(hit) = self.lock_state().configs.get(&key) {
             return Ok(hit.clone());
         }
-        let cfg = Arc::new(config::load_with(cwd, overrides, env)?);
+        #[cfg(test)]
+        self.base_loads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cfg = Arc::new(config::load_base(cwd, env)?);
         self.lock_state().configs.insert(key, cfg.clone());
         Ok(cfg)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn base_loads(&self) -> usize {
+        self.base_loads.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Prompt bundle for cfg; env is the process env.
@@ -138,7 +165,8 @@ impl Shared {
     }
 
     /// Shared MCP supervisor per (cwd + servers fingerprint), or None.
-    /// Connect runs outside the lock; a raced connect keeps the last Arc.
+    /// Connect runs outside the lock; servers connect in parallel with each
+    /// handshake bounded by CONNECT_TIMEOUT; a raced connect keeps the last Arc.
     pub(crate) async fn supervisor(&self, cfg: &Config) -> Option<Arc<mcp::Supervisor>> {
         if cfg.mcp_servers.is_empty() {
             return None;
@@ -181,12 +209,6 @@ impl Shared {
         for mut store in stores {
             let _ = store.flush();
         }
-    }
-
-    /// Pre-builds the bundle for cfg so the daemon baseline covers
-    /// one-time allocations (moved from server warm_shared).
-    pub(crate) fn warm(&self, cfg: &Config, env: &BTreeMap<String, String>) {
-        self.bundle(cfg, env);
     }
 }
 

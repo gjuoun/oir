@@ -197,11 +197,6 @@ fn cached_tool_defs() -> Arc<Vec<ToolDef>> {
     CACHE.get_or_init(|| Arc::new(codemode_only_defs())).clone()
 }
 
-/// Process-wide shared tool defs for a worker child (also codemode-only).
-pub(crate) fn worker_tool_defs() -> Arc<Vec<ToolDef>> {
-    cached_tool_defs()
-}
-
 /// Tool defs for a step: the shared static codemode-only Arc.
 pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
     cached_tool_defs()

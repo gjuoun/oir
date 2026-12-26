@@ -36,6 +36,8 @@ impl Drop for TestDir {
 
 mod config;
 #[cfg(feature = "tls")]
+mod connect;
+#[cfg(feature = "tls")]
 pub(crate) mod http;
 #[cfg(not(feature = "tls"))]
 mod lite;

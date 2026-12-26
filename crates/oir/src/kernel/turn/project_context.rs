@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-const CANDIDATES: [&str; 5] = [
+pub(super) const CANDIDATES: [&str; 5] = [
     "AGENTS.override.md",
     "AGENTS.md",
     "AGENTS.MD",
@@ -39,7 +39,7 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-fn resolve_abs(path: &Path) -> PathBuf {
+pub(super) fn resolve_abs(path: &Path) -> PathBuf {
     if path.is_absolute() {
         normalize(path)
     } else {

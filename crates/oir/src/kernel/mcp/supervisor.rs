@@ -1,12 +1,16 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
+use tokio::task::JoinSet;
 
 use super::config::McpServerConfig;
 use super::protocol::{CALL_TIMEOUT, LIST_TIMEOUT, McpCallResult, McpToolDef, RequestError};
 use super::render::{render_prompt, render_prompt_list, render_tool_result};
 use super::rpc::connect_server;
 use super::transport::Server;
+
+/// Result of connecting one server: its handle plus advertised tools, or an error.
+type ConnectOutcome = Result<(Server, Vec<McpToolDef>), String>;
 
 /// Connected MCP servers and their startup catalog snapshot.
 pub struct Supervisor {
@@ -31,13 +35,32 @@ impl std::fmt::Debug for Supervisor {
 }
 
 impl Supervisor {
-    /// Connects every configured server; a server that fails to connect logs a
-    /// warning on stderr and is skipped.
+    /// Connects every configured server concurrently (each handshake bounded by
+    /// `CONNECT_TIMEOUT`); a server that fails to connect logs a warning on
+    /// stderr and is skipped. Results are merged in config order so the
+    /// catalog snapshot stays deterministic.
     pub async fn connect(configs: &[McpServerConfig], cwd: &Path) -> Supervisor {
+        let mut tasks = JoinSet::new();
+        for (idx, cfg) in configs.iter().enumerate() {
+            let cfg = cfg.clone();
+            let cwd = cwd.to_path_buf();
+            tasks.spawn(async move { (idx, connect_server(&cfg, &cwd).await) });
+        }
+        let mut results: Vec<Option<ConnectOutcome>> = configs.iter().map(|_| None).collect();
+        while let Some(joined) = tasks.join_next().await {
+            match joined {
+                Ok((idx, result)) => {
+                    if let Some(slot) = results.get_mut(idx) {
+                        *slot = Some(result);
+                    }
+                }
+                Err(err) => eprintln!("oir: warning: MCP connect task failed: {err}"),
+            }
+        }
         let mut servers = Vec::new();
         let mut catalog = Vec::new();
-        for cfg in configs {
-            match connect_server(cfg, cwd).await {
+        for result in results.into_iter().flatten() {
+            match result {
                 Ok((server, tools)) => {
                     catalog.extend(tools);
                     servers.push(server);

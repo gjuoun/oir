@@ -9,9 +9,15 @@ use tokio::net::UnixStream;
 
 use super::paths::DaemonPaths;
 
-pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(1);
+const MAX_POLL_INTERVAL: Duration = Duration::from_millis(10);
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Next adaptive poll delay: doubles from 1 ms up to the 10 ms cap.
+fn next_poll(current: Duration) -> Duration {
+    (current * 2).min(MAX_POLL_INTERVAL)
+}
 
 /// Connects to the daemon, detaching a fresh daemon when none is listening.
 pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<UnixStream, String> {
@@ -87,6 +93,7 @@ pub(crate) async fn start(paths: &DaemonPaths) -> Result<StartOutcome, String> {
 /// Polls for the pid file the daemon writes right before it accepts.
 async fn wait_pid(paths: &DaemonPaths) -> Option<u32> {
     let start = tokio::time::Instant::now();
+    let mut poll = INITIAL_POLL_INTERVAL;
     loop {
         if let Some(pid) = read_pid(paths) {
             return Some(pid);
@@ -94,13 +101,15 @@ async fn wait_pid(paths: &DaemonPaths) -> Option<u32> {
         if start.elapsed() >= READY_TIMEOUT {
             return None;
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(poll).await;
+        poll = next_poll(poll);
     }
 }
 
 /// Waits until the daemon stops accepting and removes its pid file.
 pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
     let start = tokio::time::Instant::now();
+    let mut poll = INITIAL_POLL_INTERVAL;
     loop {
         let socket_gone = UnixStream::connect(&paths.socket).await.is_err();
         if socket_gone && !paths.pid.exists() {
@@ -112,13 +121,15 @@ pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
                 STOP_TIMEOUT.as_secs()
             ));
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(poll).await;
+        poll = next_poll(poll);
     }
 }
 
-/// Polls until the daemon accepts a connection (25 ms interval, 5 s cap).
+/// Polls until the daemon accepts a connection (adaptive 1–10 ms interval, 5 s cap).
 pub(crate) async fn wait_ready(socket: &Path) -> Result<UnixStream, String> {
     let start = tokio::time::Instant::now();
+    let mut poll = INITIAL_POLL_INTERVAL;
     loop {
         match UnixStream::connect(socket).await {
             Ok(stream) => return Ok(stream),
@@ -129,7 +140,8 @@ pub(crate) async fn wait_ready(socket: &Path) -> Result<UnixStream, String> {
                         READY_TIMEOUT.as_secs()
                     ));
                 }
-                tokio::time::sleep(POLL_INTERVAL).await;
+                tokio::time::sleep(poll).await;
+                poll = next_poll(poll);
             }
         }
     }

@@ -2,9 +2,9 @@
 //! prompt and hook specs built once
 //! per config fingerprint and shared as Arc across sessions.
 
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::kernel::agent;
 use crate::kernel::config::Config;
@@ -25,10 +25,9 @@ pub(crate) struct Bundle {
 }
 
 impl Bundle {
-    /// Build a bundle for cfg; `hooks` is cloned once per bundle and
-    /// the process-wide worker tool defs are prewarmed here.
+    /// Build a bundle for cfg; `hooks` is cloned once per bundle. Tool
+    /// defs are built lazily by the first turn's step, not here.
     pub(crate) fn build(cfg: &Config, _env: &BTreeMap<String, String>) -> Arc<Bundle> {
-        let _ = turn::worker_tool_defs();
         let system_prompt: Arc<str> = Arc::from(agent::system_prompt());
         let append_system_prompt: Option<Arc<str>> =
             cfg.append_system_prompt.as_deref().map(Arc::from);
@@ -54,33 +53,58 @@ impl Bundle {
 /// a config.json names (resolved like the loader: relative to the config
 /// file's directory) so an edited append file rebuilds the cached
 /// Config/Bundle exactly like an edited config.json. No such key: no-op.
+/// Memo of each config path's last-seen metadata fingerprint and the
+/// parsed `append_system_prompt_file` target (None when the value is absent).
+type TargetMemo = Mutex<HashMap<PathBuf, (String, Option<PathBuf>)>>;
+
+fn append_targets() -> &'static TargetMemo {
+    static MEMO: OnceLock<TargetMemo> = OnceLock::new();
+    MEMO.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 pub(super) fn append_file_fp(config_path: &Path, fp: &mut String) {
-    let Ok(text) = std::fs::read_to_string(config_path) else {
-        return;
+    let meta = super::shared::file_fp(config_path);
+    let cached = {
+        let map = append_targets()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.get(config_path)
+            .and_then(|(seen, target)| (seen == &meta).then(|| target.clone()))
     };
-    let Ok(serde_json::Value::Object(obj)) = serde_json::from_str::<serde_json::Value>(&text)
+    let target = if let Some(hit) = cached {
+        hit
+    } else {
+        let parsed = parse_append_target(config_path);
+        append_targets()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(config_path.to_path_buf(), (meta, parsed.clone()));
+        parsed
+    };
+    if let Some(target) = target {
+        fp.push_str(&super::shared::file_fp(&target));
+    }
+}
+
+fn parse_append_target(config_path: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_path).ok()?;
+    let serde_json::Value::Object(obj) = serde_json::from_str::<serde_json::Value>(&text).ok()?
     else {
-        return;
+        return None;
     };
-    let Some(raw) = obj
-        .get("append_system_prompt_file")
-        .and_then(serde_json::Value::as_str)
-    else {
-        return;
-    };
+    let raw = obj.get("append_system_prompt_file")?.as_str()?;
     if raw.is_empty() {
-        return;
+        return None;
     }
     let raw_path = Path::new(raw);
-    let target = if raw_path.is_absolute() {
+    Some(if raw_path.is_absolute() {
         raw_path.to_path_buf()
     } else {
         config_path
             .parent()
             .unwrap_or(Path::new("."))
             .join(raw_path)
-    };
-    fp.push_str(&super::shared::file_fp(&target));
+    })
 }
 
 #[cfg(test)]

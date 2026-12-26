@@ -81,6 +81,30 @@ fn config_change_is_visible() {
 }
 
 #[test]
+fn config_overrides_reuse_warm_base() {
+    let (_cfg_dir, work, env) = fixture("overrides");
+    let shared = Shared::default();
+    let warm = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let overrides = CliOverrides {
+        effort: Some("low".to_string()),
+        output_format: Some("json".to_string()),
+        ..CliOverrides::default()
+    };
+    let run = shared.config(&work, &overrides, &env).unwrap();
+    assert_eq!(
+        shared.base_loads(),
+        1,
+        "first Run with CLI overrides must reuse the warm base Config"
+    );
+    assert_eq!(run.effort, "low");
+    assert_eq!(run.output_format, "json");
+    assert_eq!(warm.effort, "high");
+    assert_eq!(warm.output_format, "text");
+}
+
+#[test]
 fn removed_permissions_key_errors_at_load() {
     let (_cfg_dir, work, env) = fixture("badperm");
     let oir_dir = work.join(".oir");
@@ -109,6 +133,36 @@ async fn supervisor_none_without_servers() {
         .config(&work, &CliOverrides::default(), &env)
         .unwrap();
     assert!(shared.supervisor(&cfg).await.is_none());
+}
+
+#[cfg(feature = "tls")]
+#[tokio::test]
+async fn supervisor_is_cached_across_calls() {
+    use crate::kernel::mcp::{McpServerConfig, McpTransport};
+    let (_cfg_dir, work, env) = fixture("supcache");
+    let (url, _log, handle) =
+        crate::kernel::mcp::tests::http::start_http_mcp_mock(true, None, false).await;
+    let shared = Shared::default();
+    let base = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let mut cfg = (*base).clone();
+    cfg.mcp_servers = vec![McpServerConfig {
+        name: "web".to_owned(),
+        transport: McpTransport::Http {
+            url,
+            headers: vec![],
+        },
+    }];
+    let first = shared.supervisor(&cfg).await.expect("supervisor");
+    let second = shared.supervisor(&cfg).await.expect("cached supervisor");
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "second call must hit the cached Arc"
+    );
+    assert_eq!(first.catalog().len(), 1);
+    assert_eq!(shared.lock_state().supervisors.len(), 1);
+    handle.abort();
 }
 
 #[test]
