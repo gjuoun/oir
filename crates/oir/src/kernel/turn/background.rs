@@ -2,6 +2,33 @@ use super::hooks_notice::notify_turn_end;
 use super::turn_subagent::{PreparedAgent, run_prepared_child};
 use super::*;
 
+/// Append a `<bash-result>` context event for every completed notify job of
+/// this session, resetting the process poll counter on each injection.
+/// Returns true when at least one completion was injected.
+pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, TurnError> {
+    let mut any = false;
+    for job in crate::tools::shell::take_completed(Some(sid)) {
+        let text = if job.status_label == "killed" {
+            format!(
+                "<bash-result job-id=\"{}\">\nkilled: {}\n</bash-result>",
+                job.id, job.command
+            )
+        } else {
+            format!(
+                "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}\n</bash-result>",
+                job.id,
+                job.exit_code.unwrap_or(-1),
+                job.command
+            )
+        };
+        let payload = json!({ "text": text, "source": "harness" }).to_string();
+        store.append(sid, kind::CONTEXT, &payload, AppendOptions::default())?;
+        crate::tools::shell::reset_poll_count(sid);
+        any = true;
+    }
+    Ok(any)
+}
+
 /// At a turn end, wait for a running notify=true background bash job of this
 /// session. Returns true when a job finished (or was killed) so the loop
 /// continues and injects the <bash-result>; false when nothing is pending.

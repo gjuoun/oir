@@ -45,6 +45,7 @@ mod agent_support;
 mod agent_tests;
 mod append_prompt;
 mod background_notify;
+mod background_notify_race;
 mod steer;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
