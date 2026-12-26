@@ -2,9 +2,10 @@
 // 键名字面量可作 api（不以 -- 开头，rg 在 crates/oir/src/kernel/config/ 命中）；done 行
 // 的口径是「config 已解析且消费端已接线」，gap 行记录已删键（出现即报配置错误）。
 import { makeDsl } from "@gjuoun/domain-ts";
+import type { OirFields } from "../map.ts";
 import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl(STATUSES);
+const { area, feature } = makeDsl<OirFields>(STATUSES);
 
 const CFG = "crates/oir/src/kernel/config/mod.rs";
 const APPLY = "crates/oir/src/kernel/config/apply.rs";
@@ -13,6 +14,7 @@ export const config = area("配置键", {
 	db: feature({
 		status: "gap",
 		does: "配置键 db（覆盖数据库路径）——OIR-30 删除：DB 由 OIR_CONFIG_DIR 决定（<config dir>/oir.db）；出现该键报配置错误",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("db")',
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -22,7 +24,7 @@ export const config = area("配置键", {
 	model: feature({
 		status: "done",
 		does: "配置键 model：默认模型 id（从已配置 models 中选择，CLI -m 覆盖选择）",
-		ui: CFG,
+		entry: CFG,
 		api: "pub model: Option<String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → model 键解析用例绿",
@@ -30,6 +32,7 @@ export const config = area("配置键", {
 	effort: feature({
 		status: "done",
 		does: "配置键 effort：默认推理 effort——config 解析进 StreamOptions.effort，wire 按模型 caps 经 resolve_effort 下发（anthropic output_config.effort / responses reasoning.effort / completions reasoning_effort；无 reasoning cap 不发）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/mod.rs", "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub effort: String",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -39,6 +42,7 @@ export const config = area("配置键", {
 	fast: feature({
 		status: "done",
 		does: "配置键 fast：fast 模式开关——config 解析进 StreamOptions.fast，wire 按模型 caps 下发（responses/completions service_tier / anthropic speed=fast；caps 不支持时不发）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/mod.rs", "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub fast: bool",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -48,6 +52,7 @@ export const config = area("配置键", {
 	"permission-mode": feature({
 		status: "gap",
 		does: "配置键 permission_mode / mode（权限模式）——OIR-90 删除整个 permission 系统：config 出现该键直接报 removed 配置错误（点名 permission_mode），工具调用不再设 gate",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"permission_mode",',
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -56,6 +61,7 @@ export const config = area("配置键", {
 	"auto-mode": feature({
 		status: "gap",
 		does: "配置键 auto_mode（auto 复审模型与允许/拒绝策略）——OIR-46 删除该键：auto reviewer 与 approvals 不做，config 出现该键直接报配置错误（点名 auto_mode，像 db 一样）",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("auto_mode")',
 		fields: ["oi: src/config.zig", "oi: src/reviewer.zig", "oi: docs/configuration.md"],
@@ -64,6 +70,7 @@ export const config = area("配置键", {
 	providers: feature({
 		status: "done",
 		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key 或 api_key_env）与 model（provider + pi 对齐能力字段）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
+		entry: "crates/oir/src/kernel/config/providers.rs",
 		ui: [
 			"crates/oir/src/kernel/config/providers.rs",
 			"crates/oir/src/kernel/config/resolve.rs",
@@ -75,6 +82,7 @@ export const config = area("配置键", {
 	"prompt-cache": feature({
 		status: "done",
 		does: "配置键 prompt_cache：5m/1h/off 缓存策略——anthropic 在 system 放 cache_control ephemeral 标记（1h 带 ttl 1h；off 不放）；responses/completions 发 prompt_cache_key（cache_key 首行截 64）+ 1h 时 prompt_cache_retention=24h",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub prompt_cache: PromptCache",
 		fields: ["oi: src/config.zig", "oi: src/wire/anthropic.zig", "oi: docs/configuration.md"],
@@ -84,6 +92,7 @@ export const config = area("配置键", {
 		status: "gap",
 		does: "配置键 sandbox（off/on/require 沙盒策略）——M2 决定不做（dropped）：OS sandbox 不做，键不解析",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
+		entry: "crates/oir/src/kernel/config/mod.rs",
 		fields: ["oi: src/config.zig", "oi: src/sandbox.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"sandbox\"' crates/oir/src/kernel/config → 零命中",
 		see: ["flags-sandbox"],
@@ -92,12 +101,14 @@ export const config = area("配置键", {
 		status: "gap",
 		does: "配置键 network（网络访问开关）——M2 决定不做（dropped）：network 策略不做，键不解析",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
+		entry: "crates/oir/src/kernel/config/mod.rs",
 		fields: ["oi: src/config.zig", "oi: src/sandbox.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"network\"' crates/oir/src/kernel/config → 零命中",
 	}),
 	"write-roots": feature({
 		status: "gap",
 		does: "配置键 write_roots（可写根目录）——OIR-90 随 permission 系统删除：config 出现该键直接报 removed 配置错误，写入不再受写根限制",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"write_roots"',
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -107,6 +118,7 @@ export const config = area("配置键", {
 	"max-tokens": feature({
 		status: "done",
 		does: "配置键 max_tokens：单次输出上限——TurnParams.max_tokens 读 cfg.max_tokens，0（未设）回退所选模型的 maxTokens（默认 16_384），随请求发到 wire（max_tokens / max_output_tokens）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/client/cli/turn.rs", "crates/oir/src/kernel/turn/mod.rs"],
 		api: "pub max_tokens: u32",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -115,6 +127,7 @@ export const config = area("配置键", {
 	"max-steps": feature({
 		status: "done",
 		does: "配置键 max_steps：每 Turn 最大步数（默认 200）——TurnParams.max_steps 读 cfg.max_steps，用尽时 stop_reason=max_steps",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/client/cli/turn.rs", "crates/oir/src/kernel/turn/setup.rs"],
 		api: "usize::try_from(cfg.max_steps)",
 		fields: ["oi: src/config.zig", "oi: src/Turn.zig", "oi: docs/configuration.md"],
@@ -123,6 +136,7 @@ export const config = area("配置键", {
 	"compact-threshold": feature({
 		status: "gap",
 		does: "配置键 compact_threshold（压缩触发阈值）——OIR-79 删除：阈值改由模型 contextWindow 与 maxTokens 推导（预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%；窗口 0 不压缩）；config 出现该键直接报配置错误（错误点名 OIR-79）",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("compact_threshold")',
 		fields: ["oi: src/config.zig", "oi: src/context.zig", "oi: docs/configuration.md"],
@@ -132,6 +146,7 @@ export const config = area("配置键", {
 	"bash-timeout-ms": feature({
 		status: "gap",
 		does: "配置键 bash_timeout_ms——OIR-119 删除：blocking bash 固定 30 s，出现即报配置错误点名 OIR-119",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("bash_timeout_ms")',
 		fields: ["oi: src/config.zig", "oi: src/tools.zig", "oi: docs/configuration.md"],
@@ -140,6 +155,7 @@ export const config = area("配置键", {
 	"budget-usd": feature({
 		status: "gap",
 		does: "配置键 budget_usd：单会话/根 turn 预算上限——OIR-46 删除该键：billing/budget 不做，config 出现该键直接报配置错误（点名 budget_usd，像 db 一样）",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("budget_usd")',
 		fields: ["oi: src/config.zig", "oi: src/Turn.zig", "oi: docs/configuration.md"],
@@ -148,6 +164,7 @@ export const config = area("配置键", {
 	permissions: feature({
 		status: "gap",
 		does: "配置键 permissions（allow/ask/deny 规则）——OIR-90 删除整个 permission 系统：config 出现该键直接报 removed 配置错误，工具调用不再过 gate；before_tool hook 仍可否决或改写",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"permissions"',
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -156,6 +173,7 @@ export const config = area("配置键", {
 	hooks: feature({
 		status: "done",
 		does: "配置键 hooks：生命周期 shell hook 定义——六事件解析与跨层累加；timeout_ms 1000..=1800000；所有已配置 hook 直接运行（含项目层），没有权限审批（OIR-90）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/config/hooks.rs"],
 		api: "pub hooks: Vec<HookSpec>",
 		fields: ["oi: src/config.zig", "oi: src/hooks.zig", "oi: docs/configuration.md"],
@@ -165,6 +183,7 @@ export const config = area("配置键", {
 	skills: feature({
 		status: "gap",
 		does: "配置键 skills（skill 发现设置）——OIR-90 删除 skills：config 出现该键直接报 removed 配置错误；SKILL.md 不再发现、注入或展开",
+		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"skills"',
 		fields: ["oi: src/config.zig", "oi: src/skills.zig", "oi: docs/configuration.md"],
@@ -174,6 +193,7 @@ export const config = area("配置键", {
 	"media-read": feature({
 		status: "done",
 		does: "配置键 media_read（OIR-108）：per-kind 专用模型 map（{\"image\": \"<model id>\"}，今天仅 image）——media_read 看图时用该模型发一次新的模型请求；未配置或缺 kind 用会话模型；未知 model id 报配置错误（点名 media_read.image），未知 kind 报配置错误",
+		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/config/resolve.rs", "crates/oir/src/client/daemon/session.rs"],
 		api: "pub media_read: BTreeMap<String, String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -182,6 +202,7 @@ export const config = area("配置键", {
 	subagents: feature({
 		status: "done",
 		does: "配置键 subagents：on / explicit / off",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/mod.rs"],
 		api: "pub subagents: Subagents",
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
@@ -190,6 +211,7 @@ export const config = area("配置键", {
 	"subagent-max-parallel": feature({
 		status: "done",
 		does: "配置键 subagent_max_parallel：子 agent 并行上限（20），Limits::from_config 读取",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
 		api: "pub subagent_max_parallel: u32",
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
@@ -198,6 +220,7 @@ export const config = area("配置键", {
 	"subagent-max-depth": feature({
 		status: "done",
 		does: "配置键 subagent_max_depth：子 agent 嵌套深度（1），Limits::from_config 读取",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
 		api: "pub subagent_max_depth: u8",
 		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
@@ -206,6 +229,7 @@ export const config = area("配置键", {
 	"append-system-prompt": feature({
 		status: "done",
 		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + <rules> + <codemode> 段 + 空行 + append + <project_context> + <cwd>（append 空则字节不变），worker 用 base_system 不含 append",
+		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/bundle.rs"],
 		api: "pub append_system_prompt: Option<String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -215,6 +239,7 @@ export const config = area("配置键", {
 	"context-window": feature({
 		status: "done",
 		does: "配置键 contextWindow：模型上下文窗口（默认 128000）——与 maxTokens 经 context::threshold 推导压缩阈值（OIR-79：预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%），窗口 0 不压缩",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/context/tokens.rs", "crates/oir/src/kernel/turn/step.rs"],
 		api: "contextWindow",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -223,6 +248,7 @@ export const config = area("配置键", {
 	input: feature({
 		status: "done",
 		does: "配置键 input：模型输入模态（text/image，默认 [text]）——media_read（OIR-108）用它做能力门：所选模型 input 不含 image 时 media_read 报错 string；其余请求不门控",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/catalog/caps.rs", "crates/oir/src/kernel/turn/media_read.rs"],
 		api: "accepts_image",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -231,6 +257,7 @@ export const config = area("配置键", {
 	cost: feature({
 		status: "done",
 		does: "配置键 cost：每百万 token 美元单价（input/output/cacheRead/cacheWrite）——按 usage（含缓存 token）计算成本，写入 --output-format json 的 result.cost",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/cost.rs", "crates/oir/src/client/cli/events.rs"],
 		api: "cacheRead",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -239,6 +266,7 @@ export const config = area("配置键", {
 	"thinking-level-map": feature({
 		status: "done",
 		does: "配置键 thinkingLevelMap：effort 档到 provider 发送值的映射（null 隐藏、xhigh/max 仅显式可选、向下钳制、优先于 efforts、Gemini 大写）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/effort.rs", "crates/oir/src/kernel/wire/gemini/build.rs"],
 		api: "thinkingLevelMap",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -247,6 +275,7 @@ export const config = area("配置键", {
 	compat: feature({
 		status: "done",
 		does: "配置键 compat：wire 兼容开关（maxTokensField / supportsDeveloperRole / supportsReasoningEffort / supportsUsageInStreaming 作用于 Completions；supportsStrictMode 作用于 Responses）",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/completions/build.rs", "crates/oir/src/kernel/wire/responses/build.rs"],
 		api: "maxTokensField",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -255,6 +284,7 @@ export const config = area("配置键", {
 	"model-name": feature({
 		status: "done",
 		does: "配置键 name：模型显示名——--output-format json 的 result.model_name 使用它，未配置回退模型 id",
+		entry: CFG,
 		ui: [CFG, "crates/oir/src/client/cli/events.rs", "crates/oir/src/client/cli/turn.rs"],
 		api: "model_name",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
@@ -264,6 +294,7 @@ export const config = area("配置键", {
 		status: "gap",
 		does: "配置键 plugins（插件启用/options/secrets/net）——M2 决定不做（dropped）：插件/quickjs 宿主不做，键不解析",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
+		entry: "crates/oir/src/kernel/config/mod.rs",
 		fields: ["oi: src/config.zig", "oi: src/plane/plane.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"plugins\"' crates/oir/src/kernel/config → 零命中",
 		see: ["flags-plugin", "flags-no-plugins"],
