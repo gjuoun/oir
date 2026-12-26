@@ -12,7 +12,9 @@ const copy = ui[lang];
 const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 ---
 
-<aside data-toc class="hidden w-52 shrink-0 min-[1100px]:block">
+{/* self-stretch gives the aside the full height of the flex row so the sticky nav
+    inside has room to travel; align-items: start on the row would otherwise shrink it. */}
+<aside data-toc class="hidden w-52 shrink-0 self-stretch min-[1100px]:block">
   <nav aria-label={copy.tocTitle} class="sticky top-6">
     <p class="mb-2 font-code text-[0.7rem] tracking-[0.08em] text-bf-fg-muted uppercase">
       {copy.tocTitle}
@@ -30,3 +32,15 @@ const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
     </ul>
   </nav>
 </aside>
+
+<style>
+  /* Scroll-spy state set by scripts/toc-spy.ts. Unlayered so it outranks the
+     utility classes on the link. */
+  [data-toc] a[data-active] {
+    color: var(--bf-primary);
+  }
+</style>
+
+<script>
+  import "../scripts/toc-spy.ts";
+</script>
