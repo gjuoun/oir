@@ -157,6 +157,16 @@ pub(super) async fn prepare_turn<'a>(
     })
 }
 
+/// Report files are only consumed by JSON/stream-json results; text mode
+/// skips the write so each text turn saves the mkdir + file write.
+fn report_path(is_text: bool, text: &str) -> String {
+    if is_text {
+        String::new()
+    } else {
+        crate::kernel::subagent::write_report(text).unwrap_or_default()
+    }
+}
+
 /// Runs one turn; returns true when it was cancelled by stop.
 pub(super) async fn run_one_turn(
     ctx: &mut TurnCtx<'_>,
@@ -198,7 +208,7 @@ pub(super) async fn run_one_turn(
     };
     if let Err(TurnError::Cancelled) = outcome {
         let _ = ctx.store.flush();
-        let report_path = crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+        let report = report_path(ctx.is_text, &accumulated);
         let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
         emit(result_line(
             ctx.sid,
@@ -208,7 +218,7 @@ pub(super) async fn run_one_turn(
             false,
             None,
             &accumulated,
-            &report_path,
+            &report,
             0,
             &stats,
             &Usage::default(),
@@ -225,8 +235,7 @@ pub(super) async fn run_one_turn(
     match outcome {
         Err(message) => {
             if !ctx.is_text {
-                let report_path =
-                    crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+                let report = report_path(ctx.is_text, &accumulated);
                 let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
                 emit(result_line(
                     ctx.sid,
@@ -236,7 +245,7 @@ pub(super) async fn run_one_turn(
                     true,
                     Some(&message),
                     &accumulated,
-                    &report_path,
+                    &report,
                     0,
                     &stats,
                     &Usage::default(),
@@ -246,8 +255,7 @@ pub(super) async fn run_one_turn(
             runtime_error(emit, message);
         }
         Ok(outcome) => {
-            let report_path =
-                crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+            let report = report_path(ctx.is_text, &accumulated);
             let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
             emit(result_line(
                 ctx.sid,
@@ -257,7 +265,7 @@ pub(super) async fn run_one_turn(
                 false,
                 None,
                 &accumulated,
-                &report_path,
+                &report,
                 outcome.steps,
                 &stats,
                 &outcome.usage,
@@ -266,4 +274,14 @@ pub(super) async fn run_one_turn(
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::report_path;
+
+    #[test]
+    fn text_mode_skips_report_path() {
+        assert_eq!(report_path(true, "hello"), "");
+    }
 }

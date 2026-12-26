@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,19 +55,36 @@ pub(super) fn now_ns() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
 }
 
+fn mix64(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Process-wide SplitMix64 stream seeded once from /dev/urandom, so session
+/// ids no longer open and read the device per session.
+fn next_random() -> u32 {
+    static STATE: OnceLock<AtomicU64> = OnceLock::new();
+    let state = STATE.get_or_init(|| {
+        let mut seed = [0u8; 8];
+        let seeded = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut seed))
+            .is_ok();
+        let value = if seeded {
+            u64::from_le_bytes(seed)
+        } else {
+            let nanos = u64::try_from(now_ns()).unwrap_or(0);
+            nanos ^ u64::from(std::process::id()).rotate_left(17)
+        };
+        AtomicU64::new(mix64(value))
+    });
+    let value = mix64(state.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed));
+    let le = value.to_le_bytes();
+    u32::from_le_bytes([le[4], le[5], le[6], le[7]])
+}
+
 /// Time-ordered id: `{prefix}{ts_ns:016x}{4 random bytes:08x}`.
 pub(super) fn new_id(prefix: &str) -> String {
-    let mut rnd = [0u8; 4];
-    let from_urandom = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut rnd))
-        .is_ok();
-    if !from_urandom {
-        static FALLBACK: AtomicU64 = AtomicU64::new(0);
-        let n = FALLBACK.fetch_add(1, Ordering::Relaxed);
-        let mixed = u64::from(std::process::id()).rotate_left(32) ^ n;
-        let le = mixed.to_le_bytes();
-        rnd = [le[0], le[1], le[2], le[3]];
-    }
     let ts = u64::try_from(now_ns()).unwrap_or(0);
-    format!("{prefix}{ts:016x}{:08x}", u32::from_be_bytes(rnd))
+    format!("{prefix}{ts:016x}{:08x}", next_random())
 }

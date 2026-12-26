@@ -69,6 +69,27 @@ impl Store {
         }))
     }
 
+    /// Newest root session for one cwd (created_ns then id descending),
+    /// served by idx_sessions_cwd_created without loading the whole table.
+    pub fn latest_session_for_cwd(&self, cwd: &str) -> Result<Option<SessionInfo>, StoreError> {
+        let state = self.lock_state();
+        let row = state
+            .conn
+            .query_row(
+                &format!(
+                    "{SESSION_COLS} WHERE parent_session IS NULL AND cwd = ?1 \
+                     ORDER BY created_ns DESC, id DESC LIMIT 1"
+                ),
+                params![cwd],
+                read_session,
+            )
+            .optional()?;
+        Ok(row.map(|mut info| {
+            state.overlay_session(&mut info);
+            info
+        }))
+    }
+
     /// Most recent root sessions first; sub-agent sessions are not listed.
     pub fn list_sessions(&self, limit: usize) -> Result<Vec<SessionInfo>, StoreError> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);

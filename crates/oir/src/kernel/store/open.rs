@@ -7,7 +7,7 @@ use super::{Store, StoreError};
 
 impl Store {
     /// Opens (creating) the store at path. Runs the schema DDL and then
-    /// migrates PRAGMA user_version up to 4. The per-connection page
+    /// migrates PRAGMA user_version up to 5. The per-connection page
     /// cache is kept tiny (-8 = 8 KiB): the daemon shares one Store
     /// across sessions, and a CLI store is single-session anyway. After
     /// migration the per-Store background flusher thread is started.
@@ -68,6 +68,13 @@ impl Store {
                  ALTER TABLE mcp_catalog ADD COLUMN cache_scope TEXT NOT NULL DEFAULT '';
                  ALTER TABLE mcp_catalog ADD COLUMN auth_hash TEXT NOT NULL DEFAULT '';
                  PRAGMA user_version = 4;",
+            )?;
+        }
+        if v < 5 {
+            conn.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_sessions_cwd_created
+                   ON sessions(cwd, created_ns DESC, id DESC);
+                 PRAGMA user_version = 5;",
             )?;
         }
         Ok(())

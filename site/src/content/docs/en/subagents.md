@@ -35,7 +35,7 @@ There is one built-in type, `worker` (custom profiles are not implemented):
 
 - Every finished subagent report (foreground or background) is written to `oir/agent-<8hex>-report.md` under the system temp directory; an empty report or a write failure leaves the path empty and never fails the turn.
 - A background `agent_report` event payload carries a `path` field; the rendered parent message adds a `report: <path>` line right after the `[agent … · status · id …]` header (omitted when the path is empty).
-- A root `-p` turn also writes its final assistant text to the same kind of file and exposes the path as `report_path` on the JSON result object; plain-text output is unchanged.
+- A root `-p` turn writes its final assistant text to the same kind of file for JSON/stream-json results and exposes the path as `report_path`; plain-text output is unchanged and skips the report file.
 
 ## Config and limits
 

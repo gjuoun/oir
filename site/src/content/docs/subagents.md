@@ -35,7 +35,7 @@ section: capabilities
 
 - 每次子 agent 结束（前台或后台）都会把最终报告写到系统临时目录下 `oir/agent-<8位hex>-report.md`；空报告或写盘失败时路径为空串，不影响 turn。
 - 后台 `agent_report` 事件的 payload 带 `path` 字段；父会话渲染的 `[agent … · status · id …]` 头之后会多一行 `report: <path>`（路径为空则不加）。
-- 根会话 `-p` 一轮结束时同样把最终 assistant 文本写盘，JSON 结果对象的 `report_path` 给出该路径；纯文本模式输出不变。
+- 根会话 `-p` 一轮结束时为 JSON/stream-json 结果把最终 assistant 文本写盘，JSON 结果对象的 `report_path` 给出该路径；纯文本模式输出不变且不写报告文件。
 
 ## 配置与限制
 

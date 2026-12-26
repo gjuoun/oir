@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -160,14 +159,16 @@ pub(crate) async fn control_request(
     }
 }
 
+/// Waits for the old daemon to exit, polling adaptively (1–10 ms, 5 s cap).
 async fn wait_old_exit(paths: &DaemonPaths) {
     let start = tokio::time::Instant::now();
-    let timeout = Duration::from_secs(5);
-    while start.elapsed() < timeout {
+    let mut poll = spawn::INITIAL_POLL_INTERVAL;
+    while start.elapsed() < spawn::STOP_TIMEOUT {
         let socket_gone = UnixStream::connect(&paths.socket).await.is_err();
         if socket_gone && !paths.pid.exists() {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::time::sleep(poll).await;
+        poll = spawn::next_poll(poll);
     }
 }

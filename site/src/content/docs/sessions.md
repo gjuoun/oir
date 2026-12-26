@@ -14,7 +14,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 - 数据库文件是配置目录下的 `oir.db`（位置与回退见 [配置目录与 Schema](/zh/docs/config-location/)）。
 - 数据库包含 `sessions`、`events`、`mcp_catalog`、`blobs` 与 `projects` 等表。
-- 数据库按 `PRAGMA user_version` 执行 v1–v4 迁移：v1 给 sessions 增加 parent_session / spawn_event / agent 与索引，v2 建 `blobs`，v3 建 `projects`，v4 给 mcp_catalog 增加 expires_ns / cache_scope / auth_hash。
+- 数据库按 `PRAGMA user_version` 执行 v1–v5 迁移：v1 给 sessions 增加 parent_session / spawn_event / agent 与索引，v2 建 `blobs`，v3 建 `projects`，v4 给 mcp_catalog 增加 expires_ns / cache_scope / auth_hash，v5 建 `idx_sessions_cwd_created` 索引供按 cwd 查最新会话。
 
 ## 追加、head 与路径
 

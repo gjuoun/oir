@@ -40,15 +40,8 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
     }
     if cfg.continue_last
         && let Some(info) = store
-            .list_sessions(1000)
+            .latest_session_for_cwd(&cwd_s)
             .map_err(|e| format!("{e:?}"))?
-            .into_iter()
-            .filter(|s| s.cwd == cwd_s)
-            .max_by(|a, b| {
-                a.created_ns
-                    .cmp(&b.created_ns)
-                    .then_with(|| a.id.cmp(&b.id))
-            })
     {
         return Ok(info.id);
     }

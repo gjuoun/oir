@@ -14,7 +14,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 - The database file is `oir.db` in the config directory (see [Config location and schema](/docs/config-location/) for its location and fallback).
 - The database contains `sessions`, `events`, `mcp_catalog`, `blobs` and `projects` tables.
-- Migrations run through `PRAGMA user_version` v1–v4: v1 adds parent_session / spawn_event / agent and an index to sessions, v2 creates `blobs`, v3 creates `projects`, and v4 adds expires_ns / cache_scope / auth_hash to mcp_catalog.
+- Migrations run through `PRAGMA user_version` v1–v5: v1 adds parent_session / spawn_event / agent and an index to sessions, v2 creates `blobs`, v3 creates `projects`, v4 adds expires_ns / cache_scope / auth_hash to mcp_catalog, and v5 creates the `idx_sessions_cwd_created` index for the latest-session-per-cwd lookup.
 
 ## Append, head and paths
 

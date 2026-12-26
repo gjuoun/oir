@@ -21,9 +21,9 @@
 //! # Public API
 //!
 //! - [Store::open] — open/create the database, apply the schema and run
-//!   the user_version migrations (v1..v4, matching oi).
+//!   the user_version migrations (v1..v5, matching oi plus the cwd index).
 //! - Sessions: [Store::create_session], [Store::get_session],
-//!   [Store::list_sessions], [Store::set_title].
+//!   [Store::latest_session_for_cwd], [Store::list_sessions], [Store::set_title].
 //! - Events: [Store::append] (buffered + atomic head move),
 //!   [Store::flush], [Store::path], [Store::head_path], [Store::set_head].
 //! - Blobs: [Store::put_blob], [Store::get_blob] (SHA-256 keyed).

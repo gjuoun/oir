@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::Shared;
+use super::{CACHE_CAP, Shared};
 use crate::kernel::config::CliOverrides;
 use crate::kernel::store::SessionOptions;
 
@@ -62,6 +62,26 @@ fn same_fingerprint_hits_same_arc() {
     let b2 = shared.bundle(&cfg2, &env);
     assert!(Arc::ptr_eq(&b1, &b2));
     assert!(Arc::ptr_eq(&b1.system_prompt, &b2.system_prompt));
+}
+
+#[test]
+fn config_cache_is_bounded() {
+    let (_cfg_dir, work, env) = fixture("cachecap");
+    let shared = Shared::default();
+    let mut last = None;
+    for i in 0..(CACHE_CAP + 5) {
+        let dir = work.join(format!("p{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = shared.config(&dir, &CliOverrides::default(), &env).unwrap();
+        last = Some((dir, cfg));
+    }
+    assert_eq!(shared.lock_state().configs.len(), CACHE_CAP);
+    let (dir, cfg) = last.unwrap();
+    let again = shared.config(&dir, &CliOverrides::default(), &env).unwrap();
+    assert!(
+        Arc::ptr_eq(&cfg, &again),
+        "the newest entry must stay cached after eviction"
+    );
 }
 
 #[test]

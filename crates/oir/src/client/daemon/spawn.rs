@@ -9,13 +9,13 @@ use tokio::net::UnixStream;
 
 use super::paths::DaemonPaths;
 
-const INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(1);
+pub(super) const INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(1);
 const MAX_POLL_INTERVAL: Duration = Duration::from_millis(10);
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Next adaptive poll delay: doubles from 1 ms up to the 10 ms cap.
-fn next_poll(current: Duration) -> Duration {
+pub(super) fn next_poll(current: Duration) -> Duration {
     (current * 2).min(MAX_POLL_INTERVAL)
 }
 

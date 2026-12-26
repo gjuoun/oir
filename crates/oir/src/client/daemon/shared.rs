@@ -21,12 +21,25 @@ use crate::kernel::config::{self, CliOverrides, Config, ConfigError};
 use crate::kernel::mcp;
 use crate::kernel::store::{Store, StoreError};
 
+const CACHE_CAP: usize = 64;
+
 #[derive(Default)]
 struct State {
     configs: HashMap<String, Arc<Config>>,
     bundles: HashMap<String, Arc<Bundle>>,
     supervisors: HashMap<String, Arc<mcp::Supervisor>>,
     stores: HashMap<PathBuf, Store>,
+    canonical: HashMap<PathBuf, PathBuf>,
+}
+
+/// Drops arbitrary entries until a new insert keeps the map within `CACHE_CAP`.
+fn evict_one<K: Eq + std::hash::Hash + Clone, V>(map: &mut HashMap<K, V>) {
+    while map.len() >= CACHE_CAP {
+        let Some(key) = map.keys().next().cloned() else {
+            break;
+        };
+        map.remove(&key);
+    }
 }
 
 /// Per-daemon cache holder. All locking is short and never held across
@@ -144,7 +157,9 @@ impl Shared {
         self.base_loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cfg = Arc::new(config::load_base(cwd, env)?);
-        self.lock_state().configs.insert(key, cfg.clone());
+        let mut state = self.lock_state();
+        evict_one(&mut state.configs);
+        state.configs.insert(key, cfg.clone());
         Ok(cfg)
     }
 
@@ -160,7 +175,9 @@ impl Shared {
             return hit.clone();
         }
         let bundle = Bundle::build(cfg, env);
-        self.lock_state().bundles.insert(key, bundle.clone());
+        let mut state = self.lock_state();
+        evict_one(&mut state.bundles);
+        state.bundles.insert(key, bundle.clone());
         bundle
     }
 
@@ -176,7 +193,9 @@ impl Shared {
             return Some(hit.clone());
         }
         let sup = Arc::new(mcp::Supervisor::connect(&cfg.mcp_servers, &cfg.cwd).await);
-        self.lock_state().supervisors.insert(key, sup.clone());
+        let mut state = self.lock_state();
+        evict_one(&mut state.supervisors);
+        state.supervisors.insert(key, sup.clone());
         Some(sup)
     }
 
@@ -189,8 +208,14 @@ impl Shared {
         if cfg.db.as_os_str() == ":memory:" {
             return Store::open(":memory:");
         }
-        let key = canonical_db(&cfg.db);
         let mut state = self.lock_state();
+        let key = if let Some(hit) = state.canonical.get(&cfg.db) {
+            hit.clone()
+        } else {
+            let resolved = canonical_db(&cfg.db);
+            state.canonical.insert(cfg.db.clone(), resolved.clone());
+            resolved
+        };
         if let Some(hit) = state.stores.get(&key) {
             return Ok(hit.clone());
         }

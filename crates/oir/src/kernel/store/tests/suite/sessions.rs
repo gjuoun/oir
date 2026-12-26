@@ -67,4 +67,89 @@ mod suite {
         assert_eq!(got.title, "Imported");
         assert_eq!(got.cwd, "/tmp/b");
     }
+
+    #[test]
+    fn store_latest_session_for_cwd_uses_sql_and_index() {
+        let mut store = Store::open(":memory:").unwrap();
+        let older = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    id: Some("s_older".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let newer = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    id: Some("s_newer".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let _child = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    id: Some("s_child".into()),
+                    parent_session: newer.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let _other = store
+            .create_session(
+                "/tmp/b",
+                SessionOptions {
+                    id: Some("s_other".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            store.latest_session_for_cwd("/tmp/a").unwrap().unwrap().id,
+            newer
+        );
+        assert_eq!(
+            store.latest_session_for_cwd("/tmp/b").unwrap().unwrap().id,
+            "s_other"
+        );
+        assert!(store.latest_session_for_cwd("/tmp/none").unwrap().is_none());
+        assert_ne!(older, newer);
+
+        let conn = store.lock_conn();
+        let mut stmt = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT id FROM sessions \
+                 WHERE parent_session IS NULL AND cwd = ?1 \
+                 ORDER BY created_ns DESC, id DESC LIMIT 1",
+            )
+            .unwrap();
+        let details: Vec<String> = stmt
+            .query_map(["/tmp/a"], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect();
+        assert!(
+            details
+                .iter()
+                .any(|d| d.contains("idx_sessions_cwd_created")),
+            "plan: {details:?}"
+        );
+    }
+
+    #[test]
+    fn store_session_ids_stay_unique() {
+        let mut store = Store::open(":memory:").unwrap();
+        let ids: std::collections::HashSet<String> = (0..500)
+            .map(|_| {
+                store
+                    .create_session("/tmp/u", SessionOptions::default())
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(ids.len(), 500);
+    }
 }
