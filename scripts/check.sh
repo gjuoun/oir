@@ -11,9 +11,9 @@
 #   reference crate::client.
 # features: the feature map (H1-T9 / OIR-47). docs/features/map.ts is the single
 #   source (there is no generated markdown view), so the stage runs:
-#     bun run features:check   domain-ts structure gate (status/does/expect/pointers)
-#     bun run features:drift   domain-ts pointer gate (ui files, api literals in repo)
-#     scripts/feature-gate.ts  the repo's own gate: ui/api/flag/oi pointers outside docs/
+#     bun run features:check   domain-ts structure gate (status/does/expect/entry)
+#     bun run features:drift   domain-ts entry gate (entry files exist in repo)
+#     scripts/feature-gate.ts  the repo's own gate: entry/ui/api/flag/oi pointers outside docs/
 #                             + node floor (113) and the 8 required areas;
 #                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
 #     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts

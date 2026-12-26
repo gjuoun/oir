@@ -3,9 +3,10 @@
 // scripts/feature-gate.ts 用 rg 在 docs 外校验；clap 从字段名派生 long、源码里没有字面量的
 // （--model / --help / --version）改绑定义处的真字面量。
 import { makeDsl } from "@gjuoun/domain-ts";
+import type { OirFields } from "../map.ts";
 import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl(STATUSES);
+const { area, feature } = makeDsl<OirFields>(STATUSES);
 
 const CLI = "crates/oir/src/client/cli/args.rs";
 const NO_FLAG = "oir <flag> → 报 unexpected argument（flag 不存在；手写解析器 OIR-90）";
@@ -14,6 +15,7 @@ export const flags = area("flags", {
 	print: feature({
 		status: "done",
 		does: "flag -p/--print：一次性提示并退出（不开 REPL）",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/mod.rs"],
 		fields: ["oi: src/main.zig", "flag: --print"],
 		expect: "cargo run -p oir -- -p hi → 回答后退出码 0",
@@ -21,6 +23,7 @@ export const flags = area("flags", {
 	"prompt-file": feature({
 		status: "done",
 		does: "flag --prompt-file：从文件读取 prompt（≤16 MiB；- 读 stdin；空文件报错；与 -p、位置参数互斥）",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/prompt.rs"],
 		api: "cannot use both -p and --prompt-file",
 		fields: ["oi: src/main.zig", "flag: --prompt-file"],
@@ -29,6 +32,7 @@ export const flags = area("flags", {
 	"output-format": feature({
 		status: "done",
 		does: "flag --output-format：text / json / stream-json；json 由 TurnEvent observer seam 驱动",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/turn/mod.rs"],
 		api: "StreamJson",
 		fields: ["oi: src/main.zig", "flag: --output-format"],
@@ -37,6 +41,7 @@ export const flags = area("flags", {
 	file: feature({
 		status: "done",
 		does: "flag --file（可重复）：文本内联 ≤1 MiB，以 attached-file 块前置到 prompt；二进制报错；需要 -p/--prompt-file",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/prompt.rs"],
 		api: "exceeds 1 MiB limit",
 		fields: ["oi: src/main.zig", "flag: --file"],
@@ -45,20 +50,21 @@ export const flags = area("flags", {
 	session: feature({
 		status: "done",
 		does: "flag -s/--session：指定或恢复会话（id 不存在则报 no session）",
-		ui: CLI,
+		entry: CLI,
 		fields: ["oi: src/main.zig", "flag: --session"],
 		expect: "cargo test -p oir cli::tests::output → --session 不存在报错断言绿",
 	}),
 	continue: feature({
 		status: "done",
 		does: "flag -c/--continue：继续当前目录最近会话（无则新建）",
-		ui: CLI,
+		entry: CLI,
 		fields: ["oi: src/main.zig", "flag: --continue"],
 		expect: "cargo test -p oir cli::tests::output → --continue 选同 cwd 最新会话断言绿",
 	}),
 	"no-save": feature({
 		status: "done",
 		does: "flag --no-save：不持久化会话事件（内存 store 不落盘）；与 -c/-s 互斥",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs"],
 		api: "cannot be used with --continue (-c)",
 		fields: ["oi: src/main.zig", "flag: --no-save"],
@@ -67,28 +73,28 @@ export const flags = area("flags", {
 	yes: feature({
 		status: "gap",
 		does: "flag -y/--yes（auto 权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；工具调用不再设 gate",
-		ui: CLI,
+		entry: CLI,
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	yolo: feature({
 		status: "gap",
 		does: "flag --yolo（跳过审批）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；所有工具调用直接执行",
-		ui: CLI,
+		entry: CLI,
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	"read-only": feature({
 		status: "gap",
 		does: "flag --read-only（只读权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；没有只读模式",
-		ui: CLI,
+		entry: CLI,
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	model: feature({
 		status: "done",
 		does: "flag -m/--model：从已配置 models 中选择模型（优先于 config model，未知 id 报错列出已配置 id）",
-		ui: CLI,
+		entry: CLI,
 		api: '"model" =>',
 		fields: ["oi: src/main.zig"],
 		expect: 'rg -n "model" crates/oir/src/client/cli/args.rs → set_long 分支命中',
@@ -96,6 +102,7 @@ export const flags = area("flags", {
 	effort: feature({
 		status: "done",
 		does: "flag --effort：推理 effort 级别（low/medium/high/xhigh/max）——覆盖 config effort，经 StreamOptions.effort 按模型 caps 由 resolve_effort 下发（anthropic output_config / responses reasoning / completions reasoning_effort）",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		api: "enum Effort",
 		fields: ["oi: src/main.zig", "flag: --effort"],
@@ -104,6 +111,7 @@ export const flags = area("flags", {
 	fast: feature({
 		status: "done",
 		does: "flag --fast：fast 模式——覆盖 config fast，经 StreamOptions.fast 下发（responses/completions service_tier / anthropic speed=fast；模型 caps 不支持时不发）",
+		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		fields: ["oi: src/main.zig", "flag: --fast"],
 		expect: "cargo test -p oir cli::tests::parse → --fast 解析断言绿",
@@ -112,6 +120,7 @@ export const flags = area("flags", {
 		status: "gap",
 		does: "flag --no-net（禁用网络与 web 工具）——M2 决定不做（dropped）：无 OS sandbox/network 策略，web 工具也未做",
 		at: "crate::client::cli（M2 决定不做 dropped）",
+		entry: "crates/oir/src/client/cli/args.rs",
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["sandbox-scope"],
@@ -119,7 +128,7 @@ export const flags = area("flags", {
 	db: feature({
 		status: "gap",
 		does: "flag --db（覆盖 SQLite 数据库路径）——OIR-30 删除：DB 由 OIR_CONFIG_DIR 决定（<config dir>/oir.db），传该 flag 直接报错",
-		ui: "crates/oir/src/client/cli/tests/parse.rs",
+		entry: "crates/oir/src/client/cli/tests/parse.rs",
 		api: "db must no longer parse",
 		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir cli::tests::parse → 「--db 不再解析」断言绿",
@@ -128,6 +137,7 @@ export const flags = area("flags", {
 		status: "gap",
 		does: "flag --write-root（追加可写根目录）——M2 决定不做（dropped）：sandbox 卡未合，flag 未做",
 		at: "crate::kernel::scope（M2 决定不做 dropped）",
+		entry: "crates/oir/src/client/cli/args.rs",
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-write-roots"],
@@ -136,6 +146,7 @@ export const flags = area("flags", {
 		status: "gap",
 		does: "flag --plugin（加载指定插件文件）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
+		entry: "crates/oir/src/client/cli/args.rs",
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-plugins", "ext-plugins"],
@@ -144,6 +155,7 @@ export const flags = area("flags", {
 		status: "gap",
 		does: "flag --no-plugins（禁用全部插件）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
+		entry: "crates/oir/src/client/cli/args.rs",
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-plugins", "ext-plugins"],
@@ -152,6 +164,7 @@ export const flags = area("flags", {
 		status: "gap",
 		does: "flag --sandbox（启用 OS sandbox：off/on/require）——M2 决定不做（dropped）：OS sandbox 不做",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
+		entry: "crates/oir/src/client/cli/args.rs",
 		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-sandbox", "sandbox-scope"],
@@ -159,7 +172,7 @@ export const flags = area("flags", {
 	help: feature({
 		status: "done",
 		does: "flag -h/--help：手写帮助文本（name oir、about 与各 flag 说明，help_text）",
-		ui: CLI,
+		entry: CLI,
 		api: "oir — a Rust-native coding agent runtime",
 		fields: ["oi: src/main.zig"],
 		expect: "cargo run -p oir -- --help → 打印 Usage: oir [OPTIONS] 与 flag 列表",
@@ -167,7 +180,7 @@ export const flags = area("flags", {
 	version: feature({
 		status: "done",
 		does: "flag -v/--version：打印版本（手写解析器读 CARGO_PKG_VERSION（version_text））",
-		ui: "Cargo.toml",
+		entry: "Cargo.toml",
 		api: 'version = "0.0.1"',
 		fields: ["oi: src/main.zig"],
 		expect: "cargo run -p oir -- --version → oir 0.0.1",
