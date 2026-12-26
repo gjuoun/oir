@@ -47,15 +47,15 @@ PROMPT 是位置参数；`-` 读 stdin。
 
 ## Flags
 
-| Flag                           | 说明                                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                    |
-| `-s, --session <ID>`           | 新会话使用指定 id（已存在则报错）。                                                                      |
-| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，空文件报错，并去掉末尾换行。                              |
-| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                                 |
-| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                  |
-| `--fast`                       | fast 模式。                                                                                              |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.1`）。                                                                         |
+| Flag                           | 说明                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。 |
+| `-s, --session <ID>`           | 新会话使用指定 id（已存在则报错）。                                                   |
+| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，空文件报错，并去掉末尾换行。            |
+| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                              |
+| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                               |
+| `--fast`                       | fast 模式。                                                                           |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.1`）。                                                      |
 
 `-p/--print`、`-c/--continue`、`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数，继续会话用 `oir session continue`。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
 
@@ -67,12 +67,12 @@ PROMPT 是位置参数；`-` 读 stdin。
 
 ## 退出码
 
-| 退出码 | 含义                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------ |
-| 0      | 成功（包括 `--help` / `--version`）。                                                      |
+| 退出码 | 含义                                                                                                     |
+| ------ | -------------------------------------------------------------------------------------------------------- |
+| 0      | 成功（包括 `--help` / `--version`）。                                                                    |
 | 1      | 运行错误：Turn 失败（非 text 格式仍先打印带 `is_error: true` 的 result JSON）、未知会话、无运行中 turn。 |
-| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、无 prompt 进入交互模式。           |
-| 130    | turn 被 `oir session stop` 取消。                                                           |
+| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、无 prompt 进入交互模式。                         |
+| 130    | turn 被 `oir session stop` 取消。                                                                        |
 
 交互模式尚未接线：不传 prompt（也不用 `session new` / `session continue`）时打印 `oir: interactive mode not wired yet` 并以退出码 2 结束。
 
