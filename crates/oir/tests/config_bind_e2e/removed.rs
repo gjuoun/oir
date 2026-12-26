@@ -12,7 +12,7 @@ fn config_bind_removed_keys_e2e() {
     ] {
         tree.write("cfg/config.json", body);
         let server = MockServer::start(|_, _, _| completions_text("ok"));
-        let out = run_oir(&tree, &tree.work(), &server, &["-p", "hi"]);
+        let out = run_oir(&tree, &tree.work(), &server, &["hi"]);
         assert!(!out.success, "{key} must be rejected: {}", out.stdout);
         assert!(
             out.stderr.contains(key) && out.stderr.contains("removed"),

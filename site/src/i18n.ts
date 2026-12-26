@@ -93,7 +93,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "事件溯源 store",
-    body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件；--no-save 使用内存库。",
+    body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件。",
     links: [{ label: "会话与事件存储", href: "/docs/sessions/" }],
   },
 ];
@@ -120,7 +120,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Event-sourced store",
-    body: "A SQLite event tree keeps every Turn; branching only moves the head and never deletes events; --no-save uses an in-memory database.",
+    body: "A SQLite event tree keeps every Turn; branching only moves the head and never deletes events.",
     links: [{ label: "Sessions and event store", href: "/docs/sessions/" }],
   },
 ];

@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    CostLine, ErrorKind, Line, Request, RunOverrides, RunPrompt, UsageLine, VERSION, decode_line,
-    decode_request, encode_line, encode_request,
+    CostLine, ErrorKind, Line, Request, RunOverrides, RunPrompt, SessionLine, UsageLine, VERSION,
+    decode_line, decode_request, encode_line, encode_request,
 };
 
 fn roundtrip_line(line: &Line) -> Line {
@@ -127,6 +127,64 @@ fn proto_shutdown_request_roundtrip() {
         Line::Shutdown,
         "shutdown ack must roundtrip"
     );
+}
+
+#[test]
+fn proto_control_requests_and_lines_roundtrip() {
+    let reqs = vec![
+        Request::Steer {
+            session_id: "s1".to_owned(),
+            text: "focus".to_owned(),
+        },
+        Request::Queue {
+            session_id: "s1".to_owned(),
+            text: "later".to_owned(),
+        },
+        Request::Stop {
+            session_id: "s1".to_owned(),
+        },
+        Request::List,
+        Request::Show {
+            session_id: "s1".to_owned(),
+        },
+    ];
+    for req in reqs {
+        let encoded = encode_request(&req).expect("encode request");
+        assert_eq!(decode_request(&encoded).expect("decode request"), req);
+    }
+    let encoded = encode_request(&Request::Steer {
+        session_id: "s1".to_owned(),
+        text: "x".to_owned(),
+    })
+    .unwrap();
+    assert!(encoded.contains("\"type\":\"steer\""), "{encoded}");
+    let encoded = encode_request(&Request::List).unwrap();
+    assert_eq!(encoded, r#"{"type":"list"}"#);
+    let session = SessionLine {
+        id: "s1".to_owned(),
+        title: "t".to_owned(),
+        cwd: "/tmp".to_owned(),
+        created_ns: 1,
+        updated_ns: 2,
+        events: 3,
+        state: "idle".to_owned(),
+        stop_reason: Some("cancelled".to_owned()),
+        model: Some("group/flash".to_owned()),
+        usage: UsageLine::default(),
+        cost: None,
+    };
+    for line in [
+        Line::Ack {
+            action: "steered".to_owned(),
+            session_id: "s1".to_owned(),
+        },
+        Line::Sessions {
+            sessions: vec![session.clone()],
+        },
+        Line::Session { session },
+    ] {
+        assert_eq!(roundtrip_line(&line), line);
+    }
 }
 
 #[test]

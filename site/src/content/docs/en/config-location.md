@@ -23,10 +23,10 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 ## Files in the config directory
 
 - `config.json`: user-layer config (trusted). It may contain `api_key`, so keep it owner-only readable (`chmod 600` recommended; not enforced). Config at an old location is not migrated automatically.
-- `oir.db`: SQLite event store; `--no-save` uses in-memory `:memory:` and writes nothing. See [Sessions and event store](/docs/sessions/) for tables and migrations.
+- `oir.db`: SQLite event store. See [Sessions and event store](/docs/sessions/) for tables and migrations.
 - `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log. When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256).
 - Global context file: in the config directory, the first readable regular UTF-8 file among `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD`; it comes before context files from cwd and its ancestors and together they render the root session's `<project_context>` (root session only).
-- For normal (non-`--no-save`) runs the config directory is also the data directory: subagent isolation worktrees go under `worktrees/<repo>/<child_id>` and oversized tool output under `tool-output/<session>/`. With `--no-save`, tool output goes to `oir/tool-output` under the system temp directory and worktrees fall back to cwd.
+- The config directory is also the data directory: subagent isolation worktrees go under `worktrees/<repo>/<child_id>` and oversized tool output under `tool-output/<session>/`.
 
 ## Project layer
 

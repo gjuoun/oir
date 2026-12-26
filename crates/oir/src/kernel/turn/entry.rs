@@ -201,6 +201,7 @@ pub(crate) async fn warm_codemode() {
             hooks: Arc::new(Vec::new()),
             system_prompt: None,
             append_system_prompt: None,
+            steer: SteerQueue::default(),
         };
         let tool_ctx = ToolCtx::default();
         let setup = TurnSetup::root(Limits::default(), Subagents::Off, None, None, &tool_ctx.cwd);

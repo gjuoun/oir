@@ -1,25 +1,36 @@
-use std::path::PathBuf;
-
-use super::super::args::{Cli, Command, OutputFormat, ServeAction, validate_cli_conflicts};
+use super::super::args::{
+    Cli, Command, OutputFormat, ServeAction, SessionCommand, validate_cli_conflicts,
+};
 use super::super::prompt::{assemble_prompt, assemble_prompt_parts, read_prompt_file};
 use crate::kernel::config;
 
 #[test]
-fn cli_parses_flags() {
+fn cli_parses_positional_prompt_and_flags() {
     let cli =
-        Cli::try_parse_from(["oir", "-p", "hello", "-m", "magpie", "-s", "sess-1", "-c"]).unwrap();
+        Cli::try_parse_from(["oir", "hello", "-m", "magpie", "-s", "sess-1", "--fast"]).unwrap();
     assert_eq!(cli.prompt.as_deref(), Some("hello"));
     assert_eq!(cli.model.as_deref(), Some("magpie"));
     assert_eq!(cli.session.as_deref(), Some("sess-1"));
-    assert!(cli.continue_last);
+    assert!(cli.fast);
+    assert_eq!(cli.command, None);
     let overrides = cli.overrides();
     assert_eq!(overrides.model.as_deref(), Some("magpie"));
     assert_eq!(overrides.session.as_deref(), Some("sess-1"));
-    assert!(overrides.continue_last);
+    assert!(!overrides.continue_last);
 
-    // The permission-mode flags were removed with the gate (OIR-90):
-    // every one of them is now an unexpected argument.
-    for flag in ["--yolo", "--read-only", "--yes", "-y"] {
+    // Removed flags are unexpected arguments.
+    for flag in [
+        "--print",
+        "-p",
+        "--continue",
+        "-c",
+        "--file",
+        "--no-save",
+        "--yolo",
+        "--read-only",
+        "--yes",
+        "-y",
+    ] {
         assert!(
             Cli::try_parse_from(["oir", flag]).is_err(),
             "removed flag {flag} must not parse"
@@ -29,8 +40,8 @@ fn cli_parses_flags() {
 
 #[test]
 fn cli_db_flag_removed() {
-    let err = Cli::try_parse_from(["oir", "--db", "x.db", "-p", "hi"])
-        .expect_err("--db must no longer parse");
+    let err =
+        Cli::try_parse_from(["oir", "--db", "x.db", "hi"]).expect_err("--db must no longer parse");
     let text = err.to_string();
     assert!(
         text.contains("unexpected argument"),
@@ -41,49 +52,21 @@ fn cli_db_flag_removed() {
 
 #[test]
 fn cli_flags_conflicts_and_values() {
-    // --prompt-file conflicts with -p (oi phrasing).
-    let cli = Cli::try_parse_from(["oir", "-p", "hi", "--prompt-file", "p.txt"]).unwrap();
+    let cli = Cli::try_parse_from(["oir", "hi", "--prompt-file", "p.txt"]).unwrap();
     let err = validate_cli_conflicts(&cli).unwrap_err();
     assert!(
-        err.contains("cannot use both -p and --prompt-file"),
+        err.contains("cannot use both a prompt and --prompt-file"),
         "{err}"
     );
 
-    // --no-save conflicts with -c / -s (oi phrasing).
-    for (args, needle) in [
-        (
-            vec!["oir", "--no-save", "-c"],
-            "--no-save cannot be used with --continue",
-        ),
-        (
-            vec!["oir", "--no-save", "-s", "s1"],
-            "--no-save cannot be used with --session",
-        ),
-    ] {
-        let cli = Cli::try_parse_from(args.clone()).unwrap();
-        let err = validate_cli_conflicts(&cli).unwrap_err();
-        assert!(err.contains(needle), "{args:?}: {err}");
-    }
-
-    // --prompt-file with a positional argument is rejected by the parser.
-    assert!(
-        Cli::try_parse_from(["oir", "--prompt-file", "p.txt", "extra"]).is_err(),
-        "positional with --prompt-file must be rejected"
-    );
-
-    // --file accumulates in order.
-    let cli =
-        Cli::try_parse_from(["oir", "-p", "hi", "--file", "a.txt", "--file", "b.txt"]).unwrap();
-    assert_eq!(cli.file, [PathBuf::from("a.txt"), PathBuf::from("b.txt")]);
-
     // --effort accepts the five values and rejects others; --fast parses.
     for value in ["low", "medium", "high", "xhigh", "max"] {
-        let cli = Cli::try_parse_from(["oir", "-p", "hi", "--effort", value, "--fast"])
-            .expect("effort value");
+        let cli =
+            Cli::try_parse_from(["oir", "hi", "--effort", value, "--fast"]).expect("effort value");
         assert_eq!(cli.effort.expect("effort").as_str(), value);
         assert!(cli.fast);
     }
-    assert!(Cli::try_parse_from(["oir", "-p", "hi", "--effort", "bogus"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "hi", "--effort", "bogus"]).is_err());
 
     // --output-format values.
     for (value, want) in [
@@ -91,20 +74,18 @@ fn cli_flags_conflicts_and_values() {
         ("json", OutputFormat::Json),
         ("stream-json", OutputFormat::StreamJson),
     ] {
-        let cli = Cli::try_parse_from(["oir", "-p", "hi", "--output-format", value])
+        let cli = Cli::try_parse_from(["oir", "hi", "--output-format", value])
             .expect("output-format value");
         assert_eq!(cli.output_format, Some(want));
     }
-    assert!(Cli::try_parse_from(["oir", "-p", "hi", "--output-format", "yaml"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "hi", "--output-format", "yaml"]).is_err());
 }
 
 #[test]
-fn cli_no_save_config_is_memory() {
+fn cli_overrides_config_effort_fast_format() {
     let cli = Cli::try_parse_from([
         "oir",
-        "-p",
         "hi",
-        "--no-save",
         "--effort",
         "max",
         "--fast",
@@ -113,12 +94,10 @@ fn cli_no_save_config_is_memory() {
     ])
     .unwrap();
     validate_cli_conflicts(&cli).unwrap();
-    let dir = std::env::temp_dir().join(format!("oir-cli-nosave-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("oir-cli-flags-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let cfg = config::load(&dir, &cli.overrides()).expect("load config");
-    assert!(cfg.no_save);
-    assert_eq!(cfg.db, PathBuf::from(":memory:"));
     assert_eq!(cfg.effort, "max");
     assert!(cfg.fast);
     assert_eq!(cfg.output_format, "json");
@@ -126,95 +105,41 @@ fn cli_no_save_config_is_memory() {
 }
 
 #[test]
-fn cli_prompt_file_and_attachments() {
+fn cli_prompt_file_reads_and_rejects_empty() {
     let dir = std::env::temp_dir().join(format!("oir-cli-prompt6-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let prompt_path = dir.join("p.txt");
-    let notes_path = dir.join("notes.txt");
     std::fs::write(&prompt_path, "hello prompt\r\n").expect("prompt file");
-    std::fs::write(&notes_path, "NOTES-1\n").expect("notes file");
-
     assert_eq!(
         read_prompt_file(&prompt_path).expect("read prompt"),
         "hello prompt"
     );
-
     let cli = Cli::try_parse_from([
         "oir",
         "--prompt-file",
         prompt_path.to_str().expect("utf8 path"),
-        "--file",
-        notes_path.to_str().expect("utf8 path"),
     ])
     .expect("parse");
     let parts = assemble_prompt_parts(&cli).expect("assemble parts");
-    assert!(
-        parts.prefix.starts_with("<attached file path="),
-        "{}",
-        parts.prefix
-    );
-    let assembled = assemble_prompt(&cli).expect("assemble");
-    assert!(assembled.contains("NOTES-1"), "{assembled}");
-    assert!(
-        assembled.contains(&format!(
-            "<attached file path=\"{}\">",
-            notes_path.display()
-        )),
-        "{assembled}"
-    );
-    assert!(assembled.ends_with("hello prompt"), "{assembled}");
+    assert_eq!(parts.base, "hello prompt");
+    assert_eq!(assemble_prompt(&cli).expect("assemble"), "hello prompt");
 
-    // Empty prompt file is an error naming the file.
     let empty_path = dir.join("empty.txt");
     std::fs::write(&empty_path, "  \n").expect("empty prompt");
     let err = read_prompt_file(&empty_path).unwrap_err();
     assert!(err.contains("is empty"), "{err}");
 
-    // Binary --file is rejected.
-    let bin_path = dir.join("bin.dat");
-    std::fs::write(&bin_path, [b'a', 0, b'b']).expect("binary file");
-    let cli = Cli::try_parse_from([
-        "oir",
-        "-p",
-        "hi",
-        "--file",
-        bin_path.to_str().expect("utf8 path"),
-    ])
-    .expect("parse");
-    let err = assemble_prompt(&cli).unwrap_err();
-    assert!(err.contains("binary"), "{err}");
-
-    // Oversized --file (> 1 MiB) is rejected.
-    let big_path = dir.join("big.txt");
-    std::fs::write(&big_path, vec![b'x'; (1 << 20) + 1]).expect("big file");
-    let cli = Cli::try_parse_from([
-        "oir",
-        "-p",
-        "hi",
-        "--file",
-        big_path.to_str().expect("utf8 path"),
-    ])
-    .expect("parse");
-    let err = assemble_prompt(&cli).unwrap_err();
-    assert!(err.contains("exceeds 1 MiB"), "{err}");
-
-    // --image is gone: the parser rejects it as an unexpected argument.
-    let err = Cli::try_parse_from(["oir", "-p", "hi", "--image", "pic.png"])
+    let err = Cli::try_parse_from(["oir", "hi", "--image", "pic.png"])
         .expect_err("--image must be an unexpected argument");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("unexpected argument"),
-        "unexpected argument: {msg}"
-    );
-
-    // --file without any prompt is an error.
-    let cli = Cli::try_parse_from(["oir", "--file", notes_path.to_str().expect("utf8 path")])
-        .expect("parse");
-    let err = assemble_prompt(&cli).unwrap_err();
-    assert_eq!(err, "--file needs a prompt (-p or --prompt-file)");
-
+    assert!(err.to_string().contains("unexpected argument"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_positional_dash_reads_stdin_placeholder() {
+    let cli = Cli::try_parse_from(["oir", "-"]).expect("parse dash");
+    assert_eq!(cli.prompt.as_deref(), Some("-"));
 }
 
 #[test]
@@ -230,19 +155,83 @@ fn cli_serve_actions_parse() {
         assert!(cli.prompt.is_none());
         assert!(validate_cli_conflicts(&cli).is_ok());
     }
-    assert!(
-        Cli::try_parse_from(["oir", "serve"]).is_err(),
-        "serve requires an action"
-    );
-    assert!(
-        Cli::try_parse_from(["oir", "serve", "bogus"]).is_err(),
-        "unknown serve action must fail"
-    );
+    assert!(Cli::try_parse_from(["oir", "serve"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "serve", "bogus"]).is_err());
 }
 
 #[test]
-fn cli_serve_conflicts_with_prompt() {
-    let cli = Cli::try_parse_from(["oir", "-p", "hi", "serve", "status"]).unwrap();
+fn cli_serve_conflicts_with_prompt_file() {
+    let cli = Cli::try_parse_from(["oir", "serve", "status", "--prompt-file", "p.md"]).unwrap();
     let err = validate_cli_conflicts(&cli).unwrap_err();
-    assert!(err.contains("serve cannot be used with -p"), "{err}");
+    assert!(err.contains("serve cannot be used with a prompt"), "{err}");
+}
+
+#[test]
+fn cli_session_subcommands_parse() {
+    let cli = Cli::try_parse_from(["oir", "session", "new", "hello", "world"]).unwrap();
+    assert_eq!(cli.command, Some(Command::Session(SessionCommand::New)));
+    assert_eq!(cli.prompt.as_deref(), Some("hello world"));
+
+    let cli = Cli::try_parse_from(["oir", "session", "new"]).unwrap();
+    assert_eq!(cli.command, Some(Command::Session(SessionCommand::New)));
+    assert!(cli.prompt.is_none());
+
+    let cli = Cli::try_parse_from(["oir", "session", "continue"]).unwrap();
+    assert_eq!(
+        cli.command,
+        Some(Command::Session(SessionCommand::Continue { id: None }))
+    );
+    let cli = Cli::try_parse_from(["oir", "session", "continue", "s_1", "more"]).unwrap();
+    assert_eq!(
+        cli.command,
+        Some(Command::Session(SessionCommand::Continue {
+            id: Some("s_1".to_owned())
+        }))
+    );
+    assert_eq!(cli.prompt.as_deref(), Some("more"));
+
+    assert_eq!(
+        Cli::try_parse_from(["oir", "session", "list"])
+            .unwrap()
+            .command,
+        Some(Command::Session(SessionCommand::List))
+    );
+    assert_eq!(
+        Cli::try_parse_from(["oir", "session", "show", "s_1"])
+            .unwrap()
+            .command,
+        Some(Command::Session(SessionCommand::Show {
+            id: "s_1".to_owned()
+        }))
+    );
+    assert_eq!(
+        Cli::try_parse_from(["oir", "session", "stop", "s_1"])
+            .unwrap()
+            .command,
+        Some(Command::Session(SessionCommand::Stop {
+            id: "s_1".to_owned()
+        }))
+    );
+    assert_eq!(
+        Cli::try_parse_from(["oir", "session", "steer", "s_1", "focus", "here"])
+            .unwrap()
+            .command,
+        Some(Command::Session(SessionCommand::Steer {
+            id: "s_1".to_owned(),
+            text: "focus here".to_owned()
+        }))
+    );
+    assert_eq!(
+        Cli::try_parse_from(["oir", "session", "queue", "s_1", "later"])
+            .unwrap()
+            .command,
+        Some(Command::Session(SessionCommand::Queue {
+            id: "s_1".to_owned(),
+            text: "later".to_owned()
+        }))
+    );
+    assert!(Cli::try_parse_from(["oir", "session", "steer", "s_1"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "session", "show"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "session"]).is_err());
+    assert!(Cli::try_parse_from(["oir", "session", "bogus"]).is_err());
 }

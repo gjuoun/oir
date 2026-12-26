@@ -1,7 +1,7 @@
 ---
 
 title: Sessions and event store
-description: SQLite event-sourced storage, append and branching, -s/--session, -c/--continue, --no-save and the compaction threshold.
+description: SQLite event-sourced storage, append and branching, session subcommands, steer/queue/stop and the compaction threshold.
 order: 3
 section: runtime
 ---
@@ -12,7 +12,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 ## Database and tables
 
-- The database file is `oir.db` in the config directory (see [Config location and schema](/docs/config-location/) for its location and fallback); `--no-save` uses the in-memory database `:memory:` and writes nothing to disk.
+- The database file is `oir.db` in the config directory (see [Config location and schema](/docs/config-location/) for its location and fallback).
 - The database contains `sessions`, `events`, `mcp_catalog`, `blobs` and `projects` tables.
 - Migrations run through `PRAGMA user_version` v1–v4: v1 adds parent_session / spawn_event / agent and an index to sessions, v2 creates `blobs`, v3 creates `projects`, and v4 adds expires_ns / cache_scope / auth_hash to mcp_catalog.
 
@@ -27,15 +27,19 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 - Session records support create, read, list root sessions (root sessions only) and set title. Subagent sessions link to the parent Turn through the parent session, spawn event and agent fields; a fork child session can point its initial head at a parent event.
 - Content blobs are deduplicated by SHA-256 (lowercase hex) as the key and can be fetched by hash.
 
-## Session selection
+## Session selection and control
 
-| Flag                 | Behavior                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `-s, --session <id>` | Resume the given session (full id or prefix); errors with `no session <id>` if the id does not exist.        |
-| `-c, --continue`     | Continue the latest session for the current directory (by `created_ns`), or create a new one if none exists. |
-| (not passed)         | Create a new session.                                                                                        |
+| Command | Behavior |
+| --- | --- |
+| `oir session new [PROMPT]` | Creates a new session (optionally with `--session <id>`); with PROMPT runs the first turn, otherwise prints the id. |
+| `oir session continue [<id>] [PROMPT]` | Resumes the given session (full id or prefix), or the latest session for the current directory when id is omitted; without PROMPT prints the resolved id. |
+| `oir session list` | One line per session: id, `running` / `idle`, created/updated, title (or cwd). |
+| `oir session show <id>` | Key/value block: id, title, cwd, created/updated, events, state, last stop_reason, model, usage totals, cost. |
+| `oir session steer <id> <text...>` | Injects a user message into the running turn at the next step boundary; on an idle session behaves like `queue`. |
+| `oir session queue <id> <text...>` | Delivers the message after the current turn ends and starts a new turn. |
+| `oir session stop <id>` | Cancels the running turn (`stop_reason: cancelled`, exit 130); the session stays resumable. |
 
-`--no-save` cannot be combined with `-c/--continue` or `-s/--session`; both combinations error out directly (exit 2).
+A Run for a session that already has a running turn returns an error. After a turn ends, non-empty queued messages start the next turn on the same connection; steer events are persisted as `steer` events and rendered to the model as user messages.
 
 ## Compaction threshold
 

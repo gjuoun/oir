@@ -33,7 +33,7 @@ fn config_bind_bash_timeout_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "run it", "--output-format", "stream-json"],
+        &["run it", "--output-format", "stream-json"],
     );
     let elapsed = started.elapsed();
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
@@ -82,7 +82,7 @@ fn config_bind_bash_background_wake_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "run it", "--output-format", "stream-json"],
+        &["run it", "--output-format", "stream-json"],
     );
     let elapsed = started.elapsed();
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
@@ -139,7 +139,7 @@ fn config_bind_bash_background_long_task_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "run it", "--output-format", "stream-json"],
+        &["run it", "--output-format", "stream-json"],
     );
     let elapsed = started.elapsed();
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);

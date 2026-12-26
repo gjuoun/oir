@@ -32,7 +32,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / m
 
 ## Long output
 
-When a local tool's output exceeds 50,000 bytes, the full result is saved to a file under the data directory (see [Config location and schema](/docs/config-location/) for the location; under `--no-save` it goes to the system temp directory) and a middle-truncated preview (default head 12 KiB / tail 4 KiB, for `bash` head 4 KiB / tail 12 KiB) is returned with a hint pointing at the spilled file.
+When a local tool's output exceeds 50,000 bytes, the full result is saved to a file under the data directory (see [Config location and schema](/docs/config-location/) for the location) and a middle-truncated preview (default head 12 KiB / tail 4 KiB, for `bash` head 4 KiB / tail 12 KiB) is returned with a hint pointing at the spilled file.
 
 ## Dispatch
 

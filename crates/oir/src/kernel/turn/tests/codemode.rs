@@ -133,6 +133,7 @@ async fn live_magpie_codemode() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
+        steer: SteerQueue::default(),
     };
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(

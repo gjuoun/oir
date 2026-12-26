@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use super::bundle::Bundle;
+use super::session::Sessions;
 use crate::kernel::config::{self, CliOverrides, Config, ConfigError};
 use crate::kernel::mcp;
 use crate::kernel::store::{Store, StoreError};
@@ -33,6 +34,8 @@ struct State {
 #[derive(Default)]
 pub(crate) struct Shared {
     state: Mutex<State>,
+    /// Per-session running state and pending steer/queue controls.
+    pub(crate) sessions: Arc<Sessions>,
 }
 
 pub(super) fn file_fp(path: &Path) -> String {
@@ -136,11 +139,11 @@ impl Shared {
 
     /// The one shared Store per canonical db path (answers.md: a
     /// single shared connection, not a pool). Clones share it;
-    /// :memory: (--no-save) is never shared — each call opens fresh.
+    /// :memory: is never shared — each call opens fresh.
     /// The state lock is held across open (synchronous, no await) so
     /// concurrent first sessions cannot open the same db twice.
     pub(crate) fn store(&self, cfg: &Config) -> Result<Store, StoreError> {
-        if cfg.no_save || cfg.db.as_os_str() == ":memory:" {
+        if cfg.db.as_os_str() == ":memory:" {
             return Store::open(":memory:");
         }
         let key = canonical_db(&cfg.db);

@@ -64,7 +64,7 @@ fn media_read_run(tree: &TempTree, file: &str, query: Option<&str>) -> (Vec<Stri
         tree,
         &tree.work(),
         &server,
-        &["-p", "hi", "--output-format", "json"],
+        &["hi", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let requests = server.requests();

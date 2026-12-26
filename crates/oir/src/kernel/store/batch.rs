@@ -161,12 +161,16 @@ impl State {
         if let Some(head) = self.heads.get(&info.id) {
             info.head = head.clone().unwrap_or_default();
         }
-        let pending = self
-            .pending
-            .iter()
-            .filter(|ev| ev.session_id == info.id)
-            .count();
+        let mut pending = 0usize;
+        let mut latest = info.updated_ns;
+        for ev in &self.pending {
+            if ev.session_id == info.id {
+                pending += 1;
+                latest = latest.max(ev.ts_ns);
+            }
+        }
         info.n_events += i64::try_from(pending).unwrap_or(i64::MAX);
+        info.updated_ns = latest;
     }
 
     /// Schedules a flush for one new pending event: depth >= cap writes

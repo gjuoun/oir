@@ -11,9 +11,12 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::client::cli::PromptParts;
 
+use crate::kernel::config::CliOverrides;
+
 use super::proto::{self, ErrorKind, Line, Request, VERSION};
 use super::server::append_log;
-use super::session::run_session;
+use super::session_control::handle_control;
+use super::session_run::run_session;
 use super::shared::Shared;
 
 /// Resolves when the client closes its side of the socket.
@@ -27,6 +30,20 @@ async fn send_line(writer: &mut OwnedWriteHalf, line: &Line) -> std::io::Result<
     writer.write_all(encoded.as_bytes()).await?;
     writer.write_all(b"\n").await?;
     writer.flush().await
+}
+
+/// Control requests carry no cwd/env: the per-config-dir daemon resolves the
+/// store from its own process environment and working directory.
+fn control_line(request: &Request, shared: &Arc<Shared>) -> Line {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    match shared.config(&cwd, &CliOverrides::default(), &env) {
+        Ok(cfg) => handle_control(request, &cfg, shared),
+        Err(e) => Line::Error {
+            kind: ErrorKind::Config,
+            message: e.to_string(),
+        },
+    }
 }
 
 /// Handles one client connection: a run request streams session lines, a
@@ -69,9 +86,17 @@ pub(crate) async fn handle_connection(
         env,
     } = request
     else {
-        shared.flush_stores();
-        let _ = send_line(&mut write_half, &Line::Shutdown).await;
-        shutdown.notify_one();
+        match request {
+            Request::Shutdown => {
+                shared.flush_stores();
+                let _ = send_line(&mut write_half, &Line::Shutdown).await;
+                shutdown.notify_one();
+            }
+            control => {
+                let response = control_line(&control, &shared);
+                let _ = send_line(&mut write_half, &response).await;
+            }
+        }
         return;
     };
     if version != VERSION {

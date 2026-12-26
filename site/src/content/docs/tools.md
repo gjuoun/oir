@@ -32,7 +32,7 @@ section: capabilities
 
 ## 长输出
 
-本地工具输出超过 50,000 字节时，会把完整结果保存到数据目录下的文件（位置见 [配置目录与 Schema](/zh/docs/config-location/)；`--no-save` 时在系统临时目录），并返回中间截断的预览（默认头 12 KiB / 尾 4 KiB，`bash` 为头 4 KiB / 尾 12 KiB）与落盘路径提示。
+本地工具输出超过 50,000 字节时，会把完整结果保存到数据目录下的文件（位置见 [配置目录与 Schema](/zh/docs/config-location/)），并返回中间截断的预览（默认头 12 KiB / 尾 4 KiB，`bash` 为头 4 KiB / 尾 12 KiB）与落盘路径提示。
 
 ## 分发
 

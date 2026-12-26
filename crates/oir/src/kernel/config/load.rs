@@ -33,7 +33,6 @@ pub fn load_with(
         max_tokens: 0,
         effort: "high".to_owned(),
         fast: false,
-        no_save: false,
         output_format: "text".to_owned(),
         providers: BTreeMap::new(),
         models: BTreeMap::new(),
@@ -89,10 +88,6 @@ pub fn load_with(
     }
     if let Some(output_format) = &cli.output_format {
         cfg.output_format = output_format.clone();
-    }
-    if cli.no_save {
-        cfg.no_save = true;
-        cfg.db = PathBuf::from(":memory:");
     }
 
     Ok(cfg)

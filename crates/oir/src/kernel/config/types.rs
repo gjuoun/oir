@@ -51,7 +51,6 @@ pub struct Config {
     pub max_tokens: u32,
     pub effort: String,
     pub fast: bool,
-    pub no_save: bool,
     pub output_format: String,
     /// Configured providers (providers key), merged key-by-key across layers.
     pub providers: BTreeMap<String, ProviderConfig>,
@@ -117,7 +116,6 @@ pub struct CliOverrides {
     pub continue_last: bool,
     pub effort: Option<String>,
     pub fast: bool,
-    pub no_save: bool,
     pub output_format: Option<String>,
 }
 

@@ -42,8 +42,8 @@ fn daemon_concurrent_first_calls_produce_single_daemon() {
     let tree = TempTree::new("concurrent");
     let mock = MockSse::start(MockMode::Normal(Duration::from_millis(500)));
     tree.write_config(mock.port);
-    let child_a = spawn_oir(&tree, &["-p", "one"]);
-    let child_b = spawn_oir(&tree, &["-p", "two"]);
+    let child_a = spawn_oir(&tree, &["one"]);
+    let child_b = spawn_oir(&tree, &["two"]);
     let out_a = child_a.wait_with_output().expect("wait a");
     let out_b = child_b.wait_with_output().expect("wait b");
     assert!(
@@ -76,7 +76,7 @@ fn daemon_kill_9_stale_socket_is_replaced() {
     let tree = TempTree::new("crash");
     let mock = MockSse::start(MockMode::Normal(Duration::from_millis(0)));
     tree.write_config(mock.port);
-    let first = run_oir(&tree, &["-p", "hi"]);
+    let first = run_oir(&tree, &["hi"]);
     assert!(
         first.status.success(),
         "first failed: {}",
@@ -89,7 +89,7 @@ fn daemon_kill_9_stale_socket_is_replaced() {
         tree.cfg().join("daemon.sock").exists(),
         "kill -9 should leave a stale socket"
     );
-    let second = run_oir(&tree, &["-p", "hi"]);
+    let second = run_oir(&tree, &["hi"]);
     assert!(
         second.status.success(),
         "second failed: {}",
@@ -130,7 +130,7 @@ fn daemon_version_mismatch_restarts_and_retries_once() {
         drop(listener);
         let _ = std::fs::remove_file(&sock_for_fake);
     });
-    let output = run_oir(&tree, &["-p", "hi"]);
+    let output = run_oir(&tree, &["hi"]);
     fake.join().expect("fake daemon thread");
     assert!(
         output.status.success(),
@@ -153,7 +153,7 @@ fn daemon_killed_mid_stream_reports_connection_lost() {
     let tree = TempTree::new("midstream");
     let mock = MockSse::start(MockMode::HoldAfterDelta);
     tree.write_config(mock.port);
-    let child = spawn_oir(&tree, &["-p", "hi"]);
+    let child = spawn_oir(&tree, &["hi"]);
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut killed_pid = None;
     while Instant::now() < deadline {

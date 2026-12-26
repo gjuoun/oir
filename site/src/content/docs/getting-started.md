@@ -46,23 +46,19 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 
 ## 第一个 prompt
 
-headless 模式用 `-p/--print` 传入 prompt：
+headless 模式把 prompt 作为位置参数传入：
 
 ```bash
-oir -p "总结这个仓库的布局"
+oir "总结这个仓库的布局"
 ```
 
 工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行；`before_tool` hook 仍可否决或改写某次调用。示例：
 
 ```bash
-oir -p "把 TODO 整理成 notes.md"
+oir "把 TODO 整理成 notes.md"
 ```
 
-`--no-save` 使用内存事件库 `:memory:`，不落盘；它不能与 `-c/--continue` 或 `-s/--session` 同时使用：
-
-```bash
-oir --no-save -p "只读检查 README.md"
-```
+会话生命周期与控制用子命令：`oir session new [PROMPT]`、`oir session continue [<id>] [PROMPT]`、`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 
 ## 下一步
 

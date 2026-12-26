@@ -10,6 +10,22 @@ use super::tool_calls::run_tool_calls;
 use super::turn_subagent::PreparedAgent;
 use super::*;
 
+/// Appends any pending steer messages as steer events (rendered as user
+/// messages), returning whether at least one was injected.
+fn apply_steer(store: &mut Store, sid: &str, params: &TurnParams) -> Result<bool, TurnError> {
+    let pending = params.steer.take();
+    let any = !pending.is_empty();
+    for text in pending {
+        store.append(
+            sid,
+            kind::STEER,
+            &user_event_payload(&text),
+            AppendOptions::default(),
+        )?;
+    }
+    Ok(any)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn loop_impl(
     store: &mut Store,
@@ -72,6 +88,7 @@ pub(super) async fn loop_impl(
     }
     crate::tools::shell::reset_poll_count(sid);
     for step in 0..params.max_steps {
+        apply_steer(store, sid, params)?;
         drain_background(
             store,
             &mut pending_background,
@@ -149,6 +166,9 @@ pub(super) async fn loop_impl(
         }
         cutoffs = 0;
         if result.tool_calls.is_empty() {
+            if apply_steer(store, sid, params)? {
+                continue;
+            }
             if run_stop_hooks(
                 store,
                 sid,

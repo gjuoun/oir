@@ -224,7 +224,7 @@ fn daemon_bash_does_not_block_other_session() {
     let tree = Tree::new("bash-block");
     let mock = Mock::start();
     tree.write_config(mock.port);
-    let a = spawn_oir(&tree, &["-p", "session-a"]);
+    let a = spawn_oir(&tree, &["session-a"]);
     let deadline = Instant::now() + Duration::from_secs(10);
     while mock.a_served.load(Ordering::SeqCst) == 0 {
         assert!(Instant::now() < deadline, "mock never saw session A");
@@ -261,7 +261,7 @@ fn daemon_bash_does_not_block_other_session() {
         probe_started.elapsed()
     );
     let started = Instant::now();
-    let b = base_cmd(&tree, &["-p", "session-b"]).output().unwrap();
+    let b = base_cmd(&tree, &["session-b"]).output().unwrap();
     let elapsed = started.elapsed();
     let b_out = String::from_utf8_lossy(&b.stdout);
     assert!(

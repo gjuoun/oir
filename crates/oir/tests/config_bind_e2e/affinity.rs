@@ -76,7 +76,7 @@ fn assert_no_session_headers(server: &MockServer) {
 #[test]
 fn config_bind_session_affinity_headers_e2e() {
     let tree = TempTree::new("affinity-headers");
-    let args = ["-p", "hi", "--output-format", "json"];
+    let args = ["hi", "--output-format", "json"];
 
     // Completions: session_id + x-client-request-id + x-session-affinity.
     tree.write("cfg/config.json", &config("group/flash", true));
@@ -144,7 +144,7 @@ fn config_bind_session_affinity_subagent_reuses_parent_session_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "delegate", "--output-format", "json"],
+        &["delegate", "--output-format", "json"],
     );
     assert_ok(&out);
     let reqs = server.requests();

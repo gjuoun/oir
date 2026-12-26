@@ -19,7 +19,7 @@ fn config_bind_turn_e2e_max_steps_max_tokens() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "hi", "--output-format", "json"],
+        &["hi", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     assert_eq!(
@@ -46,7 +46,7 @@ fn config_bind_turn_e2e_max_steps_max_tokens() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "hi", "--output-format", "json"],
+        &["hi", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     assert_eq!(server.request_count(), 1);
@@ -63,7 +63,7 @@ fn config_bind_turn_e2e_report_path_file() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "hi", "--output-format", "json"],
+        &["hi", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let result = last_json_line(&out.stdout);
@@ -81,7 +81,7 @@ fn config_bind_turn_e2e_report_path_file() {
 
     // Plain-text output is unchanged by report writing.
     let server = MockServer::start(|_, _, _| completions_text("PLAIN BODY"));
-    let out = run_oir(&tree, &tree.work(), &server, &["-p", "hi"]);
+    let out = run_oir(&tree, &tree.work(), &server, &["hi"]);
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     assert_eq!(out.stdout, "PLAIN BODY\n", "plain text output unchanged");
 }

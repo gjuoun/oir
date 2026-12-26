@@ -47,6 +47,7 @@ mod pre_hooks;
 mod project_context;
 mod prompt_sections;
 mod setup;
+mod steer;
 mod step;
 mod stop_hooks;
 mod tool_calls;
@@ -63,6 +64,7 @@ pub use setup::{
     DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, TurnParams, user_event_payload,
 };
 pub(crate) use setup::{TurnSetup, tool_defs_arc, worker_tool_defs};
+pub use steer::{SteerQueue, VecSteer};
 
 use turn_loop::loop_impl;
 
