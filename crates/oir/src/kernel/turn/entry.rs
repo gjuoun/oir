@@ -13,12 +13,13 @@ pub async fn run_turn(
     cancel: &CancellationToken,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<TurnOutcome, TurnError> {
-    let setup = TurnSetup::root(
+    let setup = TurnSetup::root_with(
         Limits::default(),
         Subagents::On,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
+        params.system_prebuilt.as_ref(),
     );
     loop_boxed(
         store,
@@ -49,12 +50,13 @@ pub async fn run_turn_with_limits(
     subagents: Subagents,
     on_text: &mut dyn FnMut(&str),
 ) -> Result<TurnOutcome, TurnError> {
-    let setup = TurnSetup::root(
+    let setup = TurnSetup::root_with(
         limits,
         subagents,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
+        params.system_prebuilt.as_ref(),
     );
     loop_boxed(
         store,
@@ -112,15 +114,22 @@ pub async fn run_turn_with_events_mcp(
     on_text: &mut dyn FnMut(&str),
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
-    let mut setup = TurnSetup::root(
+    let mut setup = TurnSetup::root_with(
         limits,
         subagents,
         params.system_prompt.as_ref(),
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
+        params.system_prebuilt.as_ref(),
     );
+    let has_mcp = mcp.is_some();
     setup.mcp = mcp;
-    setup.apply_codemode_section();
+    // The root constructor already applied the section; rebuild only when
+    // the MCP catalog was attached afterwards (or a prebuilt prompt could
+    // not know the catalog).
+    if has_mcp {
+        setup.apply_codemode_section();
+    }
     loop_boxed(
         store,
         sid,
@@ -201,6 +210,7 @@ pub(crate) async fn warm_codemode() {
             hooks: Arc::new(Vec::new()),
             system_prompt: None,
             append_system_prompt: None,
+            system_prebuilt: None,
             steer: SteerQueue::default(),
         };
         let tool_ctx = ToolCtx::default();

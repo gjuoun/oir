@@ -24,7 +24,7 @@ use crate::kernel::codemode;
 use crate::kernel::config::Subagents;
 use crate::kernel::context;
 use crate::kernel::dispatch;
-use crate::kernel::hooks::{self, HookEvent, HookSpec};
+use crate::kernel::hooks::{self, HookEvent};
 use crate::kernel::llm::{
     LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with,
 };
@@ -43,6 +43,7 @@ mod entry;
 mod hooks_notice;
 mod media_read;
 mod output_cut;
+mod params;
 mod pre_hooks;
 mod project_context;
 mod prompt_sections;
@@ -58,12 +59,11 @@ mod turn_subagent;
 
 pub(crate) use entry::{run_child_boxed, warm_codemode};
 pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
+pub use params::TurnParams;
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;
-pub use setup::{
-    DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, TurnParams, user_event_payload,
-};
-pub(crate) use setup::{TurnSetup, tool_defs_arc, worker_tool_defs};
+pub use setup::{DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, user_event_payload};
+pub(crate) use setup::{TurnSetup, root_system_prompt, tool_defs_arc, worker_tool_defs};
 pub use steer::{SteerQueue, VecSteer};
 
 use turn_loop::loop_impl;

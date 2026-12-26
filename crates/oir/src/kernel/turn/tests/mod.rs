@@ -238,6 +238,7 @@ fn params(max_steps: usize) -> TurnParams {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
+        system_prebuilt: None,
         steer: SteerQueue::default(),
     }
 }

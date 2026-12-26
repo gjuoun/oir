@@ -122,17 +122,14 @@ async fn run_attempt(
     cancel: &CancellationToken,
     opts: &StreamOpts,
 ) -> Result<StreamResult, (LlmError, bool)> {
-    let spec: ModelSpec = match &opts.spec_override {
-        Some(spec) => spec.clone(),
-        None => {
-            return Err((
-                LlmError::Catalog(crate::kernel::catalog::CatalogError::UnknownModel {
-                    id: req.model.clone(),
-                    known: Vec::new(),
-                }),
-                false,
-            ));
-        }
+    let Some(spec) = opts.spec_override.as_ref() else {
+        return Err((
+            LlmError::Catalog(crate::kernel::catalog::CatalogError::UnknownModel {
+                id: req.model.clone(),
+                known: Vec::new(),
+            }),
+            false,
+        ));
     };
     let key: String = if let Some(k) = &opts.key_override {
         k.clone()
@@ -152,15 +149,17 @@ async fn run_attempt(
                 })?,
         }
     };
-    let kind = crate::kernel::wire::select(&spec);
+    let kind = crate::kernel::wire::select(spec);
     let wire_opts = crate::kernel::wire::WireOptions {
         effort: opts.effort.clone(),
         fast: opts.fast,
         prompt_cache: opts.prompt_cache,
         cache_key: opts.cache_key.clone(),
     };
-    let wire_req = crate::kernel::wire::build(kind, &spec, &key, req, &wire_opts)
+    let wire_req = crate::kernel::wire::build(kind, spec, &key, req, &wire_opts)
         .map_err(|e| (LlmError::Wire(e), false))?;
+    drop(key);
+    drop(wire_opts);
     let mut parser = match kind {
         WireKind::Anthropic => Parser::Anthropic(anthropic::AnthropicParser::new()),
         WireKind::Completions => Parser::Completions(completions::CompletionsParser::new()),

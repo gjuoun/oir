@@ -1,10 +1,10 @@
-//! URL parsing, connection setup and response-head parsing for the plain
-//! HTTP/1.1 transport.
+//! URL parsing, connection setup and response-head parsing for the HTTP/1.1
+//! client (plain http://, plus https:// with the `tls` feature).
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
@@ -15,11 +15,24 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_HEAD: usize = 64 * 1024;
 
+/// Any byte stream the HTTP/1.1 client can speak over (TCP or TLS).
+pub(super) trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+pub(super) struct Url {
+    pub(super) https: bool,
+    pub(super) authority: String,
+    pub(super) host: String,
+    pub(super) port: u16,
+    pub(super) path: String,
+}
+
 pub(super) struct Head {
     pub(super) status: u16,
     pub(super) content_length: Option<usize>,
     pub(super) chunked: bool,
     pub(super) retry_after_ms: Option<u64>,
+    pub(super) headers: Vec<(String, String)>,
 }
 
 pub(super) enum Framing {
@@ -40,10 +53,17 @@ impl Head {
     }
 }
 
-pub(super) fn parse_url(url: &str) -> Result<(String, String, u16, String), TransportError> {
+pub(super) fn parse_url(url: &str) -> Result<Url, TransportError> {
     let bad = || TransportError::new(None, format!("request failed: bad url: {url}"), true);
-    let rest = url.strip_prefix("http://").ok_or_else(bad)?;
-    let (authority, path) = match rest.find('/') {
+    let (https, rest, default_port) = if let Some(r) = url.strip_prefix("http://") {
+        (false, r, 80)
+    } else if let Some(r) = url.strip_prefix("https://") {
+        (true, r, 443)
+    } else {
+        return Err(bad());
+    };
+    let (authority, path) = match rest.find(['/', '?']) {
+        Some(i) if rest.as_bytes()[i] == b'?' => (&rest[..i], format!("/{}", &rest[i..])),
         Some(i) => (&rest[..i], rest[i..].to_owned()),
         None => (rest, "/".to_owned()),
     };
@@ -52,26 +72,33 @@ pub(super) fn parse_url(url: &str) -> Result<(String, String, u16, String), Tran
         let tail = &v6[end + 1..];
         let port = match tail.strip_prefix(':') {
             Some(p) => p.parse::<u16>().map_err(|_| bad())?,
-            None => 80,
+            None => default_port,
         };
         (v6[..end].to_owned(), port)
     } else if let Some((h, p)) = authority.rsplit_once(':') {
         (h.to_owned(), p.parse::<u16>().map_err(|_| bad())?)
     } else {
-        (authority.to_owned(), 80)
+        (authority.to_owned(), default_port)
     };
     if host.is_empty() {
         return Err(bad());
     }
-    Ok((authority.to_owned(), host, port, path))
+    Ok(Url {
+        https,
+        authority: authority.to_owned(),
+        host,
+        port,
+        path,
+    })
 }
 
 pub(super) async fn connect(
-    host: &str,
-    port: u16,
+    url: &Url,
     cancel: &CancellationToken,
-) -> Result<TcpStream, TransportError> {
-    let host = host.to_owned();
+) -> Result<Box<dyn Stream>, TransportError> {
+    let host = url.host.clone();
+    let port = url.port;
+    let https = url.https;
     let attempt = async move {
         let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
             Ok(ip) => vec![SocketAddr::new(ip, port)],
@@ -83,7 +110,21 @@ pub(super) async fn connect(
         let mut last = format!("no address for {host}");
         for addr in addrs {
             match TcpStream::connect(addr).await {
-                Ok(sock) => return Ok(sock),
+                Ok(sock) => {
+                    let _ = sock.set_nodelay(true);
+                    if https {
+                        #[cfg(feature = "tls")]
+                        {
+                            return super::tls::connect(sock, &host).await;
+                        }
+                        #[cfg(not(feature = "tls"))]
+                        {
+                            let _ = sock;
+                            return Err("https requires the `tls` feature".to_owned());
+                        }
+                    }
+                    return Ok(Box::new(sock) as Box<dyn Stream>);
+                }
                 Err(e) => last = e.to_string(),
             }
         }
@@ -101,7 +142,7 @@ pub(super) async fn connect(
 }
 
 pub(super) async fn write_all(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     head: &[u8],
     body: &[u8],
     cancel: &CancellationToken,
@@ -129,7 +170,7 @@ pub(super) async fn write_all(
 }
 
 pub(super) async fn read_some(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     rbuf: &mut [u8],
     cancel: &CancellationToken,
 ) -> Result<usize, TransportError> {
@@ -176,6 +217,7 @@ fn parse_head(block: &[u8]) -> Result<Head, TransportError> {
         content_length: None,
         chunked: false,
         retry_after_ms: None,
+        headers: Vec::new(),
     };
     let mut retry_after_secs: Option<u64> = None;
     for line in lines {
@@ -183,6 +225,7 @@ fn parse_head(block: &[u8]) -> Result<Head, TransportError> {
             continue;
         };
         let value = value.trim();
+        head.headers.push((name.to_owned(), value.to_owned()));
         if name.eq_ignore_ascii_case("content-length") {
             head.content_length = Some(value.parse::<usize>().map_err(|_| bad())?);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
@@ -202,7 +245,7 @@ fn parse_head(block: &[u8]) -> Result<Head, TransportError> {
 }
 
 pub(super) async fn read_head(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     rbuf: &mut [u8],
     leftover: &mut Vec<u8>,
     cancel: &CancellationToken,

@@ -53,7 +53,7 @@ pub(super) async fn run_step(
         drop(events);
         let req = Request {
             model: params.model.clone(),
-            system: Some(setup.system.to_string()),
+            system: Some(setup.system.clone()),
             messages,
             tools: tool_defs_arc(setup),
             max_tokens: params.max_tokens,

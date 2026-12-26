@@ -159,6 +159,43 @@ pub(crate) fn dimensions(format: Format, d: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+/// True when the JPEG headers declare a progressive (SOF2) frame.
+pub(crate) fn progressive_jpeg(d: &[u8]) -> bool {
+    if d.len() < 4 || d[0] != 0xFF || d[1] != 0xD8 {
+        return false;
+    }
+    let mut i = 2usize;
+    while i + 4 <= d.len() {
+        if d[i] != 0xFF {
+            return false;
+        }
+        let marker = d[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        let len = u32::from(be16(&d[i + 2..i + 4]));
+        if marker == 0xC2 {
+            return true;
+        }
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return false;
+        }
+        if len < 2 {
+            return false;
+        }
+        i = match i.checked_add(2).and_then(|v| v.checked_add(len as usize)) {
+            Some(n) => n,
+            None => return false,
+        };
+    }
+    false
+}
+
 fn jpeg_dimensions(d: &[u8]) -> Option<(u32, u32)> {
     // Walk the marker segments to the first start-of-frame.
     let mut i = 2usize;
