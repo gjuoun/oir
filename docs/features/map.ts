@@ -84,6 +84,7 @@ const build = area("构建", {
 		status: "done",
 		does: "架构映射文档 docs/architecture.md：crates/oir 的 kernel / tools / client 三层与 oi 对照",
 		entry: "docs/architecture.md",
+		ui: ["docs/architecture.md"],
 		fields: ["oi: docs/architecture.md"],
 		expect: "docs/architecture.md 存在且含 kernel/tools/client 分层说明",
 	}),

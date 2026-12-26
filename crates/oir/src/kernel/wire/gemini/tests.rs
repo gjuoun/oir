@@ -28,7 +28,7 @@ mod suite {
 
         let req = Request {
             model: "gemini-3.1-pro".to_owned(),
-            system: Some("sys".to_owned()),
+            system: Some(std::sync::Arc::from("sys")),
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
             tools: std::sync::Arc::default(),
             max_tokens: 128,
@@ -160,7 +160,7 @@ mod suite {
         });
         let req = Request {
             model: "gemini-2.5-pro".to_owned(),
-            system: Some("Be concise.".to_owned()),
+            system: Some(std::sync::Arc::from("Be concise.")),
             messages: json!([
                 {"role": "user", "content": [{"type": "text", "text": "Weather in Paris?"}]},
                 {"role": "assistant", "content": [

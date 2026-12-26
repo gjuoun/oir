@@ -1,20 +1,19 @@
-//! Response-body framing for the plain HTTP/1.1 transport: Content-Length,
-//! chunked transfer-encoding and close-delimited streams.
+//! Response-body framing for the HTTP/1.1 client: Content-Length, chunked
+//! transfer-encoding and close-delimited streams.
 
-use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
 use crate::kernel::transport::error::TransportError;
 use crate::kernel::transport::sse::{SseEvent, SseParser};
 
-use super::net::{Framing, Head, find_crlf, read_some};
+use super::net::{Framing, Head, Stream, find_crlf, read_some};
 
 const ERROR_SNIPPET_CAP: usize = 4096;
 
 /// Feed one successful response body into the SSE parser according to its
 /// framing (Content-Length, chunked, or until the server closes).
 pub(super) async fn stream_body(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     rbuf: &mut [u8],
     head: &Head,
     leftover: Vec<u8>,
@@ -22,11 +21,42 @@ pub(super) async fn stream_body(
     cancel: &CancellationToken,
     on_event: &mut impl FnMut(&SseEvent),
 ) -> Result<(), TransportError> {
-    match head.framing() {
+    stream_decoded(sock, rbuf, head.framing(), leftover, cancel, |bytes| {
+        parser.feed(bytes, |ev| on_event(&ev));
+    })
+    .await
+}
+
+/// Collect the whole response body (bounded only by the peer) for a
+/// non-streaming request.
+pub(super) async fn collect_body(
+    sock: &mut dyn Stream,
+    rbuf: &mut [u8],
+    head: &Head,
+    leftover: Vec<u8>,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, TransportError> {
+    let mut out = Vec::new();
+    stream_decoded(sock, rbuf, head.framing(), leftover, cancel, |bytes| {
+        out.extend_from_slice(bytes);
+    })
+    .await?;
+    Ok(out)
+}
+
+async fn stream_decoded(
+    sock: &mut dyn Stream,
+    rbuf: &mut [u8],
+    framing: Framing,
+    leftover: Vec<u8>,
+    cancel: &CancellationToken,
+    mut sink: impl FnMut(&[u8]),
+) -> Result<(), TransportError> {
+    match framing {
         Framing::Length(mut remaining) => {
             let take = leftover.len().min(remaining);
             if take > 0 {
-                parser.feed(&leftover[..take], |ev| on_event(&ev));
+                sink(&leftover[..take]);
             }
             remaining -= take;
             while remaining > 0 {
@@ -39,23 +69,23 @@ pub(super) async fn stream_body(
                     ));
                 }
                 let take = n.min(remaining);
-                parser.feed(&rbuf[..take], |ev| on_event(&ev));
+                sink(&rbuf[..take]);
                 remaining -= take;
             }
         }
         Framing::Chunked => {
-            feed_chunked(sock, rbuf, leftover, parser, cancel, on_event).await?;
+            feed_chunked(sock, rbuf, leftover, cancel, &mut sink).await?;
         }
         Framing::Eof => {
             if !leftover.is_empty() {
-                parser.feed(&leftover, |ev| on_event(&ev));
+                sink(&leftover);
             }
             loop {
                 let n = read_some(sock, rbuf, cancel).await?;
                 if n == 0 {
                     break;
                 }
-                parser.feed(&rbuf[..n], |ev| on_event(&ev));
+                sink(&rbuf[..n]);
             }
         }
     }
@@ -63,12 +93,11 @@ pub(super) async fn stream_body(
 }
 
 async fn feed_chunked(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     rbuf: &mut [u8],
     leftover: Vec<u8>,
-    parser: &mut SseParser,
     cancel: &CancellationToken,
-    on_event: &mut impl FnMut(&SseEvent),
+    sink: &mut impl FnMut(&[u8]),
 ) -> Result<(), TransportError> {
     enum State {
         Size,
@@ -101,7 +130,7 @@ async fn feed_chunked(
                         break;
                     }
                     let take = rem.min(buf.len());
-                    parser.feed(&buf[..take], |ev| on_event(&ev));
+                    sink(&buf[..take]);
                     buf.drain(..take);
                     let left = rem - take;
                     state = if left == 0 {
@@ -136,7 +165,7 @@ async fn feed_chunked(
 
 /// Collect a bounded error-response body for the TransportError::message.
 pub(super) async fn read_error_body(
-    sock: &mut TcpStream,
+    sock: &mut dyn Stream,
     rbuf: &mut [u8],
     leftover: Vec<u8>,
     head: &Head,

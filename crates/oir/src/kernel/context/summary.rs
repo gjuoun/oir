@@ -23,7 +23,7 @@ pub fn compaction_request(
             push_user_text(&mut messages, COMPACTION_PROMPT);
             llm::Request {
                 model: model.to_owned(),
-                system: Some(system.to_owned()),
+                system: Some(std::sync::Arc::from(system)),
                 messages,
                 tools,
                 max_tokens: SUMMARY_MAX_TOKENS,
@@ -54,7 +54,7 @@ pub fn compaction_request(
             }]);
             llm::Request {
                 model: model.to_owned(),
-                system: Some(CONDENSED_SYSTEM.to_owned()),
+                system: Some(std::sync::Arc::from(CONDENSED_SYSTEM)),
                 messages,
                 tools: std::sync::Arc::default(),
                 max_tokens: SUMMARY_MAX_TOKENS,

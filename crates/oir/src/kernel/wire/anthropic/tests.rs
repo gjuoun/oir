@@ -112,7 +112,7 @@ mod suite {
         };
         let req = Request {
             model: "claude-sonnet-4-5".to_owned(),
-            system: Some("sys".to_owned()),
+            system: Some(std::sync::Arc::from("sys")),
             messages: json!([{"role": "user", "content": [{"type": "text", "text": "hi"}]}]),
             tools: std::sync::Arc::default(),
             max_tokens: 128,
@@ -241,7 +241,7 @@ mod suite {
         };
         let req = Request {
             model: "claude-sonnet-4-5".to_owned(),
-            system: Some("Be concise.".to_owned()),
+            system: Some(std::sync::Arc::from("Be concise.")),
             messages: json!([
                 {"role": "user", "content": [{"type": "text", "text": "Weather in Paris?"}]},
                 {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"}}]},

@@ -27,6 +27,7 @@ fn prompt_sent_verbatim_without_command_expansion() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
+        system_prebuilt: None,
         steer: crate::kernel::turn::SteerQueue::default(),
     };
     assert_eq!(params.model, "group/flash");

@@ -1,13 +1,15 @@
 //! Per-connection request dispatch for the daemon server.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::Notify;
 
 use crate::client::cli::PromptParts;
 
@@ -25,11 +27,69 @@ async fn wait_disconnect(reader: &mut BufReader<OwnedReadHalf>) {
     while matches!(reader.read(&mut buf).await, Ok(n) if n > 0) {}
 }
 
-async fn send_line(writer: &mut OwnedWriteHalf, line: &Line) -> std::io::Result<()> {
-    let encoded = proto::encode_line(line).map_err(std::io::Error::other)?;
+async fn send_encoded(writer: &mut OwnedWriteHalf, encoded: &str) -> std::io::Result<()> {
     writer.write_all(encoded.as_bytes()).await?;
     writer.write_all(b"\n").await?;
     writer.flush().await
+}
+
+async fn send_line(writer: &mut OwnedWriteHalf, line: &Line) -> std::io::Result<()> {
+    let encoded = proto::encode_line(line).map_err(std::io::Error::other)?;
+    send_encoded(writer, &encoded).await
+}
+
+/// Minimal per-connection outbound line queue. Replaces an unbounded mpsc
+/// channel whose 32-slot block sized by the large Line enum cost several
+/// KiB per concurrent session (OIR-130d).
+#[derive(Default)]
+struct LineQueue {
+    lines: Mutex<VecDeque<String>>,
+    alive: AtomicBool,
+    notify: Notify,
+}
+
+impl LineQueue {
+    fn new() -> Arc<Self> {
+        Arc::new(LineQueue {
+            lines: Mutex::new(VecDeque::new()),
+            alive: AtomicBool::new(true),
+            notify: Notify::new(),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<String>> {
+        self.lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn push(&self, line: String) {
+        if !self.alive.load(Ordering::Acquire) {
+            return;
+        }
+        self.lock().push_back(line);
+        self.notify.notify_one();
+    }
+
+    fn close(&self) {
+        self.alive.store(false, Ordering::Release);
+        self.notify.notify_one();
+    }
+
+    async fn pop(&self) -> Option<String> {
+        loop {
+            {
+                let mut lines = self.lock();
+                if let Some(line) = lines.pop_front() {
+                    return Some(line);
+                }
+                if !self.alive.load(Ordering::Acquire) {
+                    return None;
+                }
+            }
+            self.notify.notified().await;
+        }
+    }
 }
 
 /// Control requests carry no cwd/env: the per-config-dir daemon resolves the
@@ -128,34 +188,59 @@ pub(crate) async fn handle_connection(
         }
     };
     drop(env);
+    drop(version);
+    drop(cwd);
+    drop(overrides);
+    drop(shutdown);
     let prompt = PromptParts {
         prefix: prompt.prefix,
         base: prompt.base,
     };
-    let (tx, mut rx) = mpsc::unbounded_channel::<Line>();
-    let writer = tokio::task::spawn_local(async move {
-        while let Some(line) = rx.recv().await {
-            if send_line(&mut write_half, &line).await.is_err() {
-                break;
+    let queue = LineQueue::new();
+    let writer = {
+        let queue = Arc::clone(&queue);
+        let fut = async move {
+            while let Some(encoded) = queue.pop().await {
+                if send_encoded(&mut write_half, &encoded).await.is_err() {
+                    break;
+                }
             }
-        }
-    });
-    let mut emit = {
-        let tx = tx;
-        move |line: Line| {
-            let _ = tx.send(line);
-        }
+            queue.alive.store(false, Ordering::Release);
+        };
+        tokio::task::spawn_local(fut)
     };
+    // Run the session in its own local task so the connection future stays
+    // tiny while the turn awaits the model (OIR-130d).
+    let session_task = {
+        let queue = Arc::clone(&queue);
+        let mut emit = move |line: Line| {
+            if queue.alive.load(Ordering::Acquire)
+                && let Ok(encoded) = proto::encode_line(&line)
+            {
+                queue.push(encoded);
+            }
+        };
+        let fut = async move {
+            run_session(&cfg, &shared, &prompt, &mut emit).await;
+        };
+        tokio::task::spawn_local(fut)
+    };
+    tokio::pin!(session_task);
+    let mut completed = false;
     {
-        let session = run_session(&cfg, &shared, &prompt, &mut emit);
-        tokio::pin!(session);
         let closed = wait_disconnect(&mut reader);
         tokio::pin!(closed);
         tokio::select! {
-            () = &mut session => {}
-            () = &mut closed => append_log(&log_path, "client disconnected; session aborted"),
+            _ = &mut session_task => completed = true,
+            () = &mut closed => {
+                append_log(&log_path, "client disconnected; session aborted");
+                session_task.abort();
+            }
         }
     }
-    drop(emit);
+    if !completed {
+        let _ = session_task.await;
+    }
+    queue.close();
     let _ = writer.await;
 }

@@ -12,7 +12,7 @@ use super::TempDir;
 const MAX_B64: usize = 4 * 1024 * 1024 + 512 * 1024;
 
 /// Deterministic LCG noise: incompressible, so PNG encodings stay huge.
-fn noise_png(w: u32, h: u32) -> Vec<u8> {
+fn noise_encoded(w: u32, h: u32, format: ImageFormat) -> Vec<u8> {
     let mut buf = RgbImage::new(w, h);
     let mut s: u32 = 0x1234_5678;
     for p in buf.pixels_mut() {
@@ -22,8 +22,12 @@ fn noise_png(w: u32, h: u32) -> Vec<u8> {
     }
     let img = DynamicImage::ImageRgb8(buf);
     let mut out = Cursor::new(Vec::new());
-    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    img.write_to(&mut out, format).unwrap();
     out.into_inner()
+}
+
+fn noise_png(w: u32, h: u32) -> Vec<u8> {
+    noise_encoded(w, h, ImageFormat::Png)
 }
 
 #[tokio::test]
@@ -45,6 +49,26 @@ async fn tools_read_oversize_png_resized() {
         "{}",
         out.content
     );
+}
+
+#[tokio::test]
+async fn tools_read_oversize_webp_resized() {
+    let tmp = TempDir::new("read-resize-webp");
+    let ctx = tmp.ctx();
+    std::fs::write(
+        tmp.path().join("big.webp"),
+        noise_encoded(3000, 200, ImageFormat::WebP),
+    )
+    .unwrap();
+    let out = execute("media_read", &json!({ "path": "big.webp" }), &ctx).await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(out.images.len(), 1, "{}", out.content);
+    assert!(
+        out.images[0].data.len() < MAX_B64,
+        "b64 len {}",
+        out.images[0].data.len()
+    );
+    assert_eq!(decoded_dims(&out.images[0].data), (2000, 133));
 }
 
 #[tokio::test]

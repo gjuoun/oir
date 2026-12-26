@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernel::hooks::HookSpec;
 
 pub(super) fn hook_script(dir: &Path, name: &str, body: &str) -> String {
     let path = dir.join(name);

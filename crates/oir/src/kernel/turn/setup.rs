@@ -34,17 +34,38 @@ impl TurnSetup {
         append: Option<&Arc<str>>,
         cwd: &Path,
     ) -> TurnSetup {
+        Self::root_with(limits, subagents, system_prompt, append, cwd, None)
+    }
+
+    /// Like [TurnSetup::root], but reuses a prebuilt full root system
+    /// prompt (daemon shared bundle) instead of rebuilding it per session.
+    pub(super) fn root_with(
+        limits: Limits,
+        subagents: Subagents,
+        system_prompt: Option<&Arc<str>>,
+        append: Option<&Arc<str>>,
+        cwd: &Path,
+        prebuilt_system: Option<&Arc<str>>,
+    ) -> TurnSetup {
         let can_spawn = limits.can_spawn(subagents, 0);
         let base_system = match system_prompt {
             Some(p) => p.clone(),
             None => Arc::from(agent::system_prompt()),
         };
+        let prebuilt = prebuilt_system.is_some();
         let mut setup = TurnSetup {
-            system: base_system.clone(),
+            system: match prebuilt_system {
+                Some(p) => p.clone(),
+                None => base_system.clone(),
+            },
             base_system,
             cwd: Some(Arc::from(cwd.to_string_lossy().as_ref())),
             append: append.cloned(),
-            project_context: project_context::section(cwd).map(Arc::from),
+            project_context: if prebuilt {
+                None
+            } else {
+                project_context::section(cwd).map(Arc::from)
+            },
             can_spawn,
             depth: 0,
             subagents,
@@ -52,7 +73,9 @@ impl TurnSetup {
             emit_events: true,
             mcp: None,
         };
-        setup.apply_codemode_section();
+        if !prebuilt {
+            setup.apply_codemode_section();
+        }
         setup
     }
 
@@ -142,6 +165,17 @@ impl TurnSetup {
     }
 }
 
+/// Fully assembled root system prompt for the shared daemon bundle.
+pub(crate) fn root_system_prompt(
+    limits: Limits,
+    subagents: Subagents,
+    system_prompt: Option<&Arc<str>>,
+    append: Option<&Arc<str>>,
+    cwd: &Path,
+) -> Arc<str> {
+    TurnSetup::root(limits, subagents, system_prompt, append, cwd).system
+}
+
 /// The codemode-only declared set: codemode is the only top-level tool.
 fn codemode_only_defs() -> Vec<ToolDef> {
     crate::tools::specs()
@@ -175,29 +209,6 @@ pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
 
 /// Default step budget per turn (oi config max_steps default).
 pub const DEFAULT_MAX_STEPS: usize = 200;
-
-/// Parameters of one Turn.
-#[derive(Debug, Clone)]
-pub struct TurnParams {
-    pub model: String,
-    /// Resolved media_read per-kind model specs (config `media_read`);
-    /// empty = media_read answers with the session model.
-    pub media_read: std::collections::BTreeMap<String, crate::kernel::catalog::ModelSpec>,
-    pub max_steps: usize,
-    pub max_tokens: u32,
-    /// Model context window in tokens (0 = unknown). With `max_tokens` it
-    /// derives the compaction threshold (OIR-79); 0 disables compaction.
-    pub context_window: i64,
-    /// Lifecycle hook specs (config `hooks` key), shared with child turns.
-    pub hooks: Arc<Vec<HookSpec>>,
-    /// Root system prompt override (base incl. skills); None = default.
-    pub system_prompt: Option<Arc<str>>,
-    /// Text appended after the base in the root system prompt only (config
-    /// `append_system_prompt`); worker children never see it.
-    pub append_system_prompt: Option<Arc<str>>,
-    /// Daemon seam: pending steer messages drained at each step boundary.
-    pub steer: SteerQueue,
-}
 
 /// Payload for a user event: {"text": ...}.
 pub fn user_event_payload(prompt: &str) -> String {

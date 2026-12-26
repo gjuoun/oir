@@ -73,7 +73,7 @@ export const ext = area("扩展面", {
 		does: "Cargo feature tls（默认开）：关掉时 https 请求与 MCP HTTP transport 返回明确错误（不 panic），只保留自有 http1 客户端；lite 构建用 --no-default-features",
 		entry: "crates/oir/Cargo.toml",
 		ui: ["crates/oir/Cargo.toml", "crates/oir/src/kernel/transport/post.rs", "crates/oir/src/kernel/mcp/rpc.rs", "crates/oir/src/kernel/mcp/transport.rs"],
-		api: 'tls = ["dep:reqwest", "dep:rustls"]',
+		api: 'tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]',
 		fields: ["crate: kernel::transport::post"],
 		expect: "cargo check -p oir --no-default-features --features tls → exit 0；bash scripts/oir-test.sh --no-default-features lite_ → test ok: 2 passed",
 	}),

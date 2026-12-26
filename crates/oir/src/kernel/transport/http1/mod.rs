@@ -1,13 +1,17 @@
-//! Minimal HTTP/1.1 client for plain http:// endpoints (OIR-80).
+//! Minimal HTTP/1.1 client for LLM and MCP endpoints (OIR-80 / OIR-130a).
 //!
-//! Local / plain-http providers do not need TLS, connection pooling or a full
-//! HTTP stack. One request = one socket, a small read buffer, the request body
-//! dropped as soon as it is written, Connection: close framing and support for
+//! One request = one socket, a small read buffer, the request body dropped as
+//! soon as it is written, Connection: close framing and support for
 //! Content-Length, Transfer-Encoding: chunked and close-delimited responses.
-//! Keeps the per-in-flight-subagent footprint small.
+//! Plain http:// works in every build; https:// adds a TLS layer over tokio +
+//! rustls (ring provider, embedded webpki roots) when the `tls` feature is on.
 
 mod body;
+#[cfg(feature = "tls")]
+mod collect;
 mod net;
+#[cfg(feature = "tls")]
+mod tls;
 
 use tokio_util::sync::CancellationToken;
 
@@ -16,44 +20,45 @@ use super::error::TransportError;
 use super::sse::SseParser;
 use net::{read_head, write_all};
 
-/// POST req over plain HTTP/1.1, feeding SSE events into on_event.
+#[cfg(feature = "tls")]
+pub(crate) use collect::post as post_buffered;
+#[cfg(feature = "tls")]
+pub(crate) use collect::{CollectError, Collected};
+
+/// Build the shared TLS client config once (daemon startup warm-up).
+#[cfg(feature = "tls")]
+pub(super) fn warm_tls() -> Result<(), String> {
+    tls::warm()
+}
+
+/// POST req over HTTP/1.1, feeding SSE events into on_event.
 pub(super) async fn post_stream(
     req: StreamRequest,
     cancel: &CancellationToken,
     mut on_event: impl FnMut(&super::SseEvent),
 ) -> Result<(), TransportError> {
     let StreamRequest { url, headers, body } = req;
-    let (authority, host, port, path) = net::parse_url(&url)?;
-    let mut sock = net::connect(&host, port, cancel).await?;
-    let _ = sock.set_nodelay(true);
-
-    let mut head = format!(
-        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: {}\r\nConnection: close\r\n",
-        body.len()
-    );
-    for (name, value) in &headers {
-        if name.eq_ignore_ascii_case("host")
-            || name.eq_ignore_ascii_case("content-length")
-            || name.eq_ignore_ascii_case("connection")
-        {
-            continue;
-        }
-        head.push_str(name);
-        head.push_str(": ");
-        head.push_str(value);
-        head.push_str("\r\n");
+    let parsed = net::parse_url(&url)?;
+    #[cfg(not(feature = "tls"))]
+    if parsed.https {
+        return Err(TransportError::new(
+            None,
+            format!("https request to {url} requires the `tls` feature (disabled in this build)"),
+            false,
+        ));
     }
-    head.push_str("\r\n");
+    let head = build_head(&parsed, &headers, body.len());
     drop(headers);
+    let mut sock = net::connect(&parsed, cancel).await?;
     let mut rbuf = vec![0u8; net::READ_BUF];
-    write_all(&mut sock, head.as_bytes(), &body, cancel).await?;
+    write_all(sock.as_mut(), head.as_bytes(), &body, cancel).await?;
     drop(head);
     drop(body);
 
     let mut leftover = Vec::new();
-    let resp = read_head(&mut sock, &mut rbuf, &mut leftover, cancel).await?;
+    let resp = read_head(sock.as_mut(), &mut rbuf, &mut leftover, cancel).await?;
     if !(200..300).contains(&resp.status) {
-        let text = body::read_error_body(&mut sock, &mut rbuf, leftover, &resp, cancel).await;
+        let text = body::read_error_body(sock.as_mut(), &mut rbuf, leftover, &resp, cancel).await;
         let snippet: String = String::from_utf8_lossy(&text).chars().take(512).collect();
         let retryable = super::error::retryable_status(resp.status);
         let mut err = TransportError::new(Some(resp.status), snippet, retryable);
@@ -62,7 +67,7 @@ pub(super) async fn post_stream(
     }
     let mut parser = SseParser::new();
     body::stream_body(
-        &mut sock,
+        sock.as_mut(),
         &mut rbuf,
         &resp,
         leftover,
@@ -73,4 +78,28 @@ pub(super) async fn post_stream(
     .await?;
     parser.finish(|ev| on_event(&ev));
     Ok(())
+}
+
+fn build_head(parsed: &net::Url, headers: &[(String, String)], body_len: usize) -> String {
+    let mut head = format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: oir/{}\r\nContent-Length: {body_len}\r\nConnection: close\r\n",
+        parsed.path,
+        parsed.authority,
+        env!("CARGO_PKG_VERSION")
+    );
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("host")
+            || name.eq_ignore_ascii_case("content-length")
+            || name.eq_ignore_ascii_case("connection")
+            || name.eq_ignore_ascii_case("user-agent")
+        {
+            continue;
+        }
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
+    }
+    head.push_str("\r\n");
+    head
 }

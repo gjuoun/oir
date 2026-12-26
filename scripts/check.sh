@@ -21,6 +21,11 @@
 #   The old notebook-side featuremap gate (the m0 arch check's `--stage featuremap`)
 #   is retired (H1-T9): this stage is the repo's only feature-map gate, and the repo
 #   no longer references that script.
+# Cargo.toml opts into the unstable `panic-immediate-abort` profile key
+# (release builds use -Zbuild-std=std,panic_abort); cargo only parses that
+# manifest key with RUSTC_BOOTSTRAP=1, so every stage needs it.
+export RUSTC_BOOTSTRAP=1
+
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 1

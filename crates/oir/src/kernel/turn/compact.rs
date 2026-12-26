@@ -38,7 +38,7 @@ fn value_bytes(v: &Value) -> usize {
 
 pub(super) fn request_bytes(req: &Request) -> usize {
     let mut n =
-        req.model.len() + req.system.as_ref().map_or(0, String::len) + value_bytes(&req.messages);
+        req.model.len() + req.system.as_ref().map_or(0, |s| s.len()) + value_bytes(&req.messages);
     for tool in req.tools.iter() {
         n += tool.name.len() + tool.description.len() + value_bytes(&tool.input_schema);
     }
