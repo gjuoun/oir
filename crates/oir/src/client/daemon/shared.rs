@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 use super::bundle::Bundle;
@@ -36,6 +36,8 @@ pub(crate) struct Shared {
     state: Mutex<State>,
     /// Per-session running state and pending steer/queue controls.
     pub(crate) sessions: Arc<Sessions>,
+    /// Process environment collected once (not per session/turn).
+    env: OnceLock<Arc<BTreeMap<String, String>>>,
 }
 
 pub(super) fn file_fp(path: &Path) -> String {
@@ -82,6 +84,12 @@ fn canonical_db(db: &Path) -> PathBuf {
 }
 
 impl Shared {
+    /// The daemon's process environment, collected once and shared.
+    pub(crate) fn process_env(&self) -> &Arc<BTreeMap<String, String>> {
+        self.env
+            .get_or_init(|| Arc::new(std::env::vars().collect()))
+    }
+
     fn lock_state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state
             .lock()
@@ -96,13 +104,20 @@ impl Shared {
         overrides: &CliOverrides,
         env: &BTreeMap<String, String>,
     ) -> Result<Arc<Config>, ConfigError> {
-        let key = format!(
-            "{}|{:?}|{:?}|{}",
-            cwd.display(),
-            overrides,
-            env,
-            config_fp(cwd, env)
-        );
+        // Hash cwd/overrides/env instead of formatting the whole env map
+        // (Debug of a full process env is several KiB per request).
+        let mut key = format!("{}|{:?}|{}", cwd.display(), overrides, config_fp(cwd, env));
+        key.push('|');
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for (k, v) in env {
+                k.hash(&mut hasher);
+                v.hash(&mut hasher);
+            }
+            hasher.finish()
+        };
+        key.push_str(&format!("{hash:016x}"));
         if let Some(hit) = self.lock_state().configs.get(&key) {
             return Ok(hit.clone());
         }

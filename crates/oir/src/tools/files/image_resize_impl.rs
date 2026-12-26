@@ -1,13 +1,10 @@
-//! The image-crate half of the read-tool image pipeline (OIR-72), compiled
-//! only when the `image` feature is enabled; `image_resize::process` calls in.
-
-use std::io::Cursor;
-
-use image::{DynamicImage, GenericImageView, ImageError, ImageFormat, ImageReader};
+//! The compact codec half of the read-tool image pipeline (OIR-72): own
+//! PNG/GIF/BMP/JPEG codecs and RGBA ops, plus image-webp for WebP.
 
 use super::image::{Format, MAX_BASE64_BYTES, MAX_H, MAX_PIXELS, MAX_W};
 use super::image_meta;
 use super::image_resize::{OmitReason, Outcome};
+use super::image_rgba::Rgba;
 
 fn b64_len(n: usize) -> usize {
     n.div_ceil(3) * 4
@@ -24,20 +21,42 @@ fn omit(reason: OmitReason) -> Outcome {
 /// Process sniffed image bytes the pi way (see module doc). The pixel
 /// guard runs on header dimensions before any decode allocation.
 pub(super) fn process(format: Format, data: &[u8]) -> Outcome {
-    if let Some((w, h)) = image_meta::dimensions(format, data)
+    let dims = image_meta::dimensions(format, data);
+    if let Some((w, h)) = dims
         && u64::from(w) * u64::from(h) > MAX_PIXELS
     {
         return omit(OmitReason::Resize);
     }
     let orient = image_meta::orientation(format, data);
-    let Ok(decoded) = decode(format, data) else {
+    // Codec subsets: progressive JPEG and lossy WebP cannot be decoded here,
+    // so an in-limits upright image still passes through untouched.
+    let shortcut = match format {
+        Format::Jpeg => image_meta::progressive_jpeg(data),
+        Format::Webp => super::image_webp_dec::is_lossy(data),
+        _ => false,
+    };
+    if shortcut
+        && orient == 1
+        && let Some((w, h)) = dims
+        && w <= MAX_W
+        && h <= MAX_H
+        && fits(data.len())
+    {
+        return Outcome::Send {
+            media_type: format.media_type(),
+            data: data.to_vec(),
+            displayed: (w, h),
+            hints: Vec::new(),
+        };
+    }
+    let Some(decoded) = decode(format, data) else {
         return omit(if format == Format::Bmp {
             OmitReason::Convert
         } else {
             OmitReason::Resize
         });
     };
-    let oriented = apply_orientation(decoded, orient);
+    let oriented = decoded.apply_orientation(orient);
     let (ow, oh) = oriented.dimensions();
     let converted_from = if format == Format::Bmp {
         Some(format.media_type())
@@ -56,32 +75,27 @@ pub(super) fn process(format: Format, data: &[u8]) -> Outcome {
     }
     // EXIF-only fix within limits: re-encode lossless so the model sees
     // the oriented pixels (OIR-72 deviation from pi passthrough).
-    if converted_from.is_none()
-        && orient != 1
-        && ow <= MAX_W
-        && oh <= MAX_H
-        && let Ok(bytes) = encode_png(&oriented)
-        && fits(bytes.len())
-    {
-        return Outcome::Send {
-            media_type: Format::Png.media_type(),
-            data: bytes,
-            displayed: (ow, oh),
-            hints: Vec::new(),
-        };
+    if converted_from.is_none() && orient != 1 && ow <= MAX_W && oh <= MAX_H {
+        let bytes = encode_png(&oriented);
+        if fits(bytes.len()) {
+            return Outcome::Send {
+                media_type: Format::Png.media_type(),
+                data: bytes,
+                displayed: (ow, oh),
+                hints: Vec::new(),
+            };
+        }
     }
     // bmp always converts; within limits the PNG encoding is the send.
     if format == Format::Bmp && ow <= MAX_W && oh <= MAX_H {
-        match encode_png(&oriented) {
-            Ok(bytes) if fits(bytes.len()) => {
-                return Outcome::Send {
-                    media_type: Format::Png.media_type(),
-                    hints: vec![conversion_hint("image/bmp", "image/png")],
-                    data: bytes,
-                    displayed: (ow, oh),
-                };
-            }
-            _ => {}
+        let bytes = encode_png(&oriented);
+        if fits(bytes.len()) {
+            return Outcome::Send {
+                media_type: Format::Png.media_type(),
+                hints: vec![conversion_hint("image/bmp", "image/png")],
+                data: bytes,
+                displayed: (ow, oh),
+            };
         }
     }
     match resize_loop(&oriented, (ow, oh), converted_from) {
@@ -94,43 +108,22 @@ fn conversion_hint(from: &str, to: &str) -> String {
     format!("[Image converted from {from} to {to}.]")
 }
 
-fn decode(format: Format, data: &[u8]) -> Result<DynamicImage, ImageError> {
-    let fmt = match format {
-        Format::Png => ImageFormat::Png,
-        Format::Jpeg => ImageFormat::Jpeg,
-        Format::Gif => ImageFormat::Gif,
-        Format::Webp => ImageFormat::WebP,
-        Format::Bmp => ImageFormat::Bmp,
-    };
-    ImageReader::with_format(Cursor::new(data), fmt).decode()
-}
-
-/// pi applyExifOrientation mapping on DynamicImage primitives.
-/// rotate90 is clockwise, matching pi's rotate90 pixel shuffle.
-fn apply_orientation(img: DynamicImage, orientation: u8) -> DynamicImage {
-    match orientation {
-        2 => img.fliph(),
-        3 => img.rotate180(),
-        4 => img.flipv(),
-        5 => img.rotate90().fliph(),
-        6 => img.rotate90(),
-        7 => img.rotate270().fliph(),
-        8 => img.rotate270(),
-        _ => img,
+fn decode(format: Format, data: &[u8]) -> Option<Rgba> {
+    match format {
+        Format::Png => super::image_png_dec::decode(data),
+        Format::Jpeg => super::image_jpeg_dec::decode(data),
+        Format::Gif => super::image_gif::decode(data),
+        Format::Webp => super::image_webp_dec::decode(data),
+        Format::Bmp => super::image_bmp::decode(data),
     }
 }
 
-fn encode_png(img: &DynamicImage) -> Result<Vec<u8>, ImageError> {
-    let mut buf = Cursor::new(Vec::new());
-    img.write_to(&mut buf, ImageFormat::Png)?;
-    Ok(buf.into_inner())
+fn encode_png(img: &Rgba) -> Vec<u8> {
+    super::image_png::encode(img)
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
-    let mut buf = Cursor::new(Vec::new());
-    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality);
-    enc.encode_image(img).ok()?;
-    Some(buf.into_inner())
+fn encode_jpeg(img: &Rgba, quality: u8) -> Option<Vec<u8>> {
+    super::image_jpeg_enc::encode(img, quality)
 }
 
 fn scaled_round(dim: u32, limit: u32, orig_dim: u32) -> u32 {
@@ -165,11 +158,10 @@ fn dimension_hint(original: (u32, u32), displayed: (u32, u32)) -> String {
 /// pi order [80, 85, 70, 55, 40], preferring the smaller of PNG and the
 /// q80 JPEG, then the remaining qualities; shrink x0.75 until 1x1.
 fn resize_loop(
-    img: &DynamicImage,
+    img: &Rgba,
     original: (u32, u32),
     converted_from: Option<&'static str>,
 ) -> Option<Outcome> {
-    use image::imageops::FilterType;
     let mut qualities: Vec<u8> = Vec::new();
     for q in [super::image::JPEG_QUALITY, 85, 70, 55, 40] {
         if !qualities.contains(&q) {
@@ -181,9 +173,9 @@ fn resize_loop(
         let resized = if (tw, th) == original {
             img.clone()
         } else {
-            img.resize_exact(tw, th, FilterType::Lanczos3)
+            img.resize_exact(tw, th)
         };
-        let png = encode_png(&resized).ok();
+        let png = Some(encode_png(&resized));
         let mut jpegs: Vec<Vec<u8>> = Vec::new();
         for q in &qualities {
             match encode_jpeg(&resized, *q) {

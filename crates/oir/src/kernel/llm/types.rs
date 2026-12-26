@@ -31,7 +31,7 @@ impl ToolDef {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub model: String,
-    pub system: Option<String>,
+    pub system: Option<Arc<str>>,
     pub messages: Value,
     pub tools: Arc<Vec<ToolDef>>,
     pub max_tokens: u32,

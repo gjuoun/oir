@@ -52,18 +52,24 @@ jobs:
         if: matrix.target
         run: cargo install --locked cargo-zigbuild
 
+      # Release builds use -Zbuild-std=std,panic_abort with the
+      # panic-immediate-abort profile (Cargo.toml opts in via cargo-features)
+      # and -Zlocation-detail=none. Both need RUSTC_BOOTSTRAP=1 on the pinned
+      # stable toolchain plus the rust-src component (rust-toolchain.toml).
       - name: Build release binary
         env:
           TARGET: ${{ matrix.target }}
           ASSET: ${{ matrix.asset }}
+          RUSTC_BOOTSTRAP: "1"
+          RUSTFLAGS: "-Zlocation-detail=none"
         run: |
           set -euo pipefail
           mkdir -p dist
           if [ -n "$TARGET" ]; then
-            cargo zigbuild --release -p oir --target "$TARGET"
+            cargo zigbuild --release -p oir --target "$TARGET" -Zbuild-std=std,panic_abort
             cp "target/$TARGET/release/oir" "dist/$ASSET"
           else
-            cargo build --release -p oir
+            cargo build --release -p oir -Zbuild-std=std,panic_abort
             cp target/release/oir "dist/$ASSET"
           fi
 

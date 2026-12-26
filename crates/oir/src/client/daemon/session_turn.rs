@@ -80,8 +80,8 @@ pub(super) async fn prepare_turn<'a>(
     store: Store,
     emit: &mut dyn FnMut(Line),
 ) -> Option<TurnCtx<'a>> {
-    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-    let bundle = shared.bundle(cfg, &env);
+    let mcp = shared.supervisor(cfg).await;
+    let bundle = shared.bundle(cfg, shared.process_env());
     let (model_opt, model_warning) = select_turn_model(cfg);
     if let Some(warning) = model_warning {
         emit(Line::Warning { message: warning });
@@ -108,14 +108,7 @@ pub(super) async fn prepare_turn<'a>(
         }
     };
     let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
-    let opts = stream_options(cfg, &spec, sid);
-    drop(env);
-    let tool_ctx = ToolCtx {
-        cwd: cfg.cwd.clone(),
-        data_dir: cfg.db.parent().map(Path::to_path_buf),
-        session: Some(sid.to_owned()),
-        bash_timeout_ms: None,
-    };
+    let context_window = spec.caps.context_window;
     let (max_steps, max_tokens) = limit_params(cfg, &spec.caps);
     let media_read = match cfg.resolve_media_read() {
         Ok(map) => map,
@@ -124,6 +117,13 @@ pub(super) async fn prepare_turn<'a>(
             return None;
         }
     };
+    let opts = stream_options(cfg, &spec, sid);
+    let tool_ctx = ToolCtx {
+        cwd: cfg.cwd.clone(),
+        data_dir: cfg.db.parent().map(Path::to_path_buf),
+        session: Some(sid.to_owned()),
+        bash_timeout_ms: None,
+    };
     let sessions = shared.sessions.clone();
     let steer_sid = sid.to_owned();
     let params = TurnParams {
@@ -131,13 +131,13 @@ pub(super) async fn prepare_turn<'a>(
         media_read,
         max_steps,
         max_tokens,
-        context_window: spec.caps.context_window,
+        context_window,
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
         append_system_prompt: bundle.append_system_prompt.clone(),
+        system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::new(move || sessions.take_steer(&steer_sid)),
     };
-    let mcp = shared.supervisor(cfg).await;
     Some(TurnCtx {
         cfg,
         store,

@@ -1,6 +1,4 @@
 use std::path::Path;
-#[cfg(feature = "tls")]
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -50,18 +48,7 @@ pub(super) async fn connect_server(
         McpTransport::Http { url, headers } => {
             #[cfg(feature = "tls")]
             {
-                // Same ring-provider install as transport::post (process default; a
-                // repeat call only returns Err because it is already installed).
-                #[allow(deprecated)]
-                let _ = rustls::crypto::ring::default_provider().install_default();
-                let client = reqwest::Client::builder()
-                    .connect_timeout(Duration::from_secs(30))
-                    .build()
-                    .map_err(|err| {
-                        format!("MCP server {}: client build failed: {err}", cfg.name)
-                    })?;
                 ServerConn::Http(HttpConn {
-                    client,
                     url: url.clone(),
                     headers: headers.clone(),
                     session_id: None,

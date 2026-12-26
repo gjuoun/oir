@@ -146,6 +146,7 @@ pub(super) async fn spawn_agent(
             system_prompt: params.system_prompt.clone(),
             // Root-only: the child setup is built from base_system above.
             append_system_prompt: None,
+            system_prebuilt: None,
             steer: SteerQueue::default(),
         },
         tool_ctx: ToolCtx {

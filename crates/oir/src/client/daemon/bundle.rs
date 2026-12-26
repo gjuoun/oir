@@ -18,6 +18,10 @@ pub(crate) struct Bundle {
     /// Config `append_system_prompt`, root turns only.
     pub(crate) append_system_prompt: Option<Arc<str>>,
     pub(crate) hooks: Arc<Vec<HookSpec>>,
+    /// Fully assembled root system prompt (base + rules + codemode +
+    /// append + project context + cwd), shared across sessions. None when
+    /// the config has MCP servers (their catalog is attached per session).
+    pub(crate) root_system: Option<Arc<str>>,
 }
 
 impl Bundle {
@@ -25,10 +29,23 @@ impl Bundle {
     /// the process-wide worker tool defs are prewarmed here.
     pub(crate) fn build(cfg: &Config, _env: &BTreeMap<String, String>) -> Arc<Bundle> {
         let _ = turn::worker_tool_defs();
+        let system_prompt: Arc<str> = Arc::from(agent::system_prompt());
+        let append_system_prompt: Option<Arc<str>> =
+            cfg.append_system_prompt.as_deref().map(Arc::from);
+        let root_system = cfg.mcp_servers.is_empty().then(|| {
+            turn::root_system_prompt(
+                crate::kernel::subagent::Limits::from_config(cfg),
+                cfg.subagents,
+                Some(&system_prompt),
+                append_system_prompt.as_ref(),
+                &cfg.cwd,
+            )
+        });
         Arc::new(Bundle {
-            system_prompt: Arc::from(agent::system_prompt()),
-            append_system_prompt: cfg.append_system_prompt.as_deref().map(Arc::from),
+            system_prompt,
+            append_system_prompt,
             hooks: Arc::new(cfg.hooks.clone()),
+            root_system,
         })
     }
 }

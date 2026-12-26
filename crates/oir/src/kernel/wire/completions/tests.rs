@@ -85,7 +85,7 @@ mod suite {
         };
         let req = Request {
             model: "group/flash".to_owned(),
-            system: Some("sys".to_owned()),
+            system: Some(std::sync::Arc::from("sys")),
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]}
             ]),
@@ -160,7 +160,7 @@ mod suite {
 
         let req = Request {
             model: "group/flash".to_owned(),
-            system: Some("sys".to_owned()),
+            system: Some(std::sync::Arc::from("sys")),
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]}
             ]),
@@ -234,7 +234,7 @@ mod suite {
         };
         let req = Request {
             model: "group/flash".to_owned(),
-            system: Some("sys".to_owned()),
+            system: Some(std::sync::Arc::from("sys")),
             messages: serde_json::json!([
                 {"role": "user", "content": [{"type": "text", "text": "hi"}]},
                 {"role": "assistant", "content": [{"type": "tool_use", "id": "c1", "name": "get_weather", "input": {"city": "Paris"}}]},
