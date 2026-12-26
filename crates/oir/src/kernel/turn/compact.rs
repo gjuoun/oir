@@ -1,8 +1,12 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::agent_host::AgentHost;
 use super::agent_slots::AgentSlots;
 use super::setup::tokens;
 use super::turn_subagent::PreparedAgent;
 use super::*;
+use crate::kernel::stats::InnerStats;
 
 pub(super) fn overflow_error(err: &LlmError) -> TurnError {
     let message = format!(
@@ -15,6 +19,20 @@ pub(super) fn overflow_error(err: &LlmError) -> TurnError {
         cutoff: false,
         status: None,
     })
+}
+
+/// Appends one retry event when a model request needed retries.
+pub(super) fn append_retries(store: &mut Store, sid: &str, retries: u32) -> Result<(), TurnError> {
+    if retries == 0 {
+        return Ok(());
+    }
+    store.append(
+        sid,
+        kind::RETRY,
+        &json!({ "retries": retries }).to_string(),
+        AppendOptions::default(),
+    )?;
+    Ok(())
 }
 
 /// Approximate serialized size of a JSON value without allocating the
@@ -71,7 +89,10 @@ pub(super) async fn compact(
                 cap = context::tokens_of_bytes(req_bytes) / 2;
                 continue;
             }
-            Ok(result) => result,
+            Ok(result) => {
+                append_retries(store, sid, result.retries)?;
+                result
+            }
             Err(err) if err.overflow() && mode == context::CompactMode::Cached => {
                 mode = context::CompactMode::Condensed;
                 cap = context::tokens_of_bytes(req_bytes) / 2;
@@ -130,6 +151,7 @@ pub(super) async fn codemode_result(
         content,
         is_error: true,
         images: Vec::new(),
+        stats: InnerStats::default(),
     };
     let Some(code) = input
         .get("code")
@@ -138,25 +160,29 @@ pub(super) async fn codemode_result(
     else {
         return error("codemode input requires a non-empty string `code`".to_owned());
     };
+    let inner_stats = Rc::new(RefCell::new(InnerStats::default()));
     let ctx_owned = tool_ctx.clone();
     let hooks_owned = params.hooks.clone();
     let cancel_owned = cancel.clone();
     let mcp_owned = setup.mcp.clone();
     let opts_owned = opts.clone();
     let params_owned = params.clone();
-    let call_tool: codemode::ToolHook = std::rc::Rc::new(move |name: &str, input: &Value| {
+    let hook_stats = Rc::clone(&inner_stats);
+    let call_tool: codemode::ToolHook = Rc::new(move |name: &str, input: &Value| {
         let tool_ctx = ctx_owned.clone();
         let hooks = hooks_owned.clone();
         let cancel = cancel_owned.clone();
         let mcp = mcp_owned.clone();
         let opts = opts_owned.clone();
         let params = params_owned.clone();
+        let stats = Rc::clone(&hook_stats);
         let name = name.to_owned();
         let input = input.clone();
         Box::pin(async move {
             if name == "codemode" {
                 return ToolOutput::err("codemode cannot call itself");
             }
+            stats.borrow_mut().record_call(&name, &input);
             if name != "process"
                 && let Some(sid) = tool_ctx.session.as_deref()
             {
@@ -178,18 +204,37 @@ pub(super) async fn codemode_result(
             };
             // media_read answers through a fresh model request owned by
             // the turn loop (OIR-108); the data half stays in tools.
-            if name == "media_read" {
-                return media_read::answer(inner, &input, &params, &opts, &cancel).await;
+            let out = if name == "media_read" {
+                media_read::answer(inner, &input, &params, &opts, &cancel).await
+            } else {
+                ToolOutput {
+                    content: inner.content,
+                    is_error: inner.is_error,
+                    change: None,
+                    images: inner.images,
+                }
+            };
+            if out.is_error {
+                stats.borrow_mut().record_error();
             }
-            ToolOutput {
-                content: inner.content,
-                is_error: inner.is_error,
-                change: None,
-                images: inner.images,
-            }
+            out
         })
     });
     let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, opts, cancel, slots);
+    let host_hook = host.hook();
+    let agent_stats = Rc::clone(&inner_stats);
+    let agent_hook: codemode::AgentHook = Rc::new(move |input: &Value| {
+        agent_stats.borrow_mut().record_call("agent", input);
+        let future = host_hook(input);
+        let done_stats = Rc::clone(&agent_stats);
+        Box::pin(async move {
+            let out = future.await;
+            if out.is_error {
+                done_stats.borrow_mut().record_error();
+            }
+            out
+        })
+    });
     let tools_json = codemode::all_tools_json(&setup.reachable_defs());
     let session = tool_ctx.session.as_deref().unwrap_or("default");
     let out = codemode::execute(
@@ -199,17 +244,19 @@ pub(super) async fn codemode_result(
         limits,
         cancel,
         call_tool,
-        host.hook(),
+        agent_hook,
     )
     .await;
     // Background children started inside the script join the parent turn's
     // queue and are drained (and reported) at the next step boundary.
     pending_background.extend(host.take_background());
+    let stats = *inner_stats.borrow();
     dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),
         name: "codemode".to_owned(),
         content: out.content,
         is_error: out.is_error,
         images: out.images,
+        stats,
     }
 }

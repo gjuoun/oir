@@ -27,7 +27,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"sub-sessions": feature({
 		status: "done",
-		does: "子命令 session new/continue/list/show/steer/queue/stop：创建/恢复会话，列出与查看会话，向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）",
+		does: "子命令 session new/continue/list/show/steer/queue/stop：创建/恢复会话，列出与查看会话（show 含 stats 统计），向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）",
 		at: "crate::client::cli::session",
 		entry: "crates/oir/src/client/cli/args.rs",
 		ui: [

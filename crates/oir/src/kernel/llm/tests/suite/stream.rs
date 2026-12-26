@@ -53,6 +53,28 @@ mod suite {
     }
 
     #[tokio::test]
+    async fn llm_stream_reports_ttft_and_decode() {
+        let (base, _count, server) =
+            start_mock(|_| http_response("200 OK", "content-type: text/event-stream\r\n", SSE_OK));
+        let cancel = CancellationToken::new();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            stream_inner(
+                Request::text("group/flash", "hi"),
+                |_| {},
+                &cancel,
+                mock_opts(base),
+            ),
+        )
+        .await
+        .expect("no hang");
+        server.abort();
+        let result = result.expect("stream succeeds");
+        assert!(result.ttft_ms.is_some(), "ttft recorded");
+        assert!(result.decode_ms.is_some(), "decode recorded");
+    }
+
+    #[tokio::test]
     async fn llm_stops_at_max_attempts() {
         let (base, count, server) =
             start_mock(|_| http_response("500 Internal Server Error", "", "oops"));

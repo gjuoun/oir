@@ -22,7 +22,7 @@ fn config_bind_bash_timeout_e2e() {
             completions_tool_call(
                 "call_bash",
                 "bash",
-                &json!({"command": "sleep 31; printf done", "timeout_ms": 60000}),
+                &json!({"command": "printf started; sleep 31; printf done", "timeout_ms": 60000}),
             )
         } else {
             completions_text("done")

@@ -31,6 +31,7 @@ pub async fn execute_mcp_tool_use(
             content: out.content,
             is_error: out.is_error,
             images: Vec::new(),
+            stats: crate::kernel::stats::InnerStats::default(),
         },
         Err(message) => ToolResultPayload::error(id, name, message),
     }

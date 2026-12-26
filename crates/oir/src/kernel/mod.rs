@@ -9,6 +9,7 @@ pub mod hooks;
 pub mod llm;
 pub mod mcp;
 pub mod scope;
+pub mod stats;
 pub mod store;
 pub mod subagent;
 pub mod transport;

@@ -49,6 +49,14 @@ export const session = area("session", {
 		fields: ["oi: src/replay.zig"],
 		expect: "rg -n 'fn replay\\(|struct Replay|mod replay' crates/oir/src → 零命中（无会话回放模块）",
 	}),
+	timings: feature({
+		status: "done",
+		does: "per-step 延迟埋点：llm/stream.rs 记录请求发出→首个 content/thinking delta→流结束，assistant 事件 payload 附带 ttft_ms / decode_ms（不改 schema、不新增行）；scripts/perf-steps.py 从 events 算 model 往返 / 工具 / 后台等待的中位与 p90、TTFT、decode 与 tok/s",
+		entry: "crates/oir/src/kernel/llm/stream.rs",
+		ui: ["crates/oir/src/kernel/llm/types.rs", "crates/oir/src/kernel/agent/mod.rs", "scripts/perf-steps.py"],
+		api: "ttft_ms",
+		expect: "cargo test -p oir llm_stream_reports_ttft_and_decode → 绿；python3 scripts/perf-steps.py <db> 输出 ttft/decode 与 per-step 分布",
+	}),
 	compaction: feature({
 		status: "done",
 		does: "compaction：摘要事件 + keep_from 保留最近消息；cutoff/overflow 重试",
@@ -60,7 +68,7 @@ export const session = area("session", {
 	}),
 	control: feature({
 		status: "done",
-		does: "会话控制运行时：per-session running/steer/queue 状态；同会话重复 Run 报 already running；turn 结束后队列非空同连接续跑；steer 在 step 边界注入为 steer/user 消息；stop 取消 token 以 stop_reason=cancelled 结束并保持会话可恢复；list/show 输出会话摘要",
+		does: "会话控制运行时：per-session running/steer/queue 状态；同会话重复 Run 报 already running；turn 结束后队列非空同连接续跑；steer 在 step 边界注入为 steer/user 消息；stop 取消 token 以 stop_reason=cancelled 结束并保持会话可恢复；list/show 输出会话摘要（show 含 stats 统计）",
 		entry: "crates/oir/src/client/daemon/session.rs",
 		ui: [
 			"crates/oir/src/client/daemon/session_control.rs",
@@ -70,7 +78,22 @@ export const session = area("session", {
 		],
 		api: "already running",
 		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
-		expect: "cargo test -p oir → session registry/steer/queue/stop 测试绿；oir session show <id> → 含 state: running|idle",
+		expect: "cargo test -p oir → session registry/steer/queue/stop 测试绿；oir session show <id> → 含 state: running|idle 与 stats 统计行",
+	}),
+	stats: feature({
+		status: "done",
+		does: "可观测性：由事件派生的 SessionStats（tool_calls/tool_errors/inner_tool_calls/inner_tool_errors/poll_calls/retries/steps/stop_reasons）；codemode 内层计数写进外层 tool_result 的 stats，模型请求重试写 retry 事件；result JSON 的 stats 是本 turn 增量，session show 的 stats 是 head 路径累计",
+		entry: "crates/oir/src/kernel/stats.rs",
+		ui: [
+			"crates/oir/src/kernel/stats.rs",
+			"crates/oir/src/client/daemon/session_turn.rs",
+			"crates/oir/src/client/daemon/session_control.rs",
+			"crates/oir/src/client/cli/render.rs",
+			"scripts/bench-compare.py",
+		],
+		api: "SessionStats",
+		fields: ["oi: src/Store.zig", "oi: src/cli/commands.zig"],
+		expect: "cargo test -p oir stats → stats_derive_from_events 绿；python3 scripts/bench-compare.py <runs-dir> → 输出 oir vs pi 工具错误率/轮询率/每步延迟",
 	}),
 	title: feature({
 		status: "todo",

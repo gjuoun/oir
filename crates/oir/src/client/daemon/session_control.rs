@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::kernel::config::Config;
 use crate::kernel::cost;
 use crate::kernel::llm::Usage;
+use crate::kernel::stats::SessionStats;
 use crate::kernel::store::{SessionInfo, Store};
 use crate::kernel::types::kind;
 
@@ -35,7 +36,9 @@ fn session_line(cfg: &Config, store: &Store, shared: &Shared, info: &SessionInfo
     let mut usage = Usage::default();
     let mut stop_reason: Option<String> = None;
     let mut model: Option<String> = None;
+    let mut stats = SessionStats::default();
     if let Ok(events) = store.head_path(&info.id) {
+        stats = SessionStats::from_events(&events);
         for ev in &events {
             if ev.kind != kind::ASSISTANT {
                 continue;
@@ -84,6 +87,7 @@ fn session_line(cfg: &Config, store: &Store, shared: &Shared, info: &SessionInfo
         model,
         usage: UsageLine::from(&usage),
         cost,
+        stats,
     }
 }
 

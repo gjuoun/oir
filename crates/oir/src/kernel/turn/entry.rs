@@ -195,6 +195,7 @@ pub(super) fn agent_payload(call_id: &str, content: String, is_error: bool) -> S
         content,
         is_error,
         images: Vec::new(),
+        stats: crate::kernel::stats::InnerStats::default(),
     }
     .to_payload_json()
 }

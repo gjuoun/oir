@@ -10,6 +10,7 @@ use crate::kernel::catalog::ModelSpec;
 use crate::kernel::config::Config;
 use crate::kernel::cost;
 use crate::kernel::llm::{StreamOptions, Usage};
+use crate::kernel::stats::SessionStats;
 use crate::kernel::store::Store;
 use crate::kernel::turn::{self, SteerQueue, TurnError, TurnEvent, TurnParams};
 use crate::tools::ToolCtx;
@@ -29,6 +30,7 @@ fn result_line(
     result: &str,
     report_path: &str,
     steps: usize,
+    stats: &SessionStats,
     usage: &Usage,
     spec: &ModelSpec,
 ) -> Line {
@@ -42,6 +44,7 @@ fn result_line(
         result: result.to_owned(),
         report_path: report_path.to_owned(),
         steps,
+        stats: stats.clone(),
         usage: UsageLine::from(usage),
         cost: CostLine::from(&cost::compute(usage, &spec.caps.cost)),
     }
@@ -162,6 +165,7 @@ pub(super) async fn run_one_turn(
     emit: &mut dyn FnMut(Line),
 ) -> bool {
     let mut accumulated = String::new();
+    let before = SessionStats::of_session(&ctx.store, ctx.sid);
     let outcome = {
         let mut on_text = |_t: &str| {};
         let mut on_event = |event: TurnEvent| {
@@ -195,6 +199,7 @@ pub(super) async fn run_one_turn(
     if let Err(TurnError::Cancelled) = outcome {
         let _ = ctx.store.flush();
         let report_path = crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+        let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
         emit(result_line(
             ctx.sid,
             &ctx.model,
@@ -205,6 +210,7 @@ pub(super) async fn run_one_turn(
             &accumulated,
             &report_path,
             0,
+            &stats,
             &Usage::default(),
             &ctx.spec,
         ));
@@ -221,6 +227,7 @@ pub(super) async fn run_one_turn(
             if !ctx.is_text {
                 let report_path =
                     crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+                let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
                 emit(result_line(
                     ctx.sid,
                     &ctx.model,
@@ -231,6 +238,7 @@ pub(super) async fn run_one_turn(
                     &accumulated,
                     &report_path,
                     0,
+                    &stats,
                     &Usage::default(),
                     &ctx.spec,
                 ));
@@ -240,6 +248,7 @@ pub(super) async fn run_one_turn(
         Ok(outcome) => {
             let report_path =
                 crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
+            let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
             emit(result_line(
                 ctx.sid,
                 &ctx.model,
@@ -250,6 +259,7 @@ pub(super) async fn run_one_turn(
                 &accumulated,
                 &report_path,
                 outcome.steps,
+                &stats,
                 &outcome.usage,
                 &ctx.spec,
             ));

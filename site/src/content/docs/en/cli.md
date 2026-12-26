@@ -40,7 +40,7 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 - `oir session new [PROMPT]`: creates a new session. With PROMPT it runs the first turn; without PROMPT it only creates the session and prints its id.
 - `oir session continue [<ID>] [PROMPT]`: resumes the given session, or the most recent session in the current directory when the id is omitted. Without PROMPT it prints the resolved id.
 - `oir session list`: one line per session: id, state (`running` or `idle`), created/updated timestamps, and title (or cwd when untitled).
-- `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals and cost (when available).
+- `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals, cost (when available) and stats (tool_calls/tool_errors, inner_tool_calls/inner_tool_errors, poll_calls, retries, steps, stop_reasons).
 - `oir session steer <ID> <TEXT...>`: injects a user message into a running turn at the next step boundary (after the current tool batch, before the next model call). On an idle session it behaves like `queue`.
 - `oir session queue <ID> <TEXT...>`: delivers the message after the current turn ends; the daemon starts a new turn with it.
 - `oir session stop <ID>`: cancels the running turn (`stop_reason: cancelled`); the session stays resumable.
@@ -62,7 +62,7 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 ## Output formats
 
 - `text` (default): streams model text, newline at the end; errors go to stderr (`oir: <msg>`).
-- `json`: after the run finishes, prints one line of result JSON: `type`, `session_id`, `model`, `model_name`, `stop_reason`, `is_error`, `error`, `result`, `report_path`, `steps`, `usage` (`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`) and `cost` (`input` / `output` / `cacheRead` / `cacheWrite` / `total`).
+- `json`: after the run finishes, prints one line of result JSON: `type`, `session_id`, `model`, `model_name`, `stop_reason`, `is_error`, `error`, `result`, `report_path`, `steps`, `stats`, `usage` (`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`) and `cost` (`input` / `output` / `cacheRead` / `cacheWrite` / `total`). `stats` is derived from this turn's events: `tool_calls` / `tool_errors` (outer tool_use / tool_result errors), `inner_tool_calls` / `inner_tool_errors` (codemode script `tools.*` calls and errors), `poll_calls` (`process` `status`/`list`), `retries` (model request retries), `steps` and `stop_reasons` (assistant stop_reason counts per step).
 - `stream-json`: one line of JSON per Turn event (`text_delta` / `tool_call` / `tool_result` / `turn_end`), then one line of result JSON at the end; warnings and errors still go to stderr.
 
 ## Exit codes

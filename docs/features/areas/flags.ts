@@ -31,12 +31,12 @@ export const flags = area("flags", {
 	}),
 	"output-format": feature({
 		status: "done",
-		does: "flag --output-format：text / json / stream-json；json 由 TurnEvent observer seam 驱动",
+		does: "flag --output-format：text / json / stream-json；json 由 TurnEvent observer seam 驱动，并带 stats（由本 turn 事件派生的 tool_calls/tool_errors/inner_tool_calls/inner_tool_errors/poll_calls/retries/steps/stop_reasons）",
 		entry: CLI,
-		ui: [CLI, "crates/oir/src/kernel/turn/mod.rs"],
+		ui: [CLI, "crates/oir/src/kernel/turn/mod.rs", "crates/oir/src/kernel/stats.rs"],
 		api: "StreamJson",
 		fields: ["oi: src/main.zig", "flag: --output-format"],
-		expect: "oir hi --output-format json → 一行 result JSON",
+		expect: "oir hi --output-format json → 一行 result JSON，含 stats.tool_calls/tool_errors/poll_calls/retries/stop_reasons",
 	}),
 	file: feature({
 		status: "gap",

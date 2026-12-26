@@ -1,4 +1,4 @@
-use super::compact::{compact, overflow_error, request_bytes};
+use super::compact::{append_retries, compact, overflow_error, request_bytes};
 use super::*;
 use crate::kernel::llm::StreamResult;
 
@@ -76,6 +76,7 @@ pub(super) async fn run_step(
         {
             Ok(result) => {
                 *overflows = 0;
+                append_retries(store, sid, result.retries)?;
                 break result;
             }
             Err(err) if err.overflow() && *overflows < 2 => {

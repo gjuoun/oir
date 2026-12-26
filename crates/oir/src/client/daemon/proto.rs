@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::kernel::cost::CostBreakdown;
 use crate::kernel::llm::Usage;
+use crate::kernel::stats::SessionStats;
 use crate::kernel::turn::TurnEvent;
 
 mod session_line;
@@ -191,6 +192,9 @@ pub enum Line {
         #[serde(default)]
         report_path: String,
         steps: usize,
+        /// Stats derived from this turn's events (outer/inner tool counts, polls, retries).
+        #[serde(default)]
+        stats: SessionStats,
         usage: UsageLine,
         cost: CostLine,
     },

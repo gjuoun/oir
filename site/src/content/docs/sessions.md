@@ -20,6 +20,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 - 追加事件先在内存排队并立即推进内存 head（`parent_id` 指向当前 head）；后台 flusher 在一个 `IMMEDIATE` 事务里批量插入事件并更新 `sessions.head`，读合并未刷盘事件（read-your-writes），Turn 结束时强制 flush。
 - 事件路径用递归 CTE 从叶到根取得；当前 head 的路径也按同样方式读取。
+- `assistant` 事件 payload 含内容块、`stop_reason` 与 `usage`，并附带自埋点的 `ttft_ms`（请求发出→首个 content/thinking delta）与 `decode_ms`（首个 delta→流结束，毫秒）；旧数据没有这两个字段。
 - 移动 head 接受完整 id、前缀或 ≥4 字符后缀，只移动 head，从不删除事件，因此支持 rewind 与分支。
 
 ## 会话与 Blob
@@ -34,7 +35,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 | `oir session new [PROMPT]`             | 新建会话（可用 `--session <id>` 指定 id）；带 PROMPT 运行第一轮，不带则打印 id。                          |
 | `oir session continue [<id>] [PROMPT]` | 恢复指定会话（完整 id 或前缀）；省略 id 时恢复当前目录最新会话；不带 PROMPT 打印解析后的 id。             |
 | `oir session list`                     | 每行一个会话：id、`running` / `idle`、created/updated、标题（或 cwd）。                                   |
-| `oir session show <id>`                | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost。 |
+| `oir session show <id>`                | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost、stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。 |
 | `oir session steer <id> <text...>`     | 在运行中 turn 的下一个 step 边界注入 user 消息；会话空闲时行为同 `queue`。                                |
 | `oir session queue <id> <text...>`     | 当前 turn 结束后投递并开始新一轮 turn。                                                                   |
 | `oir session stop <id>`                | 取消运行中的 turn（`stop_reason: cancelled`，退出码 130）；会话仍可继续。                                 |

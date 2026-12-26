@@ -40,7 +40,7 @@ PROMPT 是位置参数；`-` 读 stdin。
 - `oir session new [PROMPT]`：新建会话；带 PROMPT 时运行第一轮，不带时只创建并打印 session id。
 - `oir session continue [<ID>] [PROMPT]`：恢复给定会话；省略 id 时恢复当前目录最近的会话；不带 PROMPT 时打印解析后的 id。
 - `oir session list`：每行一个会话：id、状态（`running` / `idle`）、created/updated 时间与标题（无标题时显示 cwd）。
-- `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总与 cost（可用时）。
+- `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总、cost（可用时）与 stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。
 - `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息；会话空闲时行为同 `queue`。
 - `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递；daemon 会用它开始新一轮 turn。
 - `oir session stop <ID>`：取消正在运行的 turn（`stop_reason: cancelled`）；会话仍可继续。
@@ -62,7 +62,7 @@ PROMPT 是位置参数；`-` 读 stdin。
 ## 输出格式
 
 - `text`（默认）：流式打印模型文本，结束时换行；错误打到 stderr（`oir: <msg>`）。
-- `json`：运行结束后打印一行 result JSON：`type`、`session_id`、`model`、`model_name`、`stop_reason`、`is_error`、`error`、`result`、`report_path`、`steps`、`usage`（`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`）与 `cost`（`input` / `output` / `cacheRead` / `cacheWrite` / `total`）。
+- `json`：运行结束后打印一行 result JSON：`type`、`session_id`、`model`、`model_name`、`stop_reason`、`is_error`、`error`、`result`、`report_path`、`steps`、`stats`、`usage`（`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`）与 `cost`（`input` / `output` / `cacheRead` / `cacheWrite` / `total`）。`stats` 由本 turn 的事件派生：`tool_calls` / `tool_errors`（外层 tool_use / tool_result 错误）、`inner_tool_calls` / `inner_tool_errors`（codemode 脚本内 `tools.*` 调用与错误）、`poll_calls`（`process` 的 `status`/`list`）、`retries`（模型请求重试）、`steps` 与 `stop_reasons`（每步 assistant stop_reason 计数）。
 - `stream-json`：每个 Turn 事件一行 JSON（`text_delta` / `tool_call` / `tool_result` / `turn_end`），最后再打印一行 result JSON；警告与错误仍打到 stderr。
 
 ## 退出码

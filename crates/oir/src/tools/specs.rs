@@ -19,7 +19,7 @@ fn build_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "read",
-            description: "Read a text file with line-numbered output, or list a directory. Output is an anchor <path>#L<a>-<b>[ of <total>] then right-aligned <n>:<text> lines; lines over 2000 chars are cut and the response caps at 50,000 chars with a truncation marker. Files over 50 MiB, document extensions (pdf/doc/docx/ppt/pptx/odp/xls/xlsx/ods/odt/rtf/epub) and binary files are refused; images: use media_read.",
+            description: "Read a text file with line-numbered output, or list a directory. Output is an anchor <path>#L<a>-<b>[ of <total>] then right-aligned <n>:<text> lines; lines over 2000 chars are cut and the response caps at 50,000 chars with a truncation marker. Files over 50 MiB, document extensions (pdf/doc/docx/ppt/pptx/odp/xls/xlsx/ods/odt/rtf/epub) and binary files are refused; images: use media_read. Reuse an earlier read of the same file while it is unchanged instead of re-reading it; use start_line/end_line to re-read only a changed region.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -79,7 +79,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s it is moved to the background and returns a [job <id> pid <n>] handle. For long work use background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step, so DO NOT POLL. process is only for a one-off status check or kill.",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s (known-long commands — cargo test/build/check/clippy, scripts/check.sh, feature-gate — at 5 s) it is moved to the background and returns a [job <id> pid <n>] handle. Start anything expected to take more than a few seconds (builds, tests, linters, repo gates) with background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step, so DO NOT POLL, and end your turn rather than sleeping to wait (a foreground sleep is rejected). process is only for a one-off status check or kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -97,7 +97,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "process",
-            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — DO NOT POLL; 3 consecutive status/list tool calls while a notify background job is running trip the poll limit (the last 10 tool calls per session are tracked; kill and other tools are not polls); completion or kill arrives as a <bash-result job-id=\"…\"> message.",
+            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50) — for a running session-owned notify job status returns at once with the output tail plus a still-running DO NOT POLL hint while the job runs (completion arrives as a <bash-result> message) — a lone status call still costs a whole step, so put status last in a script with other work or end the turn and let the wakeup resume you, and treat a still-running result as final for that step (do not re-check the same job next step); kill terminates the job's process group (job_id). DO NOT POLL: do not loop status or sleep: do other work or end your turn; completion also arrives as a <bash-result job-id=\"…\"> with the exit code and output tail. 3 consecutive status/list calls while a notify job runs trip the poll limit (last 10 tool calls tracked; kill and other tools are not polls).",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -115,7 +115,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "codemode",
-            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work; call other tools with tools.<name>(args) and show results with log({...}) — one XML tag per key inside a <log> block, arrays repeat <item>. Batch independent calls with Promise.all. ALL_TOOLS lists the callable tools. Raw text blocks between `// __block.<name>` and `// __end__` are lifted into files and exposed as blocks.<name>.path.",
+            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work; call other tools with tools.<name>(args) and show results with log({...}) — one XML tag per key inside a <log> block, arrays repeat <item>. Batch independent calls with Promise.all. A script with exactly one tools.* call wastes a step — batch or chain calls inside the script instead of ending the turn between them. ALL_TOOLS lists the callable tools. Raw text blocks between `// __block.<name>` and `// __end__` are lifted into files and exposed as blocks.<name>.path.",
             schema: json!({
                 "type": "object",
                 "properties": {

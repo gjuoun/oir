@@ -72,6 +72,12 @@ pub fn assistant_payload(result: &StreamResult) -> String {
     if let Some(id) = &result.message_id {
         obj.insert("message_id".to_owned(), json!(id));
     }
+    if let Some(ttft) = result.ttft_ms {
+        obj.insert("ttft_ms".to_owned(), json!(ttft));
+    }
+    if let Some(decode) = result.decode_ms {
+        obj.insert("decode_ms".to_owned(), json!(decode));
+    }
     obj.insert(
         "usage".to_owned(),
         json!({

@@ -188,6 +188,23 @@ fn agent_messages_replay_keeps_images() {
 }
 
 #[test]
+fn assistant_payload_carries_timing_fields() {
+    let result = StreamResult {
+        text: "hi".to_owned(),
+        ttft_ms: Some(420),
+        decode_ms: Some(1337),
+        ..StreamResult::default()
+    };
+    let v: Value = serde_json::from_str(&assistant_payload(&result)).expect("json");
+    assert_eq!(v["ttft_ms"], 420);
+    assert_eq!(v["decode_ms"], 1337);
+    let plain = assistant_payload(&StreamResult::default());
+    let pv: Value = serde_json::from_str(&plain).expect("json");
+    assert!(pv.get("ttft_ms").is_none());
+    assert!(pv.get("decode_ms").is_none());
+}
+
+#[test]
 fn agent_tool_defs_match_specs() {
     let defs = tool_defs();
     let specs = crate::tools::specs();

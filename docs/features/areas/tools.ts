@@ -50,12 +50,12 @@ export const tools = area("工具", {
 	}),
 	bash: feature({
 		status: "partial",
-		does: "工具 bash：执行命令（blocking 固定 30 s、到点仍在跑就软截断转后台 job（notify=true、owner=ctx.session，返回 job 句柄与 DO NOT POLL），不再杀进程组；无 config 覆盖、模型不可 per-call 传 timeout_ms）；长任务也可直接 background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <bash-result job-id=\"…\"> 续跑（DO NOT POLL）；process 仅用于一次性 status/kill；write_paths 仍忽略（无 OS sandbox）",
+		does: "工具 bash：执行命令（blocking 固定 30 s（已知长命令 cargo test/build/check/clippy、scripts/check.sh、feature-gate 前台只探 5 s、到点转后台）、到点仍在跑就软截断转后台 job（notify=true、owner=ctx.session，返回 job 句柄与 DO NOT POLL），不再杀进程组；无 config 覆盖、模型不可 per-call 传 timeout_ms）；长任务也可直接 background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <bash-result job-id=\"…\"> 续跑（DO NOT POLL）；process 仅用于一次性 status/kill；write_paths 仍忽略（无 OS sandbox）；前台 sleep <n>（n ≥ 2 s 或参数不可解析）直接报错 foreground sleep is not allowed（不占 30 s blocking 槽，提示结束 turn 等完成）；prompt 前言 Long commands 规则要求预计超过几秒的命令直接 background: true、不要 sleep 等 job",
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/shell/mod.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "bash"',
 		fields: ["oi: src/tools.zig"],
-		expect: "cargo test -p oir tools::tests::bash → 30 s 软截断返回 job 句柄/进程仍活/status 可见输出/kill 可杀、notify、忽略 per-call timeout_ms 用例绿；cargo test -p oir kernel::turn::tests::background_notify → turn 末等待 notify job 注入 <bash-result> 续跑、notify=false 不等待、poll limit 掐断 turn 用例绿",
+		expect: "cargo test -p oir tools::tests::bash → 30 s 软截断返回 job 句柄；cargo test -p oir tools::files::bash::tests → 已知长命令 5 s 探针、普通命令 30 s、test seam 优先用例绿/进程仍活/status 可见输出/kill 可杀、notify、忽略 per-call timeout_ms、前台 sleep 拒绝/短 sleep 与 background sleep 放行用例绿；cargo test -p oir kernel::turn::tests::background_notify → turn 末等待 notify job 注入 <bash-result> 续跑、notify=false 不等待、poll limit 掐断 turn 用例绿",
 	}),
 	process: feature({
 		status: "done",

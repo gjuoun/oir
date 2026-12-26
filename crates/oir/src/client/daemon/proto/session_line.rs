@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{CostLine, UsageLine};
+use crate::kernel::stats::SessionStats;
 
 /// One session summary as serialized in list/show lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,4 +26,7 @@ pub struct SessionLine {
     pub usage: UsageLine,
     #[serde(default)]
     pub cost: Option<CostLine>,
+    /// Stats derived from the session head event path.
+    #[serde(default)]
+    pub stats: SessionStats,
 }

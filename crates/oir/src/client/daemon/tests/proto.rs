@@ -6,6 +6,7 @@ use super::{
     CostLine, ErrorKind, Line, Request, RunOverrides, RunPrompt, SessionLine, UsageLine, VERSION,
     decode_line, decode_request, encode_line, encode_request,
 };
+use crate::kernel::stats::SessionStats;
 
 fn roundtrip_line(line: &Line) -> Line {
     let encoded = encode_line(line).expect("encode line");
@@ -89,6 +90,7 @@ fn proto_each_line_roundtrips() {
             result: "hi".to_owned(),
             report_path: "/tmp/oir/agent-0123abcd-report.md".to_owned(),
             steps: 1,
+            stats: SessionStats::default(),
             usage,
             cost,
         },
@@ -172,6 +174,7 @@ fn proto_control_requests_and_lines_roundtrip() {
         model: Some("group/flash".to_owned()),
         usage: UsageLine::default(),
         cost: None,
+        stats: SessionStats::default(),
     };
     for line in [
         Line::Ack {

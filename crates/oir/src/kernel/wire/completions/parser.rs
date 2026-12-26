@@ -174,8 +174,11 @@ impl CompletionsParser {
             usage: self.usage,
             overflow: self.overflow,
             cutoff: !self.done,
+            retries: 0,
             message_id: self.message_id,
             model: self.model,
+            ttft_ms: None,
+            decode_ms: None,
         })
     }
 }

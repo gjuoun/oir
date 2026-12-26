@@ -33,11 +33,11 @@ Each Turn advances serially on the current thread, executing tool calls one by o
 3. **Step loop** (default cap `max_steps = 200`):
    - Drain background work: run queued background subagents by `max_parallel` and collect finished background shell jobs.
    - Compaction and model stream: estimate tokens, compact first when the trigger derived from the model's `contextWindow` and `maxTokens` is reached, and retry with stronger compaction if the request overflows, at most 2 times.
-   - Write the result as an `assistant` event and record usage.
+   - Write the result as an `assistant` event, recording usage plus `ttft_ms` / `decode_ms` timings.
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
-   - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, first wait for running notify background shell jobs (if one finishes, inject `<bash-result>` and continue the next step), then drain background work, emit `TurnEnd` and finish.
+   - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, first wait for running notify background shell jobs (if one finishes, inject `<bash-result>` carrying the exit code and output tail and continue the next step), then drain background work, emit `TurnEnd` and finish.
    - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` dispatches every inner call directly (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
-   - When the sliding window of tool calls (last 10 per session) holds 3 consecutive `process` `status`/`list` calls and the session has a running notify background job, the background-poll limit triggers: wait for the notify job to finish and continue the next step with the injected `<bash-result>`, or end with `poll_limit`.
+   - When the sliding window of tool calls (last 10 per session; inner codemode calls count, the outer codemode wrapper does not) holds 3 consecutive `process` `status`/`list` calls and the session has a running notify background job, the background-poll limit triggers: wait for the notify job to finish and continue the next step with the injected `<bash-result>`, or end with `poll_limit`.
 4. **Steps exhausted**: drain background work, fire the `turn_end` notification, and end with `max_steps`.
 
 Cancellation propagates to all child tasks and is checked at step start, while waiting for or reading the model stream, and before tool execution.

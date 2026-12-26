@@ -1,5 +1,6 @@
 use super::super::render::Renderer;
 use crate::client::daemon::proto::{CostLine, ErrorKind, Line, UsageLine};
+use crate::kernel::stats::SessionStats;
 
 fn usage() -> UsageLine {
     UsageLine {
@@ -35,6 +36,7 @@ fn result(is_error: bool, error: Option<&str>) -> Line {
         result: "e2e-ok".to_owned(),
         report_path: String::new(),
         steps: usize::from(!is_error),
+        stats: SessionStats::default(),
         usage: usage(),
         cost: cost(),
     }

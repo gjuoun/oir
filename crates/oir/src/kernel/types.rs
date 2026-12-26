@@ -11,4 +11,6 @@ pub mod kind {
     pub const CONTEXT: &str = "context";
     pub const STEER: &str = "steer";
     pub const TITLE: &str = "title";
+    /// One model request that retried before succeeding.
+    pub const RETRY: &str = "retry";
 }

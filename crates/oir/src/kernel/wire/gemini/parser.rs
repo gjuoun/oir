@@ -231,8 +231,11 @@ impl GeminiParser {
             usage: self.usage,
             overflow: false,
             cutoff: !self.done,
+            retries: 0,
             message_id: self.message_id,
             model: self.model,
+            ttft_ms: None,
+            decode_ms: None,
         })
     }
 }

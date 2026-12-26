@@ -129,6 +129,12 @@ pub struct StreamResult {
     pub overflow: bool,
     /// Stream ended without a terminal done marker (message_stop / [DONE]).
     pub cutoff: bool,
+    /// Number of retried attempts before this result succeeded.
+    pub retries: u32,
     pub message_id: Option<String>,
     pub model: Option<String>,
+    /// Request sent -> first content/thinking delta (ms); set by the supervisor.
+    pub ttft_ms: Option<u64>,
+    /// First content/thinking delta -> stream done (ms); set by the supervisor.
+    pub decode_ms: Option<u64>,
 }

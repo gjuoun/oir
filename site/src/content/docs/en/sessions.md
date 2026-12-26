@@ -20,6 +20,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 - Appends are queued in memory and immediately advance the in-memory head (`parent_id` points at the current head); the background flusher writes pending batches in one `IMMEDIATE` transaction, inserting events and updating `sessions.head`, reads merge unflushed events (read-your-writes), and the Turn end forces a flush.
 - Event paths are read with a recursive CTE from leaf to root; the current head path is read the same way.
+- An `assistant` event payload carries the content blocks, `stop_reason` and `usage`, plus self-instrumented `ttft_ms` (request sent → first content/thinking delta) and `decode_ms` (first delta → stream end, milliseconds); older data lacks these two fields.
 - Moving the head accepts a full id, prefix or suffix of ≥4 characters and only moves the head, never deleting events, so rewind and branching are supported.
 
 ## Sessions and blobs
@@ -34,7 +35,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 | `oir session new [PROMPT]`             | Creates a new session (optionally with `--session <id>`); with PROMPT runs the first turn, otherwise prints the id.                                       |
 | `oir session continue [<id>] [PROMPT]` | Resumes the given session (full id or prefix), or the latest session for the current directory when id is omitted; without PROMPT prints the resolved id. |
 | `oir session list`                     | One line per session: id, `running` / `idle`, created/updated, title (or cwd).                                                                            |
-| `oir session show <id>`                | Key/value block: id, title, cwd, created/updated, events, state, last stop_reason, model, usage totals, cost.                                             |
+| `oir session show <id>`                | Key/value block: id, title, cwd, created/updated, events, state, last stop_reason, model, usage totals, cost, stats (tool_calls/tool_errors, inner_tool_calls/inner_tool_errors, poll_calls, retries, steps, stop_reasons). |
 | `oir session steer <id> <text...>`     | Injects a user message into the running turn at the next step boundary; on an idle session behaves like `queue`.                                          |
 | `oir session queue <id> <text...>`     | Delivers the message after the current turn ends and starts a new turn.                                                                                   |
 | `oir session stop <id>`                | Cancels the running turn (`stop_reason: cancelled`, exit 130); the session stays resumable.                                                               |

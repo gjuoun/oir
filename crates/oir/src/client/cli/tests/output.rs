@@ -7,6 +7,7 @@ use super::cfg_for;
 use crate::kernel::config::{self, CliOverrides};
 use crate::kernel::cost::{self, CostBreakdown};
 use crate::kernel::llm::Usage;
+use crate::kernel::stats::SessionStats;
 use crate::kernel::store::{SessionOptions, Store};
 use crate::kernel::subagent;
 use crate::kernel::turn::TurnEvent;
@@ -23,6 +24,17 @@ fn cli_output_json_shapes() {
         model_name: "group/flash",
         cost: CostBreakdown::default(),
     };
+    let mut stats = SessionStats {
+        tool_calls: 4,
+        tool_errors: 1,
+        inner_tool_calls: 9,
+        inner_tool_errors: 2,
+        poll_calls: 3,
+        retries: 1,
+        steps: 1,
+        ..SessionStats::default()
+    };
+    stats.stop_reasons.insert("end_turn".to_owned(), 1);
     let line = result_json_line(
         "sess-1",
         &meta,
@@ -32,6 +44,7 @@ fn cli_output_json_shapes() {
         "e2e-ok",
         "/tmp/oir/agent-0123abcd-report.md",
         1,
+        &stats,
         &usage,
     );
     let value: Value = serde_json::from_str(&line).expect("result line is JSON");
@@ -45,6 +58,14 @@ fn cli_output_json_shapes() {
     assert_eq!(value["result"], "e2e-ok");
     assert_eq!(value["report_path"], "/tmp/oir/agent-0123abcd-report.md");
     assert_eq!(value["steps"], 1);
+    assert_eq!(value["stats"]["tool_calls"], 4);
+    assert_eq!(value["stats"]["tool_errors"], 1);
+    assert_eq!(value["stats"]["inner_tool_calls"], 9);
+    assert_eq!(value["stats"]["inner_tool_errors"], 2);
+    assert_eq!(value["stats"]["poll_calls"], 3);
+    assert_eq!(value["stats"]["retries"], 1);
+    assert_eq!(value["stats"]["steps"], 1);
+    assert_eq!(value["stats"]["stop_reasons"]["end_turn"], 1);
     assert_eq!(value["usage"]["input_tokens"], 3);
     assert_eq!(value["usage"]["output_tokens"], 2);
     assert_eq!(value["usage"]["cache_read_tokens"], 0);
@@ -115,6 +136,7 @@ fn config_bind_result_cost() {
         "ok",
         "",
         1,
+        &SessionStats::default(),
         &usage,
     );
     let value: Value = serde_json::from_str(&line).expect("result line is JSON");

@@ -3,6 +3,7 @@
 use crate::client::daemon::proto::{CostLine, Line, UsageLine, encode_line};
 use crate::kernel::cost::CostBreakdown;
 use crate::kernel::llm::Usage;
+use crate::kernel::stats::SessionStats;
 use crate::kernel::turn::TurnEvent;
 
 /// Result metadata: model id, display name, and computed cost.
@@ -22,6 +23,7 @@ pub(crate) fn result_json_line(
     result: &str,
     report_path: &str,
     steps: usize,
+    stats: &SessionStats,
     usage: &Usage,
 ) -> String {
     let line = Line::Result {
@@ -34,6 +36,7 @@ pub(crate) fn result_json_line(
         result: result.to_owned(),
         report_path: report_path.to_owned(),
         steps,
+        stats: stats.clone(),
         usage: UsageLine::from(usage),
         cost: CostLine::from(&meta.cost),
     };

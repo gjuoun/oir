@@ -64,6 +64,30 @@ impl<'a> Renderer<'a> {
             .cost
             .map_or_else(|| "-".to_owned(), |c| format!("{:.6}", c.total));
         writeln!(self.out, "cost: {cost}")?;
+        writeln!(
+            self.out,
+            "tool_calls: {} (errors {})",
+            s.stats.tool_calls, s.stats.tool_errors
+        )?;
+        writeln!(
+            self.out,
+            "inner_tool_calls: {} (errors {})",
+            s.stats.inner_tool_calls, s.stats.inner_tool_errors
+        )?;
+        writeln!(self.out, "poll_calls: {}", s.stats.poll_calls)?;
+        writeln!(self.out, "retries: {}", s.stats.retries)?;
+        writeln!(self.out, "steps: {}", s.stats.steps)?;
+        let stop_reasons = if s.stats.stop_reasons.is_empty() {
+            "-".to_owned()
+        } else {
+            s.stats
+                .stop_reasons
+                .iter()
+                .map(|(reason, count)| format!("{reason}={count}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        writeln!(self.out, "stop_reasons: {stop_reasons}")?;
         self.out.flush()
     }
 

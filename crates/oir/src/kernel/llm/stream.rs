@@ -94,7 +94,10 @@ pub(super) async fn stream_inner(
         }
         let attempt_result = run_attempt(&req, &mut on_delta, cancel, &opts).await;
         match attempt_result {
-            Ok(result) => return Ok(result),
+            Ok(mut result) => {
+                result.retries = attempt.saturating_sub(1);
+                return Ok(result);
+            }
             Err((err, got_output)) => {
                 let retryable = err.retryable() && !got_output && !cancel.is_cancelled();
                 if !retryable || attempt >= max_attempts {
@@ -168,6 +171,8 @@ async fn run_attempt(
     };
     let mut got_output = false;
     let mut parser_error: Option<WireError> = None;
+    let t_req = std::time::Instant::now();
+    let mut t_first: Option<std::time::Instant> = None;
     let transport_result = crate::kernel::transport::post_stream(
         StreamRequest {
             url: wire_req.url,
@@ -183,6 +188,11 @@ async fn run_attempt(
                 Ok(deltas) => {
                     for delta in deltas {
                         got_output = true;
+                        if t_first.is_none()
+                            && matches!(delta, StreamDelta::Text(_) | StreamDelta::Thinking(_))
+                        {
+                            t_first = Some(std::time::Instant::now());
+                        }
                         on_delta(delta);
                     }
                 }
@@ -212,12 +222,21 @@ async fn run_attempt(
     if let Err(e) = transport_result {
         return Err((LlmError::Transport(e), got_output));
     }
-    let result = parser
+    let t_done = std::time::Instant::now();
+    let mut result = parser
         .finish()
         .map_err(|e| (LlmError::Wire(e), got_output))?;
+    if let Some(first) = t_first {
+        result.ttft_ms = Some(elapsed_ms(t_req, first));
+        result.decode_ms = Some(elapsed_ms(first, t_done));
+    }
     on_delta(StreamDelta::Done {
         stop_reason: result.stop_reason.clone(),
         usage: result.usage,
     });
     Ok(result)
+}
+
+fn elapsed_ms(from: std::time::Instant, to: std::time::Instant) -> u64 {
+    u64::try_from(to.duration_since(from).as_millis()).unwrap_or(u64::MAX)
 }

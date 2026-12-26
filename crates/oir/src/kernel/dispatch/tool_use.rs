@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernel::stats::InnerStats;
 
 /// The store-ready result of one dispatched tool call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +11,8 @@ pub struct ToolResultPayload {
     /// Images the tool returned (a read of an image file); empty results
     /// serialize without an "images" key so old events still load.
     pub images: Vec<ImageBlock>,
+    /// Codemode inner tool counters; empty for direct tools.
+    pub stats: InnerStats,
 }
 
 impl ToolResultPayload {
@@ -31,6 +34,11 @@ impl ToolResultPayload {
                     .collect::<Vec<_>>()
             );
         }
+        if !self.stats.is_zero()
+            && let Ok(stats) = serde_json::to_value(self.stats)
+        {
+            payload["stats"] = stats;
+        }
         payload.to_string()
     }
 
@@ -41,6 +49,7 @@ impl ToolResultPayload {
             content,
             is_error: true,
             images: Vec::new(),
+            stats: InnerStats::default(),
         }
     }
 }
@@ -94,7 +103,16 @@ pub async fn execute_tool_use(
             effective_input = rewritten.clone();
         }
     }
-    let out = tools::execute(name, &effective_input, ctx).await;
+    // process races the turn cancel token so a cancelled turn does not
+    // wait on the tool call.
+    let out = if name == "process" {
+        tokio::select! {
+            out = tools::execute(name, &effective_input, ctx) => { out },
+            () = cancel.cancelled() => { tools::ToolOutput::err("cancelled while waiting for job") },
+        }
+    } else {
+        tools::execute(name, &effective_input, ctx).await
+    };
     let mut content = out.content;
     let is_error = out.is_error;
     if hooks::any(hook_specs, HookEvent::AfterTool) {
@@ -121,5 +139,6 @@ pub async fn execute_tool_use(
         content,
         is_error,
         images: out.images,
+        stats: InnerStats::default(),
     }
 }
