@@ -88,6 +88,9 @@ impl AgentHost {
         if self.cancel.is_cancelled() {
             return ToolOutput::err("cancelled");
         }
+        if let Some(sid) = self.tool_ctx.session.as_deref() {
+            crate::tools::shell::record_tool_call(sid, false);
+        }
         if let Err(msg) = validate_agent_call(&self.call_id, &input, &self.setup) {
             return ToolOutput::err(msg);
         }

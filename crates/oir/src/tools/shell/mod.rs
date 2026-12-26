@@ -21,5 +21,5 @@ pub(crate) use blocking::{BlockingResult, run_blocking};
 pub use jobs::{
     CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
 };
-pub(crate) use poll::{poll_limit_hit, reset_poll_count};
+pub(crate) use poll::{poll_limit_hit, record_tool_call, reset_poll_count};
 pub use process::process;

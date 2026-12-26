@@ -59,11 +59,11 @@ export const tools = area("工具", {
 	}),
 	process: feature({
 		status: "done",
-		does: "工具 process：管理后台 bash job（一次性 status/kill，DO NOT POLL；完成或被杀以 <bash-result job-id=\"…\"> 到达；bash background: true 或 30 s 软截断后 action list/status/kill，kill 杀进程组）；每 turn 每 session 的 status/list 合计最多 3 次（第 4 次起拒绝，kill 不计），超限后 turn 不再请求模型下一步（有 running notify job 等它完成续跑，否则 stop_reason=poll_limit）",
+		does: "工具 process：管理后台 bash job（一次性 status/kill，DO NOT POLL；完成或被杀以 <bash-result job-id=\"…\"> 到达；bash background: true 或 30 s 软截断后 action list/status/kill，kill 杀进程组）；每 session 保留最近 10 次工具调用滑动窗口（status/list 记 poll，kill 与其他工具记非 poll），最后 3 次连续为 poll 且本 session 有 running notify job 时触发 poll limit（返回 poll limit reached (3 consecutive process status calls) 错误，turn 不再请求模型下一步：等该 notify job 完成注入 <bash-result> 后续跑，否则 stop_reason=poll_limit）；无 running 后台 job 时永不触发；turn 开头与每次注入 <bash-result> 后重置窗口",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		api: 'enum": ["list", "status", "kill"]',
 		fields: ["oi: src/shells.zig"],
-		expect: "cargo test -p oir shell → list/status/kill、notify=false 静默、wait_completed 唤醒、poll 计数/拒绝/kill 不计/清零用例绿",
+		expect: "cargo test -p oir shell → list/status/kill、notify=false 静默、wait_completed 唤醒、poll 滑动窗口（3 连续命中/非连续不命中/10 窗口淘汰/kill 不计/重置）用例绿",
 	}),
 	grep: feature({
 		status: "gap",

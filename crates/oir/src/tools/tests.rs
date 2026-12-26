@@ -119,7 +119,7 @@ async fn tools_specs_in_order() {
         process.description
     );
     assert!(
-        process.description.contains("3 status/list calls per turn"),
+        process.description.contains("3 consecutive status/list"),
         "{}",
         process.description
     );

@@ -115,6 +115,7 @@ pub(super) async fn loop_impl(
             };
             let payload = json!({ "text": text, "source": "harness" }).to_string();
             store.append(sid, kind::CONTEXT, &payload, AppendOptions::default())?;
+            crate::tools::shell::reset_poll_count(sid);
         }
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
@@ -227,6 +228,7 @@ pub(super) async fn loop_impl(
         )
         .await?;
         if crate::tools::shell::poll_limit_hit(sid)
+            && crate::tools::shell::has_running_notify(sid)
             && let Some(outcome) = stop_on_poll_limit(
                 store,
                 sid,

@@ -157,6 +157,11 @@ pub(super) async fn codemode_result(
             if name == "codemode" {
                 return ToolOutput::err("codemode cannot call itself");
             }
+            if name != "process"
+                && let Some(sid) = tool_ctx.session.as_deref()
+            {
+                crate::tools::shell::record_tool_call(sid, false);
+            }
             let inner = if mcp::is_mcp_tool_name(&name) {
                 dispatch::execute_mcp_tool_use("__codemode_inner__", &name, &input, mcp.as_ref())
                     .await

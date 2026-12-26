@@ -1,37 +1,59 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 
-const MAX_POLLS_PER_TURN: u32 = 3;
+const WINDOW: usize = 10;
+const CONSECUTIVE_POLLS: usize = 3;
 
-fn poll_counts() -> &'static Mutex<HashMap<String, u32>> {
-    static COUNTS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
-    COUNTS.get_or_init(|| Mutex::new(HashMap::new()))
+fn poll_windows() -> &'static Mutex<HashMap<String, VecDeque<bool>>> {
+    static WINDOWS: OnceLock<Mutex<HashMap<String, VecDeque<bool>>>> = OnceLock::new();
+    WINDOWS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Clears the per-turn process status/list poll counter for `sid`.
+/// Clears the sliding poll window for `sid` (turn start and after a
+/// `<bash-result>` completion is injected).
 pub fn reset_poll_count(sid: &str) {
-    poll_counts()
+    poll_windows()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(sid);
 }
 
-/// Counts one process status/list call for `sid`; true once the per-turn
-/// limit (3) is exceeded.
-pub(super) fn poll_count_bump(sid: &str) -> bool {
-    let mut counts = poll_counts()
+/// Records one tool call for `sid`: `is_poll` is true only for process
+/// `status`/`list`; keeps the last 10 calls in order.
+pub fn record_tool_call(sid: &str, is_poll: bool) {
+    let mut windows = poll_windows()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let count = counts.entry(sid.to_owned()).or_insert(0);
-    *count += 1;
-    *count > MAX_POLLS_PER_TURN
+    let window = windows.entry(sid.to_owned()).or_default();
+    if window.len() == WINDOW {
+        window.pop_front();
+    }
+    window.push_back(is_poll);
 }
 
-/// True when the session has already exceeded the per-turn poll limit.
+/// True when the last 3 recorded tool calls of `sid` are all poll calls.
 pub fn poll_limit_hit(sid: &str) -> bool {
-    poll_counts()
+    poll_windows()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(sid)
-        .is_some_and(|&count| count > MAX_POLLS_PER_TURN)
+        .is_some_and(|window| {
+            window.len() >= CONSECUTIVE_POLLS
+                && window
+                    .iter()
+                    .rev()
+                    .take(CONSECUTIVE_POLLS)
+                    .all(|&is_poll| is_poll)
+        })
+}
+
+#[cfg(test)]
+pub(super) fn window_snapshot(sid: &str) -> Vec<bool> {
+    let windows = poll_windows()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match windows.get(sid) {
+        Some(window) => window.iter().copied().collect(),
+        None => Vec::new(),
+    }
 }

@@ -5,8 +5,8 @@ use tokio::process::Command as ProcessCommand;
 
 use serde_json::Value;
 
-use super::jobs::{JobStatus, first_line, registry};
-use super::poll::poll_count_bump;
+use super::jobs::{JobStatus, first_line, has_running_notify, registry};
+use super::poll::{poll_limit_hit, record_tool_call};
 use crate::tools::{ToolCtx, ToolOutput};
 
 const DEFAULT_TAIL_LINES: usize = 50;
@@ -15,11 +15,19 @@ const MAX_TAIL_LINES: usize = 1000;
 
 const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]";
 
-const POLL_LIMIT_TEXT: &str = "poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <bash-result job-id=\"…\"> message";
+const POLL_LIMIT_TEXT: &str = "poll limit reached (3 consecutive process status calls) — end your turn; the completion arrives as a <bash-result job-id=\"…\"> message";
 
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;
-    poll_count_bump(sid).then(|| ToolOutput::err(POLL_LIMIT_TEXT))
+    let rejected = poll_limit_hit(sid) && has_running_notify(sid);
+    record_tool_call(sid, true);
+    rejected.then(|| ToolOutput::err(POLL_LIMIT_TEXT))
+}
+
+fn record_non_poll(ctx: &ToolCtx) {
+    if let Some(sid) = ctx.session.as_deref() {
+        record_tool_call(sid, false);
+    }
 }
 
 fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
@@ -161,6 +169,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             }
         }
         "kill" => {
+            record_non_poll(ctx);
             let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
                 return ToolOutput::err("job_id is required for process kill");
             };
@@ -169,9 +178,15 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
                 Err(err) => ToolOutput::err(err),
             }
         }
-        "" => ToolOutput::err("action is required (list, status, or kill)"),
-        other => ToolOutput::err(format!(
-            "unknown process action '{other}'; expected list, status, or kill"
-        )),
+        "" => {
+            record_non_poll(ctx);
+            ToolOutput::err("action is required (list, status, or kill)")
+        }
+        other => {
+            record_non_poll(ctx);
+            ToolOutput::err(format!(
+                "unknown process action '{other}'; expected list, status, or kill"
+            ))
+        }
     }
 }

@@ -28,7 +28,7 @@ section: capabilities
 ## 后台任务
 
 - 后台 shell job 最多 64 个；每个 job 独立进程组，stdout/stderr 合并到有界捕获，完成后回收。
-- `bash` 带 `background: true` 时立即返回 `[job <id> pid <n>]` 句柄，不阻塞；阻塞调用最多等固定 30 s（无 config 覆盖），到点仍在跑会转成后台 job（notify=true，进程继续）。`process` 的 `list` 列出 job，`status` 读取输出尾部（`tail_lines` 默认 50，最大 1000），`kill` 终止整个进程组；每个 Turn 的 `status`/`list` 合计最多 3 次（`kill` 不计），详见 [codemode](/zh/docs/codemode/)。
+- `bash` 带 `background: true` 时立即返回 `[job <id> pid <n>]` 句柄，不阻塞；阻塞调用最多等固定 30 s（无 config 覆盖），到点仍在跑会转成后台 job（notify=true，进程继续）。`process` 的 `list` 列出 job，`status` 读取输出尾部（`tail_lines` 默认 50，最大 1000），`kill` 终止整个进程组；每个 session 保留最近 10 次工具调用的滑动窗口，最后 3 次连续为 `status`/`list` 且本会话有 running notify 后台任务时触发 poll limit（`kill` 与其他工具不算 poll；无 running 后台任务时不触发），详见 [codemode](/zh/docs/codemode/)。
 
 ## 长输出
 

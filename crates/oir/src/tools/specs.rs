@@ -97,7 +97,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "process",
-            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — DO NOT POLL; at most 3 status/list calls per turn (further calls are rejected); completion or kill arrives as a <bash-result job-id=\"…\"> message.",
+            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — DO NOT POLL; 3 consecutive status/list tool calls while a notify background job is running trip the poll limit (the last 10 tool calls per session are tracked; kill and other tools are not polls); completion or kill arrives as a <bash-result job-id=\"…\"> message.",
             schema: json!({
                 "type": "object",
                 "properties": {

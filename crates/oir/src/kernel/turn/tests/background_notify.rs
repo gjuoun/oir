@@ -15,19 +15,18 @@ fn session_ctx(fx: &Fixture) -> ToolCtx {
     }
 }
 
-async fn run_bg_turn(
-    tag: &str,
+async fn run_turn_on(
+    fx: &mut Fixture,
     responses: Vec<Vec<u8>>,
     prompt: &str,
-) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome, Duration) {
-    let mut fx = fixture(tag);
+) -> (Arc<Mutex<Vec<String>>>, TurnOutcome, Duration) {
     let responses = Arc::new(responses);
     let (base, bodies, server) = start_mock(move |n| {
         let idx = (n - 1).min(responses.len() - 1);
         responses[idx].clone()
     });
     let cancel = CancellationToken::new();
-    let ctx = session_ctx(&fx);
+    let ctx = session_ctx(fx);
     let started = std::time::Instant::now();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -49,6 +48,16 @@ async fn run_bg_turn(
     .expect("turn ok");
     let elapsed = started.elapsed();
     server.abort();
+    (bodies, outcome, elapsed)
+}
+
+async fn run_bg_turn(
+    tag: &str,
+    responses: Vec<Vec<u8>>,
+    prompt: &str,
+) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome, Duration) {
+    let mut fx = fixture(tag);
+    let (bodies, outcome, elapsed) = run_turn_on(&mut fx, responses, prompt).await;
     (fx, bodies, outcome, elapsed)
 }
 
@@ -191,41 +200,62 @@ fn assert_poll_limit_results(results: &[serde_json::Value]) {
     }
     let fourth = &results[3];
     assert_eq!(fourth["is_error"], json!(true), "{fourth}");
+    let content = fourth["content"].as_str().unwrap_or("");
     assert!(
-        fourth["content"]
-            .as_str()
-            .unwrap_or("")
-            .contains("poll limit reached (3 per turn)"),
+        content.contains("poll limit reached (3 consecutive process status calls)"),
         "{fourth}"
     );
 }
 
 #[tokio::test]
-async fn turn_poll_limit_ends_turn_without_another_model_request() {
-    let other = format!("bg-poll-other-{}", std::process::id());
+#[rustfmt::skip]
+async fn poll_limit_stop_ends_turn_without_running_notify_job() {
+    let mut fx = fixture("bg-poll-stop");
+    let params = params(10);
+    let cancel = CancellationToken::new();
+    let cwd = fx.dir.clone();
+    let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &cwd);
+    let hook_ctx = crate::kernel::hooks::HookCtx { cwd: &cwd, session_id: &fx.sid, cancel: &cancel };
+    let out = super::super::background::stop_on_poll_limit(
+        &mut fx.store, &fx.sid, &params, &hook_ctx, &setup, &cancel,
+        1, Usage::default(), false, &mut |_| {},
+    ).await.expect("turn ok");
+    let outcome = out.expect("outcome");
+    assert_eq!(outcome.stop_reason.as_deref(), Some("poll_limit"));
+}
+
+#[tokio::test]
+async fn repeated_status_reads_of_completed_job_do_not_trigger() {
+    let owner = format!("bg-poll-completed-{}", std::process::id());
     let job = crate::tools::shell::spawn_background(
-        "printf ready; sleep 30",
+        "printf done",
         &std::env::temp_dir(),
-        Some(other),
-        false,
+        Some(owner.clone()),
+        true,
     )
     .expect("spawn");
-    let responses = vec![sse_resp(&four_status_calls_sse(&job.id))];
-    let (fx, bodies, outcome, _elapsed) = run_bg_turn("bg-poll-end", responses, "poll").await;
+    crate::tools::shell::wait_completed(&owner).await;
+    let responses = vec![
+        sse_resp(&four_status_calls_sse(&job.id)),
+        sse_resp(&text_sse("still here")),
+    ];
+    let (fx, bodies, outcome, _elapsed) = run_bg_turn("bg-poll-completed", responses, "poll").await;
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(
         seen.len(),
-        1,
-        "no model request after the 4th poll: {seen:?}"
+        2,
+        "4 status calls do not end the turn: {seen:?}"
     );
-    assert_eq!(outcome.stop_reason.as_deref(), Some("poll_limit"));
-    assert_poll_limit_results(&tool_results(&fx));
-    let killed = crate::tools::shell::process(
-        &json!({"action": "kill", "job_id": job.id}),
-        &ToolCtx::default(),
-    )
-    .await;
-    assert!(!killed.is_error, "{}", killed.content);
+    assert_eq!(outcome.stop_reason.as_deref(), Some("end_turn"));
+    let results = tool_results(&fx);
+    assert_eq!(results.len(), 4, "{results:?}");
+    for r in &results {
+        assert_eq!(r["is_error"], json!(false), "{r}");
+        assert!(
+            !r["content"].as_str().unwrap_or("").contains("poll limit"),
+            "{r}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -238,37 +268,11 @@ async fn turn_poll_limit_waits_for_notify_job_then_continues() {
         true,
     )
     .expect("spawn");
-    let responses = Arc::new(vec![
+    let responses = vec![
         sse_resp(&four_status_calls_sse(&job.id)),
         sse_resp(&text_sse("all done")),
-    ]);
-    let (base, bodies, server) = start_mock(move |n| {
-        let idx = (n - 1).min(responses.len() - 1);
-        responses[idx].clone()
-    });
-    let cancel = CancellationToken::new();
-    let ctx = session_ctx(&fx);
-    let started = std::time::Instant::now();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_turn_with_limits(
-            &mut fx.store,
-            &fx.sid,
-            "poll",
-            &params(10),
-            &ctx,
-            &opts_for(base),
-            &cancel,
-            Limits::default(),
-            Subagents::On,
-            &mut |_t: &str| {},
-        ),
-    )
-    .await
-    .expect("no hang")
-    .expect("turn ok");
-    let elapsed = started.elapsed();
-    server.abort();
+    ];
+    let (bodies, outcome, elapsed) = run_turn_on(&mut fx, responses, "poll").await;
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(seen.len(), 2, "2 model requests: {seen:?}");
     assert!(

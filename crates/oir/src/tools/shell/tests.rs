@@ -3,8 +3,9 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::jobs::{has_running_notify, spawn_background, take_completed, wait_completed};
+use super::poll::window_snapshot;
 use super::process::process;
-use super::{poll_limit_hit, reset_poll_count};
+use super::{poll_limit_hit, record_tool_call, reset_poll_count};
 use crate::tools::{ToolCtx, ToolOutput};
 
 fn ctx() -> ToolCtx {
@@ -169,36 +170,49 @@ fn session_ctx(session: &str) -> ToolCtx {
     }
 }
 
-#[tokio::test]
-async fn shell_poll_limit_allows_three_then_rejects() {
-    let sid = format!("shell-poll-limit-{}", std::process::id());
-    reset_poll_count(&sid);
-    let c = session_ctx(&sid);
-    for _ in 0..3 {
-        let out = process(&json!({"action": "status", "job_id": "j999999999"}), &c).await;
-        assert!(out.is_error, "{}", out.content);
-        assert!(out.content.contains("unknown job"), "{}", out.content);
-        assert!(!poll_limit_hit(&sid));
-    }
-    let fourth = process(&json!({"action": "status", "job_id": "j999999999"}), &c).await;
-    assert!(fourth.is_error, "{}", fourth.content);
-    assert!(
-        fourth.content.contains("poll limit reached (3 per turn)"),
-        "{}",
-        fourth.content
-    );
-    assert!(poll_limit_hit(&sid));
-    let list = process(&json!({"action": "list"}), &c).await;
-    assert!(list.is_error, "{}", list.content);
-    assert!(
-        list.content.contains("poll limit reached"),
-        "{}",
-        list.content
-    );
+#[test]
+fn shell_poll_window_trips_on_three_consecutive_polls() {
+    let sid = format!("shell-poll-window-{}", std::process::id());
     reset_poll_count(&sid);
     assert!(!poll_limit_hit(&sid));
-    let again = process(&json!({"action": "list"}), &c).await;
-    assert!(!again.is_error, "{}", again.content);
+    record_tool_call(&sid, true);
+    record_tool_call(&sid, true);
+    assert!(!poll_limit_hit(&sid));
+    record_tool_call(&sid, true);
+    assert!(poll_limit_hit(&sid));
+    reset_poll_count(&sid);
+    assert!(!poll_limit_hit(&sid));
+}
+
+#[test]
+fn shell_poll_window_requires_consecutive_polls() {
+    let sid = format!("shell-poll-nonconsecutive-{}", std::process::id());
+    reset_poll_count(&sid);
+    record_tool_call(&sid, true);
+    record_tool_call(&sid, true);
+    record_tool_call(&sid, false);
+    record_tool_call(&sid, true);
+    record_tool_call(&sid, true);
+    assert!(!poll_limit_hit(&sid));
+    record_tool_call(&sid, true);
+    assert!(poll_limit_hit(&sid));
+    reset_poll_count(&sid);
+}
+
+#[test]
+fn shell_poll_window_keeps_last_ten_calls() {
+    let sid = format!("shell-poll-window10-{}", std::process::id());
+    reset_poll_count(&sid);
+    for _ in 0..3 {
+        record_tool_call(&sid, true);
+    }
+    assert!(poll_limit_hit(&sid));
+    for _ in 0..10 {
+        record_tool_call(&sid, false);
+    }
+    assert_eq!(window_snapshot(&sid), vec![false; 10]);
+    assert!(!poll_limit_hit(&sid));
+    reset_poll_count(&sid);
 }
 
 #[tokio::test]
@@ -215,16 +229,13 @@ async fn shell_poll_limit_kill_does_not_count() {
         );
     }
     assert!(!poll_limit_hit(&sid));
-    for _ in 0..3 {
+    for _ in 0..2 {
         let out = process(&json!({"action": "list"}), &c).await;
         assert!(!out.is_error, "{}", out.content);
     }
-    let fourth = process(&json!({"action": "list"}), &c).await;
-    assert!(fourth.is_error, "{}", fourth.content);
-    assert!(
-        fourth.content.contains("poll limit reached"),
-        "{}",
-        fourth.content
-    );
+    assert!(!poll_limit_hit(&sid));
+    let third = process(&json!({"action": "list"}), &c).await;
+    assert!(!third.is_error, "{}", third.content);
+    assert!(poll_limit_hit(&sid));
     reset_poll_count(&sid);
 }
