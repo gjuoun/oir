@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::jobs::spawn_background;
+use super::jobs::{has_running_notify, spawn_background, take_completed, wait_completed};
 use super::process::process;
 use crate::tools::{ToolCtx, ToolOutput};
 
@@ -35,7 +35,8 @@ async fn wait_status(id: &str, needle: &str) -> ToolOutput {
 
 #[tokio::test]
 async fn shell_echo_completes_exit_0() {
-    let handle = spawn_background("printf hello-bg\n", &std::env::temp_dir(), None).expect("spawn");
+    let handle =
+        spawn_background("printf hello-bg\n", &std::env::temp_dir(), None, true).expect("spawn");
     let out = wait_status(&handle.id, "completed").await;
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("exit 0"), "{}", out.content);
@@ -44,8 +45,13 @@ async fn shell_echo_completes_exit_0() {
 
 #[tokio::test]
 async fn shell_sleep_list_running_then_kill() {
-    let handle =
-        spawn_background("printf started; sleep 30", &std::env::temp_dir(), None).expect("spawn");
+    let handle = spawn_background(
+        "printf started; sleep 30",
+        &std::env::temp_dir(),
+        None,
+        true,
+    )
+    .expect("spawn");
     let list = process(&json!({"action": "list"}), &ctx()).await;
     assert!(!list.is_error, "{}", list.content);
     assert!(list.content.contains(&handle.id), "{}", list.content);
@@ -58,8 +64,13 @@ async fn shell_sleep_list_running_then_kill() {
 
 #[tokio::test]
 async fn shell_status_tail_lines_truncates() {
-    let handle = spawn_background("printf 'l1\nl2\nl3\nl4\nl5\n'", &std::env::temp_dir(), None)
-        .expect("spawn");
+    let handle = spawn_background(
+        "printf 'l1\nl2\nl3\nl4\nl5\n'",
+        &std::env::temp_dir(),
+        None,
+        true,
+    )
+    .expect("spawn");
     wait_status(&handle.id, "completed").await;
     let out = process(
         &json!({"action": "status", "job_id": handle.id, "tail_lines": 2}),
@@ -72,6 +83,56 @@ async fn shell_status_tail_lines_truncates() {
     assert!(body.contains("l4"), "{body}");
     assert!(body.contains("l5"), "{body}");
     assert!(!body.contains("l1"), "{body}");
+}
+
+#[tokio::test]
+async fn shell_notify_false_is_silent_and_never_collected() {
+    let owner = format!("shell-notify-false-{}", std::process::id());
+    let handle = spawn_background(
+        "printf done",
+        &std::env::temp_dir(),
+        Some(owner.clone()),
+        false,
+    )
+    .expect("spawn");
+    wait_status(&handle.id, "completed").await;
+    assert!(
+        !has_running_notify(&owner),
+        "a notify=false job is never awaited"
+    );
+    assert!(
+        take_completed(Some(&owner)).is_empty(),
+        "a notify=false job never produces a harness-note"
+    );
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(1), wait_completed(&owner))
+        .await
+        .expect("wait_completed returns at once when no notify job runs");
+    assert!(started.elapsed() < Duration::from_millis(500));
+}
+
+#[tokio::test]
+async fn shell_wait_completed_wakes_on_notify_job() {
+    let owner = format!("shell-wait-notify-{}", std::process::id());
+    let started = Instant::now();
+    let handle = spawn_background(
+        "sleep 0.2; printf done",
+        &std::env::temp_dir(),
+        Some(owner.clone()),
+        true,
+    )
+    .expect("spawn");
+    assert!(has_running_notify(&owner), "notify job is running");
+    tokio::time::timeout(Duration::from_secs(5), wait_completed(&owner))
+        .await
+        .expect("wait_completed wakes when the notify job finishes");
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_millis(150), "elapsed {elapsed:?}");
+    let done = take_completed(Some(&owner));
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert_eq!(done[0].id, handle.id);
+    assert_eq!(done[0].exit_code, Some(0));
+    assert_eq!(done[0].status_label, "completed (exit 0)");
 }
 
 #[tokio::test]

@@ -31,7 +31,6 @@ pub fn load_with(
         continue_last: false,
         max_steps: 200,
         max_tokens: 0,
-        bash_timeout_ms: 120_000,
         effort: "high".to_owned(),
         fast: false,
         no_save: false,

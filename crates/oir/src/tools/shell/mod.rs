@@ -12,5 +12,7 @@ mod process;
 #[cfg(test)]
 mod tests;
 
-pub use jobs::{CompletedJob, JobHandle, spawn_background, take_completed};
+pub use jobs::{
+    CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
+};
 pub use process::process;

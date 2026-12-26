@@ -197,7 +197,7 @@ fn handle_conn(mut stream: TcpStream, a_served: &AtomicUsize) -> std::io::Result
     let (payload, delay) = if is_result {
         (text_sse("done-a"), Duration::from_millis(0))
     } else if is_a {
-        let args = serde_json::json!({"command": "sleep 5", "timeout_ms": 20000});
+        let args = serde_json::json!({"command": "sleep 5"});
         (
             tool_sse("call_sleep", "bash", &args),
             Duration::from_millis(500),

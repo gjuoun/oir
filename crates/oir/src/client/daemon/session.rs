@@ -126,7 +126,7 @@ pub(crate) async fn run_session(
             cfg.db.parent().map(Path::to_path_buf)
         },
         session: Some(sid.clone()),
-        bash_timeout_ms: Some(cfg.bash_timeout_ms),
+        bash_timeout_ms: None,
     };
     let scope = Scope::root();
     let (max_steps, max_tokens) = limit_params(cfg, &spec.caps);

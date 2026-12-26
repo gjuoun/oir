@@ -45,19 +45,19 @@ export const tools = area("工具", {
 	}),
 	bash: feature({
 		status: "partial",
-		does: "工具 bash：执行命令（超时、后台、写路径）；background: true 后台已支持并立即返回 job 句柄；write_paths 仍忽略（无 OS sandbox）",
+		does: "工具 bash：执行命令（blocking 固定 30 s、超时杀进程组并指路 background；无 config 覆盖、模型不可 per-call 传 timeout_ms）；background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <harness-note> 续跑（不轮询）；process 仅用于一次性 status/kill；write_paths 仍忽略（无 OS sandbox）",
 		ui: [FILES, "crates/oir/src/tools/shell/mod.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "bash"',
 		fields: ["oi: src/tools.zig"],
-		expect: "cargo test -p oir tools::tests::bash → 后台 job 句柄与超时用例绿",
+		expect: "cargo test -p oir tools::tests::bash → 后台 job 句柄、notify、30 s 固定超时与忽略 per-call timeout_ms 用例绿；cargo test -p oir kernel::turn::tests::background_notify → turn 末等待 notify job 注入 harness-note 续跑、notify=false 不等待用例绿",
 	}),
 	process: feature({
 		status: "done",
-		does: "工具 process：管理后台 bash job（action list/status/kill，kill 杀进程组）",
+		does: "工具 process：管理后台 bash job（一次性 status/kill，不轮询；完成或被杀以 <harness-note> 到达；bash background: true 后 action list/status/kill，kill 杀进程组）",
 		ui: "crates/oir/src/tools/shell/process.rs",
 		api: 'enum": ["list", "status", "kill"]',
 		fields: ["oi: src/shells.zig"],
-		expect: "cargo test -p oir shell → list/status/kill 用例绿",
+		expect: "cargo test -p oir shell → list/status/kill、notify=false 静默与 wait_completed 唤醒用例绿",
 	}),
 	grep: feature({
 		status: "gap",

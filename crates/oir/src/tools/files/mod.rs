@@ -21,6 +21,8 @@ pub(crate) const DOCUMENT_EXTS: &[&str] = &[
 /// Files larger than 50 MiB are refused (agent-engine `MAX_FILE_BYTES`).
 pub(crate) const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
+#[cfg(test)]
+pub(crate) use bash::blocking_timeout_ms;
 pub(crate) use bash::{bash, exit_code};
 pub(crate) use capture::Capture;
 pub(crate) use edit::edit;
