@@ -59,7 +59,7 @@ export const tools = area("工具", {
 	}),
 	process: feature({
 		status: "done",
-		does: "工具 process：管理后台 bash job（一次性 status/kill，DO NOT POLL；完成或被杀以 <bash-result job-id=\"…\"> 到达；bash background: true 或 30 s 软截断后 action list/status/kill，kill 杀进程组）；每 session 保留最近 10 次工具调用滑动窗口（status/list 记 poll，kill 与其他工具记非 poll），最后 3 次连续为 poll 且本 session 有 running notify job 时触发 poll limit（返回 poll limit reached (3 consecutive process status calls) 错误，turn 不再请求模型下一步：等该 notify job 完成注入 <bash-result> 后续跑，否则 stop_reason=poll_limit）；无 running 后台 job 时永不触发；turn 开头与每次注入 <bash-result> 后重置窗口",
+		does: "工具 process：管理后台 bash job（一次性 status/kill，DO NOT POLL；完成或被杀以 <bash-result job-id=\"…\"> 到达；bash background: true 或 30 s 软截断后 action list/status/kill，kill 杀进程组）；每 session 保留最近 10 次工具调用滑动窗口（status/list 记 poll，kill 与其他工具记非 poll），窗口内出现连续 3 个 poll 且本 session 有 running notify job 时触发 poll limit（返回 poll limit reached (3 consecutive process status calls) 错误，turn 不再请求模型下一步：等该 notify job 完成注入 <bash-result> 后续跑，否则 stop_reason=poll_limit）；无 running 后台 job 时永不触发；turn 开头与每次注入 <bash-result> 后重置窗口",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		api: 'enum": ["list", "status", "kill"]',
 		fields: ["oi: src/shells.zig"],

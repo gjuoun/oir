@@ -19,7 +19,7 @@ const POLL_LIMIT_TEXT: &str = "poll limit reached (3 consecutive process status 
 
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;
-    let rejected = poll_limit_hit(sid) && has_running_notify(sid);
+    let rejected = has_running_notify(sid) && poll_limit_hit(sid);
     record_tool_call(sid, true);
     rejected.then(|| ToolOutput::err(POLL_LIMIT_TEXT))
 }

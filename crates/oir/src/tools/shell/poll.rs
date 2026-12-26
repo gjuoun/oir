@@ -31,19 +31,22 @@ pub fn record_tool_call(sid: &str, is_poll: bool) {
     window.push_back(is_poll);
 }
 
-/// True when the last 3 recorded tool calls of `sid` are all poll calls.
+/// True when the sliding window of `sid` holds 3 consecutive poll calls
+/// (anywhere in the window, not only at its end).
 pub fn poll_limit_hit(sid: &str) -> bool {
     poll_windows()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(sid)
         .is_some_and(|window| {
-            window.len() >= CONSECUTIVE_POLLS
-                && window
-                    .iter()
-                    .rev()
-                    .take(CONSECUTIVE_POLLS)
-                    .all(|&is_poll| is_poll)
+            let mut run = 0usize;
+            for &is_poll in window {
+                run = if is_poll { run + 1 } else { 0 };
+                if run >= CONSECUTIVE_POLLS {
+                    return true;
+                }
+            }
+            false
         })
 }
 
