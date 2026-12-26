@@ -22,7 +22,7 @@ fn config_bind_bash_timeout_e2e() {
             completions_tool_call(
                 "call_bash",
                 "bash",
-                &json!({"command": "sleep 35", "timeout_ms": 60000}),
+                &json!({"command": "sleep 31; printf done", "timeout_ms": 60000}),
             )
         } else {
             completions_text("done")
@@ -42,14 +42,21 @@ fn config_bind_bash_timeout_e2e() {
         .iter()
         .find(|line| line["type"] == "tool_result" && line["name"] == "bash")
         .expect("bash tool_result event");
-    assert_eq!(tool_result["is_error"], json!(true), "{tool_result}");
+    assert_eq!(tool_result["is_error"], json!(false), "{tool_result}");
     let content = tool_result["content"].as_str().unwrap_or("");
+    assert!(content.starts_with("[job "), "{tool_result}");
+    assert!(content.contains(" pid "), "{tool_result}");
     assert!(
-        content.contains("timed out after 30000 ms; process group killed"),
+        content.contains("Still running after 30000 ms — moved to background"),
         "{tool_result}"
     );
-    assert!(content.contains("background: true"), "{tool_result}");
-    assert!(content.contains("do not poll"), "{tool_result}");
+    assert!(content.contains("DO NOT POLL"), "{tool_result}");
+    let requests = server.requests();
+    assert!(
+        requests.iter().any(|r| r.body.contains("background job j")),
+        "harness-note after the job finished: {} requests",
+        requests.len()
+    );
     assert!(
         elapsed >= Duration::from_secs(29) && elapsed < Duration::from_secs(45),
         "bash did not really wait the fixed 30 s: {elapsed:?}"

@@ -5,14 +5,21 @@
 //! bounded capture fed by a reader thread; a waiter thread owns the child,
 //! reaps it, and records running / completed (exit N) / killed.
 //! 'process kill' signals the whole process group (kill -s KILL -- -<pid>).
+//!
+//! A blocking bash call that is still running at its deadline is handed to
+//! the same registry as a notify=true job instead of being killed.
 
+mod blocking;
 mod jobs;
+mod poll;
 mod process;
 
 #[cfg(test)]
 mod tests;
 
+pub(crate) use blocking::{BlockingResult, run_blocking};
 pub use jobs::{
     CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
 };
+pub(crate) use poll::{poll_limit_hit, reset_poll_count};
 pub use process::process;

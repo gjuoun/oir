@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command as ProcessCommand, Stdio};
+use std::process::{ChildStdout, Command as ProcessCommand, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -80,15 +80,7 @@ pub(super) fn registry() -> &'static Mutex<Registry> {
     })
 }
 
-/// Starts a background shell: only the quick fork/exec runs on the caller
-/// thread; stdout reading and exit waiting live on dedicated OS threads, so
-/// no async runtime thread ever blocks on the job.
-pub fn spawn_background(
-    command: &str,
-    cwd: &Path,
-    owner_session: Option<String>,
-    notify: bool,
-) -> Result<JobHandle, String> {
+pub(super) fn shell_command(command: &str, cwd: &Path) -> ProcessCommand {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
@@ -108,49 +100,21 @@ pub fn spawn_background(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| format!("failed to start shell: {err}"))?;
-    let pid = child.id();
-    let stdout = child.stdout.take();
-    let output = Arc::new(Mutex::new(Capture::default()));
-    let kill_requested = Arc::new(AtomicBool::new(false));
-    let id = {
-        let mut reg = registry()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if reg.jobs.len() >= MAX_JOBS {
-            if let Some(pos) = reg.jobs.iter().position(|j| j.status.is_finished()) {
-                reg.jobs.remove(pos);
-            } else {
-                return Err(format!("too many background jobs (max {MAX_JOBS})"));
-            }
-        }
-        let id = format!("j{}", reg.next);
-        reg.next += 1;
-        reg.jobs.push(Job {
-            id: id.clone(),
-            pid,
-            command: command.to_string(),
-            owner: owner_session,
-            started: Instant::now(),
-            status: JobStatus::Running,
-            output: output.clone(),
-            kill_requested: kill_requested.clone(),
-            notified: false,
-            notify,
-        });
-        id
-    };
-    let reader_output = output.clone();
-    let reader = thread::spawn(move || {
+    cmd
+}
+
+pub(super) fn spawn_reader(
+    stdout: Option<ChildStdout>,
+    output: Arc<Mutex<Capture>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
         if let Some(mut stdout) = stdout {
             let mut buf = vec![0u8; 64 * 1024];
             loop {
                 match stdout.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
-                        if let Ok(mut capture) = reader_output.lock() {
+                        if let Ok(mut capture) = output.lock() {
                             capture.add(&buf[..n]);
                         }
                     }
@@ -159,30 +123,95 @@ pub fn spawn_background(
                 }
             }
         }
+    })
+}
+
+pub(super) fn push_job(
+    command: &str,
+    pid: u32,
+    owner: Option<String>,
+    output: Arc<Mutex<Capture>>,
+    kill_requested: Arc<AtomicBool>,
+    notify: bool,
+) -> Result<String, String> {
+    let mut reg = registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if reg.jobs.len() >= MAX_JOBS {
+        if let Some(pos) = reg.jobs.iter().position(|j| j.status.is_finished()) {
+            reg.jobs.remove(pos);
+        } else {
+            return Err(format!("too many background jobs (max {MAX_JOBS})"));
+        }
+    }
+    let id = format!("j{}", reg.next);
+    reg.next += 1;
+    reg.jobs.push(Job {
+        id: id.clone(),
+        pid,
+        command: command.to_string(),
+        owner,
+        started: Instant::now(),
+        status: JobStatus::Running,
+        output,
+        kill_requested,
+        notified: false,
+        notify,
     });
+    Ok(id)
+}
+
+pub(super) fn record_finished(id: &str, code: i32, killed: bool) {
+    let mut notify_waiter = false;
+    {
+        if let Ok(mut reg) = registry().lock()
+            && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id)
+        {
+            job.status = if killed {
+                JobStatus::Killed { exit_code: code }
+            } else {
+                JobStatus::Completed { exit_code: code }
+            };
+            notify_waiter = job.notify;
+        }
+    }
+    // Wake turn loops waiting on this job (lock already released).
+    if notify_waiter {
+        completion_notify().notify_waiters();
+    }
+}
+
+/// Starts a background shell: only the quick fork/exec runs on the caller
+/// thread; stdout reading and exit waiting live on dedicated OS threads, so
+/// no async runtime thread ever blocks on the job.
+pub fn spawn_background(
+    command: &str,
+    cwd: &Path,
+    owner_session: Option<String>,
+    notify: bool,
+) -> Result<JobHandle, String> {
+    let mut child = shell_command(command, cwd)
+        .spawn()
+        .map_err(|err| format!("failed to start shell: {err}"))?;
+    let pid = child.id();
+    let stdout = child.stdout.take();
+    let output = Arc::new(Mutex::new(Capture::default()));
+    let kill_requested = Arc::new(AtomicBool::new(false));
+    let id = push_job(
+        command,
+        pid,
+        owner_session,
+        output.clone(),
+        kill_requested.clone(),
+        notify,
+    )?;
+    let reader = spawn_reader(stdout, output);
     let waiter_id = id.clone();
     thread::spawn(move || {
         let status = child.wait().ok();
         let code = exit_code(status);
         let _ = reader.join();
-        let killed = kill_requested.load(Ordering::SeqCst);
-        let mut notify_waiter = false;
-        {
-            if let Ok(mut reg) = registry().lock()
-                && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == waiter_id)
-            {
-                job.status = if killed {
-                    JobStatus::Killed { exit_code: code }
-                } else {
-                    JobStatus::Completed { exit_code: code }
-                };
-                notify_waiter = job.notify;
-            }
-        }
-        // Wake turn loops waiting on this job (lock already released).
-        if notify_waiter {
-            completion_notify().notify_waiters();
-        }
+        record_finished(&waiter_id, code, kill_requested.load(Ordering::SeqCst));
     });
     Ok(JobHandle { id, pid })
 }

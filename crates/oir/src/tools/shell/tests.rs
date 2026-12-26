@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::jobs::{has_running_notify, spawn_background, take_completed, wait_completed};
 use super::process::process;
+use super::{poll_limit_hit, reset_poll_count};
 use crate::tools::{ToolCtx, ToolOutput};
 
 fn ctx() -> ToolCtx {
@@ -41,6 +42,7 @@ async fn shell_echo_completes_exit_0() {
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("exit 0"), "{}", out.content);
     assert!(out.content.contains("hello-bg"), "{}", out.content);
+    assert!(!out.content.contains("still running"), "{}", out.content);
 }
 
 #[tokio::test]
@@ -56,10 +58,24 @@ async fn shell_sleep_list_running_then_kill() {
     assert!(!list.is_error, "{}", list.content);
     assert!(list.content.contains(&handle.id), "{}", list.content);
     assert!(list.content.contains("running"), "{}", list.content);
+    let running = status_of(&handle.id).await;
+    assert!(!running.is_error, "{}", running.content);
+    assert!(
+        running.content.ends_with(
+            "[job still running — DO NOT POLL; end your turn and the completion arrives as a <harness-note> message]"
+        ),
+        "{}",
+        running.content
+    );
     let killed = process(&json!({"action": "kill", "job_id": handle.id}), &ctx()).await;
     assert!(!killed.is_error, "{}", killed.content);
     assert_eq!(killed.content, format!("[job {} killed]", handle.id));
-    wait_status(&handle.id, "killed").await;
+    let killed_status = wait_status(&handle.id, "killed").await;
+    assert!(
+        !killed_status.content.contains("still running"),
+        "{}",
+        killed_status.content
+    );
 }
 
 #[tokio::test]
@@ -143,4 +159,72 @@ async fn shell_unknown_job_errors() {
     let kill = process(&json!({"action": "kill", "job_id": "j999999999"}), &ctx()).await;
     assert!(kill.is_error);
     assert!(kill.content.contains("unknown job"), "{}", kill.content);
+}
+
+fn session_ctx(session: &str) -> ToolCtx {
+    ToolCtx {
+        cwd: std::env::temp_dir(),
+        session: Some(session.to_owned()),
+        ..ToolCtx::default()
+    }
+}
+
+#[tokio::test]
+async fn shell_poll_limit_allows_three_then_rejects() {
+    let sid = format!("shell-poll-limit-{}", std::process::id());
+    reset_poll_count(&sid);
+    let c = session_ctx(&sid);
+    for _ in 0..3 {
+        let out = process(&json!({"action": "status", "job_id": "j999999999"}), &c).await;
+        assert!(out.is_error, "{}", out.content);
+        assert!(out.content.contains("unknown job"), "{}", out.content);
+        assert!(!poll_limit_hit(&sid));
+    }
+    let fourth = process(&json!({"action": "status", "job_id": "j999999999"}), &c).await;
+    assert!(fourth.is_error, "{}", fourth.content);
+    assert!(
+        fourth.content.contains("poll limit reached (3 per turn)"),
+        "{}",
+        fourth.content
+    );
+    assert!(poll_limit_hit(&sid));
+    let list = process(&json!({"action": "list"}), &c).await;
+    assert!(list.is_error, "{}", list.content);
+    assert!(
+        list.content.contains("poll limit reached"),
+        "{}",
+        list.content
+    );
+    reset_poll_count(&sid);
+    assert!(!poll_limit_hit(&sid));
+    let again = process(&json!({"action": "list"}), &c).await;
+    assert!(!again.is_error, "{}", again.content);
+}
+
+#[tokio::test]
+async fn shell_poll_limit_kill_does_not_count() {
+    let sid = format!("shell-poll-kill-{}", std::process::id());
+    reset_poll_count(&sid);
+    let c = session_ctx(&sid);
+    for _ in 0..5 {
+        let out = process(&json!({"action": "kill", "job_id": "j999999999"}), &c).await;
+        assert!(
+            out.is_error && out.content.contains("unknown job"),
+            "{}",
+            out.content
+        );
+    }
+    assert!(!poll_limit_hit(&sid));
+    for _ in 0..3 {
+        let out = process(&json!({"action": "list"}), &c).await;
+        assert!(!out.is_error, "{}", out.content);
+    }
+    let fourth = process(&json!({"action": "list"}), &c).await;
+    assert!(fourth.is_error, "{}", fourth.content);
+    assert!(
+        fourth.content.contains("poll limit reached"),
+        "{}",
+        fourth.content
+    );
+    reset_poll_count(&sid);
 }

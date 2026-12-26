@@ -6,14 +6,24 @@ use tokio::process::Command as ProcessCommand;
 use serde_json::Value;
 
 use super::jobs::{JobStatus, first_line, registry};
+use super::poll::poll_count_bump;
 use crate::tools::{ToolCtx, ToolOutput};
 
 const DEFAULT_TAIL_LINES: usize = 50;
 
 const MAX_TAIL_LINES: usize = 1000;
 
+const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <harness-note> message]";
+
+const POLL_LIMIT_TEXT: &str = "poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <harness-note> message";
+
+fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
+    let sid = ctx.session.as_deref()?;
+    poll_count_bump(sid).then(|| ToolOutput::err(POLL_LIMIT_TEXT))
+}
+
 fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
-    let (label, pid, command_first, output) = {
+    let (label, pid, command_first, output, running) = {
         let reg = registry()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -27,6 +37,7 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
             job.pid,
             first_line(&job.command).to_string(),
             job.output.clone(),
+            matches!(job.status, JobStatus::Running),
         )
     };
     let text_bytes = output
@@ -45,6 +56,10 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
     if !tail.is_empty() {
         out.push('\n');
         out.push_str(&tail.join("\n"));
+    }
+    if running {
+        out.push('\n');
+        out.push_str(RUNNING_HINT);
     }
     Ok(out)
 }
@@ -116,11 +131,19 @@ async fn kill_job(id: &str) -> Result<String, String> {
     Ok(format!("[job {id} killed]"))
 }
 
-pub async fn process(input: &Value, _ctx: &ToolCtx) -> ToolOutput {
+pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let action = input.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
-        "list" => ToolOutput::ok(list_text()),
+        "list" => {
+            if let Some(out) = poll_rejected(ctx) {
+                return out;
+            }
+            ToolOutput::ok(list_text())
+        }
         "status" => {
+            if let Some(out) = poll_rejected(ctx) {
+                return out;
+            }
             let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
                 return ToolOutput::err("job_id is required for process status");
             };

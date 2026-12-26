@@ -1,5 +1,5 @@
 use super::agent_slots::AgentSlots;
-use super::background::{drain_background, wait_background_jobs};
+use super::background::{drain_background, stop_on_poll_limit, wait_background_jobs};
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -70,6 +70,7 @@ pub(super) async fn loop_impl(
         let _ = hooks::notify(&params.hooks, "turn_end", "blocked", &hook_ctx).await;
         return Ok(outcome);
     }
+    crate::tools::shell::reset_poll_count(sid);
     for step in 0..params.max_steps {
         drain_background(
             store,
@@ -205,6 +206,23 @@ pub(super) async fn loop_impl(
             &slots,
         )
         .await?;
+        if crate::tools::shell::poll_limit_hit(sid)
+            && let Some(outcome) = stop_on_poll_limit(
+                store,
+                sid,
+                params,
+                &hook_ctx,
+                &setup,
+                cancel,
+                steps_done,
+                total,
+                emit_events,
+                on_event,
+            )
+            .await?
+        {
+            return Ok(outcome);
+        }
     }
     drain_background(
         store,
