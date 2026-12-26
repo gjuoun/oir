@@ -32,6 +32,12 @@ There is one built-in type, `worker` (custom profiles are not implemented):
 - `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt plus the worker's own `<codemode>` section (builtins minus agent, no MCP), with a JSON instruction added only when the call carries `output_schema`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
 - Parent and child both declare only `codemode` at the top level; the worker's `<codemode>` section omits agent and MCP tools; a `worktree` subagent switches its cwd to that worktree path.
 
+## Report files
+
+- Every finished subagent report (foreground or background) is written to `<temp_dir>/oir/agent-<8hex>-report.md` (same root as `tool-output`); an empty report or a write failure leaves the path empty and never fails the turn.
+- A background `agent_report` event payload carries a `path` field; the rendered parent message adds a `report: <path>` line right after the `[agent … · status · id …]` header (omitted when the path is empty).
+- A root `-p` turn also writes its final assistant text to the same kind of file and exposes the path as `report_path` on the JSON result object; plain-text output is unchanged.
+
 ## Config and limits
 
 - `subagents`: `on` (default) / `explicit` (only delegate when the user explicitly asks; the tool description gets an added hint) / `off` (spawning is forbidden and errors out directly).

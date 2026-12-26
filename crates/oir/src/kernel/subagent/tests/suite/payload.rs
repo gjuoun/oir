@@ -34,6 +34,7 @@ mod suite {
             "stop",
             "found it",
             "foot",
+            "/tmp/oir/agent-0123abcd-report.md",
             &json!({"input_tokens": 3}),
         ))
         .unwrap();
@@ -42,6 +43,7 @@ mod suite {
         assert_eq!(report["status"], "stop");
         assert_eq!(report["report"], "found it");
         assert_eq!(report["footer"], "foot");
+        assert_eq!(report["path"], "/tmp/oir/agent-0123abcd-report.md");
         assert_eq!(report["usage"]["input_tokens"], 3);
         let schema = tool_schema(Subagents::On);
         assert_eq!(schema["required"], json!(["task"]));

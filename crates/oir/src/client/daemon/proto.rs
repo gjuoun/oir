@@ -177,6 +177,9 @@ pub enum Line {
         is_error: bool,
         error: Option<String>,
         result: String,
+        /// Saved final-assistant report file (OIR-117); empty when none.
+        #[serde(default)]
+        report_path: String,
         steps: usize,
         usage: UsageLine,
         cost: CostLine,

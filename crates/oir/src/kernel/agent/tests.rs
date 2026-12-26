@@ -79,6 +79,31 @@ fn agent_messages_render_agent_report() {
 }
 
 #[test]
+fn subagent_report_render_includes_path() {
+    let header = "[agent worker \u{00b7} stop \u{00b7} id s_child]";
+    let with_path = vec![ev(
+        "agent_report",
+        r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"/tmp/oir/agent-0123abcd-report.md","usage":{}}"#,
+    )];
+    let msgs = build_messages(&with_path);
+    let text = msgs[0]["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        text.starts_with(&format!(
+            "{header}\nreport: /tmp/oir/agent-0123abcd-report.md\nBODY"
+        )),
+        "{text}"
+    );
+    let without_path = vec![ev(
+        "agent_report",
+        r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"","usage":{}}"#,
+    )];
+    let msgs = build_messages(&without_path);
+    let text = msgs[0]["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with(&format!("{header}\nBODY")), "{text}");
+    assert!(!text.contains("report:"), "{text}");
+}
+
+#[test]
 fn agent_messages_flush_pending_tool_use() {
     let events = vec![
         ev(kind::USER, r#"{"text":"go"}"#),

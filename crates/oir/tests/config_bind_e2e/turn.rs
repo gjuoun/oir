@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::mock::{MockServer, TempTree, completions_tool_call, last_json_line, run_oir};
+use super::mock::{
+    MockServer, TempTree, completions_text, completions_tool_call, last_json_line, run_oir,
+};
 
 #[test]
 fn config_bind_turn_e2e_max_steps_max_tokens() {
@@ -51,4 +53,35 @@ fn config_bind_turn_e2e_max_steps_max_tokens() {
     let body = server.last_body().expect("request body");
     let sent: serde_json::Value = serde_json::from_str(&body).expect("request json");
     assert_eq!(sent["max_tokens"], json!(16384), "body: {body}");
+}
+
+#[test]
+fn config_bind_turn_e2e_report_path_file() {
+    let tree = TempTree::new("turn-report-path");
+    let server = MockServer::start(|_, _, _| completions_text("FINAL REPORT BODY"));
+    let out = run_oir(
+        &tree,
+        &tree.work(),
+        &server,
+        &["-p", "hi", "--output-format", "json"],
+    );
+    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
+    let result = last_json_line(&out.stdout);
+    assert_eq!(result["result"], json!("FINAL REPORT BODY"), "{result}");
+    let path = result["report_path"].as_str().unwrap_or_default();
+    assert!(
+        path.contains("/oir/agent-") && path.ends_with("-report.md"),
+        "{result}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path).expect("report file"),
+        "FINAL REPORT BODY"
+    );
+    let _ = std::fs::remove_file(path);
+
+    // Plain-text output is unchanged by report writing.
+    let server = MockServer::start(|_, _, _| completions_text("PLAIN BODY"));
+    let out = run_oir(&tree, &tree.work(), &server, &["-p", "hi"]);
+    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
+    assert_eq!(out.stdout, "PLAIN BODY\n", "plain text output unchanged");
 }

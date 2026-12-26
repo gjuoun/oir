@@ -33,6 +33,7 @@ fn result(is_error: bool, error: Option<&str>) -> Line {
         is_error,
         error: error.map(str::to_owned),
         result: "e2e-ok".to_owned(),
+        report_path: String::new(),
         steps: usize::from(!is_error),
         usage: usage(),
         cost: cost(),

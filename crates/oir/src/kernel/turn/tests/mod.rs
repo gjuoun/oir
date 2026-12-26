@@ -31,12 +31,14 @@ mod media_read;
 mod compact_prefix;
 mod compaction;
 mod output_cut;
+mod project_context;
 mod retry;
 
 mod events;
 mod loops;
 
 mod agent_background;
+mod agent_report;
 mod agent_shared;
 mod agent_support;
 #[path = "agent.rs"]

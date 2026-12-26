@@ -44,6 +44,7 @@ mod hooks_notice;
 mod media_read;
 mod output_cut;
 mod pre_hooks;
+mod project_context;
 mod prompt_sections;
 mod setup;
 mod step;

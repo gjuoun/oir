@@ -135,13 +135,16 @@ async fn request_carries_section() {
     );
     assert!(system.contains("<rules>"), "{system}");
     for rule in [
-        "- Use codemode to batch independent tool calls (Promise.all), chain them, or filter large output, instead of many separate calls.",
-        "- Be concise in your responses",
-        "- Show file paths clearly when working with files",
-        "- Use read to examine files instead of cat or sed.",
+        "- Run codemode to batch independent calls with Promise.all, chain dependent steps, and filter large output — one script per turn instead of many small calls.",
+        "- Answer concisely.",
+        "- Show the path of every file you read or change.",
     ] {
         assert!(system.contains(rule), "missing rule {rule:?}: {system}");
     }
+    assert!(
+        !system.contains("instead of cat or sed"),
+        "old read-vs-cat rule must be gone: {system}"
+    );
     assert!(
         !system.contains("allSettled"),
         "system prompt must not mention allSettled: {system}"
