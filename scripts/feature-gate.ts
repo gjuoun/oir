@@ -5,7 +5,9 @@
 // string that only exists inside docs/ still passes, a `--flag` api can never pass,
 // and an array `ui` is never checked. This script closes them, walking the map with
 // its own nesting (no SDK internals):
-//   a. every `ui` pointer (string or array, `#anchor` stripped) must exist in the repo;
+//   a. every node needs an `entry` (a string or { file, symbol? }, `#anchor` stripped)
+//      whose file exists in the repo; `ui`, when present, must be a string[] and every
+//      file in it must exist;
 //   b. every `api` and every `fields: ["flag: --x"]` must be found by rg OUTSIDE
 //      docs/, node_modules/ and target/ — "the literal is still in the code";
 //   c. every `fields: ["oi: src/x.zig"]` must exist in the oi checkout (OI_SRC, default
@@ -23,6 +25,7 @@ import { pathToFileURL } from "node:url";
 interface Def {
 	status: string;
 	does: string;
+	entry?: unknown;
 	ui?: unknown;
 	api?: unknown;
 	fields?: readonly string[];
@@ -78,16 +81,36 @@ const walk = (nodes: Nodes, area: string, prefix: string): void => {
 };
 for (const area of Object.keys(mod.map)) walk(mod.map[area].nodes, area, "");
 
-// a. ui pointers exist in the repo (strings and arrays alike).
-const uiList = (ui: unknown): string[] =>
-	typeof ui === "string" ? [ui] : Array.isArray(ui) ? ui.filter((x): x is string => typeof x === "string") : [];
-for (const r of rows) {
-	if (r.def.ui !== undefined && typeof r.def.ui !== "string" && !Array.isArray(r.def.ui)) {
-		fail(`ui must be a string or string[]: ${r.key}`);
+// a. entry and ui pointers exist in the repo: entry required (string or { file, symbol? }),
+//    ui optional but must be a string[].
+const entryFile = (entry: unknown): string | undefined => {
+	if (typeof entry === "string") return entry.split("#")[0];
+	if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+		const file = (entry as { file?: unknown }).file;
+		const symbol = (entry as { symbol?: unknown }).symbol;
+		if (typeof file === "string" && (symbol === undefined || typeof symbol === "string")) {
+			return file.split("#")[0];
+		}
 	}
-	for (const ui of uiList(r.def.ui)) {
-		const rel = ui.split("#")[0];
-		if (!existsSync(join(repo, rel))) fail(`missing ui file: ${r.key} -> ${ui}`);
+	return undefined;
+};
+for (const r of rows) {
+	if (r.def.entry === undefined) {
+		fail(`missing entry: ${r.key}`);
+	} else {
+		const rel = entryFile(r.def.entry);
+		if (rel === undefined) fail(`entry must be a string or { file, symbol }: ${r.key}`);
+		else if (!existsSync(join(repo, rel))) fail(`missing entry file: ${r.key} -> ${rel}`);
+	}
+	if (r.def.ui !== undefined) {
+		if (!Array.isArray(r.def.ui) || r.def.ui.some((x) => typeof x !== "string")) {
+			fail(`ui must be a string[]: ${r.key}`);
+		} else {
+			for (const ui of r.def.ui as string[]) {
+				const rel = ui.split("#")[0];
+				if (!existsSync(join(repo, rel))) fail(`missing ui file: ${r.key} -> ${ui}`);
+			}
+		}
 	}
 }
 
