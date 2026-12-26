@@ -205,6 +205,7 @@ mod suite {
             supports_reasoning_effort: false,
             supports_usage_in_streaming: false,
             supports_strict_mode: false,
+            send_session_affinity_headers: false,
         });
         assert_eq!(body["max_completion_tokens"], serde_json::json!(512));
         assert!(body.get("max_tokens").is_none(), "{body}");

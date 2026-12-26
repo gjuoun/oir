@@ -92,6 +92,7 @@ pub struct Compat {
     pub supports_reasoning_effort: bool,
     pub supports_usage_in_streaming: bool,
     pub supports_strict_mode: bool,
+    pub send_session_affinity_headers: bool,
 }
 
 impl Default for Compat {
@@ -102,6 +103,7 @@ impl Default for Compat {
             supports_reasoning_effort: true,
             supports_usage_in_streaming: true,
             supports_strict_mode: false,
+            send_session_affinity_headers: false,
         }
     }
 }
@@ -191,6 +193,7 @@ mod tests {
         assert!(caps.compat.supports_reasoning_effort);
         assert!(caps.compat.supports_usage_in_streaming);
         assert!(!caps.compat.supports_strict_mode);
+        assert!(!caps.compat.send_session_affinity_headers);
         assert!(!caps.accepts_image(), "default input is text only");
 
         let mut vision = caps.clone();

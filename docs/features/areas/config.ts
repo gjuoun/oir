@@ -274,12 +274,12 @@ export const config = area("配置键", {
 	}),
 	compat: feature({
 		status: "done",
-		does: "配置键 compat：wire 兼容开关（maxTokensField / supportsDeveloperRole / supportsReasoningEffort / supportsUsageInStreaming 作用于 Completions；supportsStrictMode 作用于 Responses）",
+		does: "配置键 compat：wire 兼容开关（maxTokensField / supportsDeveloperRole / supportsReasoningEffort / supportsUsageInStreaming 作用于 Completions；supportsStrictMode 作用于 Responses；sendSessionAffinityHeaders 按 wire 追加 session affinity header）",
 		entry: CFG,
-		ui: [CFG, "crates/oir/src/kernel/wire/completions/build.rs", "crates/oir/src/kernel/wire/responses/build.rs"],
+		ui: [CFG, "crates/oir/src/kernel/wire/completions/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		api: "maxTokensField",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config_bind_wire_compat → 五个开关 body 字段断言绿",
+		expect: "cargo test -p oir config_bind_wire_compat → 开关 body 字段断言绿；session_headers_* → 四家 wire header 断言绿",
 	}),
 	"model-name": feature({
 		status: "done",

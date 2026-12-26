@@ -46,6 +46,7 @@ fn config_model_fields_parse_and_defaults() {
         "supportsReasoningEffort": false,
         "supportsUsageInStreaming": false,
         "supportsStrictMode": true,
+        "sendSessionAffinityHeaders": true,
         "unknownCompatKey": 1
       }}
     }}
@@ -107,6 +108,7 @@ fn config_model_fields_parse_and_defaults() {
     assert!(!full.compat.supports_reasoning_effort);
     assert!(!full.compat.supports_usage_in_streaming);
     assert!(full.compat.supports_strict_mode);
+    assert!(full.compat.send_session_affinity_headers);
 }
 
 #[test]
@@ -151,6 +153,10 @@ fn config_model_fields_invalid() {
         (
             r#""compat": {"supportsStrictMode": 1}"#,
             "models.m.compat.supportsStrictMode",
+        ),
+        (
+            r#""compat": {"sendSessionAffinityHeaders": "yes"}"#,
+            "models.m.compat.sendSessionAffinityHeaders",
         ),
     ];
     for (field, needle) in cases {

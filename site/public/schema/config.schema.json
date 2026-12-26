@@ -206,6 +206,9 @@
               },
               "supportsStrictMode": {
                 "type": "boolean"
+              },
+              "sendSessionAffinityHeaders": {
+                "type": "boolean"
               }
             }
           }

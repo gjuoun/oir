@@ -4,7 +4,8 @@ use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::PromptCache;
 use crate::kernel::llm::{Request, ToolDef};
 use crate::kernel::wire::{
-    WireError, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
+    WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
+    session_headers,
 };
 
 /// Convert Anthropic-shaped canonical messages to OpenAI chat messages.
@@ -202,13 +203,19 @@ pub fn build_request(
         tools: &req.tools,
     })
     .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
+    let mut headers = vec![
+        ("content-type".to_owned(), "application/json".to_owned()),
+        ("accept".to_owned(), "text/event-stream".to_owned()),
+        ("authorization".to_owned(), format!("Bearer {key}")),
+    ];
+    headers.extend(session_headers(
+        &model.caps.compat,
+        WireKind::Completions,
+        &opts.cache_key,
+    ));
     Ok(WireRequest {
         url: format!("{}/chat/completions", model.base_url.trim_end_matches('/')),
-        headers: vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-            ("authorization".to_owned(), format!("Bearer {key}")),
-        ],
+        headers,
         body: bytes,
     })
 }

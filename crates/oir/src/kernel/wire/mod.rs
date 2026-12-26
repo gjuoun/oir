@@ -51,7 +51,7 @@ impl fmt::Display for WireError {
 
 impl std::error::Error for WireError {}
 
-use crate::kernel::catalog::{ModelSpec, WireApi};
+use crate::kernel::catalog::{Compat, ModelSpec, WireApi};
 use crate::kernel::config::PromptCache;
 use crate::kernel::llm::Request;
 
@@ -88,6 +88,31 @@ pub fn first_line(s: &str, max: usize) -> &str {
     &line[..cut]
 }
 
+/// Session-affinity header names per wire (pi-shaped): the value is the
+/// full session id, untruncated.
+const COMPLETIONS_SESSION_HEADERS: [&str; 3] =
+    ["session_id", "x-client-request-id", "x-session-affinity"];
+const ANTHROPIC_SESSION_HEADERS: [&str; 1] = ["x-session-affinity"];
+const RESPONSES_SESSION_HEADERS: [&str; 2] = ["session-id", "x-client-request-id"];
+
+/// Session-affinity headers for a wire, empty unless the compat switch is
+/// on and the session id is non-empty.
+pub fn session_headers(compat: &Compat, kind: WireKind, sid: &str) -> Vec<(String, String)> {
+    if !compat.send_session_affinity_headers || sid.is_empty() {
+        return Vec::new();
+    }
+    let names: &[&str] = match kind {
+        WireKind::Completions => &COMPLETIONS_SESSION_HEADERS,
+        WireKind::Anthropic => &ANTHROPIC_SESSION_HEADERS,
+        WireKind::Responses => &RESPONSES_SESSION_HEADERS,
+        WireKind::Gemini => &[],
+    };
+    names
+        .iter()
+        .map(|name| ((*name).to_owned(), sid.to_owned()))
+        .collect()
+}
+
 /// Concrete wire adapter selected for a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireKind {
@@ -122,6 +147,9 @@ pub fn build(
         WireKind::Gemini => gemini::build_request(model, key, req, opts),
     }
 }
+
+#[cfg(test)]
+mod headers_tests;
 
 #[cfg(test)]
 mod tests {
