@@ -22,6 +22,9 @@ pub(super) async fn run_tool_calls(
 ) -> Result<(), TurnError> {
     let emit_events = setup.emit_events;
     for call in calls {
+        if call.name != "process" {
+            crate::tools::shell::record_tool_call(sid, false);
+        }
         if emit_events {
             on_event(TurnEvent::ToolCall {
                 id: call.id.clone(),

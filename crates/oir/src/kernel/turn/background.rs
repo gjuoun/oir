@@ -85,9 +85,9 @@ pub(super) async fn drain_background(
     Ok(())
 }
 
-/// After a tool batch tripped the per-turn process poll limit, stop asking
-/// the model for another step: wait for a running notify job so the loop can
-/// inject its <bash-result> and continue, or end the turn with
+/// After a tool batch tripped the sliding-window process poll limit, stop
+/// asking the model for another step: wait for a running notify job so the
+/// loop can inject its <bash-result> and continue, or end the turn with
 /// stop_reason = poll_limit.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stop_on_poll_limit(

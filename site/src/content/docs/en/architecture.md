@@ -37,7 +37,7 @@ Each Turn advances serially on the current thread, executing tool calls one by o
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
    - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, first wait for running notify background shell jobs (if one finishes, inject `<bash-result>` and continue the next step), then drain background work, emit `TurnEnd` and finish.
    - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` dispatches every inner call directly (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
-   - When a tool batch triggers the background-poll limit (3 `status`/`list` calls per Turn), end with `poll_limit` or wait for the notify job and continue.
+   - When the sliding window of tool calls (last 10 per session) ends in 3 consecutive `process` `status`/`list` calls and the session has a running notify background job, the background-poll limit triggers: wait for the notify job to finish and continue the next step with the injected `<bash-result>`, or end with `poll_limit`.
 4. **Steps exhausted**: drain background work, fire the `turn_end` notification, and end with `max_steps`.
 
 Cancellation propagates to all child tasks and is checked at step start, while waiting for or reading the model stream, and before tool execution.

@@ -28,7 +28,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / m
 ## Background jobs
 
 - Background shell jobs are capped at 64; each job has its own process group, stdout/stderr merge into a bounded capture, and the job is reaped when it finishes.
-- `bash` with `background: true` returns a `[job <id> pid <n>]` handle immediately without blocking; a blocking call waits at most a fixed 30 s (no config override), and if still running then is moved to a background job (notify=true, process keeps running). `process` `list` lists jobs, `status` reads the output tail (`tail_lines` defaults to 50, max 1000), and `kill` terminates the whole process group; each Turn allows at most 3 `status`/`list` calls in total (`kill` is not counted), see [codemode](/docs/codemode/).
+- `bash` with `background: true` returns a `[job <id> pid <n>]` handle immediately without blocking; a blocking call waits at most a fixed 30 s (no config override), and if still running then is moved to a background job (notify=true, process keeps running). `process` `list` lists jobs, `status` reads the output tail (`tail_lines` defaults to 50, max 1000), and `kill` terminates the whole process group; each session keeps a sliding window of the last 10 tool calls, and the poll limit triggers when the last 3 are all `status`/`list` while the session has a running notify background job (`kill` and other tools are not polls; without a running background job it never triggers), see [codemode](/docs/codemode/).
 
 ## Long output
 
