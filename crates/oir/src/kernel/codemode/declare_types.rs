@@ -19,6 +19,8 @@ const PROSE: &str =
 const BLOCKS_DECL: &str =
     "declare const blocks: Record<string, { name: string; text: string; path: string }>;";
 
+const LOG_DECL: &str = "declare function log(...values: unknown[]): void;";
+
 const PRELUDE: &str = "declare const tools: {
 ";
 
@@ -26,7 +28,7 @@ const PRELUDE: &str = "declare const tools: {
 /// per tool in `defs` order.
 pub(crate) fn types_block<'a>(defs: impl IntoIterator<Item = &'a ToolDef>) -> String {
     let members: Vec<String> = defs.into_iter().map(tool_line).collect();
-    let mut out = format!("{PROSE}\n```ts\n{BLOCKS_DECL}\n{PRELUDE}");
+    let mut out = format!("{PROSE}\n```ts\n{BLOCKS_DECL}\n{LOG_DECL}\n{PRELUDE}");
     if !members.is_empty() {
         out.push_str(&members.join("\n\n"));
         out.push('\n');

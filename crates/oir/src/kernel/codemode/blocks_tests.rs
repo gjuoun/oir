@@ -30,7 +30,10 @@ async fn codemode_blocks_lift_file_and_expose_path() {
     .await;
     assert!(!out.is_error, "{}", out.content);
     let last = out.content.lines().last().unwrap_or_default();
-    let path = last.strip_prefix("\u{2192} ").unwrap_or(last);
+    let path = last
+        .strip_prefix("<log>")
+        .and_then(|l| l.strip_suffix("</log>"))
+        .unwrap_or(last);
     assert_eq!(path, dir.join("note").to_string_lossy());
     assert_eq!(
         std::fs::read_to_string(path).unwrap(),
@@ -65,7 +68,11 @@ async fn codemode_blocks_duplicate_name_warns_before_output() {
         "{}",
         out.content
     );
-    assert!(out.content.ends_with("\u{2192} second"), "{}", out.content);
+    assert!(
+        out.content.ends_with("<log>second</log>"),
+        "{}",
+        out.content
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join("note")).unwrap(),
         "second",

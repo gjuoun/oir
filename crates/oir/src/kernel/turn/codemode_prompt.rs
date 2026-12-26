@@ -6,11 +6,14 @@ use crate::kernel::llm::ToolDef;
 pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 
 const PREAMBLE: &str =
-    "- **Tool surface** — the codemode tool is the only tool declared to you; every other tool is callable only from inside a codemode script as tools.<name>(args) (or tools.call(name, args)).
+    "- **Tool surface** — the codemode tool is the only tool declared to you; every other tool is callable only from inside a codemode script as tools.<name>(args).
 - **Results** — every call resolves to a string: success is the result, failure is `error: …`; a failed call never interrupts the script (only your own throw fails it) — on seeing `error: `, change approach.
+- **Output** — show results with log({ ... }): each key becomes an XML tag inside a <log> block (nested objects nest, arrays repeat <item>, values are escaped). A returned value is logged too; only what you log reaches the caller.
 - **Batching** — one script per phase: put every independent call known at this step in that one script (Promise.all), do not write one script per call; chain dependent calls inside the script instead of ending the turn to inspect intermediates. E.g.
+```ts
 const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);
-text(a); text(b);";
+log({ a, b });
+```";
 
 /// Render the <codemode> block: preamble prose, the blocks note, a name-only
 /// overflow line after the byte budget is spent, and one trailing types block
@@ -85,7 +88,7 @@ mod tests {
             "Promise.all",
             "- **Batching** — one script per phase: put every independent call known at this step in that one script",
             "const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);",
-            "text(a); text(b);",
+            "log({ a, b });",
             "chain dependent calls inside the script instead of ending the turn to inspect intermediates.",
             "every call resolves to a string: success is the result, failure is `error: …`;",
             "a failed call never interrupts the script (only your own throw fails it)",
@@ -110,7 +113,8 @@ mod tests {
             );
         }
         assert_eq!(rendered.matches("declare const tools:").count(), 1);
-        assert_eq!(rendered.matches("```ts").count(), 1);
+        // two example fences (blocks, batching) plus the trailing types block
+        assert_eq!(rendered.matches("```ts").count(), 3);
         assert_eq!(rendered.matches("### ").count(), 0);
         assert!(!rendered.contains("codemode tool declaration:"));
         assert!(rendered.ends_with("};\n```\n</codemode>"), "{rendered}");

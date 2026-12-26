@@ -12,7 +12,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 ## codemode-only and the `<codemode>` section
 
-- Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)` / `tools.call(name, args)`.
+- Only `codemode` is declared at the top level; other tools appear only in the system prompt's `<codemode>` section and in script calls `tools.<name>(args)`.
 - The kernel injects the `<codemode>` section dynamically on every turn; the root system prompt order is base → `<rules>` (batch, concise, clear paths, read-not-cat) → `<codemode>` section → `append_system_prompt` (root only) → `<cwd>` (absolute working directory, last because it may change), with `<cwd>`/`<rules>` root-only; the sections are byte-stable within a session, so the prompt cache prefix is undisturbed.
 - The section no longer has per-tool `### name` sections: after the prose head there is one ```ts types block, with all tool signatures concentrated in the trailing types block (a `declare const blocks: ...` plus a single `declare const tools: { ... }`). Each tool member has a single-line JSDoc comment above it (`/** <description> */`), and every argument field carries a trailing single-line `// <description>` aligned in columns within its object; return types are uniformly `Promise<string>` (no `ToolResult` / `JsonValue` aliases). Argument types render recursively from each schema (depth 3; deeper levels, `$ref` and `allOf` become `any`). Required fields come first in array order, optional fields follow alphabetically; arrays render as `Array<T>` and enums as literal unions; a non-object schema becomes `args: object`. Call tools with one object argument: `tools.read({ path })`.
 - The section has a 16,000-byte budget; once spent, remaining tools collapse into one `Signatures omitted for length: <name>, ...` line so their names stay visible, and they get no entry in the types block.
@@ -22,11 +22,11 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 - Every call creates a fresh JavaScript runtime and context; no JS state is kept between calls.
 - The script runs as an async IIFE, so top-level `await` and `return` are available; microtasks are drained before returning.
-- The prelude provides `console` (mapped to logging), `text(v)`, an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description}`).
+- The prelude provides `log(...values)` (structured XML output), an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description}`).
 
 ## Calling tools
 
-- Scripts call tools with `tools.<name>(input)` or `tools.call(name, input)`; both return a Promise and dispatch through the host bridge. One script per phase: put every independent call known at this step in that one script — do not write one script per call: `const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); text(a); text(b);` Chain dependent calls inside the script instead of ending the turn to inspect intermediates.
+- Scripts call tools with `tools.<name>(input)`; the call returns a Promise and dispatches through the host bridge. One script per phase: put every independent call known at this step in that one script — do not write one script per call: `const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); log({ a, b });` Chain dependent calls inside the script instead of ending the turn to inspect intermediates.
 - Every tool call resolves to a string: the result on success, `error: …` on failure, and the script keeps running (unlike pi, which still throws), so `Promise.all([success, failure])` yields a string for both; only the script's own `throw` fails the outer result. On seeing an `error: ` prefix, change approach instead of treating the failure string as a successful result.
 - The reachable set is every tool in the session: builtins read/media_read/write/edit/bash/process/agent plus MCP wire names (`mcp__<server>__<tool>`); with `subagents: "off"` or when spawning is unavailable, `agent` is omitted from both the section and the reachable set. `tools.media_read({path, query?})` looks at an image and answers: the image goes out with one fresh model request and the tool returns that model's text answer; the dedicated model comes from the `media_read` config key (see [Configuration](/docs/configuration/)).
 - MCP tools are callable only from scripts (e.g. `await tools.mcp__<server>__<tool>({ ... })`), through the same supervisor as a direct MCP call; they are not top-level declared but appear in the `<codemode>` section and `ALL_TOOLS`.
@@ -52,7 +52,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## Parallel subagents
 
-- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.all(items.map(i => tools.agent({ task: ... })))`; `tools.call("agent", input)` takes the same async path.
+- `tools.agent(input)` returns a Promise you can `await` directly, or fan out with `await Promise.all(items.map(i => tools.agent({ task: ... })))`.
 - Ordinary tools (read/write/edit/bash/process) and MCP tools also return Promises, orchestrated uniformly with `await` or `Promise.all`.
 - Concurrency is bounded by `subagent_max_parallel`; calls beyond the limit wait in FIFO order instead of being rejected.
 - Time spent waiting on a subagent does not consume the script budget (there is no wall-clock limit by default); only when a script wall clock is set is waiting time excluded, and a CPU-bound loop still times out on the remaining budget.
@@ -63,4 +63,4 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 ## Limits and output
 
 - Default heap 64 MiB, no wall-clock limit (`Limits.timeout_ms` defaults to `None`; `Some(ms)` restores the deadline and interrupt behaviour); the interpreter responds to cancellation between bytecodes, and the bridge checks the deadline (when set) and cancellation before and after every inner call.
-- Output prints `console` log lines first, then `text()` / return lines prefixed with `→ `. Every tool call (including `tools.media_read`) resolves to a string; results no longer carry image blocks.
+- Output is the `<log>` XML blocks from `log(..)` (one tag per key, nested objects nest, arrays repeat `<item>`, values XML-escaped); a returned value is logged too. Every tool call (including `tools.media_read`) resolves to a string; results no longer carry image blocks.
