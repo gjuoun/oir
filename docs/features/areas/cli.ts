@@ -12,7 +12,7 @@ const NO_SUBCOMMAND = "oir <name> → 报 unexpected argument（无子命令；�
 export const cli = area("CLI 命令", {
 	daemon: feature({
 		status: "done",
-		does: "默认 daemon 模式：每条 oir -p 发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源）；首次调用自动拉起与版本不一致重建；常驻直到 oir serve stop 显式停止（先 flush 全部 store，再退出并删除 socket/pid）",
+		does: "默认 daemon 模式：每条 prompt / session 命令发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源，支持 steer/queue/stop/list/show）；首次调用自动拉起与版本不一致重建；常驻直到 oir serve stop 显式停止（先 flush 全部 store，再退出并删除 socket/pid）",
 		entry: "crates/oir/src/client/daemon/server.rs",
 		ui: [
 			"crates/oir/src/client/daemon/server.rs",
@@ -26,12 +26,21 @@ export const cli = area("CLI 命令", {
 		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；oir serve status → daemon running/not running",
 	}),
 	"sub-sessions": feature({
-		status: "gap",
-		does: "子命令 sessions（列出当前目录会话）——M2 决定不做（dropped）",
-		at: "crate::client::commands（计划；M2 决定不做 dropped）",
-		entry: "crates/oir/src/client/cli/mod.rs",
+		status: "done",
+		does: "子命令 session new/continue/list/show/steer/queue/stop：创建/恢复会话，列出与查看会话，向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）",
+		at: "crate::client::cli::session",
+		entry: "crates/oir/src/client/cli/args.rs",
+		ui: [
+			"crates/oir/src/client/cli/session.rs",
+			"crates/oir/src/client/cli/session_local.rs",
+			"crates/oir/src/client/daemon/session.rs",
+			"crates/oir/src/client/daemon/session_control.rs",
+			"crates/oir/src/client/daemon/session_run.rs",
+			"crates/oir/src/client/daemon/session_turn.rs",
+		],
+		api: "session continue",
 		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
-		expect: NO_SUBCOMMAND,
+		expect: "oir session new → 打印 session id；oir session list → 每行 id/state/created/updated/title；oir session stop <id> → 取消当前 turn（退出码 130）",
 	}),
 	"sub-log": feature({
 		status: "gap",

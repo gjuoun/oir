@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use crate::client::daemon::proto::{ErrorKind, Line, encode_line};
+use crate::client::daemon::proto::{ErrorKind, Line, SessionLine, encode_line};
 
 /// Stateful line renderer for one CLI invocation.
 pub struct Renderer<'a> {
@@ -38,6 +38,35 @@ impl<'a> Renderer<'a> {
         self.out.flush()
     }
 
+    fn write_session(&mut self, s: &SessionLine) -> std::io::Result<()> {
+        writeln!(self.out, "id: {}", s.id)?;
+        writeln!(self.out, "title: {}", s.title)?;
+        writeln!(self.out, "cwd: {}", s.cwd)?;
+        writeln!(self.out, "created: {}", s.created_ns)?;
+        writeln!(self.out, "updated: {}", s.updated_ns)?;
+        writeln!(self.out, "events: {}", s.events)?;
+        writeln!(self.out, "state: {}", s.state)?;
+        writeln!(
+            self.out,
+            "stop_reason: {}",
+            s.stop_reason.as_deref().unwrap_or("-")
+        )?;
+        writeln!(self.out, "model: {}", s.model.as_deref().unwrap_or("-"))?;
+        writeln!(
+            self.out,
+            "usage: input={} output={} cache_read={} cache_write={}",
+            s.usage.input_tokens,
+            s.usage.output_tokens,
+            s.usage.cache_read_tokens,
+            s.usage.cache_write_tokens
+        )?;
+        let cost = s
+            .cost
+            .map_or_else(|| "-".to_owned(), |c| format!("{:.6}", c.total));
+        writeln!(self.out, "cost: {cost}")?;
+        self.out.flush()
+    }
+
     /// Consumes one protocol line, updating stdout/stderr and exit state.
     pub fn line(&mut self, line: &Line) -> std::io::Result<()> {
         match line {
@@ -55,8 +84,14 @@ impl<'a> Renderer<'a> {
                 }
                 Ok(())
             }
-            Line::Result { is_error, .. } => {
-                if *is_error {
+            Line::Result {
+                is_error,
+                stop_reason,
+                ..
+            } => {
+                if stop_reason.as_deref() == Some("cancelled") {
+                    self.exit = 130;
+                } else if *is_error {
                     self.exit = 1;
                 }
                 if self.is_text() {
@@ -92,6 +127,36 @@ impl<'a> Renderer<'a> {
                     }
                 }
                 Ok(())
+            }
+            Line::Ack { action, session_id } => {
+                if self.is_text() {
+                    writeln!(self.out, "{action} {session_id}")?;
+                    self.out.flush()
+                } else {
+                    self.write_encoded(line)
+                }
+            }
+            Line::Sessions { sessions } => {
+                if self.is_text() {
+                    for s in sessions {
+                        let title = if s.title.is_empty() { &s.cwd } else { &s.title };
+                        writeln!(
+                            self.out,
+                            "{} {} {} {} {}",
+                            s.id, s.state, s.created_ns, s.updated_ns, title
+                        )?;
+                    }
+                    self.out.flush()
+                } else {
+                    self.write_encoded(line)
+                }
+            }
+            Line::Session { session } => {
+                if self.is_text() {
+                    self.write_session(session)
+                } else {
+                    self.write_encoded(line)
+                }
             }
         }
     }

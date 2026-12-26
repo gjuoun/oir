@@ -1,18 +1,14 @@
-use std::collections::BTreeMap;
 use std::process::ExitCode;
 
-use crate::client::daemon::paths::DaemonPaths;
-use crate::client::daemon::proto::{Line, VERSION};
-use crate::client::daemon::{client, spawn};
-use crate::kernel::config::{self, Config};
+use crate::kernel::config;
 
 use super::args::{
-    Cli, Command, ParseError, ServeAction, help_text, validate_cli_conflicts, version_text,
+    Cli, Command, ParseError, SessionCommand, help_text, validate_cli_conflicts, version_text,
 };
-use super::prompt::{PromptParts, assemble_prompt_parts};
-use super::render::Renderer;
+use super::serve;
+use super::session;
 
-/// Parses flags, loads config and dispatches one-shot or interactive mode.
+/// Parses flags, loads config and dispatches subcommands or a prompt run.
 pub fn run() -> ExitCode {
     // Internal daemon entry: checked before parsing so no command surface changes.
     if std::env::args().nth(1).as_deref() == Some("__daemon") {
@@ -31,7 +27,7 @@ pub fn run() -> ExitCode {
         Err(ParseError::Message(msg)) => {
             eprintln!("error: {msg}");
             eprintln!();
-            eprintln!("Usage: oir [OPTIONS] [COMMAND]");
+            eprintln!("Usage: oir [OPTIONS] [PROMPT]");
             eprintln!("For more information, try '--help'.");
             return ExitCode::from(2);
         }
@@ -42,8 +38,8 @@ pub fn run() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    if let Some(command) = &cli.command {
-        return run_command(command);
+    if let Some(Command::Serve { action }) = &cli.command {
+        return serve::run_serve(*action);
     }
 
     let cwd = match std::env::current_dir() {
@@ -54,7 +50,16 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let cfg = match config::load(&cwd, &cli.overrides()) {
+    let mut overrides = cli.overrides();
+    if let Some(Command::Session(SessionCommand::Continue { id })) = &cli.command {
+        if let Some(id) = id {
+            overrides.session = Some(id.clone());
+            overrides.continue_last = false;
+        } else if overrides.session.is_none() {
+            overrides.continue_last = true;
+        }
+    }
+    let cfg = match config::load(&cwd, &overrides) {
         Ok(cfg) => cfg,
         Err(err) => {
             eprintln!("oir: {err}");
@@ -62,157 +67,9 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let prompt_text: Option<PromptParts> = if cli.prompt.is_some() || cli.prompt_file.is_some() {
-        match assemble_prompt_parts(&cli) {
-            Ok(prompt) => Some(prompt),
-            Err(msg) => {
-                eprintln!("oir: {msg}");
-                return ExitCode::from(2);
-            }
-        }
-    } else {
-        None
-    };
-
-    if let Some(prompt) = prompt_text.as_ref() {
-        run_via_daemon(&cfg, &cli, prompt)
-    } else {
-        eprintln!("oir: interactive mode not wired yet (use -p <prompt>)");
-        ExitCode::from(2)
+    match &cli.command {
+        Some(Command::Session(cmd)) => session::run_session_command(cmd, &cli, &cfg),
+        Some(Command::Serve { .. }) => ExitCode::from(2),
+        None => session::run_top(&cli, &cfg),
     }
-}
-
-/// Runs a top-level subcommand (`oir serve ...`); no config is loaded.
-fn run_command(command: &Command) -> ExitCode {
-    match command {
-        Command::Serve { action } => run_serve(*action),
-    }
-}
-
-fn run_serve(action: ServeAction) -> ExitCode {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("oir: failed to start runtime: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env(&env);
-    match rt.block_on(serve_action(action, &paths)) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            ExitCode::from(1)
-        }
-    }
-}
-
-fn pid_text(pid: Option<u32>) -> String {
-    pid.map_or_else(|| "unknown".to_owned(), |pid| pid.to_string())
-}
-
-async fn serve_action(action: ServeAction, paths: &DaemonPaths) -> Result<(), String> {
-    let socket = paths.socket.display();
-    match action {
-        ServeAction::Status => {
-            let state = spawn::status(paths).await;
-            if state.running {
-                println!(
-                    "daemon running pid={} socket={socket} version={VERSION}",
-                    pid_text(state.pid)
-                );
-            } else {
-                println!("daemon not running socket={socket}");
-            }
-        }
-        ServeAction::Start => match spawn::start(paths).await? {
-            spawn::StartOutcome::Started { pid } => {
-                println!(
-                    "daemon started pid={} socket={socket} version={VERSION}",
-                    pid_text(pid)
-                );
-            }
-            spawn::StartOutcome::AlreadyRunning { pid } => {
-                println!(
-                    "daemon already running pid={} socket={socket} version={VERSION}",
-                    pid_text(pid)
-                );
-            }
-        },
-        ServeAction::Stop => match client::shutdown(paths).await? {
-            Some(pid) => println!("daemon stopped pid={pid} socket={socket}"),
-            None => println!("daemon not running socket={socket}"),
-        },
-        ServeAction::Restart => {
-            let stopped = client::shutdown(paths).await?;
-            match spawn::start(paths).await? {
-                spawn::StartOutcome::Started { pid } if stopped.is_some() => {
-                    println!(
-                        "daemon restarted pid={} socket={socket} version={VERSION}",
-                        pid_text(pid)
-                    );
-                }
-                spawn::StartOutcome::Started { pid } => {
-                    println!(
-                        "daemon started pid={} socket={socket} version={VERSION}",
-                        pid_text(pid)
-                    );
-                }
-                spawn::StartOutcome::AlreadyRunning { pid } => {
-                    println!(
-                        "daemon already running pid={} socket={socket} version={VERSION}",
-                        pid_text(pid)
-                    );
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Sends the request to the per-config-dir daemon and renders its lines.
-fn run_via_daemon(cfg: &Config, cli: &Cli, prompt: &PromptParts) -> ExitCode {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            if cfg.output_format == "text" {
-                eprintln!("oir: failed to start runtime: {e}");
-            }
-            return ExitCode::from(1);
-        }
-    };
-    let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env(&env);
-    let overrides = cli.overrides();
-    let exit = {
-        let mut out = std::io::stdout().lock();
-        let mut err = std::io::stderr().lock();
-        let mut renderer = Renderer::new(&cfg.output_format, &mut out, &mut err);
-        let result = rt.block_on(async {
-            let mut on_line = |line: Line| {
-                let _ = renderer.line(&line);
-            };
-            crate::client::daemon::client::run_request(
-                &paths,
-                &cfg.cwd,
-                &overrides,
-                prompt,
-                &env,
-                &mut on_line,
-            )
-            .await
-        });
-        if let Err(msg) = result {
-            renderer.report_fatal(&msg);
-        }
-        renderer.exit_code()
-    };
-    ExitCode::from(exit)
 }

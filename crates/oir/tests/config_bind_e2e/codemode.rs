@@ -10,7 +10,7 @@ fn codemode_only_request_declares_codemode() {
         &tree,
         &tree.work(),
         &server,
-        &["-p", "hi", "--output-format", "json"],
+        &["hi", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     assert_eq!(server.request_count(), 1);

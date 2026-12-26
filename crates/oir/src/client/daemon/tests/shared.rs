@@ -151,21 +151,20 @@ fn shared_store_different_dbs_isolated() {
 }
 
 #[test]
-fn shared_store_no_save_never_shared() {
-    let (_cfg_dir, work, env) = fixture("nosave");
+fn shared_store_memory_db_never_shared() {
+    let (_cfg_dir, work, env) = fixture("memorydb");
     let shared = Shared::default();
-    let overrides = CliOverrides {
-        no_save: true,
-        ..CliOverrides::default()
-    };
-    let cfg = shared.config(&work, &overrides, &env).unwrap();
-    assert!(cfg.no_save);
+    let base = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    let mut cfg = (*base).clone();
+    cfg.db = std::path::PathBuf::from(":memory:");
     let mut h1 = shared.store(&cfg).unwrap();
     let sid = h1.create_session("cwd", SessionOptions::default()).unwrap();
     let h2 = shared.store(&cfg).unwrap();
     assert!(
         h2.get_session(&sid).unwrap().is_none(),
-        "each --no-save session keeps its own memory db"
+        "each :memory: store is its own database"
     );
     assert!(shared.lock_state().stores.is_empty());
 }

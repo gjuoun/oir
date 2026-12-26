@@ -23,10 +23,10 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 ## 配置目录里的文件
 
 - `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置的配置不会自动迁移。
-- `oir.db`：SQLite 事件库；`--no-save` 改用内存库 `:memory:`，不落盘。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
+- `oir.db`：SQLite 事件库。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
 - `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。
 - 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 root 会话的 `<project_context>`（仅 root 会话）。
-- 常规（非 `--no-save`）运行时，配置目录同时是数据目录：子 agent 的隔离工作区落在 `worktrees/<repo>/<child_id>`，超长工具输出落在 `tool-output/<session>/`。`--no-save` 时工具输出改存系统临时目录的 `oir/tool-output`，worktree 落在 cwd。
+- 配置目录同时是数据目录：子 agent 的隔离工作区落在 `worktrees/<repo>/<child_id>`，超长工具输出落在 `tool-output/<session>/`。
 
 ## 项目层配置
 

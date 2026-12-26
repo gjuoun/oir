@@ -1,7 +1,7 @@
 ---
 
 title: 会话与事件存储
-description: SQLite 事件溯源存储、追加与分支、-s/--session、-c/--continue、--no-save 与压缩阈值。
+description: SQLite 事件溯源存储、追加与分支、session 子命令、steer/queue/stop 与压缩阈值。
 order: 3
 section: runtime
 ---
@@ -12,7 +12,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 数据库与表
 
-- 数据库文件是配置目录下的 `oir.db`（位置与回退见 [配置目录与 Schema](/zh/docs/config-location/)）；`--no-save` 使用内存库 `:memory:`，不落盘。
+- 数据库文件是配置目录下的 `oir.db`（位置与回退见 [配置目录与 Schema](/zh/docs/config-location/)）。
 - 数据库包含 `sessions`、`events`、`mcp_catalog`、`blobs` 与 `projects` 等表。
 - 数据库按 `PRAGMA user_version` 执行 v1–v4 迁移：v1 给 sessions 增加 parent_session / spawn_event / agent 与索引，v2 建 `blobs`，v3 建 `projects`，v4 给 mcp_catalog 增加 expires_ns / cache_scope / auth_hash。
 
@@ -27,15 +27,19 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 - 会话记录支持创建、读取、列出根会话（只列根会话）与设置标题。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。
 - 内容 blob 以 SHA-256（小写十六进制）为 key 去重，并可按 hash 取回。
 
-## 会话选择
+## 会话选择与控制
 
-| Flag                 | 行为                                                              |
-| -------------------- | ----------------------------------------------------------------- |
-| `-s, --session <id>` | 恢复指定会话（完整 id 或前缀）；id 不存在时报 `no session <id>`。 |
-| `-c, --continue`     | 继续当前目录最新的会话（按 `created_ns`），没有则新建。           |
-| （不传）             | 新建会话。                                                        |
+| 命令 | 行为 |
+| --- | --- |
+| `oir session new [PROMPT]` | 新建会话（可用 `--session <id>` 指定 id）；带 PROMPT 运行第一轮，不带则打印 id。 |
+| `oir session continue [<id>] [PROMPT]` | 恢复指定会话（完整 id 或前缀）；省略 id 时恢复当前目录最新会话；不带 PROMPT 打印解析后的 id。 |
+| `oir session list` | 每行一个会话：id、`running` / `idle`、created/updated、标题（或 cwd）。 |
+| `oir session show <id>` | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost。 |
+| `oir session steer <id> <text...>` | 在运行中 turn 的下一个 step 边界注入 user 消息；会话空闲时行为同 `queue`。 |
+| `oir session queue <id> <text...>` | 当前 turn 结束后投递并开始新一轮 turn。 |
+| `oir session stop <id>` | 取消运行中的 turn（`stop_reason: cancelled`，退出码 130）；会话仍可继续。 |
 
-`--no-save` 不能与 `-c/--continue` 或 `-s/--session` 同时使用；这两个组合会直接报错（exit 2）。
+对已有运行中 turn 的会话再发 Run 会返回错误。turn 结束后若队列非空，daemon 在同一连接上继续下一轮 turn；steer 以 `steer` 事件落库，并在重建消息时作为 user 消息。
 
 ## 压缩阈值
 

@@ -17,7 +17,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         max_tokens: 0,
         effort: "high".to_owned(),
         fast: false,
-        no_save: false,
         output_format: "text".to_owned(),
         providers: std::collections::BTreeMap::new(),
         models: std::collections::BTreeMap::new(),

@@ -22,7 +22,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 默认 daemon 模式
 
-CLI 进程本身不跑 Turn：每条 `-p` 命令把参数发给按配置目录隔离的本地 daemon，daemon 内每个会话并发运行并共享进程资源（tokio runtime、HTTP client、工具注册表、可执行页）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket）；`oir serve start|restart|status` 用来开关或查询 daemon。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
+CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按配置目录隔离的本地 daemon，daemon 内每个会话并发运行并共享进程资源（tokio runtime、HTTP client、工具注册表、可执行页）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket）；`oir serve start|restart|status` 用来开关或查询 daemon。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
 
 ## Turn 生命周期
 
@@ -44,7 +44,7 @@ CLI 进程本身不跑 Turn：每条 `-p` 命令把参数发给按配置目录�
 
 ## 事件存储
 
-会话的事件树、分支、`--no-save` 与 blob 去重规则见 [会话与事件存储](/zh/docs/sessions/)。
+会话的事件树、分支、会话控制（steer/queue/stop）与 blob 去重规则见 [会话与事件存储](/zh/docs/sessions/)。
 
 ## 上下文压缩
 

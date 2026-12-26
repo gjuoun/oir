@@ -10,6 +10,9 @@ use crate::kernel::cost::CostBreakdown;
 use crate::kernel::llm::Usage;
 use crate::kernel::turn::TurnEvent;
 
+mod session_line;
+pub use session_line::SessionLine;
+
 /// Binary/daemon version checked on every request.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -38,8 +41,6 @@ pub struct RunOverrides {
     #[serde(default)]
     pub fast: bool,
     #[serde(default)]
-    pub no_save: bool,
-    #[serde(default)]
     pub output_format: Option<String>,
 }
 
@@ -52,7 +53,6 @@ impl RunOverrides {
             continue_last: o.continue_last,
             effort: o.effort.clone(),
             fast: o.fast,
-            no_save: o.no_save,
             output_format: o.output_format.clone(),
         }
     }
@@ -65,7 +65,6 @@ impl RunOverrides {
             continue_last: self.continue_last,
             effort: self.effort.clone(),
             fast: self.fast,
-            no_save: self.no_save,
             output_format: self.output_format.clone(),
         }
     }
@@ -86,12 +85,23 @@ pub enum Request {
         #[serde(default)]
         env: BTreeMap<String, String>,
     },
+    /// Inject a user message into a running turn at its next step boundary;
+    /// on an idle session this behaves like `Queue` (starts a turn).
+    Steer { session_id: String, text: String },
+    /// Deliver this message after the current turn ends (starts a new turn).
+    Queue { session_id: String, text: String },
+    /// Cancel the running turn; the session stays resumable.
+    Stop { session_id: String },
+    /// List root sessions for `oir session list`.
+    List,
+    /// Show one session for `oir session show`.
+    Show { session_id: String },
     /// Graceful stop: the daemon flushes every store, acks, and exits.
     Shutdown,
 }
 
 /// Result metadata as serialized in result lines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageLine {
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -111,7 +121,7 @@ impl From<&Usage> for UsageLine {
 }
 
 /// Cost breakdown as serialized in result lines (camelCase keys).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CostLine {
     pub input: f64,
@@ -190,6 +200,19 @@ pub enum Line {
     Error {
         kind: ErrorKind,
         message: String,
+    },
+    /// Acknowledgement for steer/queue/stop control requests.
+    Ack {
+        action: String,
+        session_id: String,
+    },
+    /// Response to `list`.
+    Sessions {
+        sessions: Vec<SessionLine>,
+    },
+    /// Response to `show`.
+    Session {
+        session: SessionLine,
     },
     Shutdown,
 }

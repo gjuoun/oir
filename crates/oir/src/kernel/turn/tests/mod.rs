@@ -45,6 +45,7 @@ mod agent_support;
 mod agent_tests;
 mod append_prompt;
 mod background_notify;
+mod steer;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
     let mut buf: Vec<u8> = Vec::new();
@@ -236,6 +237,7 @@ fn params(max_steps: usize) -> TurnParams {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
+        steer: SteerQueue::default(),
     }
 }
 

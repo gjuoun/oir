@@ -19,6 +19,8 @@ pub struct Event {
 pub struct SessionInfo {
     pub id: String,
     pub created_ns: i64,
+    /// Last event timestamp (created_ns when the session has no events).
+    pub updated_ns: i64,
     pub head: String,
     pub cwd: String,
     pub title: String,

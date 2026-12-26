@@ -46,23 +46,19 @@ Declare the provider, model and credentials in `config.json`; see [Config locati
 
 ## First prompt
 
-Headless mode passes the prompt with `-p/--print`:
+Headless mode takes the prompt as a positional argument:
 
 ```bash
-oir -p "Summarize the layout of this repository"
+oir "Summarize the layout of this repository"
 ```
 
 Tool calls have no permission gate (OIR-90 removed the permission system): file writes and shell commands execute directly; a `before_tool` hook can still deny or rewrite a call. Example:
 
 ```bash
-oir -p "turn TODO into notes.md"
+oir "turn TODO into notes.md"
 ```
 
-`--no-save` uses an in-memory event store `:memory:` and writes nothing to disk; it cannot be combined with `-c/--continue` or `-s/--session`:
-
-```bash
-oir --no-save -p "read-only check of README.md"
-```
+Session lifecycle and control use subcommands: `oir session new [PROMPT]`, `oir session continue [<id>] [PROMPT]`, `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 
 ## Next steps
 

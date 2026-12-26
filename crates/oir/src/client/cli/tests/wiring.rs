@@ -27,6 +27,7 @@ fn prompt_sent_verbatim_without_command_expansion() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
+        steer: crate::kernel::turn::SteerQueue::default(),
     };
     assert_eq!(params.model, "group/flash");
 }
@@ -83,30 +84,23 @@ fn select_turn_model_returns_configured_model() {
 }
 
 #[test]
-fn prompt_file_assembles_verbatim_with_attachments() {
+fn prompt_file_assembles_verbatim() {
     let dir =
         std::env::temp_dir().join(format!("oir-commands-wiring-prompt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let prompt_path = dir.join("p.txt");
-    let notes_path = dir.join("notes.txt");
     std::fs::write(&prompt_path, "/foo from file alpha\n").expect("prompt file");
-    std::fs::write(&notes_path, "NOTES-42\n").expect("notes file");
 
     let cli = Cli::try_parse_from([
         "oir",
         "--prompt-file",
         prompt_path.to_str().expect("utf8 path"),
-        "--file",
-        notes_path.to_str().expect("utf8 path"),
     ])
     .expect("parse");
     let parts = assemble_prompt_parts(&cli).expect("assemble parts");
     assert_eq!(parts.base, "/foo from file alpha");
-
-    let joined = parts.joined();
-    assert!(joined.contains("/foo from file alpha"), "{joined}");
-    assert!(joined.contains("NOTES-42"), "{joined}");
+    assert_eq!(parts.joined(), "/foo from file alpha");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

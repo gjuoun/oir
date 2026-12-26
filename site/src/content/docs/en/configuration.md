@@ -1,7 +1,7 @@
 ---
 
 title: Configuration guide
-description: config.json merge precedence, main config keys, appending to the system prompt and --no-save constraints.
+description: config.json merge precedence, main config keys and appending to the system prompt.
 order: 12
 section: config
 ---
@@ -31,7 +31,7 @@ From lowest to highest:
 | `providers`                                                  | Provider declarations: required `api`, one of the four values (trimmed and lowercased while parsing, see [Models and providers](/docs/models/)), required non-empty `base_url`, and either `api_key` or `api_key_env`.                                                                                                                                                                                       |
 | `models`                                                     | Model declarations: required `provider`, which must name a defined provider after all layers merge; optional `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat`, see [Models and providers](/docs/models/).                                                                                                          |
 | `mcp`                                                        | MCP server list (top-level `servers` in the object, `mcpServers` also accepted; `servers` wins when both exist), accumulated across layers; see [MCP](/docs/mcp/).                                                                                                                                                                                                                                           |
-| `session` / `continue_last`                                  | Session id and continue-latest-session switch (corresponding to `-s` / `-c`).                                                                                                                                                                                                                                                                                                                                |
+| `session` / `continue_last`                                  | Session id and continue-latest-session switch (CLI uses `--session <id>` for new sessions and `oir session continue`).                                                                                                                                                                                                                                                                                         |
 | `max_steps` / `max_tokens`                                   | Per-Turn step cap (default 200); single-output cap, where `0` falls back to the model's `maxTokens` (default 16,384).                                                                                                                                                                                                                                                                                        |
 | `effort` / `fast` / `prompt_cache`                           | `effort` is a non-empty string (default `high`); `fast` takes a bool or `on` / `true` / `off` / `false` (default `false`); `prompt_cache` takes `5m` (default) / `1h` / `off`.                                                                                                                                                                                                                               |
 | `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `subagents` takes `on` (default) / `explicit` / `off`, also accepting booleans (true=on, false=off); `explicit` currently behaves like `on` (no limit or hint added yet); `subagent_max_parallel` defaults to 20 (≥1); `subagent_max_depth` defaults to 1.                                                                                                                                                   |
@@ -41,7 +41,7 @@ From lowest to highest:
 
 - `db`, `budget_usd`, `auto_mode`, `compact_threshold`, `bash_timeout_ms`, top-level `base_url` and `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` are removed; any of them in `config.json` is a config error naming the key (`compact_threshold` now derives from the model's `contextWindow` and `maxTokens`; `bash_timeout_ms` became the fixed 30 s blocking bash timeout).
 - Unknown top-level keys are ignored, as are unknown keys inside `providers` / `models` / `compat`; unknown keys inside closed maps such as `hooks` event names and `media_read` kinds are config errors. Type errors and invalid values (for example an unknown provider `api`, or a model pointing at an undefined provider) are config errors naming the file and key.
-- `--no-save` switches the event store to in-memory `:memory:` (nothing on disk) and cannot be combined with `-c/--continue` or `-s/--session`.
+- The `--no-save` CLI flag was removed in OIR-125.
 
 ## Appending to the system prompt
 

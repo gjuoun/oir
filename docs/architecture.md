@@ -51,11 +51,14 @@
 
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
-| cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`run`/`turn` 拆分。 |
-| args | `crates/oir/src/client/cli/args.rs` | 手写参数解析（无 clap，OIR-90）：`-p/--print`、`--prompt-file`、`-m/--model`、`-s/--session`、`-c/--continue`、`--output-format`、`--file`、`--no-save`、`--effort`、`--fast`，以及冲突校验与 `CliOverrides` 映射。 |
-| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与 --file 附件（1 MiB、拒绝二进制）；把附件前缀与主体重新拼接（无 commands/skills 展开，OIR-90）。 |
-| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；在 current_thread runtime 上经 daemon 执行一次 Turn；配置/参数错误退出码 2，运行错误退出码 1；交互模式尚未接线。 |
-| turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：打开 Store、恢复/创建 session、连接 MCP Supervisor、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）、执行 Turn，并输出 text / json / stream-json 事件与最终 result。 |
+| cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`render`/`run`/`serve`/`session`/`turn` 拆分。 |
+| args | `crates/oir/src/client/cli/args.rs` | 手写参数解析（无 clap，OIR-90/OIR-125）：位置 PROMPT（`-` 读 stdin）、`--prompt-file`、`-m/--model`、`-s/--session`（新会话 id）、`--output-format`、`--effort`、`--fast`，以及 `serve`/`session new|continue|list|show|steer|queue|stop` 子命令、冲突校验与 `CliOverrides` 映射；`-p/--print`、`-c/--continue`、`--file`、`--no-save` 已移除。 |
+| prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与位置 `-` stdin；`--file` 附件已移除，`PromptParts` 保留空前缀以兼容协议。 |
+| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；分派 `serve` / `session` / 顶层 prompt；配置/参数错误退出码 2，运行错误退出码 1，取消（stop）退出码 130；交互模式尚未接线。 |
+| session | `crates/oir/src/client/cli/session.rs` | `session new/continue/list/show/steer/queue/stop` 的 CLI 实现：本地创建/解析会话、经 daemon 控制请求（list/show/steer/queue/stop）与 prompt 运行渲染。 |
+| serve | `crates/oir/src/client/cli/serve.rs` | `oir serve start|stop|restart|status`：不加载配置，直接按配置目录控制本地 daemon。 |
+| turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：本地打开 Store、恢复/创建 session、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）；`turn_limits`/`limit_params` 供 daemon 复用。 |
+| daemon | `crates/oir/src/client/daemon` | 本地 Unix socket JSON-lines daemon：`proto.rs` 定义 `Request`（run/shutdown/steer/queue/stop/list/show）与 `Line`（事件/result/ack/sessions/session/error）；`connection.rs` 按连接分派；`session.rs` 保存 per-session running/steer/queue 状态，`session_control.rs` 处理 list/show/steer/queue/stop（空闲 steer/queue 启动 detached turn），`session_run.rs`/`session_turn.rs` 跑多轮 turn 循环并在队列清空后结束；`shared.rs` 缓存 config/bundle/MCP/store。 |
 
 ## 3. Turn 状态机
 
@@ -76,10 +79,10 @@
 
 ## 4. 持久层：store
 
-`crates/oir/src/kernel/store` 用 SQLite 保存事件溯源会话树，数据库文件为配置目录下的 `<config dir>/oir.db`；`--no-save` 时使用内存库 `:memory:`。`Store` 共享单个 `rusqlite::Connection`、pending 队列与后台 flusher 线程（每 Store 一个，非 per-session），所有事件不可变；`:memory:`（`--no-save`）每次 open 自有一份 pending 与 flusher。
+`crates/oir/src/kernel/store` 用 SQLite 保存事件溯源会话树，数据库文件为配置目录下的 `<config dir>/oir.db`（`--no-save` CLI flag 已随 OIR-125 移除，代码仍保留 `:memory:` 路径）。`Store` 共享单个 `rusqlite::Connection`、pending 队列与后台 flusher 线程（每 Store 一个，非 per-session），所有事件不可变；`:memory:` 每次 open 自有一份 pending 与 flusher。
 
 - **schema 与迁移**：`crates/oir/src/kernel/store/schema.rs` 建表 `sessions`、`events`、`mcp_catalog`；`crates/oir/src/kernel/store/open.rs` 按 `PRAGMA user_version` 执行 v1–v4 迁移：v1 给 sessions 增加 parent_session/spawn_event/agent 并建索引，v2 建 `blobs` 表（hash/size/data），v3 建 `projects` 表（path/added_ns/removed），v4 给 mcp_catalog 增加 expires_ns/cache_scope/auth_hash。
-- **事件与 head**：`crates/oir/src/kernel/store/events.rs` 的 `append` 把新事件（parent_id 指向当前 session head）缓冲进内存 pending 队列并推进内存 head；`batch.rs`/`writer.rs` 的后台 flusher 按动态 timer（min 2ms、max 50ms、step 4ms、队列深度 cap 64；深度 ≥cap 立即写）在一个 IMMEDIATE 事务中批量 INSERT 事件并逐 session 更新 `sessions.head`；`flush` 强制落盘，最后句柄 drop 时尽力 flush。`path`/`head_path`/`get_session`/`list_sessions` 合并 pending overlay 以保证 read-your-writes；`set_head` 先 flush 再移动 head（支持完整 id、前缀或 ≥4 字符后缀），从不删除事件，从而实现 rewind/分支。崩溃窗口：`-p` 返回后该 turn 的事件已持久化（daemon 在 turn 结束与 `serve stop` shutdown 时 flush）；SIGKILL 只丢未 flush 的 pending（≤ max timer 延迟 / 当前未完成 turn 的事件）。
+- **事件与 head**：`crates/oir/src/kernel/store/events.rs` 的 `append` 把新事件（parent_id 指向当前 session head）缓冲进内存 pending 队列并推进内存 head；`batch.rs`/`writer.rs` 的后台 flusher 按动态 timer（min 2ms、max 50ms、step 4ms、队列深度 cap 64；深度 ≥cap 立即写）在一个 IMMEDIATE 事务中批量 INSERT 事件并逐 session 更新 `sessions.head`；`flush` 强制落盘，最后句柄 drop 时尽力 flush。`path`/`head_path`/`get_session`/`list_sessions` 合并 pending overlay 以保证 read-your-writes；`set_head` 先 flush 再移动 head（支持完整 id、前缀或 ≥4 字符后缀），从不删除事件，从而实现 rewind/分支。崩溃窗口：一轮 prompt 返回后该 turn 的事件已持久化（daemon 在 turn 结束与 `serve stop` shutdown 时 flush）；SIGKILL 只丢未 flush 的 pending（≤ max timer 延迟 / 当前未完成 turn 的事件）。
 - **会话**：`crates/oir/src/kernel/store/sessions.rs` 提供 `create_session`、`get_session`（完整 id 优先、其次前缀）、`list_sessions`（只列根会话）、`set_title`。子 agent session 通过 `parent_session`/`spawn_event`/`agent` 关联父 Turn，fork 子 session 可以把初始 head 指向父事件。
 - **Blob**：`crates/oir/src/kernel/store/blobs.rs` 的 `put_blob` 以内容 SHA-256 小写十六进制为 key 去重存储，`get_blob` 按 hash 取回。
 
@@ -107,7 +110,7 @@
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`（OIR-119：blocking bash 固定 30 s，长任务用 background）与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`（OIR-119：blocking bash 固定 30 s，长任务用 background）与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save`、`-c` 与 `-s` 的旧语义已随 OIR-125 的 CLI 子命令化调整：新会话 id 用 `--session`，继续会话用 `oir session continue`。
 
 
 
@@ -122,7 +125,7 @@
 - 输出格式：`log(..)` 渲染的 `<log>` XML 块（每个 key 一个标签，嵌套对象嵌套、数组重复 `<item>`、值做 XML 转义），脚本 `return` 值也走 `log()`；无输出时显示占位提示。
 - system prompt 拼装：root turn 依次为 base preamble → `<rules>`（三条：Promise.all 批处理 codemode / 简洁回答 / 显示每个读写文件路径）→ `<codemode>` 段（types 块与 `ALL_TOOLS` 都排除 `codemode` 自身）→ `append_system_prompt` → `<project_context>` → `<cwd>`（本次 turn 的工作目录绝对路径，取自 `ToolCtx.cwd`，放末尾因为 cwd 可能变动、不扰动前缀缓存）；`<cwd>`、`<rules>` 与 `<project_context>` 仅 root 有，worker 子会话仍是 base → worker `<codemode>` 段；同一 turn 内各段字节稳定，保持 prompt cache 前缀；`<codemode>` 段本身是 prose 头 + 一个 ```ts types 块（成员单行 JSDoc 为工具描述，参数字段尾随对齐的 `//` 注释，返回 `Promise<string>`，无每工具分段、无 `ToolResult`/`JsonValue` 别名）。
 - `<project_context>`（`crates/oir/src/kernel/turn/project_context.rs`，照 pi `resource-loader.js` / `renderProjectContext`）：每层目录按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 取第一个普通文件（读前去 BOM），从 cwd 向上到根继承，配置目录（`config_dir_from`）里的全局文件排最前；嵌套 linked worktree 遮蔽的主仓库同名文件跳过；渲染为 `<project_context>` 包住 `Project-specific instructions and guidelines:` 与 `<project_instructions path="…">` 块（空行分隔），无文件则整段不出现，读失败/非 UTF-8 跳过该文件。
-- 报告落盘（OIR-117）：子 agent 前台/后台结束都由 `subagent::write_report` 写 `<temp_dir>/oir/agent-<8hex>-report.md`，后台 `agent_report` payload 带 `path`，父会话渲染在 `[agent …]` 头后加 `report: <path>` 行；根 agent 在 `-p` 一轮结束时写最终 assistant 文本，JSON 结果对象（CLI 与 daemon proto）带 `report_path`。
+- 报告落盘（OIR-117）：子 agent 前台/后台结束都由 `subagent::write_report` 写 `<temp_dir>/oir/agent-<8hex>-report.md`，后台 `agent_report` payload 带 `path`，父会话渲染在 `[agent …]` 头后加 `report: <path>` 行；根 agent 在一轮 prompt 结束时写最终 assistant 文本，JSON 结果对象（CLI 与 daemon proto）带 `report_path`。
 
 ### compact
 

@@ -58,6 +58,20 @@ export const session = area("session", {
 		fields: ["oi: src/context.zig", "oi: src/agent.zig"],
 		expect: "cargo test -p oir compaction → summary/keep_from/cutoff 重试测试绿",
 	}),
+	control: feature({
+		status: "done",
+		does: "会话控制运行时：per-session running/steer/queue 状态；同会话重复 Run 报 already running；turn 结束后队列非空同连接续跑；steer 在 step 边界注入为 steer/user 消息；stop 取消 token 以 stop_reason=cancelled 结束并保持会话可恢复；list/show 输出会话摘要",
+		entry: "crates/oir/src/client/daemon/session.rs",
+		ui: [
+			"crates/oir/src/client/daemon/session_control.rs",
+			"crates/oir/src/client/daemon/session_run.rs",
+			"crates/oir/src/client/daemon/session_turn.rs",
+			"crates/oir/src/kernel/turn/loop.rs",
+		],
+		api: "already running",
+		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
+		expect: "cargo test -p oir → session registry/steer/queue/stop 测试绿；oir session show <id> → 含 state: running|idle",
+	}),
 	title: feature({
 		status: "todo",
 		does: "title：按首轮对话生成并持久化会话标题",

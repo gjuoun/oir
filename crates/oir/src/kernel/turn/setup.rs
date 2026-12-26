@@ -203,6 +203,8 @@ pub struct TurnParams {
     /// Text appended after the base in the root system prompt only (config
     /// `append_system_prompt`); worker children never see it.
     pub append_system_prompt: Option<Arc<str>>,
+    /// Daemon seam: pending steer messages drained at each step boundary.
+    pub steer: SteerQueue,
 }
 
 /// Payload for a user event: {"text": ...}.

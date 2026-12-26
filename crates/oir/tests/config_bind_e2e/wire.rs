@@ -28,7 +28,7 @@ fn assert_ok(out: &super::mock::RunOutcome) {
 #[test]
 fn config_bind_wire_e2e() {
     let tree = TempTree::new("wire-e2e");
-    let args = ["-p", "hi", "--output-format", "json"];
+    let args = ["hi", "--output-format", "json"];
 
     // Completions (magpie): effort, prompt_cache 1h, max_tokens.
     tree.write(

@@ -1,43 +1,63 @@
 ---
 
 title: CLI reference
-description: All flags, output formats, exit codes and interactive mode status.
+description: All flags, subcommands, output formats and exit codes.
 order: 13
 section: config
 ---
 
 # CLI reference
 
-`oir` parses CLI arguments, loads config and sends every headless command to a local daemon to run a single Turn; the `oir serve` subcommand controls the daemon; interactive mode is not wired up yet.
+`oir` parses CLI arguments, loads config and sends every prompt run to a local daemon; `oir session ...` manages and controls sessions, and `oir serve` controls the daemon. Interactive mode is not wired up yet.
+
+## Usage
+
+```
+oir [OPTIONS] [PROMPT]
+oir session new [PROMPT]
+oir session continue [<ID>] [PROMPT]
+oir session list
+oir session show <ID>
+oir session steer <ID> <TEXT...>
+oir session queue <ID> <TEXT...>
+oir session stop <ID>
+oir serve <start|stop|restart|status>
+```
+
+PROMPT is positional; `-` reads stdin.
 
 ## Daemon mode
 
-Every `oir -p` / `--prompt-file` command runs through a local daemon, isolated per config directory (each config directory has its own daemon) and reached over a local Unix domain socket. See [Config location and schema](/docs/config-location/) for config directory resolution and the daemon's socket/pid/log file locations. `--version` and `--help` are still handled locally (hand-written parser; exit codes: help/version 0, usage errors 2).
+Every prompt run goes through a local daemon, isolated per config directory (each config directory has its own daemon) and reached over a local Unix domain socket. See [Config location and schema](/docs/config-location/) for config directory resolution and the daemon's socket/pid/log file locations. `--version` and `--help` are still handled locally (hand-written parser; exit codes: help/version 0, usage errors 2).
 
 - The first call auto-spawns the daemon; later calls reuse the same process. When the daemon is absent, a previous run left a stale socket, or a binary upgrade causes a version mismatch, the client cleans up and restarts it (a version mismatch is retried once automatically).
 - The daemon stays resident until explicitly stopped; there is no idle auto-exit. Use `oir serve <start|stop|restart|status>` to control or inspect it: `start` spawns the daemon (or reports the running one) and prints pid/socket once ready; `stop` makes the daemon flush every store, exit, and waits for the socket and pid file to disappear; `restart` stops then starts; `status` prints running state, pid, socket path and version. `serve` loads no config and locates the daemon by config directory only (see [Config location and schema](/docs/config-location/)).
 - The daemon is spawned by the first client and inherits its environment; requests carry the client environment for config resolution, but tool and hook subprocesses still inherit the daemon process environment (known limitation).
 - Output formats, stderr shape and exit codes are identical to in-process execution.
 
+## Session subcommands
+
+- `oir session new [PROMPT]`: creates a new session. With PROMPT it runs the first turn; without PROMPT it only creates the session and prints its id.
+- `oir session continue [<ID>] [PROMPT]`: resumes the given session, or the most recent session in the current directory when the id is omitted. Without PROMPT it prints the resolved id.
+- `oir session list`: one line per session: id, state (`running` or `idle`), created/updated timestamps, and title (or cwd when untitled).
+- `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals and cost (when available).
+- `oir session steer <ID> <TEXT...>`: injects a user message into a running turn at the next step boundary (after the current tool batch, before the next model call). On an idle session it behaves like `queue`.
+- `oir session queue <ID> <TEXT...>`: delivers the message after the current turn ends; the daemon starts a new turn with it.
+- `oir session stop <ID>`: cancels the running turn (`stop_reason: cancelled`); the session stays resumable.
+
 ## Flags
 
 | Flag                           | Notes                                                                                                                                                                                 |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p, --print <PROMPT>`         | Headless run of one Turn, printing the result.                                                                                                                                        |
-| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors; mutually exclusive with `-p`, accepts no positional arguments, and strips trailing line breaks. |
-| `-m, --model <ID>`             | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                                             |
-| `-s, --session <ID>`           | Resumes the given session (full id or prefix); a missing id errors with `no session <id>`.                                                                                            |
-| `-c, --continue`               | Continues the latest session for the current directory, or creates one if none exists.                                                                                                |
+| `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                                             |
+| `-s, --session <ID>`           | Uses the given id for a new session (an existing id errors).                                                                                                                         |
+| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors, and trailing line breaks are stripped.                                                          |
 | `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                                            |
-| `--file <FILE>`                | Repeatable; inline text attachment (1 MiB per file, rejects binaries containing NUL), requires `-p` or `--prompt-file`.                                                               |
-| `--no-save`                    | Uses the in-memory event store `:memory:`; cannot be combined with `-c` or `-s`.                                                                                                      |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                                        |
 | `--fast`                       | Fast mode.                                                                                                                                                                            |
 | `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.1`).                                                                                                                                                  |
 
-`--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing either exits with an argument error (exit 2); unimplemented flags such as `--no-net`, `--write-root` and `--plugin` do not exist either, and report `unexpected argument` with exit 2. Images are no longer attached via the CLI: have the model read the image file with the `media_read` tool (sent to the model as an image block, see [Built-in tools](/docs/tools/)).
-
-Each `--file` attachment is prepended to the prompt as an `<attached file path="...">...</attached>` block, with multiple blocks joined by newlines; nothing is expanded (commands/skills were removed in OIR-90).
+`-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and session continuation is `oir session continue`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
 
 ## Output formats
 
@@ -50,9 +70,10 @@ Each `--file` attachment is prepended to the prompt as an `<attached file path="
 | Exit code | Meaning                                                                                                                            |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | 0         | Success (including `--help` / `--version`).                                                                                        |
+| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first), unknown session, nothing running. |
 | 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt. |
-| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first).                              |
+| 130       | The turn was cancelled by `oir session stop`.                                                                                      |
 
-Interactive mode is not wired up yet: without `-p` or `--prompt-file` it prints `oir: interactive mode not wired yet (use -p <prompt>)` and exits with code 2.
+Interactive mode is not wired up yet: without a prompt (or `session new` / `session continue`) it prints `oir: interactive mode not wired yet` and exits with code 2.
 
 For config keys overridden by flags see [Configuration guide](/docs/configuration/).

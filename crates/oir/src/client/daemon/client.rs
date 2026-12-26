@@ -133,6 +133,33 @@ async fn attempt_request(
     }
 }
 
+/// Sends one control request (list/show/steer/queue/stop) and reads its
+/// single response line.
+pub(crate) async fn control_request(
+    paths: &DaemonPaths,
+    request: &Request,
+) -> Result<Line, String> {
+    let mut stream = spawn::connect_or_spawn(paths).await?;
+    let encoded =
+        proto::encode_request(request).map_err(|e| format!("failed to encode request: {e}"))?;
+    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
+    stream.write_all(b"\n").await.map_err(lost)?;
+    stream.flush().await.map_err(lost)?;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    loop {
+        let n = reader.read_line(&mut line).await.map_err(lost)?;
+        if n == 0 {
+            return Err("daemon closed the connection before responding".to_owned());
+        }
+        let raw = line.trim_end_matches(['\r', '\n']);
+        if !raw.is_empty() {
+            return proto::decode_line(raw).map_err(|e| format!("daemon sent invalid line: {e}"));
+        }
+        line.clear();
+    }
+}
+
 async fn wait_old_exit(paths: &DaemonPaths) {
     let start = tokio::time::Instant::now();
     let timeout = Duration::from_secs(5);

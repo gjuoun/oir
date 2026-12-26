@@ -5,7 +5,6 @@ use crate::kernel::config::Config;
 use super::args::Cli;
 
 const MAX_PROMPT_FILE_BYTES: usize = 16 << 20;
-const MAX_ATTACHED_FILE_BYTES: usize = 1 << 20;
 
 /// Reads a prompt from a file, or from stdin when path is '-'.
 /// Limits: 16 MiB; rejects empty (after trimming) prompts; strips the
@@ -43,22 +42,8 @@ pub(super) fn read_prompt_file(path: &Path) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn read_attached_file(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path)
-        .map_err(|e| format!("failed to read --file {}: {e}", path.display()))?;
-    if bytes.len() > MAX_ATTACHED_FILE_BYTES {
-        return Err(format!("--file {} exceeds 1 MiB limit", path.display()));
-    }
-    if bytes.contains(&0) {
-        return Err(format!(
-            "--file {} looks like a binary file",
-            path.display()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// Effective prompt split into attachment prefix and base prompt.
+/// Effective prompt split into attachment prefix and base prompt. The --file
+/// attachment flag was removed; prefix stays empty for wire compatibility.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PromptParts {
     pub(crate) prefix: String,
@@ -82,30 +67,20 @@ pub(crate) fn select_turn_model(cfg: &Config) -> (Option<String>, Option<String>
 }
 
 pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {
-    if !cli.file.is_empty() && cli.prompt.is_none() && cli.prompt_file.is_none() {
-        return Err("--file needs a prompt (-p or --prompt-file)".to_string());
-    }
     let base = match &cli.prompt_file {
         Some(path) => read_prompt_file(path)?,
-        None => cli.prompt.clone().unwrap_or_default(),
+        None => match cli.prompt.as_deref() {
+            Some("-") => read_prompt_file(Path::new("-"))?,
+            Some(text) => text.to_owned(),
+            None => String::new(),
+        },
     };
-    let mut blocks: Vec<String> = Vec::new();
-    for path in &cli.file {
-        let text = read_attached_file(path)?;
-        blocks.push(format!(
-            "<attached file path=\"{}\">\n{}\n</attached>",
-            path.display(),
-            text.trim_end_matches(['\r', '\n'])
-        ));
-    }
     Ok(PromptParts {
-        prefix: blocks.join("\n"),
+        prefix: String::new(),
         base,
     })
 }
 
-/// Builds the effective prompt: --file attachments are prepended to the
-/// -p / --prompt-file prompt.
 #[cfg(test)]
 pub(super) fn assemble_prompt(cli: &Cli) -> Result<String, String> {
     Ok(assemble_prompt_parts(cli)?.joined())

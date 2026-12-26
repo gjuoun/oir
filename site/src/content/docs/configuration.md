@@ -1,7 +1,7 @@
 ---
 
 title: 配置指南
-description: config.json 的合并优先级、主要配置键、追加 system prompt 与 --no-save 约束。
+description: config.json 的合并优先级、主要配置键与追加 system prompt。
 order: 12
 section: config
 ---
@@ -31,7 +31,7 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 | `providers`                                                  | provider 声明表：`api` 必填，取四值之一（解析时去空白并转小写，见 [模型与 Provider](/zh/docs/models/)），`base_url` 必填且非空，`api_key` 或 `api_key_env` 二选一。                                                                                                  |
 | `models`                                                     | 模型声明表：`provider` 必填，合并所有层后必须指向已定义的 provider；可选 `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat`，见 [模型与 Provider](/zh/docs/models/)。        |
 | `mcp`                                                        | MCP server 列表（对象顶层 `servers`，也接受 `mcpServers`；同时存在时 `servers` 优先），跨层累加，见 [MCP](/zh/docs/mcp/)。                                                                                                                                           |
-| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关（对应 `-s` / `-c`）。                                                                                                                                                                                                                     |
+| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关（CLI 用 `--session <id>` 指定新会话，恢复会话用 `oir session continue`）。                                                                                                                                                                  |
 | `max_steps` / `max_tokens`                                   | 每 Turn 步数上限（默认 200）；单次输出上限，`0` 表示回退模型 `maxTokens`（默认 16,384）。                                                                                                                                                                            |
 | `effort` / `fast` / `prompt_cache`                           | `effort` 非空字符串（默认 `high`）；`fast` 取 bool 或 `on` / `true` / `off` / `false`（默认 `false`）；`prompt_cache` 取 `5m`（默认）/ `1h` / `off`。                                                                                                                |
 | `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `subagents` 取 `on`（默认）/ `explicit` / `off`，也接受布尔值（true=on，false=off）；`explicit` 当前行为同 `on`（尚未加限制或提示）；`subagent_max_parallel` 默认 20（≥1）；`subagent_max_depth` 默认 1。                                                            |
@@ -41,7 +41,7 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 
 - `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与 `maxTokens` 推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s）。
 - 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`hooks` 事件名与 `media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
-- `--no-save` 把事件库切到内存 `:memory:`（不落盘），不能与 `-c/--continue` 或 `-s/--session` 同时使用。
+- `--no-save` CLI flag 已在 OIR-125 移除。
 
 ## 追加 system prompt
 
