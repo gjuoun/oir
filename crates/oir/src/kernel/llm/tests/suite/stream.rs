@@ -22,10 +22,10 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             stream_inner(
-                Request::text("group/flash", "hi"),
+                &Request::text("group/flash", "hi"),
                 |d| deltas.borrow_mut().push(d),
                 &cancel,
-                mock_opts(base),
+                &mock_opts(base),
             ),
         )
         .await
@@ -60,10 +60,10 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             stream_inner(
-                Request::text("group/flash", "hi"),
+                &Request::text("group/flash", "hi"),
                 |_| {},
                 &cancel,
-                mock_opts(base),
+                &mock_opts(base),
             ),
         )
         .await
@@ -82,10 +82,10 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             stream_inner(
-                Request::text("group/flash", "hi"),
+                &Request::text("group/flash", "hi"),
                 |_| {},
                 &cancel,
-                mock_opts(base),
+                &mock_opts(base),
             ),
         )
         .await

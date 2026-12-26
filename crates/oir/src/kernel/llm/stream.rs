@@ -1,10 +1,12 @@
 use tokio_util::sync::CancellationToken;
 
 use super::{LlmError, Request, RetryPolicy, StreamDelta, StreamOpts, StreamResult};
-use crate::kernel::catalog::ModelSpec;
+use crate::kernel::catalog::{CatalogError, Credential, ModelSpec};
 use crate::kernel::config::PromptCache;
 use crate::kernel::transport::StreamRequest;
-use crate::kernel::wire::{WireError, WireKind, anthropic, completions, gemini, responses};
+use crate::kernel::wire::{
+    WireError, WireKind, WireOptions, anthropic, completions, gemini, responses,
+};
 
 enum Parser {
     Anthropic(anthropic::AnthropicParser),
@@ -54,45 +56,50 @@ pub struct StreamOptions {
     pub cache_key: String,
 }
 
-impl From<&StreamOptions> for StreamOpts {
-    fn from(o: &StreamOptions) -> Self {
+impl<'a> From<&'a StreamOptions> for StreamOpts<'a> {
+    fn from(o: &'a StreamOptions) -> Self {
         Self {
-            spec_override: o.spec.clone(),
-            key_override: o.api_key.clone(),
-            policy: o.policy.clone(),
-            effort: o.effort.clone(),
+            spec_override: o.spec.as_ref(),
+            key_override: o.api_key.as_deref(),
+            policy: o.policy.as_ref(),
+            effort: &o.effort,
             fast: o.fast,
             prompt_cache: o.prompt_cache,
-            cache_key: o.cache_key.clone(),
+            cache_key: &o.cache_key,
         }
     }
 }
 
 /// Stream with explicit overrides; see StreamOptions.
 pub async fn stream_with(
-    req: Request,
+    req: &Request,
     on_delta: impl FnMut(StreamDelta),
     cancel: &CancellationToken,
     opts: &StreamOptions,
 ) -> Result<StreamResult, LlmError> {
-    stream_inner(req, on_delta, cancel, StreamOpts::from(opts)).await
+    stream_inner(req, on_delta, cancel, opts).await
 }
 
 pub(super) async fn stream_inner(
-    req: Request,
+    req: &Request,
     mut on_delta: impl FnMut(StreamDelta),
     cancel: &CancellationToken,
-    opts: StreamOpts,
+    options: &StreamOptions,
 ) -> Result<StreamResult, LlmError> {
-    let policy = opts.policy.clone().unwrap_or_default();
+    let opts = StreamOpts::from(options);
+    let policy = opts.policy.cloned().unwrap_or_default();
     let max_attempts = policy.max_attempts.max(1);
+    let resolved = Resolved::new(&opts, &req.model);
     let mut attempt: u32 = 0;
     loop {
         attempt += 1;
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }
-        let attempt_result = run_attempt(&req, &mut on_delta, cancel, &opts).await;
+        let attempt_result = match &resolved {
+            Ok(prepared) => run_attempt(req, &mut on_delta, cancel, prepared).await,
+            Err(err) => return Err(err.clone()),
+        };
         match attempt_result {
             Ok(mut result) => {
                 result.retries = attempt.saturating_sub(1);
@@ -119,51 +126,68 @@ pub(super) async fn stream_inner(
     }
 }
 
+/// Per-stream constants: the credential, wire kind and wire options stay
+/// the same across retries, so they are resolved once per stream (C-1).
+struct Resolved<'a> {
+    spec: &'a ModelSpec,
+    key: String,
+    kind: WireKind,
+    wire_opts: WireOptions,
+}
+
+impl<'a> Resolved<'a> {
+    fn new(opts: &StreamOpts<'a>, model_id: &str) -> Result<Self, LlmError> {
+        let Some(spec) = opts.spec_override else {
+            return Err(LlmError::Catalog(CatalogError::UnknownModel {
+                id: model_id.to_owned(),
+                known: Vec::new(),
+            }));
+        };
+        let key = match opts.key_override {
+            Some(k) => k.to_owned(),
+            None => resolve_credential(&spec.credential)?,
+        };
+        Ok(Self {
+            spec,
+            key,
+            kind: crate::kernel::wire::select(spec),
+            wire_opts: WireOptions {
+                effort: opts.effort.to_owned(),
+                fast: opts.fast,
+                prompt_cache: opts.prompt_cache,
+                cache_key: opts.cache_key.to_owned(),
+            },
+        })
+    }
+}
+
+fn resolve_credential(credential: &Credential) -> Result<String, LlmError> {
+    match credential {
+        Credential::ApiKey(k) => Ok(k.clone()),
+        Credential::ApiKeyEnv(var) => std::env::var(var)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| {
+                LlmError::MissingCredential(format!("environment variable {var} is not set"))
+            }),
+    }
+}
+
 async fn run_attempt(
     req: &Request,
     on_delta: &mut dyn FnMut(StreamDelta),
     cancel: &CancellationToken,
-    opts: &StreamOpts,
+    prepared: &Resolved<'_>,
 ) -> Result<StreamResult, (LlmError, bool)> {
-    let Some(spec) = opts.spec_override.as_ref() else {
-        return Err((
-            LlmError::Catalog(crate::kernel::catalog::CatalogError::UnknownModel {
-                id: req.model.clone(),
-                known: Vec::new(),
-            }),
-            false,
-        ));
-    };
-    let key: String = if let Some(k) = &opts.key_override {
-        k.clone()
-    } else {
-        match &spec.credential {
-            crate::kernel::catalog::Credential::ApiKey(k) => k.clone(),
-            crate::kernel::catalog::Credential::ApiKeyEnv(var) => std::env::var(var)
-                .ok()
-                .filter(|v| !v.is_empty())
-                .ok_or_else(|| {
-                    (
-                        LlmError::MissingCredential(format!(
-                            "environment variable {var} is not set"
-                        )),
-                        false,
-                    )
-                })?,
-        }
-    };
-    let kind = crate::kernel::wire::select(spec);
-    let wire_opts = crate::kernel::wire::WireOptions {
-        effort: opts.effort.clone(),
-        fast: opts.fast,
-        prompt_cache: opts.prompt_cache,
-        cache_key: opts.cache_key.clone(),
-    };
-    let wire_req = crate::kernel::wire::build(kind, spec, &key, req, &wire_opts)
-        .map_err(|e| (LlmError::Wire(e), false))?;
-    drop(key);
-    drop(wire_opts);
-    let mut parser = match kind {
+    let wire_req = crate::kernel::wire::build(
+        prepared.kind,
+        prepared.spec,
+        &prepared.key,
+        req,
+        &prepared.wire_opts,
+    )
+    .map_err(|e| (LlmError::Wire(e), false))?;
+    let mut parser = match prepared.kind {
         WireKind::Anthropic => Parser::Anthropic(anthropic::AnthropicParser::new()),
         WireKind::Completions => Parser::Completions(completions::CompletionsParser::new()),
         WireKind::Responses => Parser::Responses(responses::ResponsesParser::new()),

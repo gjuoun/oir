@@ -31,6 +31,7 @@ mod media_read;
 mod compact_prefix;
 mod compaction;
 mod output_cut;
+mod perf_c1;
 mod project_context;
 mod retry;
 

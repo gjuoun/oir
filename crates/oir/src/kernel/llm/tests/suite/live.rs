@@ -33,7 +33,7 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(180),
             super::stream_with(
-                req,
+                &req,
                 |d| deltas.borrow_mut().push(d),
                 &cancel,
                 &crate::kernel::llm::StreamOptions {

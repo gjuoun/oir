@@ -5,7 +5,7 @@ mod suite {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
-    use crate::kernel::llm::{RetryPolicy, StreamOpts};
+    use crate::kernel::llm::{RetryPolicy, StreamOptions};
 
     async fn read_request(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
         let mut buf = Vec::new();
@@ -110,35 +110,113 @@ mod suite {
         (format!("http://{addr}/v1"), count, requests, task)
     }
 
-    fn mock_opts(base_url: String) -> StreamOpts {
-        StreamOpts {
-            spec_override: Some(ModelSpec {
+    fn mock_opts(base_url: String) -> StreamOptions {
+        StreamOptions {
+            spec: Some(ModelSpec {
                 id: "group/flash".to_owned(),
                 wire: WireApi::Completions,
                 base_url,
                 credential: Credential::ApiKey("magpie".to_owned()),
                 caps: ModelCaps::default(),
             }),
-            key_override: Some("test-key".to_owned()),
+            api_key: Some("test-key".to_owned()),
             policy: Some(RetryPolicy::zero_delay()),
-            ..StreamOpts::default()
+            ..StreamOptions::default()
         }
     }
 
-    fn mock_opts_for(base_url: String, id: &str, wire: WireApi, secret: &str) -> StreamOpts {
-        StreamOpts {
-            spec_override: Some(ModelSpec {
+    fn mock_opts_for(base_url: String, id: &str, wire: WireApi, secret: &str) -> StreamOptions {
+        StreamOptions {
+            spec: Some(ModelSpec {
                 id: id.to_owned(),
                 wire,
                 base_url,
                 credential: Credential::ApiKey(secret.to_owned()),
                 caps: ModelCaps::default(),
             }),
-            key_override: Some("test-key".to_owned()),
+            api_key: Some("test-key".to_owned()),
             policy: Some(RetryPolicy::zero_delay()),
-            ..StreamOpts::default()
+            ..StreamOptions::default()
         }
     }
+    #[test]
+    #[ignore = "perf probe; run with --ignored --nocapture"]
+    fn perf_c1_opts_probe() {
+        use crate::kernel::catalog::{InputModality, ThinkingLevelMap};
+        use crate::kernel::config::PromptCache;
+        use crate::kernel::llm::{StreamOptions, StreamOpts};
+        use crate::kernel::wire::resolve_effort;
+        use std::collections::BTreeMap;
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let levels: BTreeMap<String, Option<String>> = [
+            ("low", Some("low")),
+            ("medium", Some("high")),
+            ("high", None),
+            ("xhigh", Some("max")),
+            ("max", Some("max")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.map(str::to_owned)))
+        .collect();
+        let spec = ModelSpec {
+            id: "group/flash".to_owned(),
+            wire: WireApi::Completions,
+            base_url: "http://localhost:8080/v1".to_owned(),
+            credential: Credential::ApiKey("sk-test-0123456789".to_owned()),
+            caps: ModelCaps {
+                name: Some("Flash".to_owned()),
+                reasoning: true,
+                efforts: ["low", "medium", "high", "xhigh", "max"]
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+                fast_tier: "priority".to_owned(),
+                input: vec![InputModality::Text, InputModality::Image],
+                thinking_level_map: ThinkingLevelMap { levels },
+                ..ModelCaps::default()
+            },
+        };
+        let opts = StreamOptions {
+            spec: Some(spec.clone()),
+            api_key: Some("k".repeat(32)),
+            policy: Some(RetryPolicy::zero_delay()),
+            effort: "high".to_owned(),
+            fast: true,
+            prompt_cache: PromptCache::FiveMinutes,
+            cache_key: "session-000000000000000000000000".to_owned(),
+        };
+        let n = 2000usize;
+
+        let t = Instant::now();
+        for _ in 0..n {
+            black_box(black_box(StreamOpts::from(black_box(&opts))));
+        }
+        println!(
+            "StreamOpts::from: {} ns/call",
+            t.elapsed().as_nanos() / n as u128
+        );
+
+        let t = Instant::now();
+        for _ in 0..n {
+            black_box(black_box(&spec).clone());
+        }
+        println!(
+            "ModelSpec::clone: {} ns/call",
+            t.elapsed().as_nanos() / n as u128
+        );
+
+        let t = Instant::now();
+        for _ in 0..n {
+            black_box(resolve_effort(black_box(&spec), black_box("medium")));
+        }
+        println!(
+            "resolve_effort (map): {} ns/call",
+            t.elapsed().as_nanos() / n as u128
+        );
+    }
+
     const SSE_OK: &str = concat!(
         "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"},\"finish_reason\":null}]}\n\n",
         "data: {\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\n",

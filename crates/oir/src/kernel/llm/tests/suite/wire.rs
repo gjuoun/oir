@@ -43,10 +43,10 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             stream_inner(
-                req,
+                &req,
                 |d| deltas.borrow_mut().push(d),
                 &cancel,
-                mock_opts_for(base, "gpt-5", WireApi::Responses, "openai"),
+                &mock_opts_for(base, "gpt-5", WireApi::Responses, "openai"),
             ),
         )
         .await
@@ -114,10 +114,10 @@ mod suite {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             stream_inner(
-                req,
+                &req,
                 |d| deltas.borrow_mut().push(d),
                 &cancel,
-                mock_opts_for(base, "gemini-2.5-pro", WireApi::Gemini, "gemini"),
+                &mock_opts_for(base, "gemini-2.5-pro", WireApi::Gemini, "gemini"),
             ),
         )
         .await

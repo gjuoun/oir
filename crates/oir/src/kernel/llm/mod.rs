@@ -82,15 +82,16 @@ impl LlmError {
     }
 }
 
-#[derive(Default)]
-struct StreamOpts {
-    spec_override: Option<ModelSpec>,
-    key_override: Option<String>,
-    policy: Option<RetryPolicy>,
-    effort: String,
+/// Borrowed view of the stream options: converting per call clones
+/// nothing (C-1).
+struct StreamOpts<'a> {
+    spec_override: Option<&'a ModelSpec>,
+    key_override: Option<&'a str>,
+    policy: Option<&'a RetryPolicy>,
+    effort: &'a str,
     fast: bool,
     prompt_cache: PromptCache,
-    cache_key: String,
+    cache_key: &'a str,
 }
 
 impl RetryPolicy {

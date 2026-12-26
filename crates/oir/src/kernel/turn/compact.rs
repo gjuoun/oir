@@ -54,7 +54,21 @@ fn value_bytes(v: &Value) -> usize {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Counts `request_bytes` calls on the current thread (perf proof, C-1).
+    static REQUEST_BYTES_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Test-only: `request_bytes` calls on this thread so far.
+#[cfg(test)]
+pub(super) fn request_bytes_calls() -> usize {
+    REQUEST_BYTES_CALLS.with(std::cell::Cell::get)
+}
+
 pub(super) fn request_bytes(req: &Request) -> usize {
+    #[cfg(test)]
+    REQUEST_BYTES_CALLS.with(|c| c.set(c.get() + 1));
     let mut n =
         req.model.len() + req.system.as_ref().map_or(0, |s| s.len()) + value_bytes(&req.messages);
     for tool in req.tools.iter() {
@@ -82,11 +96,10 @@ pub(super) async fn compact(
         let vis = context::visible(&events);
         let req =
             context::compaction_request(&events, model, mode, estimate, cap, system, tools.clone());
-        let req_bytes = request_bytes(&req);
-        let result = match stream_with(req, |_delta| {}, cancel, opts).await {
+        let result = match stream_with(&req, |_delta| {}, cancel, opts).await {
             Ok(result) if result.overflow && mode == context::CompactMode::Cached => {
                 mode = context::CompactMode::Condensed;
-                cap = context::tokens_of_bytes(req_bytes) / 2;
+                cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
                 continue;
             }
             Ok(result) => {
@@ -95,7 +108,7 @@ pub(super) async fn compact(
             }
             Err(err) if err.overflow() && mode == context::CompactMode::Cached => {
                 mode = context::CompactMode::Condensed;
-                cap = context::tokens_of_bytes(req_bytes) / 2;
+                cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
                 continue;
             }
             Err(_) => return Ok(None),

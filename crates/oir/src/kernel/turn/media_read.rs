@@ -78,7 +78,7 @@ pub(super) async fn answer(
         call_opts.api_key = None;
     }
     call_opts.spec = Some(spec);
-    match stream_with(req, |_| {}, cancel, &call_opts).await {
+    match stream_with(&req, |_| {}, cancel, &call_opts).await {
         Ok(result) if result.text.trim().is_empty() => {
             ToolOutput::err("media_read model request returned an empty answer".to_owned())
         }

@@ -58,9 +58,8 @@ pub(super) async fn run_step(
             tools: tool_defs_arc(setup),
             max_tokens: params.max_tokens,
         };
-        let req_bytes = request_bytes(&req);
         match stream_with(
-            req,
+            &req,
             |delta| {
                 if let StreamDelta::Text(t) = delta {
                     on_text(&t);
@@ -81,7 +80,7 @@ pub(super) async fn run_step(
             }
             Err(err) if err.overflow() && *overflows < 2 => {
                 *overflows += 1;
-                let cap = context::tokens_of_bytes(req_bytes) / 2;
+                let cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
                 if let Some(usage) = compact(
                     store,
                     sid,

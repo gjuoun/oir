@@ -25,7 +25,9 @@ pub fn resolve_effort<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
 
 fn resolve_from_map<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
     let map = &model.caps.thinking_level_map;
-    let mut available: Vec<(&'a str, &'a str)> = Vec::new();
+    // Fixed-size stack array: no Vec allocation on the request path (C-1).
+    let mut available: [(&'static str, &'a str); OIR_LEVELS.len()] = [("", ""); OIR_LEVELS.len()];
+    let mut count = 0usize;
     for level in OIR_LEVELS {
         let value: Option<&'a str> = match map.get(level) {
             Some(Some(v)) => Some(v.as_str()),
@@ -33,9 +35,11 @@ fn resolve_from_map<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
             Some(None) | None => None,
         };
         if let Some(v) = value {
-            available.push((level, v));
+            available[count] = (level, v);
+            count += 1;
         }
     }
+    let available = &available[..count];
     if available.is_empty() {
         return "";
     }
@@ -44,7 +48,7 @@ fn resolve_from_map<'a>(model: &'a ModelSpec, want: &'a str) -> &'a str {
     }
     let want_rank = ORDER.iter().position(|o| *o == want);
     let mut best: Option<&'a str> = None;
-    for (level, value) in &available {
+    for (level, value) in available {
         let rank = ORDER.iter().position(|o| o == level);
         let within = match (want_rank, rank) {
             (Some(w), Some(r)) => r <= w,
