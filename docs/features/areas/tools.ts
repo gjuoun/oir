@@ -2,9 +2,10 @@
 // M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent/codemode；
 // 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
+import type { OirFields } from "../map.ts";
 import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl(STATUSES);
+const { area, feature } = makeDsl<OirFields>(STATUSES);
 
 const FILES = "crates/oir/src/tools/files/mod.rs";
 const REGISTRY = "crates/oir/src/tools/mod.rs";
@@ -14,6 +15,7 @@ export const tools = area("工具", {
 	read: feature({
 		status: "done",
 		does: "工具 read（OIR-110，对齐 agent-engine）：读文本（start_line/end_line 含尾、越界 clamp、倒序自动交换；输出锚行 <path>#L<a>-<b>[ of <total>] + 右对齐行号；单行 2000 字符 ... (line truncated)、响应 50,000 字符 ... [response truncated at line N of M — narrow start_line/end_line]；>50 MiB 报错含 MB、DOCUMENT_EXTS 报 document、NUL 报 binary）/列目录；图片文件（png/jpeg/gif/webp/bmp，sniff 命中）报错 x.png is an image file; use media_read",
+		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/files/read_window.rs", REGISTRY, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
 		fields: ["oi: src/tools.zig"],
@@ -22,6 +24,7 @@ export const tools = area("工具", {
 	"media-read": feature({
 		status: "done",
 		does: "工具 media_read(path, query?)（OIR-108）：数据半（tools/files/media_read.rs）嗅探 magic bytes 并走 pi 管线（bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样、否则 PNG/JPEG 候选缩放；超限/守卫报错）得 image block；turn 循环特判拦截（kernel/turn/media_read.rs）：选模型（config media_read.image 专用，否则会话模型；input 不含 image 报错 string）→ stream_with 一次新模型请求（user = 图片 block + query，缺省 Describe this image.）→ 文本回答作为工具结果（恒 string，不带图）；四家 wire 承载 user 图片 block",
+		entry: FILES,
 		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/media_read.rs", "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/kernel/turn/media_read.rs", "crates/oir/src/kernel/turn/compact.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "media_read"',
 		fields: ["oi: src/media.zig"],
@@ -30,6 +33,7 @@ export const tools = area("工具", {
 	write: feature({
 		status: "done",
 		does: "工具 write：创建/覆盖文件并记录改前快照",
+		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "write"',
 		fields: ["oi: src/tools.zig"],
@@ -38,6 +42,7 @@ export const tools = area("工具", {
 	edit: feature({
 		status: "done",
 		does: "工具 edit：\u0060edits: [{old_string, new_string}, …]\u0060 数组多块替换（每条唯一命中、区间互不重叠、空 new_string 删除、no-op 报错、全有或全无）",
+		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/files/edit.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "edit"',
 		fields: ["oi: src/tools.zig"],
@@ -46,6 +51,7 @@ export const tools = area("工具", {
 	bash: feature({
 		status: "partial",
 		does: "工具 bash：执行命令（blocking 固定 30 s、超时杀进程组并指路 background；无 config 覆盖、模型不可 per-call 传 timeout_ms）；background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <harness-note> 续跑（不轮询）；process 仅用于一次性 status/kill；write_paths 仍忽略（无 OS sandbox）",
+		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/shell/mod.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "bash"',
 		fields: ["oi: src/tools.zig"],
@@ -54,7 +60,7 @@ export const tools = area("工具", {
 	process: feature({
 		status: "done",
 		does: "工具 process：管理后台 bash job（一次性 status/kill，不轮询；完成或被杀以 <harness-note> 到达；bash background: true 后 action list/status/kill，kill 杀进程组）",
-		ui: "crates/oir/src/tools/shell/process.rs",
+		entry: "crates/oir/src/tools/shell/process.rs",
 		api: 'enum": ["list", "status", "kill"]',
 		fields: ["oi: src/shells.zig"],
 		expect: "cargo test -p oir shell → list/status/kill、notify=false 静默与 wait_completed 唤醒用例绿",
@@ -62,28 +68,28 @@ export const tools = area("工具", {
 	grep: feature({
 		status: "gap",
 		does: "工具 grep（正则搜索文件内容，gitignore 感知）——不下沉：M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash），见 OIR-28",
-		ui: "crates/oir/src/tools/specs.rs",
+		entry: "crates/oir/src/tools/specs.rs",
 		fields: ["oi: src/search.zig"],
 		expect: NOT_SUNK,
 	}),
 	glob: feature({
 		status: "gap",
 		does: "工具 glob（按 glob 找文件，最新优先）——不下沉：M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash），见 OIR-28",
-		ui: "crates/oir/src/tools/specs.rs",
+		entry: "crates/oir/src/tools/specs.rs",
 		fields: ["oi: src/search.zig"],
 		expect: NOT_SUNK,
 	}),
 	"bash-output": feature({
 		status: "gap",
 		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 process 工具（action: status）",
-		ui: "crates/oir/src/tools/shell/process.rs",
+		entry: "crates/oir/src/tools/shell/process.rs",
 		fields: ["oi: src/shells.zig"],
 		expect: NOT_SUNK,
 	}),
 	"bash-kill": feature({
 		status: "gap",
 		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 process 工具（action: kill，杀进程组）",
-		ui: "crates/oir/src/tools/shell/process.rs",
+		entry: "crates/oir/src/tools/shell/process.rs",
 		fields: ["oi: src/shells.zig"],
 		expect: NOT_SUNK,
 	}),
@@ -91,6 +97,7 @@ export const tools = area("工具", {
 		status: "gap",
 		does: "工具 web_fetch（抓取 URL 转 Markdown/文本/图片）——M2 决定不做（dropped）：web 工具不做",
 		at: "crate::tools::web（M2 决定不做 dropped）",
+		entry: "crates/oir/src/tools/mod.rs",
 		fields: ["oi: src/web.zig"],
 		expect: "rg -n 'fn web_fetch|mod web' crates/oir/src/tools → 零命中",
 	}),
@@ -98,12 +105,14 @@ export const tools = area("工具", {
 		status: "gap",
 		does: "工具 web_search（网络搜索）——M2 决定不做（dropped）：web 工具不做",
 		at: "crate::tools::web（M2 决定不做 dropped）",
+		entry: "crates/oir/src/tools/mod.rs",
 		fields: ["oi: src/web.zig"],
 		expect: "rg -n 'fn web_search|mod web' crates/oir/src/tools → 零命中",
 	}),
 	agent: feature({
 		status: "done",
 		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话与 worktree 在 turn loop 内处理",
+		entry: "crates/oir/src/kernel/subagent/mod.rs",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "worktree",
 		fields: ["oi: src/subagent.zig"],
@@ -113,12 +122,14 @@ export const tools = area("工具", {
 		status: "gap",
 		does: "工具 tool_search（发现延迟加载的 plugin/MCP/web 工具）——M2 决定不做（dropped）：延迟加载工具面不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
+		entry: "crates/oir/src/tools/mod.rs",
 		fields: ["oi: src/plane/plane.zig"],
 		expect: "rg -n 'tool_search' crates/oir/src/tools → 零命中",
 	}),
 	codemode: feature({
 		status: "done",
 		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（types 块与 ALL_TOOLS 都排除 codemode 自身；段尾单个 types 块：成员 JSDoc + 字段行内 // 注释、Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<project_context>→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface）",
+		entry: "crates/oir/src/kernel/codemode/mod.rs",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/blocks.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/declare_types.rs", "crates/oir/src/kernel/codemode/input_shape.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs", "crates/oir/src/kernel/turn/project_context.rs"],
 		api: "rquickjs",
 		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
