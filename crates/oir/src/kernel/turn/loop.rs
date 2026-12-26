@@ -1,5 +1,7 @@
 use super::agent_slots::AgentSlots;
-use super::background::{drain_background, stop_on_poll_limit, wait_background_jobs};
+use super::background::{
+    drain_background, inject_completed, stop_on_poll_limit, wait_background_jobs,
+};
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -99,24 +101,7 @@ pub(super) async fn loop_impl(
             on_event,
         )
         .await?;
-        for job in crate::tools::shell::take_completed(Some(sid)) {
-            let text = if job.status_label == "killed" {
-                format!(
-                    "<bash-result job-id=\"{}\">\nkilled: {}\n</bash-result>",
-                    job.id, job.command
-                )
-            } else {
-                format!(
-                    "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}\n</bash-result>",
-                    job.id,
-                    job.exit_code.unwrap_or(-1),
-                    job.command
-                )
-            };
-            let payload = json!({ "text": text, "source": "harness" }).to_string();
-            store.append(sid, kind::CONTEXT, &payload, AppendOptions::default())?;
-            crate::tools::shell::reset_poll_count(sid);
-        }
+        inject_completed(store, sid)?;
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
         }
@@ -194,6 +179,9 @@ pub(super) async fn loop_impl(
                 on_event,
             )
             .await?;
+            if inject_completed(store, sid)? {
+                continue;
+            }
             if wait_background_jobs(sid, cancel).await? {
                 continue;
             }
