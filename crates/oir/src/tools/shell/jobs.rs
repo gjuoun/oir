@@ -85,7 +85,8 @@ pub(super) fn shell_command(command: &str, cwd: &Path) -> ProcessCommand {
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/sh".to_string());
-    let mut cmd = ProcessCommand::new("/bin/sh");
+    // No /bin/sh on Windows: `sh` resolves via PATH (Git Bash / MSYS2).
+    let mut cmd = ProcessCommand::new(if cfg!(unix) { "/bin/sh" } else { "sh" });
     cmd.arg("-c")
         .arg("exec 2>&1; exec \"$1\" -c \"$2\"")
         .arg("oir-shell")
@@ -95,11 +96,7 @@ pub(super) fn shell_command(command: &str, cwd: &Path) -> ProcessCommand {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    super::new_process_group(&mut cmd);
     cmd
 }
 

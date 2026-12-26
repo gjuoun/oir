@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use crate::kernel::config::CliOverrides;
 
 use super::paths::DaemonPaths;
 use super::proto::{self, ErrorKind, Line, Request, RunOverrides, RunPrompt, VERSION};
 use super::spawn;
+use super::transport;
 
 enum Attempt {
     Done,
@@ -51,7 +51,7 @@ fn lost(err: impl std::fmt::Display) -> String {
 /// Sends the shutdown request and waits until the socket and pid file are
 /// gone. Returns the stopped daemon's pid, or None when nothing was listening.
 pub(crate) async fn shutdown(paths: &DaemonPaths) -> Result<Option<u32>, String> {
-    let Ok(mut stream) = UnixStream::connect(&paths.socket).await else {
+    let Ok(mut stream) = transport::connect(&paths.socket).await else {
         return Ok(None);
     };
     let pid = spawn::read_pid(paths);
@@ -164,7 +164,7 @@ async fn wait_old_exit(paths: &DaemonPaths) {
     let start = tokio::time::Instant::now();
     let mut poll = spawn::INITIAL_POLL_INTERVAL;
     while start.elapsed() < spawn::STOP_TIMEOUT {
-        let socket_gone = UnixStream::connect(&paths.socket).await.is_err();
+        let socket_gone = transport::connect(&paths.socket).await.is_err();
         if socket_gone && !paths.pid.exists() {
             return;
         }

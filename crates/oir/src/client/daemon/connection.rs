@@ -6,9 +6,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{
+    AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf,
+    WriteHalf, split,
+};
 use tokio::sync::Notify;
 
 use crate::client::cli::PromptParts;
@@ -22,18 +23,24 @@ use super::session_run::run_session;
 use super::shared::Shared;
 
 /// Resolves when the client closes its side of the socket.
-async fn wait_disconnect(reader: &mut BufReader<OwnedReadHalf>) {
+async fn wait_disconnect<S: AsyncRead + Unpin>(reader: &mut BufReader<ReadHalf<S>>) {
     let mut buf = [0u8; 64];
     while matches!(reader.read(&mut buf).await, Ok(n) if n > 0) {}
 }
 
-async fn send_encoded(writer: &mut OwnedWriteHalf, encoded: &str) -> std::io::Result<()> {
+async fn send_encoded<S: AsyncWrite + Unpin>(
+    writer: &mut WriteHalf<S>,
+    encoded: &str,
+) -> std::io::Result<()> {
     writer.write_all(encoded.as_bytes()).await?;
     writer.write_all(b"\n").await?;
     writer.flush().await
 }
 
-async fn send_line(writer: &mut OwnedWriteHalf, line: &Line) -> std::io::Result<()> {
+async fn send_line<S: AsyncWrite + Unpin>(
+    writer: &mut WriteHalf<S>,
+    line: &Line,
+) -> std::io::Result<()> {
     let encoded = proto::encode_line(line).map_err(std::io::Error::other)?;
     send_encoded(writer, &encoded).await
 }
@@ -108,13 +115,15 @@ fn control_line(request: &Request, shared: &Arc<Shared>) -> Line {
 
 /// Handles one client connection: a run request streams session lines, a
 /// shutdown request flushes every store, acks, and wakes the daemon loop.
-pub(crate) async fn handle_connection(
-    stream: UnixStream,
+pub(crate) async fn handle_connection<S>(
+    stream: S,
     shutdown: Rc<Notify>,
     log_path: PathBuf,
     shared: Arc<Shared>,
-) {
-    let (read_half, mut write_half) = stream.into_split();
+) where
+    S: AsyncRead + AsyncWrite + Unpin + 'static,
+{
+    let (read_half, mut write_half) = split(stream);
     // Small buffer (OIR-73, C-4): the request line is read once; a 1 KiB
     // BufReader per concurrent session costs measurable peak RSS, and the
     // line is read from the socket either way.

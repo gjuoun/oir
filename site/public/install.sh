@@ -1,5 +1,7 @@
 #!/bin/sh
 # Installs oir from GitHub Releases on Linux and macOS.
+# Windows is not handled by this POSIX script: download
+# oir-windows-x64.exe from the GitHub Release and put it on PATH.
 #
 #   curl -fsSL https://oir.qqntt.com/install.sh | sh
 #
@@ -17,6 +19,9 @@ err() { printf 'oir install: %s\n' "$*" >&2; exit 1; }
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
+  MINGW* | MSYS* | CYGWIN*)
+    err "Windows: download oir-windows-x64.exe from https://github.com/$REPO/releases and put it on PATH (this script is for Linux/macOS)"
+    ;;
   *) err "unsupported OS: $(uname -s)" ;;
 esac
 case "$(uname -m)" in

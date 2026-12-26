@@ -27,7 +27,7 @@ export const sandbox = area("sandbox", {
 	}),
 	scope: feature({
 		status: "gap",
-		does: "sandbox write roots / network：Scope 收窄写根与网络策略——M2 决定不做（dropped）：OS sandbox 不做",
+		does: "sandbox write roots / network：Scope 收窄写根与网络策略——M2 决定不做（dropped）：OS sandbox 不做（Windows 同：无 AppContainer/Job-Object sandbox，no-op）",
 		at: PLANNED,
 		entry: "crates/oir/src/tools/shell/mod.rs",
 		fields: ["oi: src/sandbox.zig", "oi: src/Scope.zig"],

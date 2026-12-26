@@ -8,6 +8,11 @@ use tokio::process::{Child, Command as ProcessCommand};
 use super::run::merge;
 use super::types::{HookCtx, HookEvent, HookSpec, MAX_HOOK_OUTPUT};
 
+#[cfg(unix)]
+const DEFAULT_SHELL: &str = "/bin/sh";
+#[cfg(not(unix))]
+const DEFAULT_SHELL: &str = "sh";
+
 #[derive(Debug)]
 pub(super) struct ShellResult {
     code: i32,
@@ -112,7 +117,7 @@ pub(super) async fn run_shell(
         .ok()
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| "/bin/sh".to_owned());
+        .unwrap_or_else(|| DEFAULT_SHELL.to_owned());
     let mut cmd = ProcessCommand::new(&shell);
     cmd.arg("-c")
         .arg(&spec.command)
@@ -142,6 +147,8 @@ pub(super) async fn run_shell(
     }
     #[cfg(unix)]
     cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0000_0200);
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -241,8 +248,21 @@ async fn kill_process_group(child: &mut Child, pid: Option<u32>) {
     }
     #[cfg(not(unix))]
     {
+        let mut killed = false;
+        #[cfg(windows)]
+        if let Some(pid) = pid {
+            let mut kill = ProcessCommand::new("taskkill");
+            kill.args(["/PID", &pid.to_string(), "/T", "/F"]);
+            kill.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            killed = kill.status().await.is_ok_and(|status| status.success());
+        }
+        #[cfg(not(windows))]
         let _ = pid;
-        let _ = child.start_kill();
+        if !killed {
+            let _ = child.start_kill();
+        }
     }
 }
 

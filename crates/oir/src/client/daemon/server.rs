@@ -10,13 +10,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
 
 use super::connection::handle_connection;
 use super::paths::DaemonPaths;
 use super::proto::VERSION;
 use super::shared::Shared;
+use super::transport::{self, DaemonListener};
 
 const MAX_LOG_BYTES: u64 = 1 << 20;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -25,7 +25,10 @@ const LOCK_POLL: Duration = Duration::from_millis(5);
 /// Result of binding the daemon socket. `Bound` carries the startup lock
 /// guard, which must be held until the daemon is ready to accept.
 pub(crate) enum BindOutcome {
-    Bound { listener: UnixListener, lock: File },
+    Bound {
+        listener: DaemonListener,
+        lock: File,
+    },
     AlreadyRunning,
 }
 
@@ -60,23 +63,29 @@ async fn acquire_startup_lock(path: &Path) -> std::io::Result<File> {
 /// bind and listen) while another decides the socket is stale.
 pub(crate) async fn bind_with_stale(paths: &DaemonPaths) -> std::io::Result<BindOutcome> {
     std::fs::create_dir_all(&paths.dir)?;
-    if let Some(parent) = paths.socket.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    transport::create_socket_parent(&paths.socket)?;
     let lock = acquire_startup_lock(&paths.lock).await?;
-    if UnixStream::connect(&paths.socket).await.is_ok() {
+    if transport::connect(&paths.socket).await.is_ok() {
         return Ok(BindOutcome::AlreadyRunning);
     }
-    match UnixListener::bind(&paths.socket) {
+    // Unix: a bind AddrInUse here means a stale socket file from a crashed
+    // daemon (the lock rules out a mid-bind daemon, and a live one would
+    // have accepted the probe above), so unlink and retry once. Windows
+    // named pipes have no stale file: a dead daemon's name is free.
+    #[cfg(unix)]
+    match DaemonListener::bind(&paths.socket) {
         Ok(listener) => Ok(BindOutcome::Bound { listener, lock }),
         Err(err) if err.kind() == ErrorKind::AddrInUse => {
-            // The startup lock rules out another daemon mid-bind, and a live
-            // daemon would have accepted the connect above, so the socket is stale.
-            let _ = std::fs::remove_file(&paths.socket);
-            let listener = UnixListener::bind(&paths.socket)?;
+            transport::remove_socket_file(&paths.socket);
+            let listener = DaemonListener::bind(&paths.socket)?;
             Ok(BindOutcome::Bound { listener, lock })
         }
         Err(err) => Err(err),
+    }
+    #[cfg(not(unix))]
+    {
+        let listener = DaemonListener::bind(&paths.socket)?;
+        Ok(BindOutcome::Bound { listener, lock })
     }
 }
 
@@ -121,7 +130,7 @@ async fn run_daemon() -> ExitCode {
     if std::fs::create_dir_all(&paths.dir).is_err() {
         return ExitCode::from(1);
     }
-    let (listener, startup_lock) = match bind_with_stale(&paths).await {
+    let (mut listener, startup_lock) = match bind_with_stale(&paths).await {
         Ok(BindOutcome::Bound { listener, lock }) => (listener, lock),
         Ok(BindOutcome::AlreadyRunning) => return ExitCode::SUCCESS,
         Err(e) => {
@@ -147,7 +156,7 @@ async fn run_daemon() -> ExitCode {
     let shared = Arc::new(Shared::default());
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
-        let _ = std::fs::remove_file(&paths.socket);
+        transport::remove_socket_file(&paths.socket);
         return ExitCode::from(1);
     }
     let shutdown = Rc::new(Notify::new());
@@ -163,7 +172,7 @@ async fn run_daemon() -> ExitCode {
             }
             accepted = listener.accept() => {
                 match accepted {
-                    Ok((stream, _)) => {
+                    Ok(stream) => {
                         let shutdown = shutdown.clone();
                         let log = paths.log.clone();
                         let shared = shared.clone();
@@ -178,7 +187,7 @@ async fn run_daemon() -> ExitCode {
     }
     shared.flush_stores();
     drop(listener);
-    let _ = std::fs::remove_file(&paths.socket);
+    transport::remove_socket_file(&paths.socket);
     let _ = std::fs::remove_file(&paths.pid);
     append_log(&paths.log, "daemon stopped");
     ExitCode::SUCCESS

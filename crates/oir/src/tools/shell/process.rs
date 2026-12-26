@@ -130,7 +130,24 @@ async fn kill_job(id: &str) -> Result<String, String> {
             return Err(format!("failed to kill process group for job {id}"));
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // No process-group signal on Windows: taskkill /T terminates the
+        // whole tree rooted at the job pid (jobs spawn in a new process
+        // group, see jobs::shell_command).
+        let killed = ProcessCommand::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await
+            .is_ok_and(|status| status.success());
+        if !killed {
+            return Err(format!("failed to kill process group for job {id}"));
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = pid;
         return Err(format!("failed to kill process group for job {id}"));

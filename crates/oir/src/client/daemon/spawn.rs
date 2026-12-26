@@ -1,13 +1,11 @@
 //! Connect-or-spawn for the daemon client.
 
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use tokio::net::UnixStream;
-
 use super::paths::DaemonPaths;
+use super::transport::{self, ClientStream};
 
 pub(super) const INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(1);
 const MAX_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -20,8 +18,8 @@ pub(super) fn next_poll(current: Duration) -> Duration {
 }
 
 /// Connects to the daemon, detaching a fresh daemon when none is listening.
-pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<UnixStream, String> {
-    if let Ok(stream) = UnixStream::connect(&paths.socket).await {
+pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<ClientStream, String> {
+    if let Ok(stream) = transport::connect(&paths.socket).await {
         return Ok(stream);
     }
     spawn_daemon()?;
@@ -32,9 +30,22 @@ pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<UnixStream, 
 pub(crate) fn spawn_daemon() -> Result<(), String> {
     let exe =
         std::env::current_exe().map_err(|e| format!("failed to locate oir executable: {e}"))?;
-    Command::new(exe)
-        .arg("__daemon")
-        .process_group(0)
+    let mut command = Command::new(exe);
+    command.arg("__daemon");
+    // Detach into its own process group (Unix) / process group via
+    // CREATE_NEW_PROCESS_GROUP (Windows) so terminal Ctrl-C and job
+    // teardown of the client never take the daemon with them.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0000_0200);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -58,7 +69,7 @@ pub(crate) struct DaemonStatus {
 
 /// Probes the daemon socket: a successful connect means it is running.
 pub(crate) async fn status(paths: &DaemonPaths) -> DaemonStatus {
-    if UnixStream::connect(&paths.socket).await.is_ok() {
+    if transport::connect(&paths.socket).await.is_ok() {
         return DaemonStatus {
             running: true,
             pid: read_pid(paths),
@@ -78,7 +89,7 @@ pub(crate) enum StartOutcome {
 
 /// Starts the daemon (or reports the live one) and waits until it is ready.
 pub(crate) async fn start(paths: &DaemonPaths) -> Result<StartOutcome, String> {
-    if UnixStream::connect(&paths.socket).await.is_ok() {
+    if transport::connect(&paths.socket).await.is_ok() {
         return Ok(StartOutcome::AlreadyRunning {
             pid: read_pid(paths),
         });
@@ -111,7 +122,7 @@ pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
     let start = tokio::time::Instant::now();
     let mut poll = INITIAL_POLL_INTERVAL;
     loop {
-        let socket_gone = UnixStream::connect(&paths.socket).await.is_err();
+        let socket_gone = transport::connect(&paths.socket).await.is_err();
         if socket_gone && !paths.pid.exists() {
             return Ok(());
         }
@@ -127,11 +138,11 @@ pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
 }
 
 /// Polls until the daemon accepts a connection (adaptive 1–10 ms interval, 5 s cap).
-pub(crate) async fn wait_ready(socket: &Path) -> Result<UnixStream, String> {
+pub(crate) async fn wait_ready(socket: &Path) -> Result<ClientStream, String> {
     let start = tokio::time::Instant::now();
     let mut poll = INITIAL_POLL_INTERVAL;
     loop {
-        match UnixStream::connect(socket).await {
+        match transport::connect(socket).await {
             Ok(stream) => return Ok(stream),
             Err(e) => {
                 if start.elapsed() >= READY_TIMEOUT {

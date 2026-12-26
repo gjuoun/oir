@@ -42,16 +42,25 @@ impl DaemonPaths {
 }
 
 /// Socket path: dir/daemon.sock when short enough, else /tmp/oir-<hash>.sock.
+/// On Windows there is no socket file: the endpoint is a named pipe
+/// `\\.\pipe\oir-<hash>` derived from the config dir (same hash as the
+/// Unix long-path fallback), so `socket` is a pipe name, not a path.
 pub fn socket_path(dir: &Path) -> PathBuf {
-    let candidate = dir.join("daemon.sock");
-    if candidate.as_os_str().len() <= MAX_SOCKET_PATH_BYTES {
-        return candidate;
+    #[cfg(windows)]
+    return PathBuf::from(format!(r"\\.\pipe\oir-{}", hash_hex(dir)));
+    #[cfg(not(windows))]
+    {
+        let candidate = dir.join("daemon.sock");
+        if candidate.as_os_str().len() <= MAX_SOCKET_PATH_BYTES {
+            return candidate;
+        }
+        hash_socket_path(dir)
     }
-    hash_socket_path(dir)
 }
 
-/// Deterministic /tmp fallback socket path for long config dirs.
-pub fn hash_socket_path(dir: &Path) -> PathBuf {
+/// First 6 bytes of the config-dir SHA-256 as 12 hex chars; deterministic
+/// per dir so client and daemon derive the same endpoint.
+fn hash_hex(dir: &Path) -> String {
     let mut hasher = Sha256::new();
     hasher.update(dir.as_os_str().as_encoded_bytes());
     let digest = hasher.finalize();
@@ -60,7 +69,12 @@ pub fn hash_socket_path(dir: &Path) -> PathBuf {
         use std::fmt::Write as _;
         let _ = write!(&mut hex, "{byte:02x}");
     }
-    PathBuf::from("/tmp").join(format!("oir-{hex}.sock"))
+    hex
+}
+
+/// Deterministic /tmp fallback socket path for long config dirs.
+pub fn hash_socket_path(dir: &Path) -> PathBuf {
+    PathBuf::from("/tmp").join(format!("oir-{}.sock", hash_hex(dir)))
 }
 
 #[cfg(test)]

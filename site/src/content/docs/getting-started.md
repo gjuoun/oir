@@ -18,7 +18,7 @@ oir 是 oi 的 Rust 原生单二进制 coding agent：安装后得到一个可�
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.1` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64/arm64；Intel Mac 不支持（无构建）。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.1` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64/arm64；Intel Mac 不支持（无构建）。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell/hook 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
 
 安装后可运行 `oir --version` 确认版本，当前输出为 `oir 0.0.1`。
 

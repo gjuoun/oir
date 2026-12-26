@@ -22,4 +22,20 @@ pub use jobs::{
     CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
 };
 pub(crate) use poll::{poll_limit_hit, record_tool_call, reset_poll_count};
+
+/// Puts a shell child in its own process group so job kill owns the
+/// whole tree: Unix `process_group(0)`, Windows `CREATE_NEW_PROCESS_GROUP`
+/// (job kill there is `taskkill /T`, see process::kill_job).
+pub(super) fn new_process_group(cmd: &mut std::process::Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_0200);
+    }
+}
 pub use process::process;
