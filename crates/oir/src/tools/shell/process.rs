@@ -13,9 +13,9 @@ const DEFAULT_TAIL_LINES: usize = 50;
 
 const MAX_TAIL_LINES: usize = 1000;
 
-const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <harness-note> message]";
+const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]";
 
-const POLL_LIMIT_TEXT: &str = "poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <harness-note> message";
+const POLL_LIMIT_TEXT: &str = "poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <bash-result job-id=\"…\"> message";
 
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;

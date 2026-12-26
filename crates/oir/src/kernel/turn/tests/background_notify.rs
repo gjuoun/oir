@@ -68,10 +68,8 @@ async fn turn_end_waits_for_notify_job_and_continues() {
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(seen.len(), 3, "3 model requests: {seen:?}");
     assert!(
-        seen[2].contains("<harness-note>")
-            && seen[2].contains("background job j")
-            && seen[2].contains("completed (exit 0)"),
-        "third request carries the harness-note: {}",
+        seen[2].contains(r#"<bash-result job-id=\"j"#) && seen[2].contains("completed (exit 0)"),
+        "third request carries the bash-result: {}",
         seen[2]
     );
     assert!(
@@ -82,12 +80,14 @@ async fn turn_end_waits_for_notify_job_and_continues() {
     let events = fx.store.head_path(&fx.sid).expect("head path");
     let notes: Vec<&str> = events
         .iter()
-        .filter(|e| e.kind == "context" && e.payload.contains("<harness-note>"))
+        .filter(|e| e.kind == "context" && e.payload.contains(r#"<bash-result job-id=\"j"#))
         .map(|e| e.payload.as_str())
         .collect();
-    assert!(!notes.is_empty(), "harness-note context event recorded");
+    assert!(!notes.is_empty(), "bash-result context event recorded");
     assert!(
-        notes.iter().any(|p| p.contains("background job j")),
+        notes
+            .iter()
+            .any(|p| p.contains(r#"<bash-result job-id=\"j"#)),
         "{notes:?}"
     );
     for ev in &events {
@@ -125,7 +125,7 @@ async fn turn_end_skips_notify_false_job() {
     assert!(
         !events
             .iter()
-            .any(|e| e.kind == "context" && e.payload.contains("<harness-note>")),
+            .any(|e| e.kind == "context" && e.payload.contains("<bash-result")),
         "notify=false job is silent: {events:?}"
     );
     let id = job_id_from_body(&seen[1]);
@@ -272,10 +272,8 @@ async fn turn_poll_limit_waits_for_notify_job_then_continues() {
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(seen.len(), 2, "2 model requests: {seen:?}");
     assert!(
-        seen[1].contains("<harness-note>")
-            && seen[1].contains("background job j")
-            && seen[1].contains("completed (exit 0)"),
-        "second request carries the harness-note: {}",
+        seen[1].contains(r#"<bash-result job-id=\"j"#) && seen[1].contains("completed (exit 0)"),
+        "second request carries the bash-result: {}",
         seen[1]
     );
     assert!(

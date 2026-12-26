@@ -93,7 +93,7 @@ async fn tools_specs_in_order() {
     assert!(notify_desc.contains("default true"), "{notify_desc}");
     assert!(notify_desc.contains("silent"), "{notify_desc}");
     assert!(
-        bash.description.contains("harness-note"),
+        bash.description.contains("bash-result"),
         "{}",
         bash.description
     );
@@ -109,7 +109,7 @@ async fn tools_specs_in_order() {
     );
     let process = &list[5];
     assert!(
-        process.description.contains("harness-note"),
+        process.description.contains("bash-result"),
         "{}",
         process.description
     );

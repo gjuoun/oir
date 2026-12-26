@@ -79,12 +79,12 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s it is moved to the background and returns a [job <id> pid <n>] handle. For long work use background: true directly — it returns the handle at once; completion or kill arrives as a <harness-note> message on a later step, so DO NOT POLL. process is only for a one-off status check or kill.",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s it is moved to the background and returns a [job <id> pid <n>] handle. For long work use background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step, so DO NOT POLL. process is only for a one-off status check or kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "Shell command to run (executed via `bash -lc`)."},
-                    "background": {"type": "boolean", "description": "run in the background and return a [job <id> pid <n>] handle immediately, not bound by the blocking 30 s timeout; completion or kill arrives as a <harness-note> message on a later step — DO NOT POLL"},
+                    "background": {"type": "boolean", "description": "run in the background and return a [job <id> pid <n>] handle immediately, not bound by the blocking 30 s timeout; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step — DO NOT POLL"},
                     "notify": {"type": "boolean", "description": "with background only (default true): false makes the job silent — its completion neither wakes nor waits for the session; use it for servers and watchers"},
                     "write_paths": {
                         "type": "array",
@@ -97,7 +97,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "process",
-            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — DO NOT POLL; at most 3 status/list calls per turn (further calls are rejected); completion or kill arrives as a <harness-note> message.",
+            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — DO NOT POLL; at most 3 status/list calls per turn (further calls are rejected); completion or kill arrives as a <bash-result job-id=\"…\"> message.",
             schema: json!({
                 "type": "object",
                 "properties": {

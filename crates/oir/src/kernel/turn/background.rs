@@ -4,7 +4,7 @@ use super::*;
 
 /// At a turn end, wait for a running notify=true background bash job of this
 /// session. Returns true when a job finished (or was killed) so the loop
-/// continues and injects the <harness-note>; false when nothing is pending.
+/// continues and injects the <bash-result>; false when nothing is pending.
 pub(super) async fn wait_background_jobs(
     sid: &str,
     cancel: &CancellationToken,
@@ -87,7 +87,7 @@ pub(super) async fn drain_background(
 
 /// After a tool batch tripped the per-turn process poll limit, stop asking
 /// the model for another step: wait for a running notify job so the loop can
-/// inject its <harness-note> and continue, or end the turn with
+/// inject its <bash-result> and continue, or end the turn with
 /// stop_reason = poll_limit.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stop_on_poll_limit(

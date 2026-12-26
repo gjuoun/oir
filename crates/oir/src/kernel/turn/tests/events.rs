@@ -120,7 +120,7 @@ async fn turn_background_bash_completion_notifies_next_step() {
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 2, "two model requests");
     assert!(
-        seen[1].contains("background job"),
+        seen[1].contains(r#"<bash-result job-id=\"j"#),
         "2nd request carries completion notice: {}",
         seen[1]
     );
@@ -132,9 +132,9 @@ async fn turn_background_bash_completion_notifies_next_step() {
     drop(seen);
     let events = fx.store.head_path(&fx.sid).expect("head path");
     assert!(
-        events
-            .iter()
-            .any(|e| { e.kind == kind::CONTEXT && e.payload.contains("background job") }),
+        events.iter().any(|e| {
+            e.kind == kind::CONTEXT && e.payload.contains(r#"<bash-result job-id=\"j"#)
+        }),
         "expected CONTEXT completion notice in events"
     );
 }

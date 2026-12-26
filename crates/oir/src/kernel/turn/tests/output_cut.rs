@@ -40,7 +40,7 @@ async fn turn_output_cut_retries() {
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 2, "cutoff then retry");
     assert!(
-        seen[1].contains("<harness-note>"),
+        seen[1].contains("<output-cut>"),
         "second request carries the harness note: {}",
         seen[1]
     );
@@ -57,7 +57,7 @@ async fn turn_output_cut_retries() {
     let payload: serde_json::Value =
         serde_json::from_str(&contexts[0].payload).expect("context payload");
     let text = payload["text"].as_str().unwrap_or("");
-    assert!(text.contains("<harness-note>"), "{payload}");
+    assert!(text.contains("<output-cut>"), "{payload}");
     assert!(text.contains("output token limit"), "{payload}");
 
     let assistants: Vec<_> = events

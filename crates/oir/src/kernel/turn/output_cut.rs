@@ -57,7 +57,7 @@ pub(super) async fn handle_output_cut(
     } else {
         "Your previous response reached the output token limit while still reasoning, before any answer or tool call. Reason less and take one small, concrete step now."
     };
-    let framed = format!("<harness-note>\n{note}\n</harness-note>");
+    let framed = format!("<output-cut>\n{note}\n</output-cut>");
     let payload = json!({ "text": framed, "source": "harness" }).to_string();
     store.append(sid, kind::CONTEXT, &payload, AppendOptions::default())?;
     Ok(None)

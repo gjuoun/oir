@@ -13,7 +13,8 @@ const PREAMBLE: &str =
 ```ts
 const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);
 log({ a, b });
-```";
+```
+- **Waiting** — a background bash job's completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step; while a job is still running and you have nothing else to do, end your turn — the harness waits for it and resumes you.";
 
 /// Render the <codemode> block: preamble prose, the blocks note, a name-only
 /// overflow line after the byte budget is spent, and one trailing types block
@@ -87,6 +88,7 @@ mod tests {
             "- **Tool surface** — the codemode tool is the only tool declared to you;",
             "Promise.all",
             "- **Batching** — one script per phase: put every independent call known at this step in that one script",
+            "- **Waiting** — a background bash job's completion or kill arrives as a <bash-result job-id=\"…\"> message",
             "const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);",
             "log({ a, b });",
             "chain dependent calls inside the script instead of ending the turn to inspect intermediates.",
