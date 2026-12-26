@@ -34,13 +34,17 @@ const groups = site.sections
   groups.map((group) => (
     <section data-doc-index-section={group.section}>
       <h2>{copy.sections[group.section]}</h2>
-      <ul>
+      <div class="not-prose grid grid-cols-1 gap-4 sm:grid-cols-2">
         {group.items.map((doc) => (
-          <li>
-            <a href={docHref(lang, doc.id)}>{doc.data.title}</a> — {doc.data.description}
-          </li>
+          <a
+            href={docHref(lang, doc.id)}
+            class="block rounded-xl border border-border p-4 no-underline transition-colors hover:border-bf-primary"
+          >
+            <span class="block text-base font-semibold text-foreground">{doc.data.title}</span>
+            <span class="mt-1 block text-sm leading-6 text-bf-fg-muted">{doc.data.description}</span>
+          </a>
         ))}
-      </ul>
+      </div>
     </section>
   ))
 }
