@@ -53,28 +53,37 @@ async fn tools_bash_exit_code() {
 async fn tools_bash_timeout() {
     let tmp = TempDir::new("bash-timeout");
     let mut ctx = tmp.ctx();
-    ctx.bash_timeout_ms = Some(100);
+    ctx.bash_timeout_ms = Some(150);
     let started = std::time::Instant::now();
-    let out = execute("bash", &json!({"command": "sleep 5"}), &ctx).await;
+    let out = execute(
+        "bash",
+        &json!({"command": "printf started; sleep 30"}),
+        &ctx,
+    )
+    .await;
     let elapsed = started.elapsed();
-    assert!(out.is_error, "{}", out.content);
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.starts_with("[job "), "{}", out.content);
+    assert!(out.content.contains(" pid "), "{}", out.content);
     assert!(
         out.content
-            .contains("timed out after 100 ms; process group killed"),
+            .contains("Still running after 150 ms — moved to background"),
         "{}",
         out.content
     );
-    assert!(out.content.contains("background: true"), "{}", out.content);
-    assert!(
-        out.content.contains("result arrives as a message"),
-        "{}",
-        out.content
-    );
-    assert!(out.content.contains("do not poll"), "{}", out.content);
+    assert!(out.content.contains("DO NOT POLL"), "{}", out.content);
     assert!(
         elapsed < std::time::Duration::from_secs(2),
         "elapsed {elapsed:?}"
     );
+    let id = job_id_of(&out.content);
+    let status = poll_status(&ctx, &id, "started").await;
+    assert!(status.contains("running"), "{status}");
+    let killed = execute("process", &json!({"action": "kill", "job_id": id}), &ctx).await;
+    assert!(!killed.is_error, "{}", killed.content);
+    assert_eq!(killed.content, format!("[job {id} killed]"));
+    let after = poll_status(&ctx, &id, "killed").await;
+    assert!(after.contains("killed"), "{after}");
 }
 
 #[tokio::test]
@@ -82,55 +91,31 @@ async fn tools_bash_ignores_call_timeout_ms() {
     let tmp = TempDir::new("bash-ctx-timeout");
     let mut ctx = tmp.ctx();
     ctx.bash_timeout_ms = Some(150);
-    let started = std::time::Instant::now();
-    let out = execute("bash", &json!({"command": "sleep 5"}), &ctx).await;
-    let elapsed = started.elapsed();
-    assert!(out.is_error, "{}", out.content);
-    assert!(
-        out.content
-            .contains("timed out after 150 ms; process group killed"),
-        "{}",
-        out.content
-    );
-    assert!(out.content.contains("background: true"), "{}", out.content);
-    assert!(
-        out.content.contains("result arrives as a message"),
-        "{}",
-        out.content
-    );
-    assert!(out.content.contains("do not poll"), "{}", out.content);
-    assert!(
-        elapsed < std::time::Duration::from_secs(2),
-        "elapsed {elapsed:?}"
-    );
-
-    // A per-call timeout_ms is ignored; the ctx deadline still wins.
-    let started = std::time::Instant::now();
-    let out = execute(
-        "bash",
-        &json!({"command": "sleep 5", "timeout_ms": 400}),
-        &ctx,
-    )
-    .await;
-    let elapsed = started.elapsed();
-    assert!(out.is_error, "{}", out.content);
-    assert!(
-        out.content
-            .contains("timed out after 150 ms; process group killed"),
-        "{}",
-        out.content
-    );
-    assert!(out.content.contains("background: true"), "{}", out.content);
-    assert!(
-        out.content.contains("result arrives as a message"),
-        "{}",
-        out.content
-    );
-    assert!(out.content.contains("do not poll"), "{}", out.content);
-    assert!(
-        elapsed < std::time::Duration::from_secs(2),
-        "elapsed {elapsed:?}"
-    );
+    for input in [
+        json!({"command": "sleep 30"}),
+        json!({"command": "sleep 30", "timeout_ms": 400}),
+    ] {
+        let started = std::time::Instant::now();
+        let out = execute("bash", &input, &ctx).await;
+        let elapsed = started.elapsed();
+        assert!(!out.is_error, "{}", out.content);
+        assert!(
+            out.content
+                .contains("Still running after 150 ms — moved to background"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains("DO NOT POLL"), "{}", out.content);
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "elapsed {elapsed:?}"
+        );
+        let id = job_id_of(&out.content);
+        let killed = execute("process", &json!({"action": "kill", "job_id": id}), &ctx).await;
+        assert!(!killed.is_error, "{}", killed.content);
+        let after = poll_status(&ctx, &id, "killed").await;
+        assert!(after.contains("killed"), "{after}");
+    }
 }
 
 #[test]

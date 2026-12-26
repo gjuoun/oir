@@ -42,8 +42,8 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | mod | `crates/oir/src/tools/mod.rs` | 工具注册表公开 API：`specs` 按稳定顺序返回内建工具描述，`execute` 执行本地工具并按需截断/落盘输出；共享 `ToolSpec`/`ToolOutput`/`ToolCtx`/`FileChange`。 |
-| files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（`edits` 数组多块替换：每条 old_string 唯一命中、区间不重叠、空串删除、全有或全无）、bash（cwd 内执行、合并 stdout/stderr、blocking 固定 30 s 超时杀进程组并指路 background；长任务 background: true 立即返回 job 句柄，notify 默认 true、false 静默；完成/被杀在 turn 末被等待并注入 `<harness-note>` 续跑；process 一次性查/杀）；路径解析、输出捕获与大文本快照。 |
-| shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed 并唤醒等待者；`notify`（默认 true；false 静默）控制完成通知，`has_running_notify`/`wait_completed` 供 turn 末等待；process 支持 list/status/kill。 |
+| files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（`edits` 数组多块替换：每条 old_string 唯一命中、区间不重叠、空串删除、全有或全无）、bash（cwd 内执行、合并 stdout/stderr、blocking 固定 30 s 到点仍在跑就软截断转后台 job（notify=true、owner=ctx.session，返回 job 句柄并带 DO NOT POLL），不再杀进程组、输出继续捕获；长任务 background: true 立即返回 job 句柄，notify 默认 true、false 静默；完成/被杀在 turn 末被等待并注入 `<harness-note>` 续跑；process 一次性查/杀）；路径解析、输出捕获与大文本快照。 |
+| shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed 并唤醒等待者；blocking bash 到点软截断时由 `blocking.rs` 把运行中的 child 连同 reader 与已捕获输出登记为 notify=true job（不杀进程组）；`notify`（默认 true；false 静默）控制完成通知，`has_running_notify`/`wait_completed` 供 turn 末等待；process 支持 list/status/kill，每 turn 每 session 的 status/list 合计最多 3 次（第 4 次起拒绝，kill 不计；`poll.rs` 的 `reset_poll_count`/`poll_limit_hit` 由 turn loop 调用）。 |
 
 `tools::specs` 广告的工具面为 read/media_read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（50,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
 
@@ -64,7 +64,7 @@
 1. **写入用户事件**：如果传入 prompt，先在当前 session head 追加 `user` 事件（fork 子 agent 可传 `None`，直接复用已种子的历史）。
 2. **pre-hooks**：`crates/oir/src/kernel/turn/pre_hooks.rs` 在第一个 step 前执行。根 Turn 首次进入进程时触发 `session_start`；每次带 prompt 时触发 `user_prompt`，其 `block` 会把 head 退回用户事件父节点并以 `stop_reason=blocked` 结束；`context` 作为 `context` 事件注入。
 3. **每个 step 的循环**（`crates/oir/src/kernel/turn/loop.rs`，step 上限默认 200）：
-   - **drain 后台工作**：`crates/oir/src/kernel/turn/subagent.rs` 的 `drain_background` 在 step 边界最多按 `max_parallel`（FIFO）运行排队中的后台子 agent，并把 `agent_report` 追加到父 session；同时 `take_completed` 把已完成或被杀的后台 shell job 以 `<harness-note>` context 形式写入（notify=false 的 job 永远静默）。turn 结束前（无 tool_calls、stop hooks 之后）若本 session 还有 running 的 notify=true 后台 shell job，`wait_background_jobs` 等它完成（等事件，不轮询），完成后注入 `<harness-note>` 并继续 loop。
+   - **drain 后台工作**：`crates/oir/src/kernel/turn/subagent.rs` 的 `drain_background` 在 step 边界最多按 `max_parallel`（FIFO）运行排队中的后台子 agent，并把 `agent_report` 追加到父 session；同时 `take_completed` 把已完成或被杀的后台 shell job 以 `<harness-note>` context 形式写入（notify=false 的 job 永远静默）。turn 结束前（无 tool_calls、stop hooks 之后）若本 session 还有 running 的 notify=true 后台 shell job，`wait_background_jobs` 等它完成（等事件，不轮询），完成后注入 `<harness-note>` 并继续 loop。turn 开头清零本 session 的 poll 计数（`reset_poll_count`）；一批 tool_calls 结束后若 `poll_limit_hit`（process status/list 每 turn 超过 3 次），不再请求模型下一步：有 running notify job 就 `wait_background_jobs` 等它完成、注入 `<harness-note>` 后继续 loop，否则以 `stop_reason=poll_limit` 结束 turn。
    - **step 内压缩与模型流**：`crates/oir/src/kernel/turn/step.rs` 从 store head path 重建可见上下文并估算 token。超过由模型 `contextWindow` 与 `maxTokens` 推导的压缩阈值（`context::threshold`，OIR-79）且 `minimal_cut` 允许裁掉前缀时，先以 `CompactMode::Cached` 压缩（见第 7 节）；随后用 `agent::build_messages` 或 `context::replay_messages` 重建消息，调用 `llm::stream_with` 流式请求模型并把 text delta 转发给回调。若请求报 overflow，则用 `CompactMode::Condensed` 再压缩并重试，最多 2 次；仍 overflow 则返回明确错误。
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
@@ -134,23 +134,4 @@
 
 ## 8. hooks 与工具分发
 
-- **hooks**（`crates/oir/src/kernel/hooks`）：六个事件接收 JSON payload 于 stdin，并通过 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`、`OIR_TOOL_NAME`、`OIR_FILE`、`OIR_MESSAGE` 等环境变量传上下文。exit 0 为成功（非 JSON stdout 在 session_start/user_prompt 作为 context），exit 2 表示阻断/继续工作，其他退出码转为 notice 并忽略；答案对象可含 context、block/deny、input、content、append、continue。所有已配置 hook 直接运行（含项目层）；没有权限审批（OIR-90）。
-- **dispatch**（`crates/oir/src/kernel/dispatch/tool_use.rs`）：未知工具名返回带可用工具列表的错误；before_tool hook 可以 deny 或重写 input；直接调用 `tools::execute`（无权限 gate）；after_tool hook 可替换 content 或追加 `[after_tool hook]` 文本。
-
-## 9. Lints 与门禁
-
-- **workspace lints**：根 `Cargo.toml` 的 `[workspace.lints.rust]` 设置 `unsafe_code = "deny"`；`[workspace.lints.clippy]` 对 `unwrap_used`、`expect_used`、`panic`、`todo`、`unimplemented`、`dbg_macro`、`undocumented_unsafe_blocks`、`mem_forget` 设为 deny，`pedantic` 设为 warn（priority -1），并显式 allow `doc_markdown`、`must_use_candidate`、`missing_errors_doc`、`too_many_lines`、`format_push_string`、`assigning_clones`、`wildcard_imports`。`crates/oir/Cargo.toml` 通过 `[lints] workspace = true` 继承。
-- **测试豁免与 unsafe 白名单**：`crates/oir/src/lib.rs` 用 `#![cfg_attr(test, allow(...))]` 在测试构建放开 unwrap/expect/panic/todo/unimplemented/dbg_macro/mem_forget。源码中仅有两处显式 SAFETY/allow unsafe：`crates/oir/src/kernel/codemode/exec.rs` 为 JS 宿主回调做一次生命周期擦除（附 SAFETY 说明），以及 `crates/oir/src/kernel/turn/tests/hooks_e2e.rs` 在单线程子测试进程中设置环境变量的 SAFETY 块。
-- **`scripts/check.sh`**：默认依次跑六个 stage，也可在命令行传 stage 名跑子集：
-  1. `fmt` — `cargo fmt --check`（`rustfmt.toml`）；
-  2. `clippy` — `cargo clippy -p oir --all-targets -- -D warnings`；
-  3. `test` — `cargo test -p oir`，打印 `ok test: N passed`；
-  4. `check` — `cargo check --workspace`；
-  5. `lines300` — `crates` 下所有 `.rs` 文件（含测试）每个不超过 300 行，打印 `ok lines300: N files, max M lines`；
-  6. `boundary` — `crates/oir/src/kernel` 与 `crates/oir/src/tools` 不得出现 `crate::client`，通过打印 `ok boundary`。
-
-每个 stage 输出 `ok <stage>` 或 `FAIL <stage>`；全部通过打印 `gate ok` 并 exit 0，否则打印 `gate FAILED` 并 exit 1。未知 stage 名视为失败。工具链与格式配置见 `rust-toolchain.toml` 与 `rustfmt.toml`。
-
-## 10. 发布
-
-Linux 发布为 musl 静态（x86_64 + aarch64），CI 用 cargo-zigbuild 在 `ubuntu-latest` 上交叉编译；macOS 发布为原生 arm64。三个产物的资产名保持 `oir-linux-x64` / `oir-linux-arm64` / `oir-darwin-arm64`（`site/public/install.sh` 按 `oir-$os-$arch` 拼），build job 对每个产物做大小门禁（基线 +5%）并写入 `$GITHUB_STEP_SUMMARY`，见 `.github/workflows/release.yml`。
+[showing lines 1-136 of 156; continue with offset=137]

@@ -1,3 +1,4 @@
+use super::hooks_notice::notify_turn_end;
 use super::turn_subagent::{PreparedAgent, run_prepared_child};
 use super::*;
 
@@ -82,4 +83,40 @@ pub(super) async fn drain_background(
         )?;
     }
     Ok(())
+}
+
+/// After a tool batch tripped the per-turn process poll limit, stop asking
+/// the model for another step: wait for a running notify job so the loop can
+/// inject its <harness-note> and continue, or end the turn with
+/// stop_reason = poll_limit.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn stop_on_poll_limit(
+    store: &mut Store,
+    sid: &str,
+    params: &TurnParams,
+    hook_ctx: &hooks::HookCtx<'_>,
+    setup: &TurnSetup,
+    cancel: &CancellationToken,
+    steps_done: usize,
+    total: Usage,
+    emit_events: bool,
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> Result<Option<TurnOutcome>, TurnError> {
+    if wait_background_jobs(sid, cancel).await? {
+        return Ok(None);
+    }
+    let outcome = TurnOutcome {
+        stop_reason: Some("poll_limit".to_owned()),
+        steps: steps_done,
+        usage: total,
+    };
+    if emit_events {
+        on_event(TurnEvent::TurnEnd {
+            stop_reason: outcome.stop_reason.clone(),
+            steps: outcome.steps,
+            usage: outcome.usage,
+        });
+    }
+    notify_turn_end(store, sid, params, hook_ctx, setup, "poll_limit").await?;
+    Ok(Some(outcome))
 }

@@ -145,10 +145,8 @@ async fn codemode_bash_background_and_process() {
     let script = concat!(
         "const h = await tools.bash({command: \"printf bg-ok; sleep 0.3\", background: true}); ",
         "const m = String(h).match(/\\[job (j\\d+) pid/); const id = m ? m[1] : \"unknown\"; ",
-        "let s = \"\"; for (let i = 0; i < 100; i++) { ",
-        "s = await tools.process({action: \"status\", job_id: id}); ",
-        "if (String(s).includes(\"completed\")) break; ",
-        "await tools.bash({command: \"sleep 0.05\"}); } ",
+        "await tools.bash({command: \"sleep 0.6\"}); ",
+        "const s = await tools.process({action: \"status\", job_id: id}); ",
         "const l = await tools.process({action: \"list\"}); ",
         "return h + \"\\n\" + s + \"\\n\" + l;"
     );
