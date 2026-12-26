@@ -8,5 +8,4 @@ export const LABELS = {
   todo: "未实现",
   gap: "缺失",
 } as const;
-export const REPO = ".";
 export type Status = (typeof STATUSES)[number];
