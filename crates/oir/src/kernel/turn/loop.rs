@@ -1,5 +1,5 @@
 use super::agent_slots::AgentSlots;
-use super::background::drain_background;
+use super::background::{drain_background, wait_background_jobs};
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -172,6 +172,9 @@ pub(super) async fn loop_impl(
                 on_event,
             )
             .await?;
+            if wait_background_jobs(sid, cancel).await? {
+                continue;
+            }
             let outcome = TurnOutcome {
                 stop_reason: result.stop_reason.clone(),
                 steps: steps_done,

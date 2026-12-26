@@ -2,9 +2,32 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
+use super::super::files::blocking_timeout_ms;
 use super::super::output::spill_if_needed;
 use super::super::{MAX_OUTPUT, ToolCtx, ToolOutput, execute};
 use super::TempDir;
+
+fn job_id_of(content: &str) -> String {
+    let start = content.find("[job ").expect("job handle") + 5;
+    let rest = &content[start..];
+    rest[..rest.find(' ').expect("job id terminator")].to_string()
+}
+
+async fn poll_status(ctx: &ToolCtx, id: &str, needle: &str) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let out = execute("process", &json!({"action": "status", "job_id": id}), ctx).await;
+        if out.content.contains(needle) {
+            return out.content;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for {needle:?} in {}",
+            out.content
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
 
 #[tokio::test]
 async fn tools_bash_exit_code() {
@@ -29,14 +52,10 @@ async fn tools_bash_exit_code() {
 #[tokio::test]
 async fn tools_bash_timeout() {
     let tmp = TempDir::new("bash-timeout");
-    let ctx = tmp.ctx();
+    let mut ctx = tmp.ctx();
+    ctx.bash_timeout_ms = Some(100);
     let started = std::time::Instant::now();
-    let out = execute(
-        "bash",
-        &json!({"command": "sleep 5", "timeout_ms": 100}),
-        &ctx,
-    )
-    .await;
+    let out = execute("bash", &json!({"command": "sleep 5"}), &ctx).await;
     let elapsed = started.elapsed();
     assert!(out.is_error, "{}", out.content);
     assert!(
@@ -45,6 +64,13 @@ async fn tools_bash_timeout() {
         "{}",
         out.content
     );
+    assert!(out.content.contains("background: true"), "{}", out.content);
+    assert!(
+        out.content.contains("result arrives as a message"),
+        "{}",
+        out.content
+    );
+    assert!(out.content.contains("do not poll"), "{}", out.content);
     assert!(
         elapsed < std::time::Duration::from_secs(2),
         "elapsed {elapsed:?}"
@@ -52,7 +78,7 @@ async fn tools_bash_timeout() {
 }
 
 #[tokio::test]
-async fn config_bind_bash_timeout_uses_ctx_default() {
+async fn tools_bash_ignores_call_timeout_ms() {
     let tmp = TempDir::new("bash-ctx-timeout");
     let mut ctx = tmp.ctx();
     ctx.bash_timeout_ms = Some(150);
@@ -66,12 +92,19 @@ async fn config_bind_bash_timeout_uses_ctx_default() {
         "{}",
         out.content
     );
+    assert!(out.content.contains("background: true"), "{}", out.content);
+    assert!(
+        out.content.contains("result arrives as a message"),
+        "{}",
+        out.content
+    );
+    assert!(out.content.contains("do not poll"), "{}", out.content);
     assert!(
         elapsed < std::time::Duration::from_secs(2),
         "elapsed {elapsed:?}"
     );
 
-    // An explicit timeout_ms still wins over the ctx default.
+    // A per-call timeout_ms is ignored; the ctx deadline still wins.
     let started = std::time::Instant::now();
     let out = execute(
         "bash",
@@ -83,38 +116,71 @@ async fn config_bind_bash_timeout_uses_ctx_default() {
     assert!(out.is_error, "{}", out.content);
     assert!(
         out.content
-            .contains("timed out after 400 ms; process group killed"),
+            .contains("timed out after 150 ms; process group killed"),
         "{}",
         out.content
     );
+    assert!(out.content.contains("background: true"), "{}", out.content);
+    assert!(
+        out.content.contains("result arrives as a message"),
+        "{}",
+        out.content
+    );
+    assert!(out.content.contains("do not poll"), "{}", out.content);
     assert!(
         elapsed < std::time::Duration::from_secs(2),
         "elapsed {elapsed:?}"
     );
 }
 
+#[test]
+fn blocking_timeout_default_is_30s() {
+    assert_eq!(blocking_timeout_ms(&ToolCtx::default()), 30_000);
+}
+
+#[test]
+fn blocking_timeout_has_no_clamp() {
+    let seam = ToolCtx {
+        bash_timeout_ms: Some(500),
+        ..Default::default()
+    };
+    assert_eq!(blocking_timeout_ms(&seam), 500);
+    assert_eq!(blocking_timeout_ms(&ToolCtx::default()), 30_000);
+    let huge = ToolCtx {
+        bash_timeout_ms: Some(2_000_000),
+        ..Default::default()
+    };
+    assert_eq!(blocking_timeout_ms(&huge), 2_000_000);
+}
+
+#[tokio::test]
+async fn tools_bash_background_outlives_blocking_timeout() {
+    let tmp = TempDir::new("bash-bg-timeout");
+    let mut ctx = tmp.ctx();
+    ctx.bash_timeout_ms = Some(100);
+    let started = std::time::Instant::now();
+    let out = execute(
+        "bash",
+        &json!({"command": "printf bg; sleep 0.4; printf done", "background": true}),
+        &ctx,
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "background bash blocked: {:?}",
+        started.elapsed()
+    );
+    assert!(out.content.starts_with("[job "), "{}", out.content);
+    assert!(out.content.contains(" pid "), "{}", out.content);
+    let id = job_id_of(&out.content);
+    let finished = poll_status(&ctx, &id, "completed").await;
+    assert!(finished.contains("bg"), "{finished}");
+    assert!(finished.contains("done"), "{finished}");
+}
+
 #[tokio::test]
 async fn tools_bash_background_and_process() {
-    fn job_id_of(content: &str) -> String {
-        let start = content.find("[job ").expect("job handle") + 5;
-        let rest = &content[start..];
-        rest[..rest.find(' ').expect("job id terminator")].to_string()
-    }
-    async fn poll_status(ctx: &ToolCtx, id: &str, needle: &str) -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let out = execute("process", &json!({"action": "status", "job_id": id}), ctx).await;
-            if out.content.contains(needle) {
-                return out.content;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "timed out waiting for {needle:?} in {}",
-                out.content
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    }
     let tmp = TempDir::new("bash-bg");
     let ctx = tmp.ctx();
 
@@ -166,12 +232,7 @@ async fn tools_bash_spill_readable() {
     let tmp = TempDir::new("bash-spill");
     let ctx = tmp.ctx();
     let command = "awk 'BEGIN { for (i = 1; i <= 16000; i++) printf \"row %05d %040d\\n\", i, i }'";
-    let out = execute(
-        "bash",
-        &json!({"command": command, "timeout_ms": 30000}),
-        &ctx,
-    )
-    .await;
+    let out = execute("bash", &json!({"command": command}), &ctx).await;
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.len() < MAX_OUTPUT, "len {}", out.content.len());
     assert!(out.content.contains("[… "), "{}", out.content);

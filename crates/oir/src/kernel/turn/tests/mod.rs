@@ -44,6 +44,7 @@ mod agent_support;
 #[path = "agent.rs"]
 mod agent_tests;
 mod append_prompt;
+mod background_notify;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
     let mut buf: Vec<u8> = Vec::new();

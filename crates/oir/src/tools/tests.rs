@@ -78,9 +78,36 @@ async fn tools_specs_in_order() {
             });
         assert_eq!(actual, required);
     }
-    assert_eq!(
-        list[4].schema["properties"]["timeout_ms"]["description"],
-        "ms (default 120000, max 1800000)"
+    let bash = &list[4];
+    assert!(bash.schema["properties"].get("timeout_ms").is_none());
+    assert!(bash.description.contains("30 s"), "{}", bash.description);
+    assert!(
+        bash.description.contains("background: true"),
+        "{}",
+        bash.description
+    );
+    assert!(bash.description.contains("process"), "{}", bash.description);
+    let notify = &bash.schema["properties"]["notify"];
+    assert_eq!(notify["type"], json!("boolean"), "{notify}");
+    let notify_desc = notify["description"].as_str().unwrap_or("");
+    assert!(notify_desc.contains("default true"), "{notify_desc}");
+    assert!(notify_desc.contains("silent"), "{notify_desc}");
+    assert!(
+        bash.description.contains("harness-note"),
+        "{}",
+        bash.description
+    );
+    assert!(bash.description.contains("poll"), "{}", bash.description);
+    let process = &list[5];
+    assert!(
+        process.description.contains("harness-note"),
+        "{}",
+        process.description
+    );
+    assert!(
+        process.description.contains("poll"),
+        "{}",
+        process.description
     );
     assert_eq!(list[7].name, "codemode");
     let required: Vec<&str> = list[7].schema["required"]

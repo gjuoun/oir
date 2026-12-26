@@ -1,6 +1,22 @@
 use super::turn_subagent::{PreparedAgent, run_prepared_child};
 use super::*;
 
+/// At a turn end, wait for a running notify=true background bash job of this
+/// session. Returns true when a job finished (or was killed) so the loop
+/// continues and injects the <harness-note>; false when nothing is pending.
+pub(super) async fn wait_background_jobs(
+    sid: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, TurnError> {
+    if !crate::tools::shell::has_running_notify(sid) {
+        return Ok(false);
+    }
+    tokio::select! {
+        () = crate::tools::shell::wait_completed(sid) => Ok(true),
+        () = cancel.cancelled() => Err(TurnError::Cancelled),
+    }
+}
+
 /// Drain queued background children at a step boundary: run at most
 /// max_parallel (FIFO), append each agent_report to the parent. A
 /// cancelled parent marks every queued child cancelled instead.

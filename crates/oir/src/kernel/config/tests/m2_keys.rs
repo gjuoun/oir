@@ -19,7 +19,6 @@ fn config_m2_keys_parse_and_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_steps, 200);
     assert_eq!(cfg.max_tokens, 0);
-    assert_eq!(cfg.bash_timeout_ms, 120_000);
     assert_eq!(cfg.effort, "high");
     assert!(!cfg.fast);
     assert!(cfg.providers.is_empty());
@@ -31,7 +30,6 @@ fn config_m2_keys_parse_and_precedence() {
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "max_steps": 7, "max_tokens": 1234,
-                "bash_timeout_ms": 5000,
                 "effort": "low",
                 "fast": "on", "prompt_cache": "1h",
                 "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
@@ -40,7 +38,6 @@ fn config_m2_keys_parse_and_precedence() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_steps, 7);
     assert_eq!(cfg.max_tokens, 1234);
-    assert_eq!(cfg.bash_timeout_ms, 5000);
     assert_eq!(cfg.effort, "low");
     assert!(cfg.fast);
     assert_eq!(cfg.prompt_cache, PromptCache::OneHour);

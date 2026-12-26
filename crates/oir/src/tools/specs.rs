@@ -79,16 +79,13 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. Set background: true for servers and watchers — it returns a [job <id> pid <n>] handle at once (read with process status, stop with process kill).",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. Blocking calls are killed after a fixed 30 s (no config override, no per-call timeout); the timeout text points at background. For longer work use background: true — it returns a [job <id> pid <n>] handle at once; completion or kill arrives as a <harness-note> message on a later step, so do not poll. process is only for a one-off status check or kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "Shell command to run (executed via `bash -lc`)."},
-                    "timeout_ms": {
-                        "type": "integer",
-                        "description": "ms (default 120000, max 1800000)"
-                    },
-                    "background": {"type": "boolean", "description": "run in the background and return a [job <id> pid <n>] handle immediately; use process to inspect or kill it"},
+                    "background": {"type": "boolean", "description": "run in the background and return a [job <id> pid <n>] handle immediately, not bound by the blocking 30 s timeout; completion or kill arrives as a <harness-note> message on a later step — do not poll"},
+                    "notify": {"type": "boolean", "description": "with background only (default true): false makes the job silent — its completion neither wakes nor waits for the session; use it for servers and watchers"},
                     "write_paths": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -100,7 +97,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "process",
-            description: "Manage background bash jobs. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id).",
+            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50), kill terminates the job's process group (job_id). One-off status checks or kills only — do not poll; completion or kill arrives as a <harness-note> message.",
             schema: json!({
                 "type": "object",
                 "properties": {
