@@ -9,3 +9,15 @@
 @import "./prose.css";
 
 @source "../";
+
+/* CJK fallbacks on top of the vendored theme's stacks (theme.css stays verbatim). */
+@theme inline {
+  --font-sans:
+    "Open Sans", "QuBlack Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", sans-serif;
+  --font-display:
+    "QuBlack Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+    sans-serif;
+  --font-mono:
+    "QuBlack Mono", ui-monospace, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
+}
