@@ -53,8 +53,10 @@ fn config_bind_bash_timeout_e2e() {
     assert!(content.contains("DO NOT POLL"), "{tool_result}");
     let requests = server.requests();
     assert!(
-        requests.iter().any(|r| r.body.contains("background job j")),
-        "harness-note after the job finished: {} requests",
+        requests
+            .iter()
+            .any(|r| r.body.contains(r#"<bash-result job-id=\"j"#)),
+        "bash-result after the job finished: {} requests",
         requests.len()
     );
     assert!(
@@ -88,8 +90,8 @@ fn config_bind_bash_background_wake_e2e() {
     assert_eq!(requests.len(), 3, "3 model requests: {}", requests.len());
     let third = &requests[2].body;
     assert!(
-        third.contains("<harness-note>") && third.contains("background job j"),
-        "third request carries the harness-note: {third}"
+        third.contains(r#"<bash-result job-id=\"j"#) && third.contains("completed (exit 0)"),
+        "third request carries the bash-result: {third}"
     );
     assert!(
         elapsed < Duration::from_secs(10),

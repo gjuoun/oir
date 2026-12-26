@@ -62,7 +62,7 @@ async fn shell_sleep_list_running_then_kill() {
     assert!(!running.is_error, "{}", running.content);
     assert!(
         running.content.ends_with(
-            "[job still running — DO NOT POLL; end your turn and the completion arrives as a <harness-note> message]"
+            "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]"
         ),
         "{}",
         running.content
@@ -118,7 +118,7 @@ async fn shell_notify_false_is_silent_and_never_collected() {
     );
     assert!(
         take_completed(Some(&owner)).is_empty(),
-        "a notify=false job never produces a harness-note"
+        "a notify=false job never produces a bash-result"
     );
     let started = Instant::now();
     tokio::time::timeout(Duration::from_secs(1), wait_completed(&owner))

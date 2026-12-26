@@ -85,12 +85,12 @@ pub(super) async fn loop_impl(
         for job in crate::tools::shell::take_completed(Some(sid)) {
             let text = if job.status_label == "killed" {
                 format!(
-                    "<harness-note>\nbackground job {} killed: {}\n</harness-note>",
+                    "<bash-result job-id=\"{}\">\nkilled: {}\n</bash-result>",
                     job.id, job.command
                 )
             } else {
                 format!(
-                    "<harness-note>\nbackground job {} completed (exit {}): {}\n</harness-note>",
+                    "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}\n</bash-result>",
                     job.id,
                     job.exit_code.unwrap_or(-1),
                     job.command
