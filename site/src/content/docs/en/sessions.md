@@ -29,15 +29,15 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 ## Session selection and control
 
-| Command | Behavior |
-| --- | --- |
-| `oir session new [PROMPT]` | Creates a new session (optionally with `--session <id>`); with PROMPT runs the first turn, otherwise prints the id. |
+| Command                                | Behavior                                                                                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oir session new [PROMPT]`             | Creates a new session (optionally with `--session <id>`); with PROMPT runs the first turn, otherwise prints the id.                                       |
 | `oir session continue [<id>] [PROMPT]` | Resumes the given session (full id or prefix), or the latest session for the current directory when id is omitted; without PROMPT prints the resolved id. |
-| `oir session list` | One line per session: id, `running` / `idle`, created/updated, title (or cwd). |
-| `oir session show <id>` | Key/value block: id, title, cwd, created/updated, events, state, last stop_reason, model, usage totals, cost. |
-| `oir session steer <id> <text...>` | Injects a user message into the running turn at the next step boundary; on an idle session behaves like `queue`. |
-| `oir session queue <id> <text...>` | Delivers the message after the current turn ends and starts a new turn. |
-| `oir session stop <id>` | Cancels the running turn (`stop_reason: cancelled`, exit 130); the session stays resumable. |
+| `oir session list`                     | One line per session: id, `running` / `idle`, created/updated, title (or cwd).                                                                            |
+| `oir session show <id>`                | Key/value block: id, title, cwd, created/updated, events, state, last stop_reason, model, usage totals, cost.                                             |
+| `oir session steer <id> <text...>`     | Injects a user message into the running turn at the next step boundary; on an idle session behaves like `queue`.                                          |
+| `oir session queue <id> <text...>`     | Delivers the message after the current turn ends and starts a new turn.                                                                                   |
+| `oir session stop <id>`                | Cancels the running turn (`stop_reason: cancelled`, exit 130); the session stays resumable.                                                               |
 
 A Run for a session that already has a running turn returns an error. After a turn ends, non-empty queued messages start the next turn on the same connection; steer events are persisted as `steer` events and rendered to the model as user messages.
 

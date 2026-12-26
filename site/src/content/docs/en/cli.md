@@ -47,15 +47,15 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 
 ## Flags
 
-| Flag                           | Notes                                                                                                                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                                             |
-| `-s, --session <ID>`           | Uses the given id for a new session (an existing id errors).                                                                                                                         |
-| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors, and trailing line breaks are stripped.                                                          |
-| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                                            |
-| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                                        |
-| `--fast`                       | Fast mode.                                                                                                                                                                            |
-| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.1`).                                                                                                                                                  |
+| Flag                           | Notes                                                                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids). |
+| `-s, --session <ID>`           | Uses the given id for a new session (an existing id errors).                                                                              |
+| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, an empty file errors, and trailing line breaks are stripped.              |
+| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                |
+| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                            |
+| `--fast`                       | Fast mode.                                                                                                                                |
+| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.1`).                                                                                                      |
 
 `-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and session continuation is `oir session continue`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
 
@@ -67,12 +67,12 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 
 ## Exit codes
 
-| Exit code | Meaning                                                                                                                            |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | Success (including `--help` / `--version`).                                                                                        |
+| Exit code | Meaning                                                                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Success (including `--help` / `--version`).                                                                                             |
 | 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first), unknown session, nothing running. |
-| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt. |
-| 130       | The turn was cancelled by `oir session stop`.                                                                                      |
+| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt.      |
+| 130       | The turn was cancelled by `oir session stop`.                                                                                           |
 
 Interactive mode is not wired up yet: without a prompt (or `session new` / `session continue`) it prints `oir: interactive mode not wired yet` and exits with code 2.
 

@@ -29,15 +29,15 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 会话选择与控制
 
-| 命令 | 行为 |
-| --- | --- |
-| `oir session new [PROMPT]` | 新建会话（可用 `--session <id>` 指定 id）；带 PROMPT 运行第一轮，不带则打印 id。 |
-| `oir session continue [<id>] [PROMPT]` | 恢复指定会话（完整 id 或前缀）；省略 id 时恢复当前目录最新会话；不带 PROMPT 打印解析后的 id。 |
-| `oir session list` | 每行一个会话：id、`running` / `idle`、created/updated、标题（或 cwd）。 |
-| `oir session show <id>` | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost。 |
-| `oir session steer <id> <text...>` | 在运行中 turn 的下一个 step 边界注入 user 消息；会话空闲时行为同 `queue`。 |
-| `oir session queue <id> <text...>` | 当前 turn 结束后投递并开始新一轮 turn。 |
-| `oir session stop <id>` | 取消运行中的 turn（`stop_reason: cancelled`，退出码 130）；会话仍可继续。 |
+| 命令                                   | 行为                                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `oir session new [PROMPT]`             | 新建会话（可用 `--session <id>` 指定 id）；带 PROMPT 运行第一轮，不带则打印 id。                          |
+| `oir session continue [<id>] [PROMPT]` | 恢复指定会话（完整 id 或前缀）；省略 id 时恢复当前目录最新会话；不带 PROMPT 打印解析后的 id。             |
+| `oir session list`                     | 每行一个会话：id、`running` / `idle`、created/updated、标题（或 cwd）。                                   |
+| `oir session show <id>`                | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost。 |
+| `oir session steer <id> <text...>`     | 在运行中 turn 的下一个 step 边界注入 user 消息；会话空闲时行为同 `queue`。                                |
+| `oir session queue <id> <text...>`     | 当前 turn 结束后投递并开始新一轮 turn。                                                                   |
+| `oir session stop <id>`                | 取消运行中的 turn（`stop_reason: cancelled`，退出码 130）；会话仍可继续。                                 |
 
 对已有运行中 turn 的会话再发 Run 会返回错误。turn 结束后若队列非空，daemon 在同一连接上继续下一轮 turn；steer 以 `steer` 事件落库，并在重建消息时作为 user 消息。
 
