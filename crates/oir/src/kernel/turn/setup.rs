@@ -13,8 +13,7 @@ pub(crate) struct TurnSetup {
     /// Root-only working directory, rendered as the <cwd> section; worker
     /// children carry None and keep base + codemode only.
     pub cwd: Option<Arc<str>>,
-    /// Root-only append (config append_system_prompt); worker uses schema
-    /// instructions here.
+    /// Root-only append (config append_system_prompt).
     append: Option<Arc<str>>,
     /// Root-only `<project_context>` section (pi parity); None when no files.
     project_context: Option<Arc<str>>,
@@ -58,23 +57,16 @@ impl TurnSetup {
     }
 
     pub(super) fn worker(
-        output_schema: Option<&serde_json::Value>,
         depth: u8,
         subagents: Subagents,
         limits: Limits,
         base_system: &Arc<str>,
     ) -> TurnSetup {
-        let instructions = subagent::schema_instructions(output_schema);
-        let append = if instructions.is_empty() {
-            None
-        } else {
-            Some(Arc::from(instructions))
-        };
         let mut setup = TurnSetup {
             system: base_system.clone(),
             base_system: base_system.clone(),
             cwd: None,
-            append,
+            append: None,
             project_context: None,
             can_spawn: false,
             depth,

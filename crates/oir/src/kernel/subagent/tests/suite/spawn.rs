@@ -10,7 +10,6 @@ mod suite {
         let (dir, mut store, sid, _assistant) = spawn_fixture("fresh");
         let parent_head = store.head_path(&sid).unwrap();
         let input = json!({"task": "find the thing"});
-        let mut runner = |_args: &[&str]| -> Option<String> { None };
         let plan = prepare_spawn(
             &mut store,
             &sid,
@@ -21,9 +20,7 @@ mod suite {
             Subagents::On,
             0,
             &Limits::default(),
-            &dir,
             "group/flash",
-            &mut runner,
         )
         .unwrap();
         let child = store
@@ -55,7 +52,6 @@ mod suite {
         let (dir, mut store, sid, assistant) = spawn_fixture("fork");
         let parent_head = store.head_path(&sid).unwrap();
         let input = json!({"task": "continue research", "type": "explore", "context": "fork"});
-        let mut runner = |_args: &[&str]| -> Option<String> { None };
         let plan = prepare_spawn(
             &mut store,
             &sid,
@@ -66,9 +62,7 @@ mod suite {
             Subagents::On,
             0,
             &Limits::default(),
-            &dir,
             "group/flash",
-            &mut runner,
         )
         .unwrap();
         let child = store

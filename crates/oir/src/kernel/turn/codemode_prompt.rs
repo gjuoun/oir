@@ -99,7 +99,7 @@ mod tests {
             "blocks.<name>.path",
             "await tools.write({ path: \"notes.md\", content: blocks.notes.text });",
             "declare const blocks: Record<string, { name: string; text: string; path: string }>;",
-            "Tool argument types. Call each tool with one object argument",
+            "- **Tool types**",
             "  read: (args: {\n    path: string;        // ",
             "    start_line?: number; // ",
             "  }) => Promise<string>;",

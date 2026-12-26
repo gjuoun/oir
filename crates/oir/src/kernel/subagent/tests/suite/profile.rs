@@ -14,7 +14,6 @@ mod suite {
         assert_eq!(DEFAULT_CONTEXT, Context::Fresh);
         let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
         assert_eq!(req.context, Context::Fresh);
-        assert!(!req.worktree);
         assert!(req.background, "background defaults to true (OIR-94)");
         // Old type values and unknown ones are ignored: one type only.
         for legacy in ["general", "explore", "worker", "bogus"] {
@@ -31,17 +30,7 @@ mod suite {
         let props = schema["properties"].as_object().unwrap();
         let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(
-            keys,
-            [
-                "background",
-                "context",
-                "description",
-                "isolation",
-                "output_schema",
-                "task"
-            ]
-        );
+        assert_eq!(keys, ["background", "context", "description", "task"]);
         assert_eq!(schema["required"], json!(["task"]));
         let desc = tool_description(Subagents::On);
         assert!(!desc.contains("Types:"), "{desc}");
@@ -118,16 +107,6 @@ mod suite {
                 .to_string()
                 .contains("fresh or fork")
         );
-        assert!(
-            SubagentError::InvalidIsolation("x".into())
-                .to_string()
-                .contains("none or worktree")
-        );
         assert_eq!(SubagentError::EmptyTask.to_string(), "task is required");
-        assert!(
-            SubagentError::Worktree("git worktree add failed".into())
-                .to_string()
-                .contains("git worktree add failed")
-        );
     }
 }

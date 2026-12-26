@@ -59,7 +59,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 - 等待子 agent 的时间不消耗脚本预算（默认无墙钟上限）；只有显式设置脚本墙钟时，等待子 agent 的时间才不计入预算，脚本自己的 CPU 死循环仍按剩余预算超时。
 - 子 agent 的会话事件与父会话隔离：父会话只拿到外层 `codemode` 的结果，子 agent 的最终报告只回传给脚本；脚本自行决定如何聚合或写入文件。
 - `background: true` 立即返回启动回执，报告在子 agent 完成后作为下一条消息到达。
-- 深度限制、`fork`、`worktree` 与 `output_schema` 的语义与直接调用 `agent` 相同；`subagents: "off"` 时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
+- 深度限制与 `fork` 的语义与直接调用 `agent` 相同；`subagents: "off"` 时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
 
 ## 限额与输出
 

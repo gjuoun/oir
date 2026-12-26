@@ -13,8 +13,6 @@ pub struct SpawnRequest {
     pub description: String,
     pub context: Context,
     pub background: bool,
-    pub worktree: bool,
-    pub output_schema: Option<Value>,
 }
 
 /// Parse and validate agent tool input (oi start() validation order
@@ -36,13 +34,6 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
         }
         _ => DEFAULT_CONTEXT,
     };
-    let worktree = match input.get("isolation").and_then(Value::as_str) {
-        Some("worktree") => true,
-        Some("none" | "") | None => false,
-        Some(other) => {
-            return Err(SubagentError::InvalidIsolation(other.to_owned()));
-        }
-    };
     // Background is the default (OIR-94): only an explicit `background: false`
     // runs the child in the foreground and waits for its report.
     let background = !matches!(input.get("background"), Some(Value::Bool(false)));
@@ -55,17 +46,11 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
             || first_chars(task.lines().next().unwrap_or(""), 60),
             ToOwned::to_owned,
         );
-    let output_schema = input
-        .get("output_schema")
-        .filter(|v| v.is_object())
-        .cloned();
     Ok(SpawnRequest {
         task,
         description,
         context,
         background,
-        worktree,
-        output_schema,
     })
 }
 
@@ -80,14 +65,4 @@ pub(super) fn new_child_id() -> String {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     format!("s_{nanos}_{seq}")
-}
-
-/// System-prompt addition for a structured report (empty when no schema).
-pub fn schema_instructions(output_schema: Option<&Value>) -> String {
-    match output_schema {
-        Some(schema) => format!(
-            "Your final message must be a single JSON value (no prose around it) matching this JSON Schema:\n{schema}"
-        ),
-        None => String::new(),
-    }
 }

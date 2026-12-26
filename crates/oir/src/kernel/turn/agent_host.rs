@@ -94,7 +94,7 @@ impl AgentHost {
         if let Err(msg) = validate_agent_call(&self.call_id, &input, &self.setup) {
             return ToolOutput::err(msg);
         }
-        // Only calls holding a slot allocate a child session/worktree; the
+        // Only calls holding a slot allocate a child session; the
         // permit is dropped (released) on every return path below.
         let Some(_permit) = self.slots.acquire(&self.cancel).await else {
             return ToolOutput::err("cancelled");

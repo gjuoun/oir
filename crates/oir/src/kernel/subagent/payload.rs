@@ -8,7 +8,7 @@ use super::profile::Context;
 
 /// Description for the agent tool (one built-in worker type, no list).
 pub fn tool_description(mode: Subagents) -> String {
-    let mut desc = "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: returns an ack at once and the report arrives later as a message; pass background: false to wait for the report. Use for broad searches or independent work; parallel writers need disjoint files or isolation \"worktree\".".to_owned();
+    let mut desc = "Delegate a self-contained task to a sub-agent (sees only the task; parallel within a turn). Runs in the background by default: returns an ack at once and the report arrives later as a message; pass background: false to wait for the report. Use for broad searches or independent work; parallel writers need disjoint files.".to_owned();
     if mode == Subagents::Explicit {
         desc.push_str(
             " Only use this tool when the user explicitly asks for sub-agents or delegation.",
@@ -25,10 +25,8 @@ pub fn tool_schema(mode: Subagents) -> Value {
         "properties": {
             "description": {"type": "string", "description": "3-6 words for the user"},
             "task": {"type": "string", "description": "complete instructions: goal, paths, constraints, what to report"},
-            "context": {"type": "string", "enum": ["fresh", "fork"], "description": "fork: start from this whole conversation"},
-            "background": {"type": "boolean", "description": "default true: start the sub-agent in the background, return an ack at once and get its report later as a message; false: run it in the foreground and wait for the report here"},
-            "isolation": {"type": "string", "enum": ["none", "worktree"], "description": "worktree: run in an isolated git worktree; none: share the workspace (default)."},
-            "output_schema": {"type": "object", "description": "JSON Schema for a structured report"}
+            "context": {"type": "string", "enum": ["fresh", "fork"], "description": "fresh (default): start with only the task; fork: start from this whole conversation"},
+            "background": {"type": "boolean", "description": "default true: start the sub-agent in the background, return an ack at once and get its report later as a message; false: run it in the foreground and wait for the report here"}
         },
         "required": ["task"]
     })
@@ -43,7 +41,6 @@ pub fn spawn_payload(
     description: &str,
     context: Context,
     background: bool,
-    worktree: &str,
     model: &str,
 ) -> String {
     json!({
@@ -53,7 +50,6 @@ pub fn spawn_payload(
         "description": description,
         "context": context.as_str(),
         "background": background,
-        "worktree": worktree,
         "model": model,
     })
     .to_string()

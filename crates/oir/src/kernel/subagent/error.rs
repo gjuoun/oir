@@ -10,9 +10,7 @@ pub enum SubagentError {
     NotAllowedToSpawn,
     UnknownProfile { found: String },
     InvalidContext(String),
-    InvalidIsolation(String),
     EmptyTask,
-    Worktree(String),
     Store(String),
 }
 
@@ -39,11 +37,7 @@ impl fmt::Display for SubagentError {
                     write!(f, "context must be fresh or fork (got {s:?})")
                 }
             }
-            SubagentError::InvalidIsolation(s) => {
-                write!(f, "isolation must be none or worktree (got {s:?})")
-            }
             SubagentError::EmptyTask => write!(f, "task is required"),
-            SubagentError::Worktree(m) => write!(f, "isolation \"worktree\" failed: {m}"),
             SubagentError::Store(m) => write!(f, "store error: {m}"),
         }
     }

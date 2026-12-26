@@ -13,8 +13,7 @@ use super::declare::jsdoc;
 /// Object and array nesting rendered before a type collapses to `any`.
 const MAX_DEPTH: usize = 3;
 
-const PROSE: &str =
-    "Tool argument types. Call each tool with one object argument, `tools.<name>({ ... })`:";
+const PROSE: &str = "- **Tool types**";
 
 const BLOCKS_DECL: &str =
     "declare const blocks: Record<string, { name: string; text: string; path: string }>;";

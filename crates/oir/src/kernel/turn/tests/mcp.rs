@@ -27,7 +27,6 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
     );
     // Worker child has no MCP supervisor (mcp: None): no catalog declaration.
     let child = TurnSetup::worker(
-        None,
         1,
         Subagents::On,
         Limits::default(),

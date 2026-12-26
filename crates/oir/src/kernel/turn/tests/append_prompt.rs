@@ -96,7 +96,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         Some(&Arc::from("ROOT-APPEND-MARKER")),
         &fx.dir,
     );
-    let child_setup = TurnSetup::worker(None, 1, Subagents::On, Limits::default(), &base);
+    let child_setup = TurnSetup::worker(1, Subagents::On, Limits::default(), &base);
     assert!(root_setup.system.contains("<codemode>"));
     let cwd_section = format!("<cwd>\n{}\n</cwd>", fx.dir.display());
     assert!(
@@ -235,7 +235,6 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
 
     // A worker spawned from an appending root gets base + worker section, no append.
     let child = TurnSetup::worker(
-        None,
         1,
         Subagents::On,
         Limits::default(),

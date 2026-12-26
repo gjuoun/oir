@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn declare_types_block_is_fenced_prose_without_tools() {
         let block = types_block(std::iter::empty::<&ToolDef>());
-        assert!(block.starts_with("Tool argument types."), "{block}");
+        assert!(block.starts_with("- **Tool types**"), "{block}");
         assert!(block.contains("declare const blocks: Record<"), "{block}");
         assert!(block.ends_with("};\n```"), "{block}");
     }
