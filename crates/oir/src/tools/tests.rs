@@ -97,7 +97,16 @@ async fn tools_specs_in_order() {
         "{}",
         bash.description
     );
-    assert!(bash.description.contains("poll"), "{}", bash.description);
+    assert!(
+        bash.description.contains("moved to the background"),
+        "{}",
+        bash.description
+    );
+    assert!(
+        bash.description.contains("DO NOT POLL"),
+        "{}",
+        bash.description
+    );
     let process = &list[5];
     assert!(
         process.description.contains("harness-note"),
@@ -105,7 +114,12 @@ async fn tools_specs_in_order() {
         process.description
     );
     assert!(
-        process.description.contains("poll"),
+        process.description.contains("DO NOT POLL"),
+        "{}",
+        process.description
+    );
+    assert!(
+        process.description.contains("3 status/list calls per turn"),
         "{}",
         process.description
     );

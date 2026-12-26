@@ -33,7 +33,7 @@ section: capabilities
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` hook 仍可介入。
 - codemode 不能递归调用自己；`then` 也不是合法工具名（返回 `error: …` 字符串）。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
-- `tools.bash` 的 blocking 调用固定 30 s（无 config 覆盖、无 per-call `timeout_ms`）：超时会杀进程组并返回 `[timed out after 30000 ms; process group killed]`，文案带指路（`bash({command, background: true})`、结果作为消息到达、不要轮询）。长任务用 `tools.bash({ command, background: true })` 立刻拿到 `[job <id> pid <n>]`；`notify` 默认 true，server/watcher 用 `notify: false` 保持静默（不唤醒、不等待）；完成或被杀以 `<harness-note>` 到达——即使模型已结束 turn 也会等它完成再继续，不需要轮询；`tools.process({ action: "status" | "kill", job_id })` 只用于一次性 status 或 kill。
+- `tools.bash` 的 blocking 调用最多等固定 30 s（无 config 覆盖、无 per-call `timeout_ms`）：到点还在跑就软截断转后台 job（notify=true、owner=当前 session），返回 `[job <id> pid <n>]` 加 `Still running after 30000 ms — moved to background; its completion arrives as a <harness-note> message; DO NOT POLL.`，进程继续跑、输出继续捕获，不再杀进程组。长任务也可直接用 `tools.bash({ command, background: true })` 立刻拿到 `[job <id> pid <n>]`；`notify` 默认 true，server/watcher 用 `notify: false` 保持静默（不唤醒、不等待）；完成或被杀以 `<harness-note>` 到达——即使模型已结束 turn 也会等它完成再继续，DO NOT POLL；`tools.process({ action: "status" | "kill", job_id })` 只用于一次性 status 或 kill，每个 turn 的 `status`/`list` 合计最多 3 次（`kill` 不计），第 4 次起返回 `error: poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <harness-note> message` 并掐断 turn（有 running notify job 就等它完成注入 `<harness-note>` 续跑，否则 `stop_reason` 记为 `poll_limit`）；status 查到 job 还在跑时文本末尾带 `[job still running — DO NOT POLL; end your turn and the completion arrives as a <harness-note> message]`（completed/killed 不带）。
 
 ## 原始文本块
 
