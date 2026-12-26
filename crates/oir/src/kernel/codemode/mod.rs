@@ -2,12 +2,11 @@
 //! inside a fresh quickjs-ng sandbox (OIR-29 / M2-T11, OIR-76).
 //!
 //! Execution model: `execute` builds a throwaway async `Runtime` +
-//! `AsyncContext`, wires a prelude (text/console/ALL_TOOLS/tools proxy),
+//! `AsyncContext`, wires a prelude (log/ALL_TOOLS/tools proxy),
 //! wraps the user script as `(async () => { ... })()` and awaits the
 //! resulting promise, so top-level `await` and `return` work and every
-//! microtask runs to completion before the sandbox is torn down. Output
-//! follows oi's codemode shape: one line per console call, then one
-//! →-prefixed line per text()/return value.
+//! microtask runs to completion before the sandbox is torn down. Output:
+//! `log(..)` renders XML `<log>` blocks (one tag per key).
 //!
 //! Host bridge: ordinary `tools.<name>` calls and `tools.agent(input)` both
 //! return Promises backed by async host bridges (`__host_call` /
@@ -42,6 +41,8 @@ mod support;
 mod async_tests;
 #[cfg(test)]
 mod blocks_tests;
+#[cfg(test)]
+mod log_tests;
 #[cfg(test)]
 mod tests;
 

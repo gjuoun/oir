@@ -1,11 +1,18 @@
 /// Prose note for `blocks` rendered in the `<codemode>` section; the
 /// `declare const blocks` type lives in the trailing types block.
-pub(crate) const BLOCKS_NOTE: &str = "- **Raw text blocks** — wrap lines between `// __block.<name>` and `// __end__` (each on its own line). Each block is lifted out of the script into a temp file and exposed as `blocks.<name>`; read the file at `blocks.<name>.path` (`name` and `text` are there too). E.g.
+pub(crate) const BLOCKS_NOTE: &str = "- **Raw text blocks** — wrap lines between `// __block.<name>` and `// __end__` (each on its own line). Each block is lifted out of the script into a temp file and exposed as `blocks.<name>`: `blocks.<name>.text` is the content, `blocks.<name>.path` the file path. E.g.
+```ts
 // __block.notes
 line one
 line two
 // __end__
-await tools.write({ path: \"notes.md\", content: blocks.notes.text });";
+await tools.write({ path: \"notes.md\", content: blocks.notes.text });
+// __block.body
+## Summary
+- change one
+// __end__
+await tools.bash({ command: \"gh pr create --body-file \" + blocks.body.path });
+```";
 
 /// Render a tool description as a single-line JSDoc comment at `indent` spaces.
 pub(crate) fn jsdoc(description: &str, indent: usize) -> String {
@@ -67,7 +74,7 @@ mod tests {
     fn declare_builtin_types_block() {
         let block = types_block(&builtins());
         for needle in [
-            "```ts\ndeclare const blocks: Record<string, { name: string; text: string; path: string }>;\ndeclare const tools: {\n",
+            "```ts\ndeclare const blocks: Record<string, { name: string; text: string; path: string }>;\ndeclare function log(...values: unknown[]): void;\ndeclare const tools: {\n",
             "  read: (args: {\n    path: string;        // ",
             "    end_line?: number;   // ",
             "    start_line?: number; // ",

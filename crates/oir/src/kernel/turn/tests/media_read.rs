@@ -93,7 +93,7 @@ async fn turn_media_read_answers_through_model_request() {
     let payload = tool_result(&fx.store, &fx.sid);
     assert_eq!(payload["name"], "codemode", "{payload}");
     assert_eq!(payload["is_error"], false, "{payload}");
-    assert_eq!(payload["content"], "\u{2192} It is red.", "{payload}");
+    assert_eq!(payload["content"], "<log>It is red.</log>", "{payload}");
     assert!(payload.get("images").is_none(), "{payload}");
 }
 
@@ -200,5 +200,5 @@ async fn turn_media_read_configured_image_model_and_default_query() {
     );
     drop(seen);
     let payload = tool_result(&fx.store, &fx.sid);
-    assert_eq!(payload["content"], "\u{2192} red rectangle", "{payload}");
+    assert_eq!(payload["content"], "<log>red rectangle</log>", "{payload}");
 }

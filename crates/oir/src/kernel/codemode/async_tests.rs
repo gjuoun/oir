@@ -146,36 +146,6 @@ async fn codemode_async_cpu_spin_still_times_out() {
 }
 
 #[tokio::test]
-async fn codemode_async_tools_call_agent_uses_bridge() {
-    let hook: AgentHook = Rc::new(|input: &Value| {
-        let task = input
-            .get("task")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        Box::pin(async move { ToolOutput::ok(format!("via-call:{task}")) })
-    });
-    let limits = Limits::default();
-    let cancel = CancellationToken::new();
-    let out = execute(
-        "const a = await tools.call('agent', { task: 'hello' }); const b = await tools.agent({ task: 'world' }); return a + '|' + b;",
-        "default",
-        "[]",
-        &limits,
-        &cancel,
-        no_tool_calls(),
-        hook,
-    )
-    .await;
-    assert!(!out.is_error, "{}", out.content);
-    assert!(
-        out.content.contains("via-call:hello|via-call:world"),
-        "{}",
-        out.content
-    );
-}
-
-#[tokio::test]
 async fn all_tools_reflects_injected_set() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
@@ -192,7 +162,7 @@ async fn all_tools_reflects_injected_set() {
     .await;
     assert!(!out.is_error, "{}", out.content);
     assert!(
-        out.content.contains("→ 2:read,mcp__echo__echo"),
+        out.content.contains("<log>2:read,mcp__echo__echo</log>"),
         "{}",
         out.content
     );
@@ -221,7 +191,11 @@ async fn codemode_bare_string_argument_reaches_tool_as_object() {
     )
     .await;
     assert!(!out.is_error, "{}", out.content);
-    assert!(out.content.contains("→ ran read"), "{}", out.content);
+    assert!(
+        out.content.contains("<log>ran read</log>"),
+        "{}",
+        out.content
+    );
     assert_eq!(seen.borrow().clone(), Some(json!({"path": "a.txt"})));
 }
 
@@ -268,7 +242,7 @@ async fn codemode_results_are_strings_and_image_surface_is_gone() {
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(
         out.content.lines().last(),
-        Some("\u{2192} undefined,undefined,undefined")
+        Some("<log>undefined,undefined,undefined</log>")
     );
     assert!(out.images.is_empty(), "no image surface: {}", out.content);
 

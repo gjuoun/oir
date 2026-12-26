@@ -38,47 +38,6 @@ async fn codemode_default_limits() {
 }
 
 #[tokio::test]
-async fn codemode_script_text_console_return() {
-    let limits = Limits::default();
-    let cancel = CancellationToken::new();
-    let no_calls = no_tool_calls();
-    let out = execute(
-        "console.log(\"line1\", {a:1}); console.warn(\"line2\"); text(\"note\"); return \"value\";",
-        "default",
-        "[]",
-        &limits,
-        &cancel,
-        no_calls.clone(),
-        unavailable_agent(),
-    )
-    .await;
-    assert!(!out.is_error, "{}", out.content);
-    assert!(!out.content.contains("KiB"), "footer: {}", out.content);
-    assert_eq!(out.content.lines().last(), Some("→ value"));
-    for needle in ["line1 {\"a\":1}", "line2", "note", "value"] {
-        assert!(
-            out.content.contains(needle),
-            "missing {needle:?} in {}",
-            out.content
-        );
-    }
-
-    let boom_calls = no_tool_calls();
-    let boom = execute(
-        "throw new Error(\"boom\")",
-        "default",
-        "[]",
-        &limits,
-        &cancel,
-        boom_calls.clone(),
-        unavailable_agent(),
-    )
-    .await;
-    assert!(boom.is_error, "{}", boom.content);
-    assert!(boom.content.contains("boom"), "{}", boom.content);
-}
-
-#[tokio::test]
 async fn codemode_tools_read_image_rejects_and_points_to_media_read() {
     // tools.read on an image is an error (OIR-108): the script sees the
     // message through the thrown bridge error, not a {text, images} value.
@@ -145,7 +104,7 @@ async fn codemode_tools_read_return() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
     let out = execute(
-        "console.log(ALL_TOOLS.map(t => t.name).sort().join(\",\")); return await tools.read({ path: \"seed.txt\" });",
+        "log({ tools: ALL_TOOLS.map(t => t.name).sort().join(\",\") }); return await tools.read({ path: \"seed.txt\" });",
         "default",
         r#"[{"name":"read","description":"Read a file"},{"name":"write","description":"Write a file"}]"#,
         &limits,
@@ -160,15 +119,14 @@ async fn codemode_tools_read_return() {
     assert!(out.content.contains("hello from seed"), "{}", out.content);
     assert!(!out.content.contains("KiB"), "footer: {}", out.content);
     assert!(
+        out.content.contains("<tools>read,write</tools>"),
+        "{}",
         out.content
-            .lines()
-            .last()
-            .is_some_and(|line| line.ends_with("hello from seed"))
     );
-    let first_line = out.content.lines().next().unwrap_or_default();
     assert!(
-        first_line.contains("read") && first_line.contains("write"),
-        "ALL_TOOLS line: {first_line}"
+        out.content.trim_end().ends_with("</log>"),
+        "{}",
+        out.content
     );
 }
 
