@@ -20,7 +20,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 
 ## Execution model
 
-- Every call creates a fresh JavaScript runtime and context; no JS state is kept between calls.
+- Every call creates a fresh JavaScript context (the runtime is reused across calls); no JS state is kept between calls.
 - The script runs as an async IIFE, so top-level `await` and `return` are available; microtasks are drained before returning.
 - The prelude provides `log(...values)` (structured XML output), an initial `ALL_TOOLS`, and the `tools` proxy; before each execution the kernel injects `ALL_TOOLS` with this run's reachable set (builtins + MCP, each `{name, description, input_schema}`).
 

@@ -1,7 +1,6 @@
 use std::time::Instant;
 
 use rquickjs::CaughtError;
-use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 /// Host-side state shared with the JS sandbox through `Rc<RefCell<..>>`;
@@ -88,13 +87,32 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
 }
 
 /// The `ALL_TOOLS` payload: `{name, description, input_schema}` for the reachable set.
+/// Keys are emitted in sorted order (description, input_schema, name) to
+/// match the serde_json Map serialization this replaced, and schemas are
+/// serialized in place instead of being cloned into a Value tree first.
 pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
-    let list: Vec<serde_json::Value> = defs
-        .iter()
-        .filter(|d| d.name != "codemode")
-        .map(|d| json!({ "name": d.name, "description": d.description, "input_schema": d.input_schema }))
-        .collect();
-    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
+    fn quoted(s: &str) -> String {
+        serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned())
+    }
+    let mut out = String::from("[");
+    let mut first = true;
+    for def in defs.iter().filter(|d| d.name != "codemode") {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push_str("{\"description\":");
+        out.push_str(&quoted(&def.description));
+        out.push_str(",\"input_schema\":");
+        out.push_str(
+            &serde_json::to_string(&def.input_schema).unwrap_or_else(|_| "null".to_owned()),
+        );
+        out.push_str(",\"name\":");
+        out.push_str(&quoted(&def.name));
+        out.push('}');
+    }
+    out.push(']');
+    out
 }
 
 /// Codemode output: the `log(..)` XML blocks joined, then any console

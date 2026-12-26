@@ -20,7 +20,7 @@ section: capabilities
 
 ## 执行模型
 
-- 每次调用都新建一个 JavaScript 运行时与上下文，调用之间不保留 JS 状态。
+- 每次调用都新建一个 JavaScript 上下文（运行时在调用间复用，上下文销毁后不保留 JS 状态）。
 - 脚本作为 async IIFE 执行，因此 top-level `await` 与 `return` 可用；微任务会在返回前跑完。
 - prelude 提供 `log(...values)`（结构化 XML 输出）、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description, input_schema}` 列表）。
 

@@ -48,7 +48,7 @@ pub(super) struct Host {
     pub(super) call_tool: ToolHook,
     pub(super) call_agent: AgentHook,
     /// Tool name to input schema, for shaping bare-value arguments.
-    pub(super) arg_schemas: Rc<HashMap<String, Json>>,
+    pub(super) arg_schemas: std::sync::Arc<HashMap<String, Json>>,
 }
 
 impl Host {

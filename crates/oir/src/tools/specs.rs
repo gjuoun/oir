@@ -11,8 +11,14 @@ use super::ToolSpec;
 /// (the tool list is the front of the cached prefix and must not change
 /// mid-session).
 pub fn specs() -> Vec<ToolSpec> {
+    spec_refs().to_vec()
+}
+
+/// The cached built-in specs by reference: callers that only read (and
+/// clone the schemas they keep) avoid cloning every schema up front.
+pub fn spec_refs() -> &'static [ToolSpec] {
     static CACHE: OnceLock<Vec<ToolSpec>> = OnceLock::new();
-    CACHE.get_or_init(build_specs).clone()
+    CACHE.get_or_init(build_specs)
 }
 
 fn build_specs() -> Vec<ToolSpec> {

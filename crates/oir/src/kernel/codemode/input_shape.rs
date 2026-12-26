@@ -4,18 +4,45 @@
 //! names the expected shape, returned to the script as the tool's result.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::{Map, Value as Json};
 
+type ArgSchemaCache = Mutex<HashMap<String, Arc<HashMap<String, Json>>>>;
+
+/// Memoized `arg_schemas` results, keyed by the exact payload string.
+/// Tool sets are process-static (builtins, plus any MCP catalog), so the
+/// parse-and-clone happens once per distinct payload, not per execute.
+/// Bounded: a full cache is cleared rather than growing without limit.
+fn arg_schema_cache() -> &'static ArgSchemaCache {
+    static CACHE: OnceLock<ArgSchemaCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// Tool name to input schema, read from the `ALL_TOOLS` payload of one execute.
-pub(super) fn arg_schemas(tools_json: &str) -> HashMap<String, Json> {
+pub(super) fn arg_schemas(tools_json: &str) -> Arc<HashMap<String, Json>> {
+    let cache = arg_schema_cache();
+    {
+        let guard = cache.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = guard.get(tools_json) {
+            return Arc::clone(hit);
+        }
+    }
     let list: Vec<Json> = serde_json::from_str(tools_json).unwrap_or_default();
-    list.into_iter()
-        .filter_map(|tool| {
-            let name = tool.get("name")?.as_str()?.to_owned();
-            Some((name, tool.get("input_schema")?.clone()))
-        })
-        .collect()
+    let built: Arc<HashMap<String, Json>> = Arc::new(
+        list.into_iter()
+            .filter_map(|tool| {
+                let name = tool.get("name")?.as_str()?.to_owned();
+                Some((name, tool.get("input_schema")?.clone()))
+            })
+            .collect(),
+    );
+    let mut guard = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    if guard.len() >= 16 {
+        guard.clear();
+    }
+    guard.insert(tools_json.to_owned(), Arc::clone(&built));
+    built
 }
 
 /// The input to pass to the tool, or the message to return to the script.

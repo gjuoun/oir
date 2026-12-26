@@ -1,8 +1,9 @@
 //! Codemode: the model sends the body of an async function and oir runs it
 //! inside a fresh quickjs-ng sandbox (OIR-29 / M2-T11, OIR-76).
 //!
-//! Execution model: `execute` builds a throwaway async `Runtime` +
-//! `AsyncContext`, wires a prelude (log/ALL_TOOLS/tools proxy),
+//! Execution model: `execute` takes a pooled async `Runtime`
+//! (returned after the run, see `sandbox::release_runtime`) plus a
+//! throwaway `AsyncContext`, wires a prelude (log/ALL_TOOLS/tools proxy),
 //! wraps the user script as `(async () => { ... })()` and awaits the
 //! resulting promise, so top-level `await` and `return` work and every
 //! microtask runs to completion before the sandbox is torn down. Output:

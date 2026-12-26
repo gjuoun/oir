@@ -58,10 +58,10 @@ pub async fn execute(
         state: state.clone(),
         call_tool,
         call_agent,
-        arg_schemas: Rc::new(input_shape::arg_schemas(tools_json)),
+        arg_schemas: input_shape::arg_schemas(tools_json),
     });
     bridge::install(&sandbox.slot, host);
-    {
+    let result = {
         let _active = ActiveGuard {
             slot: &sandbox.slot,
         };
@@ -80,7 +80,13 @@ pub async fn execute(
         let outcome = sandbox
             .ctx
             .async_with(async |ctx: Ctx<'_>| {
-                let inject = format!("globalThis.ALL_TOOLS = Object.freeze({tools_json});");
+                // JSON.parse (the dedicated C parser) instead of an
+                // expression eval of the same payload: identical value,
+                // no JS grammar work per execute.
+                let inject = format!(
+                    "globalThis.ALL_TOOLS = Object.freeze(JSON.parse({}));",
+                    serde_json::to_string(tools_json).unwrap_or_else(|_| "\"[]\"".to_owned())
+                );
                 ctx.eval::<Value, _>(inject.as_str())
                     .catch(&ctx)
                     .map_err(caught_message)?;
@@ -99,7 +105,13 @@ pub async fn execute(
             }
         };
         with_warnings(out, &warnings)
-    }
+    };
+    // Return the drained runtime to the pool: the context (and every
+    // object the script could reach) is dropped here, so the next
+    // execute builds a fresh context on the reused runtime.
+    let sandbox::Sandbox { rt, .. } = sandbox;
+    sandbox::release_runtime(rt).await;
+    result
 }
 
 /// Prefix one `[blocks] ` line per extraction warning ahead of the output.

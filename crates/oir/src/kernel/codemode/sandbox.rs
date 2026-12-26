@@ -2,7 +2,9 @@
 //! building a QuickJS runtime/context and evaluating the prelude is a large
 //! transient allocation. The pool can hold up to `WARM_POOL` pristine
 //! sandboxes; each `execute` takes one (a sandbox is never reused between
-//! scripts). Since SZ-3 the daemon does not pre-fill the pool at startup
+//! scripts). Drained runtimes go back to a separate pool (`release_runtime`)
+//! so the next execute reuses the runtime (atom table, heap pages) with a
+//! fresh context. Since SZ-3 the daemon does not pre-fill the pool at startup
 //! (retaining QuickJS contexts cost idle RSS); `execute` builds a fresh
 //! sandbox when the pool is empty, as it always did for concurrent calls.
 
@@ -26,11 +28,36 @@ pub(crate) const WARM_POOL: usize = 2;
 
 thread_local! {
     static WARM: RefCell<Vec<Sandbox>> = const { RefCell::new(Vec::new()) };
+    static RT_POOL: RefCell<Vec<AsyncRuntime>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Take a pooled runtime (its atom table and heap pages survive) or build
+/// a fresh one. A pooled runtime carries no per-run state: `release_runtime`
+/// clears the interrupt handler and memory limit the previous script set,
+/// because the next build evals the trusted prelude before `execute`
+/// installs its own limit.
+fn take_runtime() -> Result<AsyncRuntime, String> {
+    let pooled = RT_POOL.with(|pool| pool.borrow_mut().pop());
+    match pooled {
+        Some(rt) => Ok(rt),
+        None => AsyncRuntime::new().map_err(|e| format!("error: runtime: {e}")),
+    }
+}
+
+/// Return a drained runtime to the pool (bounded like the warm pool);
+/// excess runtimes are dropped.
+pub(super) async fn release_runtime(rt: AsyncRuntime) {
+    rt.set_memory_limit(0).await;
+    rt.set_interrupt_handler(None).await;
+    let room = RT_POOL.with(|pool| pool.borrow().len() < WARM_POOL);
+    if room {
+        RT_POOL.with(|pool| pool.borrow_mut().push(rt));
+    }
 }
 
 /// Build a fresh sandbox: runtime, context, host bridges and the prelude.
 pub(super) async fn build() -> Result<Sandbox, String> {
-    let rt = AsyncRuntime::new().map_err(|e| format!("error: runtime: {e}"))?;
+    let rt = take_runtime()?;
     let ctx = AsyncContext::full(&rt)
         .await
         .map_err(|e| format!("error: context: {e}"))?;

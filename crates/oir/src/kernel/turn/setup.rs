@@ -147,10 +147,10 @@ impl TurnSetup {
     /// order (agent only when spawning is allowed) plus the MCP catalog.
     pub(super) fn reachable_defs(&self) -> Vec<ToolDef> {
         let show_agent = self.can_spawn && self.subagents != Subagents::Off;
-        let mut defs: Vec<ToolDef> = crate::tools::specs()
-            .into_iter()
+        let mut defs: Vec<ToolDef> = crate::tools::spec_refs()
+            .iter()
             .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
-            .map(|s| ToolDef::new(s.name, s.description, s.schema))
+            .map(|s| ToolDef::new(s.name, s.description, s.schema.clone()))
             .collect();
         if let Some(sup) = &self.mcp {
             for tool in sup.catalog() {
