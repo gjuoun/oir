@@ -30,6 +30,7 @@ fn cli_output_json_shapes() {
         false,
         None,
         "e2e-ok",
+        "/tmp/oir/agent-0123abcd-report.md",
         1,
         &usage,
     );
@@ -42,6 +43,7 @@ fn cli_output_json_shapes() {
     assert_eq!(value["is_error"], false);
     assert_eq!(value["error"], Value::Null);
     assert_eq!(value["result"], "e2e-ok");
+    assert_eq!(value["report_path"], "/tmp/oir/agent-0123abcd-report.md");
     assert_eq!(value["steps"], 1);
     assert_eq!(value["usage"]["input_tokens"], 3);
     assert_eq!(value["usage"]["output_tokens"], 2);
@@ -104,7 +106,17 @@ fn config_bind_result_cost() {
         model_name: "Flash",
         cost: cost::compute(&usage, &price),
     };
-    let line = result_json_line("sess-1", &meta, Some("stop"), false, None, "ok", 1, &usage);
+    let line = result_json_line(
+        "sess-1",
+        &meta,
+        Some("stop"),
+        false,
+        None,
+        "ok",
+        "",
+        1,
+        &usage,
+    );
     let value: Value = serde_json::from_str(&line).expect("result line is JSON");
     assert_eq!(value["model"], "group/flash");
     assert_eq!(value["model_name"], "Flash");

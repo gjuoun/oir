@@ -20,6 +20,7 @@ pub(crate) fn result_json_line(
     is_error: bool,
     error: Option<&str>,
     result: &str,
+    report_path: &str,
     steps: usize,
     usage: &Usage,
 ) -> String {
@@ -31,6 +32,7 @@ pub(crate) fn result_json_line(
         is_error,
         error: error.map(str::to_owned),
         result: result.to_owned(),
+        report_path: report_path.to_owned(),
         steps,
         usage: UsageLine::from(usage),
         cost: CostLine::from(&meta.cost),

@@ -16,6 +16,8 @@ pub(crate) struct TurnSetup {
     /// Root-only append (config append_system_prompt); worker uses schema
     /// instructions here.
     append: Option<Arc<str>>,
+    /// Root-only `<project_context>` section (pi parity); None when no files.
+    project_context: Option<Arc<str>>,
     pub can_spawn: bool,
     pub depth: u8,
     pub subagents: Subagents,
@@ -43,6 +45,7 @@ impl TurnSetup {
             base_system,
             cwd: Some(Arc::from(cwd.to_string_lossy().as_ref())),
             append: append.cloned(),
+            project_context: project_context::section(cwd).map(Arc::from),
             can_spawn,
             depth: 0,
             subagents,
@@ -72,6 +75,7 @@ impl TurnSetup {
             base_system: base_system.clone(),
             cwd: None,
             append,
+            project_context: None,
             can_spawn: false,
             depth,
             subagents,
@@ -84,18 +88,21 @@ impl TurnSetup {
     }
 
     /// Rebuild the system prompt as base → <rules> → <codemode> section →
-    /// append → <cwd> (<rules> and <cwd> are root-only; <cwd> goes last
-    /// because the working directory may change).
+    /// append → <project_context> → <cwd> (<rules>, <project_context> and
+    /// <cwd> are root-only; <cwd> goes last because the working directory
+    /// may change).
     pub(super) fn apply_codemode_section(&mut self) {
         let defs = self.reachable_defs();
         let section = codemode_prompt::section(&defs);
         let rules = self.cwd.is_some().then(prompt_sections::rules_section);
+        let project_context = self.project_context.as_deref();
         let cwd = self.cwd.as_deref().map(prompt_sections::cwd_section);
         let mut system = String::with_capacity(
             self.base_system.len()
                 + rules.as_ref().map_or(0, |r| r.len() + 2)
                 + section.len()
                 + self.append.as_ref().map_or(0, |a| a.len() + 2)
+                + project_context.map_or(0, |p| p.len() + 2)
                 + cwd.as_ref().map_or(0, |c| c.len() + 2)
                 + 2,
         );
@@ -109,6 +116,10 @@ impl TurnSetup {
         if let Some(append) = self.append.as_deref().filter(|a| !a.is_empty()) {
             system.push_str("\n\n");
             system.push_str(append);
+        }
+        if let Some(project_context) = project_context {
+            system.push_str("\n\n");
+            system.push_str(project_context);
         }
         if let Some(cwd) = &cwd {
             system.push_str("\n\n");

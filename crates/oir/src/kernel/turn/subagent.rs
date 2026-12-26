@@ -31,6 +31,8 @@ pub(super) struct PreparedOutcome {
     pub(super) is_error: bool,
     pub(super) status: String,
     pub(super) usage: Usage,
+    /// Saved report file path; empty when the report was empty or unwritable.
+    pub(super) report_path: String,
 }
 
 /// Cheap validation without allocating a session or worktree: spawn
@@ -199,6 +201,7 @@ pub(super) async fn run_prepared_child(
             let report = store
                 .head_path(&prep.plan.child_id)
                 .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.child_id));
+            let report_path = subagent::write_report(&report).unwrap_or_default();
             PreparedOutcome {
                 content: if report.is_empty() {
                     "(the agent produced no report)".to_owned()
@@ -208,6 +211,7 @@ pub(super) async fn run_prepared_child(
                 is_error: false,
                 status: outcome.stop_reason.unwrap_or_else(|| "stop".to_owned()),
                 usage: outcome.usage,
+                report_path,
             }
         }
         Err(e) => PreparedOutcome {
@@ -215,6 +219,7 @@ pub(super) async fn run_prepared_child(
             is_error: true,
             status: "error".to_owned(),
             usage: Usage::default(),
+            report_path: String::new(),
         },
     }
 }

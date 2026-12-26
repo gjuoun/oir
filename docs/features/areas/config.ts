@@ -205,7 +205,7 @@ export const config = area("配置键", {
 	}),
 	"append-system-prompt": feature({
 		status: "done",
-		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + <rules> + <codemode> 段 + 空行 + append + <cwd>（append 空则字节不变），worker 用 base_system 不含 append",
+		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + <rules> + <codemode> 段 + 空行 + append + <project_context> + <cwd>（append 空则字节不变），worker 用 base_system 不含 append",
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/bundle.rs"],
 		api: "pub append_system_prompt: Option<String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],

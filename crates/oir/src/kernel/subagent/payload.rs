@@ -59,7 +59,9 @@ pub fn spawn_payload(
     .to_string()
 }
 
-/// agent_report payload (oi field-for-field).
+/// agent_report payload (oi field-for-field + OIR-117 `path`: the saved
+/// report file, empty when nothing was written).
+#[allow(clippy::too_many_arguments)]
 pub fn report_payload(
     agent_id: &str,
     agent: &str,
@@ -67,6 +69,7 @@ pub fn report_payload(
     status: &str,
     report: &str,
     footer: &str,
+    path: &str,
     usage: &Value,
 ) -> String {
     json!({
@@ -76,6 +79,7 @@ pub fn report_payload(
         "status": status,
         "report": report,
         "footer": footer,
+        "path": path,
         "usage": usage,
     })
     .to_string()
