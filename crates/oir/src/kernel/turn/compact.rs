@@ -202,8 +202,14 @@ pub(super) async fn codemode_result(
                 crate::tools::shell::record_tool_call(sid, false);
             }
             let inner = if mcp::is_mcp_tool_name(&name) {
-                dispatch::execute_mcp_tool_use("__codemode_inner__", &name, &input, mcp.as_ref())
-                    .await
+                dispatch::execute_mcp_tool_use(
+                    "__codemode_inner__",
+                    &name,
+                    &input,
+                    mcp.as_ref(),
+                    &tool_ctx,
+                )
+                .await
             } else {
                 dispatch::execute_tool_use(
                     "__codemode_inner__",

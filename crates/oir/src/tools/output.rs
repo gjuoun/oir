@@ -1,20 +1,82 @@
 use super::{MAX_OUTPUT, ToolCtx, ToolOutput};
 
-const SHELL_PREVIEW: (usize, usize) = (4 << 10, 12 << 10);
+/// How one tool's oversized output is handled: the cap on bytes returned
+/// whole, the head/tail preview sizes once spilled, and the instruction that
+/// tells the model how to read the rest of the spilled file.
+pub(crate) struct OutputPolicy {
+    /// Max bytes returned whole; `None` means never capped (write/edit only
+    /// acknowledge a change, so their result is tiny by construction).
+    pub cap: Option<usize>,
+    /// Head bytes of the preview shown when the result is spilled.
+    pub head: usize,
+    /// Tail bytes of the preview shown when the result is spilled.
+    pub tail: usize,
+    /// How to read the rest of the spilled file.
+    pub hint: &'static str,
+}
 
-const DEFAULT_PREVIEW: (usize, usize) = (12 << 10, 4 << 10);
+const FILE_HINT: &str =
+    "page through it with read (start_line/end_line) or search it with bash (grep)";
+const SHELL_HINT: &str =
+    "search it with bash (grep, sed -n) or re-run the command with narrower output";
 
-/// Saves oversized output whole and replaces it with a bounded preview plus a
-/// note pointing at the saved file. If saving fails, falls back to bounded
-/// text with an elision marker.
+const SHELL_POLICY: OutputPolicy = OutputPolicy {
+    cap: Some(MAX_OUTPUT),
+    head: 4 << 10,
+    tail: 12 << 10,
+    hint: SHELL_HINT,
+};
+
+const FILE_POLICY: OutputPolicy = OutputPolicy {
+    cap: Some(MAX_OUTPUT),
+    head: 12 << 10,
+    tail: 4 << 10,
+    hint: FILE_HINT,
+};
+
+const MCP_POLICY: OutputPolicy = OutputPolicy {
+    cap: Some(MAX_OUTPUT),
+    head: 12 << 10,
+    tail: 4 << 10,
+    hint: FILE_HINT,
+};
+
+const UNBOUNDED: OutputPolicy = OutputPolicy {
+    cap: None,
+    head: 0,
+    tail: 0,
+    hint: "",
+};
+
+/// Per-tool output policy. Shell results keep more of the tail (errors and
+/// summaries live at the end); file-shaped results keep more of the head.
+/// write/edit are never capped; MCP results (and anything else) use the file
+/// policy.
+pub(crate) fn policy_for(tool: &str) -> OutputPolicy {
+    match tool {
+        "bash" | "process" => SHELL_POLICY,
+        "write" | "edit" => UNBOUNDED,
+        "codemode" => FILE_POLICY,
+        t if t.starts_with("mcp__") => MCP_POLICY,
+        _ => FILE_POLICY,
+    }
+}
+
+/// Applies the tool's [`OutputPolicy`]: saves oversized output whole and
+/// replaces it with a bounded preview plus a note pointing at the saved file.
+/// If saving fails, falls back to bounded text with an elision marker.
 pub(crate) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> ToolOutput {
+    let policy = policy_for(tool);
+    let Some(cap) = policy.cap else {
+        return out;
+    };
     let ToolOutput {
         content,
         is_error,
         change,
         images,
     } = out;
-    if content.len() <= MAX_OUTPUT {
+    if content.len() <= cap {
         return ToolOutput {
             content,
             is_error,
@@ -31,22 +93,18 @@ pub(crate) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
     if std::fs::create_dir_all(&dir).is_err() || std::fs::write(&path, content.as_bytes()).is_err()
     {
         return ToolOutput {
-            content: truncate_middle(&content, MAX_OUTPUT),
+            content: truncate_middle(&content, cap),
             is_error,
             change,
             images,
         };
     }
-    let (head_max, tail_max) = if tool == "bash" {
-        SHELL_PREVIEW
-    } else {
-        DEFAULT_PREVIEW
-    };
-    let (preview, total_lines) = preview(&content, head_max, tail_max);
+    let (preview, total_lines) = preview(&content, policy.head, policy.tail);
     let note = format!(
-        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only its beginning and end are shown. The full output is saved at {}; page through it with read (start_line/end_line) or search it with bash.",
+        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only its beginning and end are shown. The full output is saved at {}; {}.",
         content.len(),
-        path.display()
+        path.display(),
+        policy.hint
     );
     ToolOutput {
         content: format!("{preview}\n{note}"),

@@ -85,6 +85,7 @@ pub(super) async fn run_tool_calls(
                             &call.name,
                             &input,
                             setup.mcp.as_ref(),
+                            tool_ctx,
                         )
                         .await
                         .to_payload_json()

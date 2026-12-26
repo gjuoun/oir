@@ -7,7 +7,8 @@ use crate::tools::{files, shell};
 /// Run a built-in tool by name.
 ///
 /// Unknown names return an error `ToolOutput` rather than panicking. Outputs
-/// larger than [`MAX_OUTPUT`] are saved to disk and replaced by a preview.
+/// larger than the tool's per-tool cap ([`policy_for`]) are saved to disk
+/// and replaced by a preview; write/edit are never capped.
 pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let out = match name {
         "read" => files::read(input, ctx),

@@ -32,7 +32,7 @@ section: capabilities
 
 ## 长输出
 
-工具输出（本地工具与 codemode 外层结果）超过 50,000 字节时，会把完整结果保存到数据目录下的文件（位置见 [配置目录与 Schema](/zh/docs/config-location/)），并返回中间截断的预览（默认头 12 KiB / 尾 4 KiB，`bash` 为头 4 KiB / 尾 12 KiB）与落盘路径提示。
+工具输出按 per-tool policy 封顶：read / bash / process / codemode / MCP 结果（含 codemode 内 `tools.mcp__*`）超过 50,000 字节时，把完整结果保存到数据目录下的文件（位置见 [配置目录与 Schema](/zh/docs/config-location/)），返回中间截断的预览（默认头 12 KiB / 尾 4 KiB，`bash`/`process` 为头 4 KiB / 尾 12 KiB）与落盘路径提示；提示统一指向渐进读取（read 的 start_line/end_line 分页或 bash grep）。write / edit 只回执改动，不设上限。
 
 ## 分发
 

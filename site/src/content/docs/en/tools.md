@@ -32,7 +32,7 @@ The model's only top-level declared tool is `codemode`; the local tools read / m
 
 ## Long output
 
-When a tool's output (a local tool or the outer codemode result) exceeds 50,000 bytes, the full result is saved to a file under the data directory (see [Config location and schema](/docs/config-location/) for the location) and a middle-truncated preview (default head 12 KiB / tail 4 KiB, for `bash` head 4 KiB / tail 12 KiB) is returned with a hint pointing at the spilled file.
+Tool output is capped by a per-tool policy: read / bash / process / codemode / MCP results (including `tools.mcp__*` calls inside codemode) that exceed 50,000 bytes are saved whole to a file under the data directory (see [Config location and schema](/docs/config-location/) for the location), and a middle-truncated preview (default head 12 KiB / tail 4 KiB, for `bash`/`process` head 4 KiB / tail 12 KiB) is returned with a hint pointing at the spilled file. Hints always point at progressive reading (`read` start_line/end_line paging, or `bash` grep). write / edit only acknowledge a change and are never capped.
 
 ## Dispatch
 

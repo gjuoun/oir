@@ -123,7 +123,13 @@ pub(crate) async fn start_http_mcp_mock(
                             json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"bad tool"}}).to_string(),
                         )
                     } else {
-                        let inner = json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"http echo: hi"}]}});
+                        // Echo the caller's msg back (default "hi") so tests
+                        // can request an arbitrarily large result.
+                        let msg = req
+                            .pointer("/params/arguments/msg")
+                            .and_then(Value::as_str)
+                            .unwrap_or("hi");
+                        let inner = json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":format!("http echo: {msg}")}]}});
                         (
                             "200 OK",
                             "text/event-stream",

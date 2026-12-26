@@ -8,6 +8,7 @@ use super::{ToolCtx, execute, specs};
 mod bash;
 mod edit;
 mod media_read;
+mod output;
 mod read;
 mod read_image;
 mod read_image_resize;
