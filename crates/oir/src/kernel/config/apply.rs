@@ -65,6 +65,16 @@ pub(super) fn apply_json(
                 .to_string(),
         });
     }
+    if obj.contains_key("bash_timeout_ms") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "bash_timeout_ms".to_string(),
+            message: "the `bash_timeout_ms` key was removed (OIR-119): the blocking bash \
+                      timeout is fixed at 30 s; use bash({command, background: true}) for \
+                      long-running commands"
+                .to_string(),
+        });
+    }
     if let Some(value) = obj.get("session") {
         cfg.session = Some(string_value(path, "session", value)?);
     }
@@ -96,9 +106,6 @@ pub(super) fn apply_json(
     }
     if let Some(value) = obj.get("max_tokens") {
         cfg.max_tokens = nonneg_u32(path, "max_tokens", value)?;
-    }
-    if let Some(value) = obj.get("bash_timeout_ms") {
-        cfg.bash_timeout_ms = nonneg_u32(path, "bash_timeout_ms", value)?;
     }
     if let Some(value) = obj.get("effort") {
         let s = string_value(path, "effort", value)?;

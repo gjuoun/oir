@@ -48,6 +48,7 @@ pub(super) struct Job {
     pub(super) output: Arc<Mutex<Capture>>,
     pub(super) kill_requested: Arc<AtomicBool>,
     pub(super) notified: bool,
+    pub(super) notify: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +87,7 @@ pub fn spawn_background(
     command: &str,
     cwd: &Path,
     owner_session: Option<String>,
+    notify: bool,
 ) -> Result<JobHandle, String> {
     let shell = std::env::var("SHELL")
         .ok()
@@ -136,6 +138,7 @@ pub fn spawn_background(
             output: output.clone(),
             kill_requested: kill_requested.clone(),
             notified: false,
+            notify,
         });
         id
     };
@@ -163,14 +166,22 @@ pub fn spawn_background(
         let code = exit_code(status);
         let _ = reader.join();
         let killed = kill_requested.load(Ordering::SeqCst);
-        if let Ok(mut reg) = registry().lock()
-            && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == waiter_id)
+        let mut notify_waiter = false;
         {
-            job.status = if killed {
-                JobStatus::Killed { exit_code: code }
-            } else {
-                JobStatus::Completed { exit_code: code }
-            };
+            if let Ok(mut reg) = registry().lock()
+                && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == waiter_id)
+            {
+                job.status = if killed {
+                    JobStatus::Killed { exit_code: code }
+                } else {
+                    JobStatus::Completed { exit_code: code }
+                };
+                notify_waiter = job.notify;
+            }
+        }
+        // Wake turn loops waiting on this job (lock already released).
+        if notify_waiter {
+            completion_notify().notify_waiters();
         }
     });
     Ok(JobHandle { id, pid })
@@ -180,13 +191,18 @@ pub(super) fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or("")
 }
 
+fn completion_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
 pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
     let mut reg = registry()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut done = Vec::new();
     for job in &mut reg.jobs {
-        if job.notified || !job.status.is_finished() {
+        if job.notified || !job.notify || !job.status.is_finished() {
             continue;
         }
         let belongs = match owner {
@@ -205,4 +221,47 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
         });
     }
     done
+}
+
+/// True when the session still has a running background job with notify=true.
+pub fn has_running_notify(owner: &str) -> bool {
+    let reg = registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    reg.jobs
+        .iter()
+        .any(|job| job.notify && job.owner.as_deref() == Some(owner) && !job.status.is_finished())
+}
+
+/// Waits for any notify=true job owned by `owner` to finish (completed or
+/// killed), returning at once when none is running. Event-driven: the job
+/// waiter thread calls `notify_waiters` after recording the status.
+pub async fn wait_completed(owner: &str) {
+    loop {
+        let notified = completion_notify().notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let (running, ready) = {
+            let reg = registry()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut running = false;
+            let mut ready = false;
+            for job in &reg.jobs {
+                if !job.notify || job.owner.as_deref() != Some(owner) {
+                    continue;
+                }
+                if job.status.is_finished() {
+                    ready |= !job.notified;
+                } else {
+                    running = true;
+                }
+            }
+            (running, ready)
+        };
+        if !running || ready {
+            return;
+        }
+        notified.await;
+    }
 }

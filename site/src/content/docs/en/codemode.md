@@ -33,6 +33,7 @@ The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox, or
 - Every inner `tools.<name>` call dispatches directly (no permission gate); `before_tool` hooks still intervene for builtins.
 - codemode cannot call itself recursively; `then` is not a valid tool name either (it returns an `error: …` string).
 - Only the outer tool result is written to the event store; inner tool results are returned to the script only.
+- A blocking `tools.bash` call is fixed at 30 s (no config override, no per-call `timeout_ms` parameter): on timeout the process group is killed and the result is `[timed out after 30000 ms; process group killed]` with guidance pointing at background (`bash({command, background: true})`, the result arrives as a message, do not poll). For long tasks, `tools.bash({ command, background: true })` returns `[job <id> pid <n>]` at once; `notify` defaults to true and `notify: false` keeps servers and watchers silent (neither wakes nor waits for the session); completion or kill arrives as a `<harness-note>` — even when the model has ended its turn, the session waits for the job to finish and then continues, so do not poll; `tools.process({ action: "status" | "kill", job_id })` is only for a one-off status check or kill.
 
 ## Raw text blocks
 

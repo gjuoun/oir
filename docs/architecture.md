@@ -42,8 +42,8 @@
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
 | mod | `crates/oir/src/tools/mod.rs` | 工具注册表公开 API：`specs` 按稳定顺序返回内建工具描述，`execute` 执行本地工具并按需截断/落盘输出；共享 `ToolSpec`/`ToolOutput`/`ToolCtx`/`FileChange`。 |
-| files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（`edits` 数组多块替换：每条 old_string 唯一命中、区间不重叠、空串删除、全有或全无）、bash（cwd 内执行、合并 stdout/stderr、超时杀进程组）；路径解析、输出捕获与大文本快照。 |
-| shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed；process 支持 list/status/kill。 |
+| files | `crates/oir/src/tools/files` | read（文本按行、目录列表；图片文件报错并指向 media_read）、media_read（嗅探 magic bytes、走 pi 图片管线得到 image block 数据半；模型请求半在 turn 循环）、write（创建/覆盖并建父目录）、edit（`edits` 数组多块替换：每条 old_string 唯一命中、区间不重叠、空串删除、全有或全无）、bash（cwd 内执行、合并 stdout/stderr、blocking 固定 30 s 超时杀进程组并指路 background；长任务 background: true 立即返回 job 句柄，notify 默认 true、false 静默；完成/被杀在 turn 末被等待并注入 `<harness-note>` 续跑；process 一次性查/杀）；路径解析、输出捕获与大文本快照。 |
+| shell | `crates/oir/src/tools/shell` | 后台 shell job 注册表（最多 64 个）与 process 工具；每个 job 独立进程组、stdout/stderr 合并到有界捕获，waiter 线程回收并记录 running/completed/killed 并唤醒等待者；`notify`（默认 true；false 静默）控制完成通知，`has_running_notify`/`wait_completed` 供 turn 末等待；process 支持 list/status/kill。 |
 
 `tools::specs` 广告的工具面为 read/media_read/write/edit/bash/process/agent/codemode；其中 agent、codemode 与 MCP 工具由 Turn 循环（`crates/oir/src/kernel/turn/tool_calls.rs`）分发，直接调用 `tools::execute` 会返回提示错误。本地工具输出超过 `MAX_OUTPUT`（50,000 字节）时由 `crates/oir/src/tools/output.rs` 保存完整文件并返回预览。
 
@@ -64,7 +64,7 @@
 1. **写入用户事件**：如果传入 prompt，先在当前 session head 追加 `user` 事件（fork 子 agent 可传 `None`，直接复用已种子的历史）。
 2. **pre-hooks**：`crates/oir/src/kernel/turn/pre_hooks.rs` 在第一个 step 前执行。根 Turn 首次进入进程时触发 `session_start`；每次带 prompt 时触发 `user_prompt`，其 `block` 会把 head 退回用户事件父节点并以 `stop_reason=blocked` 结束；`context` 作为 `context` 事件注入。
 3. **每个 step 的循环**（`crates/oir/src/kernel/turn/loop.rs`，step 上限默认 200）：
-   - **drain 后台工作**：`crates/oir/src/kernel/turn/subagent.rs` 的 `drain_background` 在 step 边界最多按 `max_parallel`（FIFO）运行排队中的后台子 agent，并把 `agent_report` 追加到父 session；同时 `take_completed` 把已完成或被杀的后台 shell job 以 `<harness-note>` context 形式写入。
+   - **drain 后台工作**：`crates/oir/src/kernel/turn/subagent.rs` 的 `drain_background` 在 step 边界最多按 `max_parallel`（FIFO）运行排队中的后台子 agent，并把 `agent_report` 追加到父 session；同时 `take_completed` 把已完成或被杀的后台 shell job 以 `<harness-note>` context 形式写入（notify=false 的 job 永远静默）。turn 结束前（无 tool_calls、stop hooks 之后）若本 session 还有 running 的 notify=true 后台 shell job，`wait_background_jobs` 等它完成（等事件，不轮询），完成后注入 `<harness-note>` 并继续 loop。
    - **step 内压缩与模型流**：`crates/oir/src/kernel/turn/step.rs` 从 store head path 重建可见上下文并估算 token。超过由模型 `contextWindow` 与 `maxTokens` 推导的压缩阈值（`context::threshold`，OIR-79）且 `minimal_cut` 允许裁掉前缀时，先以 `CompactMode::Cached` 压缩（见第 7 节）；随后用 `agent::build_messages` 或 `context::replay_messages` 重建消息，调用 `llm::stream_with` 流式请求模型并把 text delta 转发给回调。若请求报 overflow，则用 `CompactMode::Condensed` 再压缩并重试，最多 2 次；仍 overflow 则返回明确错误。
    - **assistant 事件**：把 `StreamResult` 追加为 `assistant` 事件，并记录本次 usage 的 tokens_in/tokens_out。
    - **max_tokens 输出截断**：`stop_reason == max_tokens` 时进入 `crates/oir/src/kernel/turn/output_cut.rs`。本次未完成的 tool_use 全部写为“未执行”的错误 `tool_result`；同一 Turn 连续截断达到 3 次（或已用尽 max_steps）则以 `stop_reason=max_tokens` 结束；否则追加 `<harness-note>` context 提示续写并进入下一个 step（不执行本次工具调用）。
@@ -107,7 +107,7 @@
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、bash_timeout_ms、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold` 与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_steps、max_tokens、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`（OIR-119：blocking bash 固定 30 s，长任务用 background）与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save` 把数据库设为 `:memory:`，且不能与 `-c` 或 `-s` 同时使用。
 
 
 

@@ -130,6 +130,9 @@ mod tests {
             "section must not mention {forbidden}: {rendered}"
         );
         assert!(!rendered.contains("codemode: (args:"), "{rendered}");
+        assert!(rendered.contains("background?: boolean"), "{rendered}");
+        assert!(rendered.contains("notify?: boolean"), "{rendered}");
+        assert!(!rendered.contains("timeout_ms?:"), "{rendered}");
         for name in [
             "read",
             "media_read",

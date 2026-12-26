@@ -49,7 +49,6 @@ pub struct Config {
     pub continue_last: bool,
     pub max_steps: u32,
     pub max_tokens: u32,
-    pub bash_timeout_ms: u32,
     pub effort: String,
     pub fast: bool,
     pub no_save: bool,

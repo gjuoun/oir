@@ -33,6 +33,7 @@ section: capabilities
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` hook 仍可介入。
 - codemode 不能递归调用自己；`then` 也不是合法工具名（返回 `error: …` 字符串）。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
+- `tools.bash` 的 blocking 调用固定 30 s（无 config 覆盖、无 per-call `timeout_ms`）：超时会杀进程组并返回 `[timed out after 30000 ms; process group killed]`，文案带指路（`bash({command, background: true})`、结果作为消息到达、不要轮询）。长任务用 `tools.bash({ command, background: true })` 立刻拿到 `[job <id> pid <n>]`；`notify` 默认 true，server/watcher 用 `notify: false` 保持静默（不唤醒、不等待）；完成或被杀以 `<harness-note>` 到达——即使模型已结束 turn 也会等它完成再继续，不需要轮询；`tools.process({ action: "status" | "kill", job_id })` 只用于一次性 status 或 kill。
 
 ## 原始文本块
 

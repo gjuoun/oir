@@ -130,12 +130,12 @@ export const config = area("配置键", {
 		see: ["session-compaction", "config-context-window"],
 	}),
 	"bash-timeout-ms": feature({
-		status: "done",
-		does: "配置键 bash_timeout_ms：bash 默认超时（默认 120000）——cli turn 把 Some(cfg.bash_timeout_ms) 注入 ToolCtx，bash 工具超时杀进程组并报 timed out after N ms",
-		ui: [CFG, "crates/oir/src/tools/shell/mod.rs"],
-		api: "pub bash_timeout_ms: u32",
+		status: "gap",
+		does: "配置键 bash_timeout_ms——OIR-119 删除：blocking bash 固定 30 s，出现即报配置错误点名 OIR-119",
+		ui: [APPLY, CFG],
+		api: 'contains_key("bash_timeout_ms")',
 		fields: ["oi: src/config.zig", "oi: src/tools.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config_bind_bash_timeout_e2e → bash_timeout_ms=200 时 sleep 5 被杀且报 timed out after 200 ms",
+		expect: "cargo test -p oir config_bash_timeout_key_removed → 含 bash_timeout_ms 的 config 报错且错误点名 OIR-119",
 	}),
 	"budget-usd": feature({
 		status: "gap",

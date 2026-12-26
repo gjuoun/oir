@@ -67,8 +67,8 @@ pub struct ToolCtx {
     /// Optional session id; with `data_dir` it selects where oversized output
     /// is spilled.
     pub session: Option<String>,
-    /// Default bash deadline in ms from config (`bash_timeout_ms`); None keeps
-    /// the built-in 120_000. An explicit call `timeout_ms` still wins.
+    /// Internal unit-test seam only; production keeps it None and the
+    /// blocking bash timeout is fixed at 30 s. Models cannot override it.
     pub bash_timeout_ms: Option<u32>,
 }
 
