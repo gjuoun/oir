@@ -15,5 +15,5 @@ pub use error::parse_retry_after_ms;
 pub use error::{StreamRequest, TransportError};
 #[cfg(feature = "tls")]
 pub(crate) use http1::{CollectError, Collected, post_buffered};
-pub use post::{post_stream, warm_client};
+pub use post::post_stream;
 pub use sse::{SseEvent, SseParser};

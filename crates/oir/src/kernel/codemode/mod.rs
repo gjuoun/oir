@@ -51,6 +51,7 @@ pub(crate) use declare::BLOCKS_NOTE;
 pub(crate) use declare_types::{tool_line, types_block};
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, Limits};
+#[cfg(test)]
 pub(crate) use sandbox::warm;
 pub(crate) use support::all_tools_json;
 

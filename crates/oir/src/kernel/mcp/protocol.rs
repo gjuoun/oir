@@ -25,6 +25,7 @@ pub struct McpCallResult {
 }
 
 #[derive(Debug)]
+#[allow(dead_code)] // `Rpc` is only constructed on the tls-gated rpc path
 pub(super) enum RequestError {
     Transport(String),
     Rpc { code: i64, message: String },

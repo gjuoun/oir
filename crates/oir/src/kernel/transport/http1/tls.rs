@@ -30,11 +30,6 @@ fn connector() -> Result<&'static TlsConnector, String> {
         .map_err(Clone::clone)
 }
 
-/// Build the shared TLS client config once (daemon startup warm-up).
-pub(super) fn warm() -> Result<(), String> {
-    connector().map(|_| ())
-}
-
 /// Run the TLS handshake over an established TCP socket.
 pub(super) async fn connect(sock: TcpStream, host: &str) -> Result<Box<dyn Stream>, String> {
     let connector = connector()?;

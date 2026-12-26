@@ -108,11 +108,12 @@ async fn run_daemon() -> ExitCode {
             std::process::id()
         ),
     );
-    if let Err(e) = crate::kernel::transport::warm_client() {
-        append_log(&paths.log, &format!("http client warmup failed: {e}"));
-    }
+    // No TLS/codemode warm-up at startup (SZ-3): both build lazily on
+    // first use, so an idle daemon neither retains the root store or
+    // pristine QuickJS sandboxes nor fragments the malloc zone with
+    // transient warm-up allocations.
     let shared = Arc::new(Shared::default());
-    warm_shared(&shared, &env).await;
+    warm_shared(&shared, &env);
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
         let _ = std::fs::remove_file(&paths.socket);
@@ -151,9 +152,11 @@ async fn run_daemon() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Pre-initializes shared process resources before the first session so the
-/// daemon baseline already covers one-time allocations (not per-session cost).
-async fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
+/// Pre-builds only the shared prompt bundle before the first session.
+/// (SZ-3: the discarded `:memory:` store open and the codemode warm-up
+/// runs used to churn the allocator here; both are gone — the bundle
+/// itself is retained live state every session shares.)
+fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
@@ -161,9 +164,7 @@ async fn warm_shared(shared: &Shared, env: &BTreeMap<String, String>) {
     let Ok(cfg) = shared.config(&cwd, &overrides, env) else {
         return;
     };
-    let _ = crate::kernel::store::Store::open(":memory:");
     shared.warm(&cfg, env);
-    crate::kernel::turn::warm_codemode().await;
 }
 
 #[cfg(test)]

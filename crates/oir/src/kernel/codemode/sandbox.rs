@@ -1,11 +1,10 @@
 //! Sandbox construction and the per-thread warm pool (OIR-80 / OIR-98):
 //! building a QuickJS runtime/context and evaluating the prelude is a large
-//! transient allocation. The daemon pre-builds up to `WARM_POOL` pristine
-//! sandboxes during startup warm-up and keeps them ready; each `execute`
-//! takes one (a sandbox is never reused between scripts) so that cost lands
-//! in the daemon baseline instead of the first user codemode calls. Calls
-//! without a warm sandbox (or concurrent ones) build a fresh one exactly as
-//! before.
+//! transient allocation. The pool can hold up to `WARM_POOL` pristine
+//! sandboxes; each `execute` takes one (a sandbox is never reused between
+//! scripts). Since SZ-3 the daemon does not pre-fill the pool at startup
+//! (retaining QuickJS contexts cost idle RSS); `execute` builds a fresh
+//! sandbox when the pool is empty, as it always did for concurrent calls.
 
 use std::cell::RefCell;
 
@@ -54,6 +53,9 @@ pub(super) async fn build() -> Result<Sandbox, String> {
 }
 
 /// Fill this thread's warm pool to `WARM_POOL` pristine sandboxes.
+/// Retained for tests; the daemon no longer pre-warms at startup (SZ-3),
+/// so `execute` builds a fresh sandbox when the pool is empty.
+#[allow(dead_code)]
 pub(crate) async fn warm() -> Result<(), String> {
     loop {
         let have = WARM.with(|pool| pool.borrow().len());

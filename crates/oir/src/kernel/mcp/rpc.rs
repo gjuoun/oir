@@ -3,9 +3,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::config::{McpServerConfig, McpTransport};
-use super::protocol::{
-    INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION, RequestError,
-};
+#[cfg(feature = "tls")]
+use super::protocol::RequestError;
+use super::protocol::{INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION};
 #[cfg(feature = "tls")]
 use super::transport::HttpConn;
 use super::transport::{McpCaps, Server, ServerConn};
@@ -40,6 +40,7 @@ pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
     Ok(msg.get("result").cloned().unwrap_or(Value::Null))
 }
 
+#[allow(unreachable_code)] // lite build: the match above always returns Err
 pub(super) async fn connect_server(
     cfg: &McpServerConfig,
     _cwd: &Path,

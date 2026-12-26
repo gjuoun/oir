@@ -25,12 +25,6 @@ pub(crate) use collect::post as post_buffered;
 #[cfg(feature = "tls")]
 pub(crate) use collect::{CollectError, Collected};
 
-/// Build the shared TLS client config once (daemon startup warm-up).
-#[cfg(feature = "tls")]
-pub(super) fn warm_tls() -> Result<(), String> {
-    tls::warm()
-}
-
 /// POST req over HTTP/1.1, feeding SSE events into on_event.
 pub(super) async fn post_stream(
     req: StreamRequest,
@@ -43,7 +37,9 @@ pub(super) async fn post_stream(
     if parsed.https {
         return Err(TransportError::new(
             None,
-            format!("https request to {url} requires the `tls` feature (disabled in this build)"),
+            format!(
+                "https request to {url} requires the `tls` feature (disabled in this build; rebuild with --features tls)"
+            ),
             false,
         ));
     }

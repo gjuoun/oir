@@ -32,6 +32,7 @@ pub(super) enum ServerConn {
 }
 
 impl ServerConn {
+    #[cfg_attr(not(feature = "tls"), allow(clippy::unused_async))]
     pub(super) async fn request(
         &mut self,
         method: &str,
@@ -51,6 +52,7 @@ impl ServerConn {
         }
     }
 
+    #[cfg_attr(not(feature = "tls"), allow(clippy::unused_async))]
     pub(super) async fn notify(&mut self, method: &str) -> Result<(), RequestError> {
         match self {
             #[cfg(feature = "tls")]

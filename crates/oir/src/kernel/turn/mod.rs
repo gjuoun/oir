@@ -57,7 +57,7 @@ mod turn_loop;
 #[path = "subagent.rs"]
 mod turn_subagent;
 
-pub(crate) use entry::{run_child_boxed, warm_codemode};
+pub(crate) use entry::run_child_boxed;
 pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
 pub use params::TurnParams;
 #[cfg(test)]
