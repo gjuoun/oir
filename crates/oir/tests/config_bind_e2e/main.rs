@@ -6,6 +6,7 @@
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
 #![cfg_attr(test, allow(clippy::mem_forget))]
 
+mod affinity;
 mod bash;
 mod codemode;
 mod mock;

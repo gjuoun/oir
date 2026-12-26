@@ -198,5 +198,9 @@ pub(super) fn parse_compat(
         &mut compat.supports_usage_in_streaming,
     )?;
     bool_field("supportsStrictMode", &mut compat.supports_strict_mode)?;
+    bool_field(
+        "sendSessionAffinityHeaders",
+        &mut compat.send_session_affinity_headers,
+    )?;
     Ok(compat)
 }

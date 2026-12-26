@@ -73,7 +73,7 @@ section: runtime
 
 - `cost` 与 json result：`--output-format json` 的 result 始终带 `cost: {input, output, cacheRead, cacheWrite, total}`（USD，未配置 `cost` 时全为 `0`）；usage 里的 `input_tokens` 不含缓存 token，缓存读写分别记在 `cache_read_tokens` / `cache_write_tokens`。
 - `thinkingLevelMap`：非空时优先于 `efforts`（`efforts` 仅作兼容回退）。`low` / `medium` / `high` 缺省视为恒等可用，`xhigh` / `max` 缺省视为不支持（只有显式映射为字符串才可选），任一档为 `null` 即隐藏。所选 effort 不可用时向下取最近可用档，没有更小档则取最小可用档，全部隐藏则不发送。`off` / `minimal` 键可解析但不参与 oir 的五个 effort 档。Gemini 发送时把结果转为大写。
-- `compat` 五个开关：`maxTokensField`（`max_tokens` 默认 / `max_completion_tokens`）、`supportsDeveloperRole`（默认 `false`，为 `true` 时 system 消息用 `developer` 角色）、`supportsReasoningEffort`（默认 `true`，为 `false` 时不发 `reasoning_effort`）、`supportsUsageInStreaming`（默认 `true`，为 `false` 时不发 `stream_options`）只作用于 OpenAI Completions；`supportsStrictMode`（默认 `false`，为 `true` 时工具项带 `strict: true`）只作用于 OpenAI Responses。未知 compat 键忽略。
+- `compat` 六个开关：`maxTokensField`（`max_tokens` 默认 / `max_completion_tokens`）、`supportsDeveloperRole`（默认 `false`，为 `true` 时 system 消息用 `developer` 角色）、`supportsReasoningEffort`（默认 `true`，为 `false` 时不发 `reasoning_effort`）、`supportsUsageInStreaming`（默认 `true`，为 `false` 时不发 `stream_options`）只作用于 OpenAI Completions；`supportsStrictMode`（默认 `false`，为 `true` 时工具项带 `strict: true`）只作用于 OpenAI Responses；`sendSessionAffinityHeaders`（默认 `false`，为 `true` 且有 session id 时按 wire 追加 session affinity header，值为完整 session id 不截断：Completions 发 `session_id` / `x-client-request-id` / `x-session-affinity`，Anthropic 发 `x-session-affinity`，Responses 发 `session-id` / `x-client-request-id`，Gemini 不发；body 的 `prompt_cache_key` 不变）。未知 compat 键忽略。
 
 四家 wire API 的行为：
 

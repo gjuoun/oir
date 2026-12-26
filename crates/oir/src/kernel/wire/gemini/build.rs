@@ -2,7 +2,9 @@ use serde_json::{Map, Value, json};
 
 use crate::kernel::catalog::ModelSpec;
 use crate::kernel::llm::Request;
-use crate::kernel::wire::{WireError, WireOptions, WireRequest, resolve_effort};
+use crate::kernel::wire::{
+    WireError, WireKind, WireOptions, WireRequest, resolve_effort, session_headers,
+};
 
 fn tool_result_text(block: &Value) -> String {
     match block.get("content") {
@@ -187,17 +189,23 @@ pub fn build_request(
     }
     let bytes = serde_json::to_vec(&body)
         .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
+    let mut headers = vec![
+        ("content-type".to_owned(), "application/json".to_owned()),
+        ("accept".to_owned(), "text/event-stream".to_owned()),
+        ("x-goog-api-key".to_owned(), key.to_owned()),
+    ];
+    headers.extend(session_headers(
+        &model.caps.compat,
+        WireKind::Gemini,
+        &opts.cache_key,
+    ));
     Ok(WireRequest {
         url: format!(
             "{}/models/{}:streamGenerateContent?alt=sse",
             model.base_url.trim_end_matches('/'),
             model.id
         ),
-        headers: vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-            ("x-goog-api-key".to_owned(), key.to_owned()),
-        ],
+        headers,
         body: bytes,
     })
 }

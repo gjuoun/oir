@@ -4,7 +4,9 @@ use super::api_version;
 use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::PromptCache;
 use crate::kernel::llm::Request;
-use crate::kernel::wire::{WireError, WireOptions, WireRequest, resolve_effort};
+use crate::kernel::wire::{
+    WireError, WireKind, WireOptions, WireRequest, resolve_effort, session_headers,
+};
 
 /// Move a tool_result's `images` into its content array: the text becomes
 /// a text block, each image a base64 source block, and the `images` key is
@@ -123,14 +125,20 @@ pub fn build_request(
     }
     let bytes = serde_json::to_vec(&body)
         .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
+    let mut headers = vec![
+        ("content-type".to_owned(), "application/json".to_owned()),
+        ("accept".to_owned(), "text/event-stream".to_owned()),
+        ("anthropic-version".to_owned(), api_version.to_owned()),
+        ("x-api-key".to_owned(), key.to_owned()),
+    ];
+    headers.extend(session_headers(
+        &model.caps.compat,
+        WireKind::Anthropic,
+        &opts.cache_key,
+    ));
     Ok(WireRequest {
         url: format!("{}/messages", model.base_url.trim_end_matches('/')),
-        headers: vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-            ("anthropic-version".to_owned(), api_version.to_owned()),
-            ("x-api-key".to_owned(), key.to_owned()),
-        ],
+        headers,
         body: bytes,
     })
 }
