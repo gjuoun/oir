@@ -101,6 +101,41 @@ fn canonical_db(db: &Path) -> PathBuf {
     }
 }
 
+/// Cache key of the file-layer Config: cwd + config-file fingerprint + env
+/// hash (hashed, not formatted: Debug of a full process env is several KiB).
+fn base_key(cwd: &Path, env: &BTreeMap<String, String>) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut key = format!("{}|{}", cwd.display(), config_fp(cwd, env));
+    key.push('|');
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (k, v) in env {
+        k.hash(&mut hasher);
+        v.hash(&mut hasher);
+    }
+    key.push_str(&format!("{:016x}", hasher.finish()));
+    key
+}
+
+/// Cache key of an override-applied Config: the base key plus every override
+/// field, length-prefixed so no two override sets can collide.
+fn applied_key(base: &str, o: &CliOverrides) -> String {
+    use std::fmt::Write as _;
+    let mut key = String::from(base);
+    key.push_str("|o:");
+    for part in [&o.model, &o.session, &o.effort, &o.output_format] {
+        match part {
+            Some(v) => {
+                let _ = write!(key, "{}:{v}", v.len());
+            }
+            None => key.push('-'),
+        }
+        key.push(';');
+    }
+    key.push(if o.continue_last { 'c' } else { '-' });
+    key.push(if o.fast { 'f' } else { '-' });
+    key
+}
+
 impl Shared {
     /// The daemon's process environment, collected once and shared.
     pub(crate) fn process_env(&self) -> &Arc<BTreeMap<String, String>> {
@@ -124,33 +159,32 @@ impl Shared {
         overrides: &CliOverrides,
         env: &BTreeMap<String, String>,
     ) -> Result<Arc<Config>, ConfigError> {
-        let base = self.base_config(cwd, env)?;
+        let base_key = base_key(cwd, env);
+        let base = self.base_config(&base_key, cwd, env)?;
         if overrides == &CliOverrides::default() {
             return Ok(base);
         }
-        Ok(Arc::new(config::apply_overrides(&base, overrides)))
+        // Cache the override-applied Config too: every CLI Run carries the
+        // same effort/output_format overrides, so concurrent sessions in one
+        // cwd share one Arc instead of cloning the whole Config each (C-4).
+        let applied_key = applied_key(&base_key, overrides);
+        if let Some(hit) = self.lock_state().configs.get(&applied_key) {
+            return Ok(hit.clone());
+        }
+        let applied = Arc::new(config::apply_overrides(&base, overrides));
+        let mut state = self.lock_state();
+        evict_one(&mut state.configs);
+        state.configs.insert(applied_key, applied.clone());
+        Ok(applied)
     }
 
     fn base_config(
         &self,
+        key: &str,
         cwd: &Path,
         env: &BTreeMap<String, String>,
     ) -> Result<Arc<Config>, ConfigError> {
-        // Hash env instead of formatting the whole map (Debug of a full
-        // process env is several KiB per request).
-        let mut key = format!("{}|{}", cwd.display(), config_fp(cwd, env));
-        key.push('|');
-        let hash = {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for (k, v) in env {
-                k.hash(&mut hasher);
-                v.hash(&mut hasher);
-            }
-            hasher.finish()
-        };
-        key.push_str(&format!("{hash:016x}"));
-        if let Some(hit) = self.lock_state().configs.get(&key) {
+        if let Some(hit) = self.lock_state().configs.get(key) {
             return Ok(hit.clone());
         }
         #[cfg(test)]
@@ -159,7 +193,7 @@ impl Shared {
         let cfg = Arc::new(config::load_base(cwd, env)?);
         let mut state = self.lock_state();
         evict_one(&mut state.configs);
-        state.configs.insert(key, cfg.clone());
+        state.configs.insert(key.to_string(), cfg.clone());
         Ok(cfg)
     }
 

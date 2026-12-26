@@ -257,3 +257,27 @@ fn shared_store_many_checkouts_one_connection() {
     assert!(handles[7].get_session(&sid).unwrap().is_some());
     assert_eq!(shared.lock_state().stores.len(), 1);
 }
+
+#[test]
+fn override_config_is_cached_per_override_set() {
+    let (_cfg_dir, work, env) = fixture("overcache");
+    let shared = Shared::default();
+    let overrides = CliOverrides {
+        effort: Some("low".to_string()),
+        output_format: Some("json".to_string()),
+        ..CliOverrides::default()
+    };
+    let a = shared.config(&work, &overrides, &env).unwrap();
+    let b = shared.config(&work, &overrides, &env).unwrap();
+    assert!(Arc::ptr_eq(&a, &b), "same overrides must share one Arc");
+    assert_eq!(shared.base_loads(), 1);
+    let other = CliOverrides {
+        effort: Some("max".to_string()),
+        ..overrides.clone()
+    };
+    let c = shared.config(&work, &other, &env).unwrap();
+    assert!(!Arc::ptr_eq(&a, &c), "different overrides must not alias");
+    assert_eq!(c.effort, "max");
+    assert_eq!(a.effort, "low");
+    assert_eq!(shared.lock_state().configs.len(), 3);
+}

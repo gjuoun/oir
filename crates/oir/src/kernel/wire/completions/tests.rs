@@ -1,5 +1,6 @@
 use super::build_request;
 
+mod emit;
 mod images;
 mod suite {
     use crate::kernel::transport::SseParser;
