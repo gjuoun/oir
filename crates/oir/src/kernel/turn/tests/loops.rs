@@ -94,7 +94,7 @@ async fn turn_multi_step_tool_loop() {
             &mut fx.store,
             &fx.sid,
             "read seed.txt",
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -154,7 +154,7 @@ async fn turn_write_executes_without_gate() {
             &mut fx.store,
             &fx.sid,
             "write should-not-exist.txt",
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -185,59 +185,4 @@ async fn turn_write_executes_without_gate() {
         serde_json::from_str(&events[2].payload).expect("tool_result payload");
     assert_eq!(payload["tool_use_id"], "call_w", "{payload}");
     assert_eq!(payload["is_error"], false, "{payload}");
-}
-
-#[tokio::test]
-async fn turn_stops_at_max_steps() {
-    let mut fx = fixture("max-steps");
-    let seed = fx.dir.join("seed.txt");
-    std::fs::write(&seed, "loop seed\n").expect("seed file");
-    let args = serde_json::to_string(&json!({ "path": seed.to_string_lossy() })).unwrap();
-    let (base, bodies, server) = start_mock(move |_n| {
-        http_response(
-            "200 OK",
-            "content-type: text/event-stream\r\n",
-            &tool_call_sse("call_loop", "read", &args),
-        )
-    });
-    let cancel = CancellationToken::new();
-    let mut texts: Vec<String> = Vec::new();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_turn(
-            &mut fx.store,
-            &fx.sid,
-            "keep reading",
-            &params(2),
-            &tool_ctx(&fx.dir),
-            &opts_for(base),
-            &cancel,
-            &mut |t: &str| texts.push(t.to_owned()),
-        ),
-    )
-    .await
-    .expect("no hang")
-    .expect("turn ok");
-    server.abort();
-    assert_eq!(
-        outcome.stop_reason.as_deref(),
-        Some("max_steps"),
-        "{outcome:?}"
-    );
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        2,
-        "two model requests"
-    );
-    assert_eq!(
-        kinds(&fx.store, &fx.sid),
-        [
-            "user",
-            "assistant",
-            "tool_result",
-            "assistant",
-            "tool_result"
-        ]
-    );
 }

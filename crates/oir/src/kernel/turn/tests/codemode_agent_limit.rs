@@ -62,7 +62,7 @@ async fn run_limit_turn(
             &mut fx.store,
             &fx.sid,
             "run all jobs",
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

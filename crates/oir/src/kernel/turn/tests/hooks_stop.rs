@@ -9,7 +9,7 @@ async fn turn_hooks_stop_and_notify_bounds_continues() {
         "always.sh",
         "cat >/dev/null; printf '{\"continue\":\"again\"}'",
     );
-    let mut p = params(20);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::Stop, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
@@ -37,7 +37,6 @@ async fn turn_hooks_stop_and_notify_bounds_continues() {
     .expect("turn ok");
     assert_eq!(outcome.stop_reason.as_deref(), Some("end_turn"));
     assert_eq!(outcome.steps, 9, "eight continues then the final answer");
-    assert!(outcome.steps <= p.max_steps);
     assert_eq!(bodies.lock().expect("bodies").len(), 9);
     server.abort();
 }
@@ -51,7 +50,7 @@ async fn turn_hooks_stop_and_notify_notification_marker() {
         "notify.sh",
         &format!("cat > '{}'", capture.display()),
     );
-    let mut p = params(5);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::Notification, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(

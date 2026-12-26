@@ -26,7 +26,7 @@ mod tests;
 pub use error::SubagentError;
 pub use limits::Limits;
 pub use payload::{last_report, report_payload, spawn_payload, tool_description, tool_schema};
-pub use profile::{Context, DEFAULT_CONTEXT, MAX_STEPS, NAME};
+pub use profile::{Context, DEFAULT_CONTEXT, NAME};
 pub use report_file::write_report;
 pub use request::{SpawnRequest, parse_spawn_request};
 pub use spawn::{SpawnPlan, prepare_spawn, prepare_spawn_detached};

@@ -47,7 +47,6 @@ pub struct Config {
     pub session: Option<String>,
     /// Continue the most recent session.
     pub continue_last: bool,
-    pub max_steps: u32,
     pub max_tokens: u32,
     pub effort: String,
     pub fast: bool,

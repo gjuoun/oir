@@ -236,12 +236,6 @@
       "type": "boolean",
       "description": "Continue the most recent session."
     },
-    "max_steps": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 4294967295,
-      "description": "Per-Turn step cap."
-    },
     "max_tokens": {
       "type": "integer",
       "minimum": 0,

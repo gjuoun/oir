@@ -7,6 +7,7 @@ mod append_prompt;
 mod bash_timeout;
 mod integrations;
 mod m2_keys;
+mod max_steps;
 mod media_read;
 mod models;
 mod precedence;

@@ -34,7 +34,7 @@ pub(super) async fn handle_output_cut(
             },
         )?;
     }
-    if *cutoffs >= 3 || steps_done >= params.max_steps {
+    if *cutoffs >= 3 {
         let outcome = TurnOutcome {
             stop_reason: Some("max_tokens".to_owned()),
             steps: steps_done,

@@ -1,8 +1,6 @@
 /// The one built-in sub-agent type: inherits the parent's tools and
 /// permissions, never spawns children, starts fresh, has no profile body.
 pub const NAME: &str = "worker";
-/// Default step budget for a worker child.
-pub const MAX_STEPS: usize = 50;
 /// Default context for a worker child.
 pub const DEFAULT_CONTEXT: Context = Context::Fresh;
 

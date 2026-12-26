@@ -24,9 +24,9 @@ section: capabilities
 
 只有一个内置类型 `worker`（自定义 profile 未实现）：
 
-| 类型     | 工具                                             | max_steps | 默认 context |
-| -------- | ------------------------------------------------ | --------- | ------------ |
-| `worker` | 继承父 base + worker codemode 段（无 agent/MCP） | 50        | `fresh`      |
+| 类型     | 工具                                             | 默认 context |
+| -------- | ------------------------------------------------ | ------------ |
+| `worker` | 继承父 base + worker codemode 段（无 agent/MCP） | `fresh`      |
 
 - `worker` 不派生子 agent，没有自己的 profile body；它的提示词是共享的 base system prompt + worker 自己的 `<codemode>` 段（内建工具去掉 agent、无 MCP），不含 root 专属的 `<rules>` / `<project_context>` / `<cwd>`。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
 - 父子会话顶层都只声明 `codemode`；worker 的 `<codemode>` 段不含 agent 与 MCP 工具。

@@ -229,11 +229,10 @@ fn opts_for(base: String) -> StreamOptions {
     }
 }
 
-fn params(max_steps: usize) -> TurnParams {
+fn params() -> TurnParams {
     TurnParams {
         model: "group/flash".to_owned(),
         media_read: std::collections::BTreeMap::new(),
-        max_steps,
         max_tokens: 1024,
         context_window: 0,
         hooks: Arc::new(Vec::new()),

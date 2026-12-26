@@ -18,7 +18,7 @@ async fn turn_hooks_session_and_prompt_context_reaches_model() {
         "prompt.sh",
         "cat >/dev/null; printf '{\"context\":\"prompt-ctx-abc\"}'",
     );
-    let mut p = params(3);
+    let mut p = params();
     p.hooks = Arc::new(vec![
         hook(HookEvent::SessionStart, session_cmd),
         hook(HookEvent::UserPrompt, prompt_cmd),
@@ -103,7 +103,7 @@ async fn turn_hooks_session_and_prompt_block() {
         "block.sh",
         "cat >/dev/null; printf 'blocked-now' >&2; exit 2",
     );
-    let mut p = params(3);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::UserPrompt, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(
@@ -169,7 +169,7 @@ async fn turn_hooks_stop_and_notify_continue_once() {
             marker.display()
         ),
     );
-    let mut p = params(10);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::Stop, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(

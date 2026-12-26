@@ -13,7 +13,6 @@ pub struct TurnParams {
     /// Resolved media_read per-kind model specs (config `media_read`);
     /// empty = media_read answers with the session model.
     pub media_read: std::collections::BTreeMap<String, crate::kernel::catalog::ModelSpec>,
-    pub max_steps: usize,
     pub max_tokens: u32,
     /// Model context window in tokens (0 = unknown). With `max_tokens` it
     /// derives the compaction threshold (OIR-79); 0 disables compaction.

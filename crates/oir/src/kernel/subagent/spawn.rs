@@ -9,7 +9,7 @@ use crate::kernel::types::kind;
 use super::error::SubagentError;
 use super::limits::Limits;
 use super::payload::spawn_payload;
-use super::profile::{Context, MAX_STEPS, NAME};
+use super::profile::{Context, NAME};
 use super::request::{SpawnRequest, new_child_id, parse_spawn_request};
 use super::{KIND_SPAWN, TOOL_NAME};
 
@@ -152,7 +152,7 @@ fn prepare_spawn_mode(
     )?;
     if let Some(ev) = &fork_event {
         let text = format!(
-            "You are now a forked sub-agent ({NAME}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Step budget: {MAX_STEPS} steps. Your task:\n\n{}",
+            "You are now a forked sub-agent ({NAME}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Your task:\n\n{}",
             request.task
         );
         store.append(

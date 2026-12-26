@@ -23,7 +23,7 @@ fn params_with(base: Option<&str>, append: Option<&str>) -> TurnParams {
     TurnParams {
         system_prompt: base.map(Arc::from),
         append_system_prompt: append.map(Arc::from),
-        ..params(10)
+        ..params()
     }
 }
 

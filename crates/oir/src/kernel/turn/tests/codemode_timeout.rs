@@ -25,7 +25,7 @@ where
     let fx = fixture(tag);
     let (base, bodies, server) = start_mock_async(handler);
     let tctx = tool_ctx(&fx.dir);
-    let p = params(10);
+    let p = params();
     let setup = TurnSetup::root(
         Limits::default(),
         Subagents::On,

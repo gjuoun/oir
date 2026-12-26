@@ -24,9 +24,9 @@ The input requires `task`; optional fields are `description` (3–6 words, defau
 
 There is one built-in type, `worker` (custom profiles are not implemented):
 
-| Type     | Tools                                                         | max_steps | Default context |
-| -------- | ------------------------------------------------------------- | --------- | --------------- |
-| `worker` | Inherits parent base + worker codemode section (no agent/MCP) | 50        | `fresh`         |
+| Type     | Tools                                                         | Default context |
+| -------- | ------------------------------------------------------------- | --------------- |
+| `worker` | Inherits parent base + worker codemode section (no agent/MCP) | `fresh`         |
 
 - `worker` does not spawn subagents and has no profile body of its own; its prompt is the shared base system prompt plus the worker's own `<codemode>` section (builtins minus agent, no MCP), without the root-only `<rules>` / `<project_context>` / `<cwd>`. The `append_system_prompt` / `append_system_prompt_file` config keys are appended to the root session's system prompt only and are never passed down to subagents (see [Configuration guide](/docs/configuration/#appending-to-the-system-prompt)).
 - Parent and child both declare only `codemode` at the top level; the worker's `<codemode>` section omits agent and MCP tools.

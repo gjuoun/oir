@@ -5,8 +5,8 @@
 //! store head path, stream the model (text deltas forwarded to the
 //! caller's sink), append the assistant event, dispatch any tool_use
 //! calls sequentially, append one tool_result event
-//! per call, and repeat until the model answers without tool calls
-//! or max_steps is spent. The loop owns &mut Store on the caller's
+//! per call, and repeat until the model answers without tool calls.
+//! There is no step limit. The loop owns &mut Store on the caller's
 //! current_thread runtime; no LocalSet and no parallel scheduling in
 //! M1 (answers Q1). Context over-threshold is measured but takes no
 //! compaction action in M1 (answers Q2).
@@ -63,7 +63,7 @@ pub use params::TurnParams;
 pub(crate) use prompt_sections::context_fingerprint;
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;
-pub use setup::{DEFAULT_MAX_STEPS, TurnError, TurnEvent, TurnOutcome, user_event_payload};
+pub use setup::{TurnError, TurnEvent, TurnOutcome, user_event_payload};
 pub(crate) use setup::{TurnSetup, root_system_prompt, tool_defs_arc};
 pub use steer::{SteerQueue, VecSteer};
 

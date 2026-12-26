@@ -23,7 +23,7 @@ async fn turn_steer_injected_at_step_boundary() {
     });
     let p = TurnParams {
         steer: steer.source(),
-        ..params(10)
+        ..params()
     };
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();
@@ -83,7 +83,7 @@ async fn turn_steer_on_final_step_starts_another_step() {
     });
     let p = TurnParams {
         steer: steer.source(),
-        ..params(10)
+        ..params()
     };
     let cancel = CancellationToken::new();
     let mut texts: Vec<String> = Vec::new();

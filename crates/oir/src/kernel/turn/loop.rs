@@ -89,7 +89,9 @@ pub(super) async fn loop_impl(
         return Ok(outcome);
     }
     crate::tools::shell::reset_poll_count(sid);
-    for step in 0..params.max_steps {
+    let mut steps_done = 0usize;
+    loop {
+        steps_done += 1;
         apply_steer(store, sid, params)?;
         drain_background(
             store,
@@ -130,7 +132,6 @@ pub(super) async fn loop_impl(
             },
         )?;
         let cut_off = result.stop_reason.as_deref() == Some("max_tokens");
-        let steps_done = step + 1;
         if cut_off {
             if let Some(outcome) = handle_output_cut(
                 store,
@@ -163,7 +164,6 @@ pub(super) async fn loop_impl(
                 &hook_ctx,
                 cancel,
                 &mut stop_continues,
-                steps_done,
             )
             .await?
             {
@@ -234,28 +234,4 @@ pub(super) async fn loop_impl(
             return Ok(outcome);
         }
     }
-    drain_background(
-        store,
-        &mut pending_background,
-        sid,
-        opts,
-        cancel,
-        &setup.limits,
-        on_event,
-    )
-    .await?;
-    let outcome = TurnOutcome {
-        stop_reason: Some("max_steps".to_owned()),
-        steps: params.max_steps,
-        usage: total,
-    };
-    if emit_events {
-        on_event(TurnEvent::TurnEnd {
-            stop_reason: outcome.stop_reason.clone(),
-            steps: outcome.steps,
-            usage: outcome.usage,
-        });
-    }
-    notify_turn_end(store, sid, params, &hook_ctx, &setup, "max_steps").await?;
-    Ok(outcome)
 }

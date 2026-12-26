@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
-use crate::client::cli::{limit_params, select_turn_model, turn_limits};
+use crate::client::cli::{select_turn_model, turn_limits, turn_max_tokens};
 use crate::kernel::catalog::ModelSpec;
 use crate::kernel::config::Config;
 use crate::kernel::cost;
@@ -112,7 +112,7 @@ pub(super) async fn prepare_turn<'a>(
     };
     let model_name = spec.caps.name.clone().unwrap_or_else(|| model.clone());
     let context_window = spec.caps.context_window;
-    let (max_steps, max_tokens) = limit_params(cfg, &spec.caps);
+    let max_tokens = turn_max_tokens(cfg, &spec.caps);
     let media_read = match cfg.resolve_media_read() {
         Ok(map) => map,
         Err(message) => {
@@ -132,7 +132,6 @@ pub(super) async fn prepare_turn<'a>(
     let params = TurnParams {
         model: model.clone(),
         media_read,
-        max_steps,
         max_tokens,
         context_window,
         hooks: bundle.hooks.clone(),

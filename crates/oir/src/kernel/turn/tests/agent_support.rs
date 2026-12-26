@@ -30,7 +30,7 @@ pub(super) async fn run_with_responses_gate(
             &mut fx.store,
             &fx.sid,
             prompt,
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,

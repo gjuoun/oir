@@ -30,7 +30,7 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
 
 1. **写入用户事件**：传入 prompt 时在 head 追加 `user` 事件；fork 子 agent 可复用已种子化的历史。
 2. **前置 hooks**：首次进入触发 `session_start`；每次带 prompt 触发 `user_prompt`，`block` 会把 head 退回并结束 Turn，`context` 作为上下文事件注入。
-3. **步骤循环**（默认上限 `max_steps = 200`）：
+3. **步骤循环**（无步数上限）：
    - 回收后台工作：按 `max_parallel` 运行排队中的后台子 agent，回收完成的后台 shell 任务。
    - 压缩与模型流：估算 token，达到由模型 `contextWindow` 与 `maxTokens` 推导的阈值时先做压缩；若请求溢出则用更强的压缩重试，最多 2 次。
    - 把结果写成 `assistant` 事件并记录 usage，附带 `ttft_ms` / `decode_ms` 计时。
@@ -38,8 +38,6 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
    - 没有工具调用时运行 stop hooks（连续上限 8）；没有 `continue` 则先等运行中的 notify 后台 shell 任务（有完成结果就注入 `<bash-result>`——自带退出码与输出末尾——并继续下一步），再回收后台工作、发出 `TurnEnd` 并结束。
    - 有工具调用时逐个执行并写入工具结果：`agent` 递归运行子 agent；`codemode` 脚本内每次调用直接分发（脚本里的 `await tools.agent(...)` 会异步运行子 agent，并发受 `subagent_max_parallel` 限制，等待时不消耗脚本超时预算）；MCP 工具名为 `mcp__<server>__<tool>`；其余交给内建工具。
    - 工具调用滑动窗口（每个 session 最近 10 次；codemode 内层调用各自计入，外层 codemode 不计）中出现连续 3 个 `process` 的 `status`/`list` 且本会话有 running notify 后台任务时，触发后台任务轮询上限：等待 notify 任务完成、注入 `<bash-result>` 后继续下一步，或按 `poll_limit` 结束。
-4. **步骤上限用尽**：回收后台工作、触发 `turn_end` 通知，并以 `max_steps` 结束。
-
 取消信号会传播到所有子任务，并在步骤开始、等待或读取模型流以及工具执行前检查。
 
 ## 事件存储

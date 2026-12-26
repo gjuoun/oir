@@ -3,14 +3,13 @@ mod suite {
 
     use crate::kernel::config::Subagents;
     use crate::kernel::subagent::{
-        Context, DEFAULT_CONTEXT, Limits, MAX_STEPS, NAME, SubagentError, parse_spawn_request,
+        Context, DEFAULT_CONTEXT, Limits, NAME, SubagentError, parse_spawn_request,
         tool_description, tool_schema,
     };
 
     #[test]
     fn subagent_worker_single_type() {
         assert_eq!(NAME, "worker");
-        assert_eq!(MAX_STEPS, 50);
         assert_eq!(DEFAULT_CONTEXT, Context::Fresh);
         let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
         assert_eq!(req.context, Context::Fresh);

@@ -12,18 +12,15 @@ pub(crate) fn turn_limits(cfg: &Config) -> subagent::Limits {
     subagent::Limits::from_config(cfg)
 }
 
-/// Turn limits from resolved config: max_steps as configured (config
-/// default 200) and max_tokens falling back to the model's maxTokens
-/// (default 16384) when the global max_tokens is unset (0). An explicit
-/// global max_tokens still wins.
-pub(crate) fn limit_params(cfg: &Config, caps: &crate::kernel::catalog::ModelCaps) -> (usize, u32) {
-    let max_steps = usize::try_from(cfg.max_steps).unwrap_or(usize::MAX);
-    let max_tokens = if cfg.max_tokens != 0 {
+/// Turn output limit from resolved config: max_tokens falls back to the
+/// model's maxTokens (default 16384) when the global max_tokens is unset
+/// (0). An explicit global max_tokens still wins. Turns have no step limit.
+pub(crate) fn turn_max_tokens(cfg: &Config, caps: &crate::kernel::catalog::ModelCaps) -> u32 {
+    if cfg.max_tokens != 0 {
         cfg.max_tokens
     } else {
         caps.max_tokens
-    };
-    (max_steps, max_tokens)
+    }
 }
 
 /// Resolve the target session (answers Q3, oi semantics): a pinned

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::super::args::Cli;
 use super::super::prompt::{PromptParts, assemble_prompt_parts, select_turn_model};
-use super::super::turn::limit_params;
+use super::super::turn::turn_max_tokens;
 use super::cfg_for;
 use crate::kernel::turn::{self, TurnParams};
 
@@ -21,7 +21,6 @@ fn prompt_sent_verbatim_without_command_expansion() {
     let params = TurnParams {
         model: "group/flash".to_owned(),
         media_read: std::collections::BTreeMap::new(),
-        max_steps: 1,
         max_tokens: 1,
         context_window: 0,
         hooks: Arc::new(Vec::new()),
@@ -42,22 +41,21 @@ fn config_bind_turn_params_reads_limits() {
         false,
     );
     let default_caps = crate::kernel::catalog::ModelCaps::default();
-    assert_eq!(limit_params(&cfg, &default_caps), (200, 16_384));
+    assert_eq!(turn_max_tokens(&cfg, &default_caps), 16_384);
 
     // Model maxTokens overrides the default when global max_tokens is unset.
     let mut model_caps = default_caps.clone();
     model_caps.max_tokens = 512;
-    assert_eq!(limit_params(&cfg, &model_caps), (200, 512));
+    assert_eq!(turn_max_tokens(&cfg, &model_caps), 512);
 
     // Explicit global max_tokens wins over the model maxTokens.
-    cfg.max_steps = 1;
     cfg.max_tokens = 1234;
-    assert_eq!(limit_params(&cfg, &model_caps), (1, 1234));
+    assert_eq!(turn_max_tokens(&cfg, &model_caps), 1234);
 
     // Unset global max_tokens falls back to the model maxTokens again.
     cfg.max_tokens = 0;
-    assert_eq!(limit_params(&cfg, &model_caps), (1, 512));
-    assert_eq!(limit_params(&cfg, &default_caps), (1, 16_384));
+    assert_eq!(turn_max_tokens(&cfg, &model_caps), 512);
+    assert_eq!(turn_max_tokens(&cfg, &default_caps), 16_384);
 }
 
 #[test]

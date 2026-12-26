@@ -11,7 +11,7 @@ async fn hooks_e2e_after_tool_append_visible() {
     );
     let mut spec = hook(HookEvent::AfterTool, cmd);
     spec.matcher = "write".to_owned();
-    let mut p = params(5);
+    let mut p = params();
     p.hooks = Arc::new(vec![spec]);
     let (base, bodies, server) = start_mock(move |n| {
         if n == 1 {
@@ -74,7 +74,7 @@ async fn hooks_e2e_stop_continue_then_finish() {
             marker.display()
         ),
     );
-    let mut p = params(10);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::Stop, cmd)]);
     let (base, bodies, server) = start_mock(move |n| {
         if n == 1 {
@@ -127,7 +127,7 @@ async fn hooks_e2e_notification_marker() {
         "notify.sh",
         &format!("cat > '{}'", marker.display()),
     );
-    let mut p = params(3);
+    let mut p = params();
     p.hooks = Arc::new(vec![hook(HookEvent::Notification, cmd)]);
     let (base, bodies, server) = start_mock(move |_n| {
         http_response(

@@ -17,7 +17,6 @@ fn config_m2_keys_parse_and_precedence() {
 
     // Defaults.
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.max_steps, 200);
     assert_eq!(cfg.max_tokens, 0);
     assert_eq!(cfg.effort, "high");
     assert!(!cfg.fast);
@@ -29,14 +28,13 @@ fn config_m2_keys_parse_and_precedence() {
     write(
         &xdg_config.join("oir").join("config.json"),
         r#"{
-                "max_steps": 7, "max_tokens": 1234,
+                "max_tokens": 1234,
                 "effort": "low",
                 "fast": "on", "prompt_cache": "1h",
                 "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.max_steps, 7);
     assert_eq!(cfg.max_tokens, 1234);
     assert_eq!(cfg.effort, "low");
     assert!(cfg.fast);
@@ -54,13 +52,12 @@ fn config_m2_keys_parse_and_precedence() {
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{
-                "max_steps": 9, "effort": "max", "fast": false,
+                "effort": "max", "fast": false,
                 "prompt_cache": "off",
                 "providers": {"x": {"api": "gemini", "base_url": "https://y.example", "api_key": "k2"}, "y": {"api": "openai-compatible", "base_url": "https://z.example", "api_key": "k3"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.max_steps, 9);
     assert_eq!(cfg.max_tokens, 1234);
     assert_eq!(cfg.effort, "max");
     assert!(!cfg.fast);
@@ -88,7 +85,6 @@ fn config_m2_keys_parse_and_precedence() {
         (r#"{"prompt_cache": "bogus"}"#, "prompt_cache"),
         (r#"{"write_roots": "nope"}"#, "write_roots"),
         (r#"{"providers": []}"#, "providers"),
-        (r#"{"max_steps": -1}"#, "max_steps"),
     ] {
         write(&cwd.join(".oir").join("config.json"), body);
         let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();

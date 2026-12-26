@@ -9,6 +9,7 @@ fn config_bind_removed_keys_e2e() {
             "auto_mode",
             r#"{"model":"group/flash","auto_mode":{"model":"reviewer"}}"#,
         ),
+        ("max_steps", r#"{"model":"group/flash","max_steps":1}"#),
     ] {
         tree.write("cfg/config.json", body);
         let server = MockServer::start(|_, _, _| completions_text("ok"));

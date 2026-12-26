@@ -20,4 +20,4 @@ pub use args::{Cli, Effort, OutputFormat};
 pub use run::run;
 
 pub(crate) use prompt::{PromptParts, select_turn_model};
-pub(crate) use turn::{ensure_session, limit_params, turn_limits};
+pub(crate) use turn::{ensure_session, turn_limits, turn_max_tokens};

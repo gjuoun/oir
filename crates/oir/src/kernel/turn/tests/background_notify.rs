@@ -34,7 +34,7 @@ async fn run_turn_on(
             &mut fx.store,
             &fx.sid,
             prompt,
-            &params(10),
+            &params(),
             &ctx,
             &opts_for(base),
             &cancel,
@@ -211,7 +211,7 @@ fn assert_poll_limit_results(results: &[serde_json::Value]) {
 #[rustfmt::skip]
 async fn poll_limit_stop_ends_turn_without_running_notify_job() {
     let mut fx = fixture("bg-poll-stop");
-    let params = params(10);
+    let params = params();
     let cancel = CancellationToken::new();
     let cwd = fx.dir.clone();
     let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &cwd);

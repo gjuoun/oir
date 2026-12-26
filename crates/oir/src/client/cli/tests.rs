@@ -13,7 +13,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         db,
         session,
         continue_last: cont,
-        max_steps: 200,
         max_tokens: 0,
         effort: "high".to_owned(),
         fast: false,

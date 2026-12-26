@@ -37,7 +37,6 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         db,
         session: None,
         continue_last: false,
-        max_steps: 200,
         max_tokens: 0,
         effort: "high".to_owned(),
         fast: false,

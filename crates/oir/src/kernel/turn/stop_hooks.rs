@@ -11,16 +11,13 @@ pub(super) async fn run_stop_hooks(
     hook_ctx: &hooks::HookCtx<'_>,
     cancel: &CancellationToken,
     stop_continues: &mut u32,
-    steps_done: usize,
 ) -> Result<bool, TurnError> {
     // stop hooks (oi stopHooks): a non-empty continue answer sends
-    // the agent back to work, bounded by MAX_STOP_CONTINUES and the
-    // step budget.
+    // the agent back to work, bounded by MAX_STOP_CONTINUES.
     let mut stop_continue = false;
     if result.stop_reason.as_deref() == Some("end_turn")
         && hooks::any(&params.hooks, HookEvent::Stop)
         && *stop_continues < hooks::MAX_STOP_CONTINUES
-        && steps_done < params.max_steps
         && !cancel.is_cancelled()
     {
         let payload = json!({

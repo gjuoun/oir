@@ -43,7 +43,7 @@ async fn notify_job_completed_during_last_step_is_injected() {
             &mut fx.store,
             &fx.sid,
             "run bg",
-            &params(10),
+            &params(),
             &ctx,
             &opts_for(base),
             &cancel,

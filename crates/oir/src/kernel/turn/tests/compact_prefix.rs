@@ -83,7 +83,7 @@ async fn compact_prefix_cached_request_reuses_loop_system_and_tools() {
     let p = TurnParams {
         context_window: 1024,
         max_tokens: 0,
-        ..params(10)
+        ..params()
     };
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),

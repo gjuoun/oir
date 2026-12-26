@@ -101,8 +101,14 @@ pub(super) fn apply_json(
             });
         }
     }
-    if let Some(value) = obj.get("max_steps") {
-        cfg.max_steps = nonneg_u32(path, "max_steps", value)?;
+    if obj.contains_key("max_steps") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "max_steps".to_string(),
+            message: "the `max_steps` key was removed (OIR-141): turns have no step limit; \
+                      delete the key"
+                .to_string(),
+        });
     }
     if let Some(value) = obj.get("max_tokens") {
         cfg.max_tokens = nonneg_u32(path, "max_tokens", value)?;

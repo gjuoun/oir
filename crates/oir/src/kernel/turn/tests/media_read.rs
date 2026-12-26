@@ -64,7 +64,7 @@ async fn turn_media_read_answers_through_model_request() {
             &mut fx.store,
             &fx.sid,
             "look",
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &vision_opts(base),
             &cancel,
@@ -118,7 +118,7 @@ async fn turn_media_read_text_only_model_errors() {
             &mut fx.store,
             &fx.sid,
             "look",
-            &params(10),
+            &params(),
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
@@ -168,7 +168,7 @@ async fn turn_media_read_configured_image_model_and_default_query() {
     let mut media_spec = opts.spec.clone().expect("session spec");
     media_spec.id = "vision/alt".to_owned();
     media_spec.caps.input = vec![InputModality::Text, InputModality::Image];
-    let mut p = params(10);
+    let mut p = params();
     p.media_read.insert("image".to_owned(), media_spec);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(

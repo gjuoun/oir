@@ -10,7 +10,7 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     let parent_setup =
         TurnSetup::root(Limits::default(), Subagents::On, Some(&base), None, &fx.dir);
     let hooks = Arc::new(vec![hook(HookEvent::SessionStart, "true".to_owned())]);
-    let mut p = params(10);
+    let mut p = params();
     p.hooks = hooks.clone();
     let tctx = tool_ctx(&fx.dir);
     let cancel = CancellationToken::new();

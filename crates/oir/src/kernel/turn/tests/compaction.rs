@@ -64,7 +64,7 @@ async fn turn_compacts_over_threshold() {
         // history estimates well above it, so the first step compacts.
         context_window: 1024,
         max_tokens: 0,
-        ..params(10)
+        ..params()
     };
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
@@ -200,7 +200,7 @@ async fn turn_compaction_falls_back_to_condensed() {
         // history estimates well above it, so the first step compacts.
         context_window: 1024,
         max_tokens: 0,
-        ..params(10)
+        ..params()
     };
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),

@@ -202,9 +202,6 @@ pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
     cached_tool_defs()
 }
 
-/// Default step budget per turn (oi config max_steps default).
-pub const DEFAULT_MAX_STEPS: usize = 200;
-
 /// Payload for a user event: {"text": ...}.
 pub fn user_event_payload(prompt: &str) -> String {
     agent::user_payload(prompt)
