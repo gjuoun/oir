@@ -8,7 +8,7 @@ pub(crate) const SECTION_MAX_BYTES: usize = 16_000;
 const PREAMBLE: &str =
     "- **Tool surface** — the codemode tool is the only tool declared to you; every other tool is callable only from inside a codemode script as tools.<name>(args).
 - **Results** — every call resolves to a string: success is the result, failure is `error: …`; a failed call never interrupts the script (only your own throw fails it) — on seeing `error: `, change approach.
-- **Output** — show results with log({ ... }): each key becomes an XML tag inside a <log> block (nested objects nest, arrays repeat <item>, values are escaped). A returned value is logged too; only what you log reaches the caller.
+- **Output** — show results with log({ ... }): each key becomes an XML tag inside a <log> block (nested objects nest, arrays repeat <item>, values are escaped). A returned value is logged too; only what you log reaches the caller. Keep the log small: page big files with read start_line/end_line and filter greps; everything you log is one tool_result, and output over 50 KB is spilled to a file with only a head/tail preview returned.
 - **Batching** — one script per phase: put every independent call known at this step in that one script (Promise.all), do not write one script per call; chain dependent calls inside the script instead of ending the turn to inspect intermediates. A script with exactly one `tools.*` call costs a whole step: fold in every other independent call already known, chain dependent calls inside the script (await them in order), and end the turn only when a result would change what the next call even is. E.g.
 ```ts
 const [a, b] = await Promise.all([tools.read({ path: \"x\" }), tools.read({ path: \"y\" })]);

@@ -260,6 +260,19 @@ pub(super) async fn codemode_result(
         agent_hook,
     )
     .await;
+    // The outer codemode result is a tool output too: a script that logs
+    // several large reads must spill like any other tool over MAX_OUTPUT
+    // instead of dumping the whole log into the next request uncached.
+    let out = crate::tools::spill_if_needed(
+        "codemode",
+        ToolOutput {
+            content: out.content,
+            is_error: out.is_error,
+            change: None,
+            images: out.images,
+        },
+        tool_ctx,
+    );
     // Background children started inside the script join the parent turn's
     // queue and are drained (and reported) at the next step boundary.
     pending_background.extend(host.take_background());

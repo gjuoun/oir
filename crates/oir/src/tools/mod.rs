@@ -21,5 +21,6 @@ mod types;
 mod tests;
 
 pub use exec::execute;
+pub(crate) use output::spill_if_needed;
 pub use specs::specs;
 pub use types::{FileChange, ImageBlock, MAX_OUTPUT, ToolCtx, ToolOutput, ToolSpec};

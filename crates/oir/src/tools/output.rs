@@ -7,7 +7,7 @@ const DEFAULT_PREVIEW: (usize, usize) = (12 << 10, 4 << 10);
 /// Saves oversized output whole and replaces it with a bounded preview plus a
 /// note pointing at the saved file. If saving fails, falls back to bounded
 /// text with an elision marker.
-pub(super) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> ToolOutput {
+pub(crate) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> ToolOutput {
     let ToolOutput {
         content,
         is_error,

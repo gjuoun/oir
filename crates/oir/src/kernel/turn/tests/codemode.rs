@@ -114,6 +114,60 @@ async fn turn_codemode_inner_write_executes() {
     assert!(content.contains("wrote"), "inner write reported: {content}");
 }
 
+#[tokio::test]
+async fn turn_codemode_output_over_cap_spills() {
+    let mut fx = fixture("codemode-spill");
+    let args = r#"{"code":"return \"x\".repeat(60000);"}"#;
+    let first = tool_call_sse("call_cm", "codemode", args);
+    let (base, _bodies, server) = start_mock(move |n| {
+        if n == 1 {
+            http_response("200 OK", "content-type: text/event-stream\r\n", &first)
+        } else {
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &text_sse("ok"),
+            )
+        }
+    });
+    let cancel = CancellationToken::new();
+    let mut texts: Vec<String> = Vec::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn(
+            &mut fx.store,
+            &fx.sid,
+            "log 60000 bytes via codemode",
+            &params(10),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            &mut |t: &str| texts.push(t.to_owned()),
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let events = fx.store.head_path(&fx.sid).expect("head path");
+    let payload: serde_json::Value =
+        serde_json::from_str(&events[2].payload).expect("tool_result payload");
+    assert_eq!(payload["name"], "codemode", "{payload}");
+    assert_eq!(payload["is_error"], false, "{payload}");
+    let content = payload["content"].as_str().unwrap_or_default();
+    assert!(
+        content.len() < crate::tools::MAX_OUTPUT,
+        "outer codemode result must spill, got {} bytes",
+        content.len()
+    );
+    assert!(
+        content.contains("too long to show whole")
+            && content.contains("The full output is saved at"),
+        "spill preview note present: {content}"
+    );
+}
+
 /// Live magpie gateway check for the codemode tool. Ignored by default;
 /// rerun with: cargo test -p oir live_magpie_codemode -- --ignored --nocapture
 /// Requires a configured magpie provider (config.json) and network
