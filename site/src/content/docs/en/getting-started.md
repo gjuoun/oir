@@ -8,7 +8,7 @@ section: start
 
 # Quick start
 
-oir is oi's Rust-native single-binary coding agent: installation gives you one executable, and configuration, the event store and credentials all live in the config directory.
+oir is oi's Rust-native single-binary coding agent: installation gives you one executable, and configuration, the event store and credentials all live in the config directory (see [Config location and schema](/docs/config-location/) for the location).
 
 ## Install
 
@@ -24,7 +24,7 @@ After installing, run `oir --version` to confirm the version; it currently print
 
 ## Configure
 
-The config directory defaults to `$HOME/.config/oir` and can be overridden with `OIR_CONFIG_DIR`; for the full resolution order and config keys see [Configuration](/docs/configuration/). Declare the provider, model and credentials in `config.json` there; the `$schema` line lets editors validate and autocomplete the file:
+Declare the provider, model and credentials in `config.json`; see [Config location and schema](/docs/config-location/) for the config directory resolution, directory contents and JSON Schema. Use `$schema` to associate the schema for editor completion and validation:
 
 ```json
 {
@@ -49,21 +49,21 @@ The config directory defaults to `$HOME/.config/oir` and can be overridden with 
 Headless mode passes the prompt with `-p/--print`:
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"
+oir -p "Summarize the layout of this repository"
 ```
 
 Tool calls have no permission gate (OIR-90 removed the permission system): file writes and shell commands execute directly; a `before_tool` hook can still deny or rewrite a call. Example:
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "turn TODO into notes.md"
+oir -p "turn TODO into notes.md"
 ```
 
 `--no-save` uses an in-memory event store `:memory:` and writes nothing to disk; it cannot be combined with `-c/--continue` or `-s/--session`:
 
 ```bash
-OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "read-only check of README.md"
+oir --no-save -p "read-only check of README.md"
 ```
 
 ## Next steps
 
-For config keys and CLI flags see [Configuration](/docs/configuration/), and for the tool surface see [Tools](/docs/tools/).
+For config location and schema see [Config location and schema](/docs/config-location/), for config keys and CLI flags see [Configuration](/docs/configuration/), and for the tool surface see [Tools](/docs/tools/).

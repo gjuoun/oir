@@ -1,74 +1,46 @@
 ---
 
 title: Configuration guide
-description: The config directory, the single config.json file, merge precedence, main config keys and --no-save constraints.
-order: 11
+description: config.json merge precedence, main config keys, appending to the system prompt and --no-save constraints.
+order: 12
 section: config
 ---
 
 # Configuration guide
 
-oir loads and merges a single `config.json` by layer, with providers, models and MCP servers all declared in that one file; for CLI flags see [CLI reference](/docs/cli/).
-
-## Config directory
-
-Config directory resolution order: `$OIR_CONFIG_DIR` (when non-empty; errors if set but the directory does not exist) → `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir`. The user `config.json` and the event store `oir.db` are both relative to that directory; when all three variables are unavailable the database falls back to the relative path `oir/oir.db`.
-
-`config.json` holds credentials (`api_key`), so keep it owner-only readable (`chmod 600` is recommended; the code does not enforce it). Old-location config is not migrated automatically — declare providers, models and MCP config afresh in the current `config.json` format.
-
-## Single-file config
-
-Each layer has exactly one config file:
-
-| #   | File                       | Notes                                                                                                    |
-| --- | -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| 1   | `<config dir>/config.json` | User-layer config (trusted); `providers`, `models` and the `mcp` key are declared here.                  |
-| 2   | `<cwd>/.oir/config.json`   | Project-layer config (untrusted), can override ordinary config keys; some trusted-only keys are ignored. |
-
-The `mcp` key holds the MCP server list (top-level `servers` or `mcpServers`); see [MCP](/docs/mcp/).
-
-## JSON Schema
-
-The JSON Schema for `config.json` is hosted at <https://oir.qqntt.com/schema/config.schema.json>. Add `"$schema"` at the top level of `config.json` and editors autocomplete and validate the file as draft 2020-12:
-
-```json
-{
-  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash"
-}
-```
-
-The `$schema` key itself is ignored by oir and does not change runtime behavior; the schema only describes the JSON structure, so model/provider references and environment values are still checked at startup or request time.
+oir loads and merges one `config.json` per layer, with providers, models and MCP servers all declared in that one file; see [Config location and schema](/docs/config-location/) for the config directory location, contents and JSON Schema, and the [CLI reference](/docs/cli/) for CLI flags.
 
 ## Merge precedence
 
 From lowest to highest:
 
 1. Defaults
-2. User `config.json`
-3. Project `.oir/config.json`
+2. User-layer `config.json` (trusted)
+3. Project-layer `config.json` (untrusted)
 4. CLI flags
 
-`providers` and `models` merge key by key: a project entry with the same name/id overrides the user one, and other entries are kept. The `mcp` key accumulates in user → project order, as do `hooks`. Model and base URL have no environment-variable override; they come only from config and CLI flags (`-m` selects `model`, `--effort` / `--fast` override their config keys). Removed keys (`permission_mode` / `mode` / `permissions` / `write_roots` / `skills`) are config errors (OIR-90), never silently ignored.
+- `providers` and `models` merge key by key: a project entry with the same name/id overrides the user one, and other entries are kept.
+- The `mcp` key accumulates in user → project order, as do `hooks`.
+- Model and base URL have no environment-variable override; they come only from config and CLI flags (`-m` selects `model`, `--effort` / `--fast` override their config keys). The project layer cannot set `append_system_prompt*` (see below); see [Config location and schema](/docs/config-location/) for both layer locations and the project layer file.
 
 ## Main `config.json` keys
 
-| Key                                                          | Default / values                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`                                                      | Default model id, must be a configured `models` id; `-m` overrides the selection. With no `model` / `-m` and no configured models, loading errors and lists the configured ids.                                                                                                 |
-| `providers`                                                  | Provider declarations: `api` (four values, see [Models and providers](/docs/models/)), `base_url`, and either `api_key` or `api_key_env`.                                                                                                                                       |
-| `models`                                                     | Model declarations: required `provider` naming a defined provider; optional `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat` capabilities, see [Models and providers](/docs/models/). |
-| `mcp`                                                        | MCP server list (top-level `servers` or `mcpServers`), accumulated across layers; see [MCP](/docs/mcp/).                                                                                                                                                                        |
-| `session` / `continue_last`                                  | Session id and continue-latest-session switch (corresponding to `-s` / `-c`).                                                                                                                                                                                                   |
-| `max_steps` / `max_tokens`                                   | Per-Turn step cap 200; single-output cap, 0 falls back to the model's `maxTokens` (default 16,384).                                                                                                                                                                             |
-| `effort` / `fast` / `prompt_cache`                           | Reasoning effort (default `high`), fast mode (default `false`), prompt cache `5m` (default) / `1h` / `off`.                                                                                                                                                                     |
-| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (default) / `explicit` / `off`; parallel 20; depth 1.                                                                                                                                                                                                                      |
-| `media_read`                                                 | Per-kind model overrides: `{"image": "<model id>"}` — `media_read` answers through one fresh model request with that model; unset keys fall back to the session model, and a model whose `input` lacks image makes the tool error.                                              |
-| `hooks`                                                      | Lifecycle hook settings; see [Hooks](/docs/hooks/).                                                                                                                                                                                                                             |
-| `append_system_prompt` / `append_system_prompt_file`         | Text appended to the end of the **root session's** system prompt (after the preamble); see below. Not passed to subagents.                                                                                                                                                      |
+| Key                                                          | Default / values                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `model`                                                      | Default model id, must be a configured `models` id; `-m` overrides the selection. With no `model` / `-m`, starting a session reports `no model configured` and lists the configured ids (also saying when no models are configured); an unknown model errors and lists the configured ids.                                                                                                                   |
+| `providers`                                                  | Provider declarations: required `api`, one of the four values (trimmed and lowercased while parsing, see [Models and providers](/docs/models/)), required non-empty `base_url`, and either `api_key` or `api_key_env`.                                                                                                                                                                                       |
+| `models`                                                     | Model declarations: required `provider`, which must name a defined provider after all layers merge; optional `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat`, see [Models and providers](/docs/models/).                                                                                                          |
+| `mcp`                                                        | MCP server list (top-level `servers` in the object, `mcpServers` also accepted; `servers` wins when both exist), accumulated across layers; see [MCP](/docs/mcp/).                                                                                                                                                                                                                                           |
+| `session` / `continue_last`                                  | Session id and continue-latest-session switch (corresponding to `-s` / `-c`).                                                                                                                                                                                                                                                                                                                                |
+| `max_steps` / `max_tokens`                                   | Per-Turn step cap (default 200); single-output cap, where `0` falls back to the model's `maxTokens` (default 16,384).                                                                                                                                                                                                                                                                                        |
+| `effort` / `fast` / `prompt_cache`                           | `effort` is a non-empty string (default `high`); `fast` takes a bool or `on` / `true` / `off` / `false` (default `false`); `prompt_cache` takes `5m` (default) / `1h` / `off`.                                                                                                                                                                                                                               |
+| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `subagents` takes `on` (default) / `explicit` / `off`, also accepting booleans (true=on, false=off); `explicit` currently behaves like `on` (no limit or hint added yet); `subagent_max_parallel` defaults to 20 (≥1); `subagent_max_depth` defaults to 1.                                                                                                                                                   |
+| `media_read`                                                 | Per-kind model override map: only the `image` kind is accepted (other kinds are config errors), and values must be non-empty model ids; `media_read` uses that model for one fresh model request and the model must exist in `models` (otherwise session start errors naming `media_read.image`); when unset it falls back to the session model, and a model whose `input` lacks image makes the tool error. |
+| `hooks`                                                      | Lifecycle hook settings; see [Hooks](/docs/hooks/).                                                                                                                                                                                                                                                                                                                                                          |
+| `append_system_prompt` / `append_system_prompt_file`         | Text appended to the end of the **root session's** system prompt (after the preamble); see below. Not passed to subagents.                                                                                                                                                                                                                                                                                   |
 
-- `db`, `budget_usd`, `auto_mode`, `compact_threshold` and `bash_timeout_ms` are removed (`compact_threshold` per OIR-79: the trigger now derives from the model's `contextWindow` and `maxTokens`; `bash_timeout_ms` per OIR-119: the blocking bash timeout is fixed at 30 s, use `background: true` for long tasks), and the top-level `base_url` key is retired too (base URL belongs to a provider): any of them in `config.json` is a config error naming the key.
-- Unknown keys are ignored; type errors and invalid values (removed keys `permission_mode` / `permissions` / `write_roots` / `skills`, unknown provider `api`, a model pointing at an undefined provider) are config errors naming the file and key.
+- `db`, `budget_usd`, `auto_mode`, `compact_threshold`, `bash_timeout_ms`, top-level `base_url` and `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` are removed; any of them in `config.json` is a config error naming the key (`compact_threshold` now derives from the model's `contextWindow` and `maxTokens`; `bash_timeout_ms` became the fixed 30 s blocking bash timeout).
+- Unknown top-level keys are ignored, as are unknown keys inside `providers` / `models` / `compat`; unknown keys inside closed maps such as `hooks` event names and `media_read` kinds are config errors. Type errors and invalid values (for example an unknown provider `api`, or a model pointing at an undefined provider) are config errors naming the file and key.
 - `--no-save` switches the event store to in-memory `:memory:` (nothing on disk) and cannot be combined with `-c/--continue` or `-s/--session`.
 
 ## Appending to the system prompt
@@ -76,7 +48,7 @@ From lowest to highest:
 A harness can append a fixed block of text to the end of the **root session's** system prompt (after the preamble), verbatim, without rewriting the preamble itself. Pick one of two forms:
 
 - `append_system_prompt`: an inline string.
-- `append_system_prompt_file`: a file path; relative paths resolve against the directory holding `config.json` (the config dir), absolute paths are used as-is.
+- `append_system_prompt_file`: a file path; relative paths resolve against the directory holding that `config.json`, absolute paths are used as-is.
 
 ```json
 {
@@ -85,7 +57,7 @@ A harness can append a fixed block of text to the end of the **root session's** 
 }
 ```
 
-Both keys in the same `config.json`, or an unreadable file, is a config error naming the key and the file; an empty string is the same as unset. Only the user layer may set them: an untrusted project config (`<cwd>/.oir/config.json`) setting either key is a config error.
+Both keys in the same `config.json`, an empty `append_system_prompt_file` path, or an unreadable file is a config error naming the key and file; an empty `append_system_prompt` string or empty file content is the same as unset. Only the user layer may set them (trusted): setting either key in the untrusted project layer is a config error.
 
 The appended text goes to the **root session only**: subagents spawned through the `agent` tool still get the shared base system prompt (preamble) without the append; see [Subagents](/docs/subagents/).
 

@@ -12,7 +12,7 @@ section: runtime
 
 ## Provider 与模型配置
 
-所有模型与接入配置都写在一个 `config.json` 里（见 [配置指南](/zh/docs/configuration/)）：
+所有模型与接入配置都写在一个 `config.json` 里（配置位置与 schema 见 [配置目录与 Schema](/zh/docs/config-location/)，各配置键见 [配置指南](/zh/docs/configuration/)）：
 
 ```json
 {
@@ -53,23 +53,23 @@ section: runtime
 }
 ```
 
-- `providers.<name>.api` 必填，只能是 `openai-compatible`、`anthropic`、`responses`、`gemini` 四个值之一，其他值报错并列出四个合法值。`base_url` 必填且非空；旧的顶层 `base_url` 键已删除，出现时报错并指向 provider 的 `base_url`。
-- `models.<id>.provider` 必填，必须指向已定义的 provider，否则报错。模型解析顺序：配置的 `model` 或 `-m/--model` 选择一个已配置的模型 id → `models[id]` → 对应 provider 的 api、base_url、凭据与能力。未知模型报错并列出全部已配置的模型 id；两者都没设置时报 `no model configured` 并列出已配置 id，没有隐式默认模型。模型 id 本身不再按前缀猜测接入方式。
+- `providers.<name>.api` 必填，只能是 `openai-compatible`、`anthropic`、`responses`、`gemini` 四个值之一（解析时去空白并转小写），其他值报错并列出四个合法值。`base_url` 必填且非空；旧的顶层 `base_url` 键已删除，出现时报错并指向 provider 的 `base_url`。
+- `models.<id>.provider` 必填，合并所有层后必须指向已定义的 provider，否则报错。模型解析顺序：配置的 `model` 或 `-m/--model` 选择一个已配置的模型 id → `models[id]` → 对应 provider 的 api、base_url、凭据与能力。未知模型报错并列出全部已配置的模型 id；两者都没设置时，会话启动报 `no model configured` 并列出已配置 id（若没有已配置模型也会说明）；没有隐式默认模型。模型 id 本身不再按前缀猜测接入方式。
 - 模型能力写在 `models.<id>` 里：`reasoning`（bool，默认 `true`）、`efforts`（字符串数组，默认空，表示接受配置的 effort）、`fast`（`"speed"` / `"service_tier"` / `"none"`，默认 `none`）、`fast_tier`（字符串，默认 `priority`，`service_tier` 时发送）；其余字段见下一节。
 
 ## 模型能力字段
 
 `models.<id>` 的其余字段与 pi 的模型字段同名，每个字段都会影响运行行为：
 
-| 字段               | 默认       | 运行时效果                                                                                                                                  |
-| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | 模型 id    | 显示名；`--output-format json` 的 `result.model_name` 使用它，未配置时回退模型 id。                                                         |
-| `contextWindow`    | `128000`   | 上下文窗口（tokens）。与 `maxTokens` 一起推导压缩阈值（OIR-79），公式与样例见 [会话与事件存储](/zh/docs/sessions/)；窗口未知 (0) 时不压缩。 |
-| `maxTokens`        | `16384`    | 该模型的输出上限（tokens）。全局 `max_tokens` 为 `0`（未设）时使用它；显式 `max_tokens` 仍优先。                                            |
-| `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`，仅作元数据：配置照旧解析，不再用于任何能力门（图片由 `read` 工具直接发给模型）。                       |
-| `cost`             | 全 `0`     | 每百万 token 的美元单价：`input` / `output` / `cacheRead` / `cacheWrite`。按 usage（含缓存 token）计算成本，写入 json result 的 `cost`。    |
-| `thinkingLevelMap` | 空         | 把 oir 的 effort 档映射成 provider 实际发送的值；字符串 = 发送该值，`null` = 隐藏该档。                                                     |
-| `compat`           | 见下       | wire 兼容开关，只影响对应 wire 的请求字段。                                                                                                 |
+| 字段               | 默认       | 运行时效果                                                                                                                                                                                                                            |
+| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`             | 模型 id    | 显示名；`--output-format json` 的 result 同时带 `model`（模型 id）与 `model_name`（未配置时回退模型 id）。                                                                                                                            |
+| `contextWindow`    | `128000`   | 上下文窗口（tokens，配置必须为正整数）。与 `maxTokens` 一起推导压缩阈值（OIR-79），公式与样例见 [会话与事件存储](/zh/docs/sessions/)；内部窗口为 0 时不压缩。                                                                         |
+| `maxTokens`        | `16384`    | 该模型的输出上限（tokens，正整数）。全局 `max_tokens` 为 `0`（未设）时使用它；显式 `max_tokens` 仍优先。                                                                                                                              |
+| `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`（解析时去重，拒绝未知值或空数组）。`media_read` 用它做图片门：模型 `input` 不含 `image` 时报 `model <id> does not accept image input`；`read` 不直接发图片，读图片文件会报错并指向 `media_read`。 |
+| `cost`             | 全 `0`     | 每百万 token 的美元单价：`input` / `output` / `cacheRead` / `cacheWrite`；按 usage 分项计价并写入 json result 的 `cost`。                                                                                                             |
+| `thinkingLevelMap` | 空         | 把 oir 的 effort 档映射成 provider 实际发送的值；字符串 = 发送该值，`null` = 隐藏该档。                                                                                                                                               |
+| `compat`           | 见下       | wire 兼容开关，只影响对应 wire 的请求字段。                                                                                                                                                                                           |
 
 - `cost` 与 json result：`--output-format json` 的 result 始终带 `cost: {input, output, cacheRead, cacheWrite, total}`（USD，未配置 `cost` 时全为 `0`）；usage 里的 `input_tokens` 不含缓存 token，缓存读写分别记在 `cache_read_tokens` / `cache_write_tokens`。
 - `thinkingLevelMap`：非空时优先于 `efforts`（`efforts` 仅作兼容回退）。`low` / `medium` / `high` 缺省视为恒等可用，`xhigh` / `max` 缺省视为不支持（只有显式映射为字符串才可选），任一档为 `null` 即隐藏。所选 effort 不可用时向下取最近可用档，没有更小档则取最小可用档，全部隐藏则不发送。`off` / `minimal` 键可解析但不参与 oir 的五个 effort 档。Gemini 发送时把结果转为大写。
@@ -77,12 +77,14 @@ section: runtime
 
 四家 wire API 的行为：
 
-| wire               | 说明                                                     |
-| ------------------ | -------------------------------------------------------- |
-| Anthropic Messages | 请求构建与 SSE 解析，API version `2026-10-21`。          |
-| OpenAI Completions | OpenAI-compatible chat completions，finish reason 映射。 |
-| OpenAI Responses   | stateless（`store=false`），按 `output_index` 重组 SSE。 |
-| Gemini             | `generateContent`（`streamGenerateContent?alt=sse`）。   |
+| wire               | 说明                                                                                                                    |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Anthropic Messages | 请求构建与 SSE 解析，API version `2026-10-21`。                                                                         |
+| OpenAI Completions | OpenAI-compatible chat completions，finish reason 映射。                                                                |
+| OpenAI Responses   | stateless（`store=false`），按 `output_index` 重组 SSE。                                                                |
+| Gemini             | `streamGenerateContent?alt=sse`；工具 schema 递归去掉 `$schema` / `$id` / `$comment` 与指向未声明属性的 `required` 项。 |
+
+Gemini 的 `reasoning` 为 `true` 时发送 `thinkingConfig`：`efforts` 与 `thinkingLevelMap` 都为空时发 `{includeThoughts: true, thinkingBudget: -1}`，否则发 `{includeThoughts: true, thinkingLevel: <解析后的 effort 大写>}`（解析结果为空时不写 `thinkingLevel`）。
 
 ## 凭据
 
@@ -95,12 +97,12 @@ section: runtime
 
 ## effort、fast 与 prompt_cache
 
-- `effort`：`low` / `medium` / `high` / `xhigh` / `max`，由配置键 `effort` 或 `--effort` 设置；按所选模型在 `models` 里声明的能力下发（Anthropic `output_config`、Responses `reasoning.effort`、Completions `reasoning_effort`；模型 `reasoning` 为 `false` 时不发）。`thinkingLevelMap` 优先于 `efforts`；`efforts` 声明了接受列表时按列表钳制。
+- `effort`：`low` / `medium` / `high` / `xhigh` / `max`，由配置键 `effort` 或 `--effort` 设置；按所选模型在 `models` 里声明的能力下发（Anthropic `output_config`、Responses `reasoning.effort`、Completions `reasoning_effort`；模型 `reasoning` 为 `false` 时不发）。`thinkingLevelMap` 优先于 `efforts`；`efforts` 声明了接受列表时按列表钳制；Gemini 的 `thinkingConfig` 见上。
 - `fast`：配置键 `fast` 或 `--fast`，再按模型能力的 `fast` 下发。Anthropic 的 `speed` 模型发 `speed: "fast"`；Responses 与 Completions 的 `service_tier` 模型发 `service_tier`（取 `fast_tier`，默认 `priority`）；`none` 模型不发任何 fast 字段。
-- `prompt_cache`：`5m`（默认）/ `1h` / `off`。Anthropic 在 system 上放 `cache_control` ephemeral（`1h` 带 ttl 1h，`off` 不放）；Responses/Completions 发 `prompt_cache_key`（取 cache key 首行截 64 字符），`1h` 时同时发 `prompt_cache_retention=24h`。
+- `prompt_cache`：`5m`（默认）/ `1h` / `off`。Anthropic 在 system text block 与请求顶层 body 都放 `cache_control` ephemeral（`1h` 带 ttl 1h，`off` 不放且 system 为普通字符串）；Responses/Completions 发 `prompt_cache_key`（取 cache key 首行截 64 字符），`1h` 时同时发 `prompt_cache_retention: "24h"`；cache key 就是会话 id。
 
 ## 重试与传输
 
 - 流式请求最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s；仅在尚未输出任何 delta 时重试。
-- 错误分类包含 retryable、overflow 与 cutoff；请求 overflow 会触发 Turn 的紧凑压缩重试。
+- 错误分类包含 retryable、overflow 与 cutoff；请求 overflow 会触发 Turn 的精简式压缩重试（最多 2 次）。
 - 请求单次连接超时 30 s、请求与空闲超时 120 s，支持取消。

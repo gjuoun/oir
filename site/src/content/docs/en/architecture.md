@@ -16,13 +16,13 @@ oir ties user input, model replies and tool calls together in a Turn loop; this 
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | client | Parses CLI arguments and config, sends every headless command to a per-config-dir local daemon, and renders streaming events plus the final result as CLI output. |
 | kernel | Runs the Turn loop and handles event storage and model requests, and integrates hooks, MCP, codemode and subagents.                                               |
-| tools  | Provides the five local built-in tools read / write / edit / bash / process, plus background processes and output truncation.                                     |
+| tools  | Provides the six local built-in tools read / media_read / write / edit / bash / process, plus background processes and output truncation.                         |
 
 The three layers interact only through plain data (tool call requests, tool results and tool specs); kernel and tools do not depend on client.
 
 ## Default daemon mode
 
-The CLI process does not run Turns itself: every `-p` command sends its arguments to a local daemon isolated per config directory, and inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). The daemon stays resident until explicitly stopped with `oir serve stop` (it flushes every store, then exits and removes its socket); `oir serve start|restart|status` start, restart or inspect it. Lifecycle and socket details are under Daemon mode in the [CLI reference](/docs/cli/).
+The CLI process does not run Turns itself: every `-p` command sends its arguments to a local daemon isolated per config directory, and inside the daemon each session runs concurrently and shares process resources (tokio runtime, HTTP client, tool registry, executable pages). The daemon stays resident until explicitly stopped with `oir serve stop` (it flushes every store, then exits and removes its socket); `oir serve start|restart|status` start, restart or inspect it. See [Config location and schema](/docs/config-location/) for the config directory and daemon file locations, and [CLI reference](/docs/cli/) under Daemon mode for lifecycle and socket details.
 
 ## Turn lifecycle
 
@@ -35,8 +35,9 @@ Each Turn advances serially on the current thread, executing tool calls one by o
    - Compaction and model stream: estimate tokens, compact first when the trigger derived from the model's `contextWindow` and `maxTokens` is reached, and retry with stronger compaction if the request overflows, at most 2 times.
    - Write the result as an `assistant` event and record usage.
    - On a `max_tokens` cutoff, unfinished tool calls are written as "not executed" error results; 3 consecutive cutoffs end the Turn with `max_tokens`, otherwise a continuation prompt is injected for the next step.
-   - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, drain background work, emit `TurnEnd` and finish.
+   - With no tool calls, run stop hooks (consecutive cap 8); without `continue`, first wait for running notify background shell jobs (if one finishes, inject `<bash-result>` and continue the next step), then drain background work, emit `TurnEnd` and finish.
    - With tool calls, execute each and write a tool result: `agent` recursively runs a subagent; `codemode` dispatches every inner call directly (an `await tools.agent(...)` inside a script runs a subagent asynchronously, bounded by `subagent_max_parallel`, and waiting does not consume the script's timeout budget); MCP tools are named `mcp__<server>__<tool>`; everything else goes to the built-in tools.
+   - When a tool batch triggers the background-poll limit (3 `status`/`list` calls per Turn), end with `poll_limit` or wait for the notify job and continue.
 4. **Steps exhausted**: drain background work, fire the `turn_end` notification, and end with `max_steps`.
 
 Cancellation propagates to all child tasks and is checked at step start, while waiting for or reading the model stream, and before tool execution.
@@ -56,6 +57,10 @@ Execution model and limits are in the [codemode sandbox](/docs/codemode/).
 ## Model calls
 
 The four wire APIs, credentials and retry policy are in [Models and providers](/docs/models/).
+
+## Tool execution
+
+Tool calls have no permission gate (OIR-90 removed the permission system): parsed calls execute directly; `before_tool` / `after_tool` hooks only wrap built-in tool dispatch (the outer codemode call, agent and MCP do not go through them).
 
 ## Extension surfaces
 
