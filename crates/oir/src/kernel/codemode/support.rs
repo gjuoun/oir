@@ -10,25 +10,47 @@ use tokio_util::sync::CancellationToken;
 pub(super) struct State {
     /// One entry per console.* call, already formatted.
     pub(super) logs: Vec<String>,
-    /// `text(v)` arguments and the top-level return value, in order.
+    /// `log(..)` output and the top-level return value, in order.
     pub(super) texts: Vec<String>,
 }
 
-/// JS prelude defining `fmt`, `console`, `text`, an empty `ALL_TOOLS` and
-/// the `tools` proxy (oi's codemode_prelude surface). `execute` injects the
+/// JS prelude defining `log` (XML output), an empty `ALL_TOOLS` and
+/// the `tools` proxy. `execute` injects the
 /// reachable tool list before each script; ordinary `tools.<name>(input)`
 /// calls await the async `__host_call` bridge (a JSON envelope), while
-/// `tools.agent(input)` and `tools.call("agent", input)` go through the
-/// async `__host_agent` bridge.
+/// `tools.agent(input)` goes through the async `__host_agent` bridge.
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
     if (typeof x === "string") return x;
     try { return JSON.stringify(x); } catch { return String(x); }
   }).join(" ");
-  const log = (...a) => __host_log(fmt(a));
-  globalThis.console = Object.freeze({ log, info: log, warn: log, error: log, debug: log });
-  globalThis.text = (v) => __host_text(fmt([v]));
+  const clog = (...a) => __host_log(fmt(a));
+  globalThis.console = Object.freeze({ log: clog, info: clog, warn: clog, error: clog, debug: clog });
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const tag = (k) => {
+    let n = String(k).replace(/[^A-Za-z0-9_.-]/g, "_");
+    if (n === "") n = "_";
+    if (/^[0-9.-]/.test(n)) n = "_" + n;
+    return n;
+  };
+  const xml = (v) => {
+    if (v === null || v === undefined) return "";
+    if (Array.isArray(v)) return v.map((x) => node("item", x)).join("");
+    if (typeof v === "object") return Object.entries(v).map(([k, x]) => node(tag(k), x)).join("");
+    return esc(v);
+  };
+  const node = (name, v) => {
+    const inner = xml(v);
+    return inner === "" ? `<${name}/>` : `<${name}>${inner}</${name}>`;
+  };
+  globalThis.log = (...values) => __host_text(values.map((v) => {
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+      const inner = Object.entries(v).map(([k, x]) => node(tag(k), x)).join("\n");
+      return inner === "" ? "<log/>" : `<log>\n${inner}\n</log>`;
+    }
+    return node("log", v);
+  }).join("\n"));
   globalThis.ALL_TOOLS = Object.freeze([]);
   const invoke = async (name, input) => {
     const res = JSON.parse(await __host_call(String(name), JSON.stringify(input ?? {})));
@@ -42,7 +64,6 @@ pub(super) const PRELUDE: &str = r#"(function () {
   };
   globalThis.tools = new Proxy(Object.create(null), {
     get: (_, name) => {
-      if (name === "call") return (tool, input) => tool === "agent" ? invokeAgent(input) : invoke(tool, input);
       if (typeof name !== "string" || name === "then") return undefined;
       return name === "agent" ? (input) => invokeAgent(input) : (input) => invoke(name, input);
     },
@@ -76,19 +97,18 @@ pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
 }
 
-/// oi's codemode output shape: log lines, then `→ `-prefixed text lines,
-/// and the no-output placeholder.
+/// Codemode output: the `log(..)` XML blocks joined, then any console
+/// lines as plain text, or the no-output placeholder when nothing was logged.
 pub(super) fn format_output(logs: &[String], texts: &[String]) -> String {
     let mut sections: Vec<String> = Vec::new();
+    if !texts.is_empty() {
+        sections.push(texts.join("\n"));
+    }
     if !logs.is_empty() {
         sections.push(logs.join("\n"));
     }
-    if !texts.is_empty() {
-        let lines: Vec<String> = texts.iter().map(|t| format!("→ {t}")).collect();
-        sections.push(lines.join("\n"));
-    }
     if sections.is_empty() {
-        "(no output: use console.log or return a value)".to_owned()
+        "(no output: use log(...) to show results)".to_owned()
     } else {
         sections.join("\n")
     }

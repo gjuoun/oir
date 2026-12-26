@@ -161,7 +161,7 @@ fn classify(
 /// promise. `'js` is the Ctx lifetime.
 async fn run(ctx: &Ctx<'_>, script: &str) -> Result<(), String> {
     let wrapped = format!(
-        "(async () => {{\nconst r = await (async () => {{\n{script}\n}})();\nif (r !== undefined) text(r);\n}})();"
+        "(async () => {{\nconst r = await (async () => {{\n{script}\n}})();\nif (r !== undefined) log(r);\n}})();"
     );
     let value: Value = ctx
         .eval(wrapped.as_str())

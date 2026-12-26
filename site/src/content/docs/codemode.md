@@ -12,7 +12,7 @@ section: capabilities
 
 ## codemode-only 与 `<codemode>` 段
 
-- 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` / `tools.call(name, args)` 中，不进入顶层 tools 数组。
+- 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` 中，不进入顶层 tools 数组。
 - `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt`（root 专属）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动），`<cwd>`/`<rules>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
 - 段内不再有每工具 `### name` 分段：prose 头之后只有一个 ```ts types 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是单行 JSDoc（`/** <description> */`），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具按对象取参：`tools.read({ path })`。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见，且不进入 types 块。
@@ -22,11 +22,11 @@ section: capabilities
 
 - 每次调用都新建一个 JavaScript 运行时与上下文，调用之间不保留 JS 状态。
 - 脚本作为 async IIFE 执行，因此 top-level `await` 与 `return` 可用；微任务会在返回前跑完。
-- prelude 提供 `console`（映射到日志）、`text(v)`、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description}` 列表）。
+- prelude 提供 `log(...values)`（结构化 XML 输出）、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description}` 列表）。
 
 ## 调用工具
 
-- 脚本里用 `tools.<name>(input)` 或 `tools.call(name, input)` 调用工具，两者都返回 Promise 并经宿主桥分发；一个脚本装下这一步已知的所有独立调用，不要一个调用写一个脚本：`const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); text(a); text(b);` 有依赖的调用在脚本内链式等待，不要为了看中间结果就结束回合。
+- 脚本里用 `tools.<name>(input)` 调用工具，返回 Promise 并经宿主桥分发；一个脚本装下这一步已知的所有独立调用，不要一个调用写一个脚本：`const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); log({ a, b });` 有依赖的调用在脚本内链式等待，不要为了看中间结果就结束回合。
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断（oir 与 pi 不同，pi 仍 throw），因此 `Promise.all([成功, 失败])` 两者都拿到字符串；只有脚本自身的抛错（`throw`）才会让外层结果失败。看到 `error: ` 前缀应换路，不要把失败字符串当成功结果继续使用。
 - 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
@@ -52,7 +52,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## 并行调用子 agent
 
-- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent；`tools.call("agent", input)` 走同一条异步路径。
+- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent。
 - 普通工具（read/write/edit/bash/process）与 MCP 同样返回 Promise，统一用 `await` 或 `Promise.all` 编排。
 - 并发受 `subagent_max_parallel` 限制，超出的调用按先进先出排队等待而不是被拒绝。
 - 等待子 agent 的时间不消耗脚本预算（默认无墙钟上限）；只有显式设置脚本墙钟时，等待子 agent 的时间才不计入预算，脚本自己的 CPU 死循环仍按剩余预算超时。
@@ -63,4 +63,4 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 ## 限额与输出
 
 - 默认堆 64 MiB、无墙钟上限（`Limits.timeout_ms` 默认 `None`；设为 `Some(ms)` 时恢复 deadline 与中断逻辑）；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline（设置时）与取消信号。
-- 输出先打印每行 `console` 日志，再打印 `→ ` 前缀的 `text()` / 返回值行。所有工具调用（含 `tools.media_read`）都 resolve 到 string，结果不再携带 image block。
+- 输出是 `log(..)` 的 `<log>` XML 块（每个 key 一个标签，嵌套对象嵌套、数组重复 `<item>`、值做 XML 转义）；返回值也会被 `log()`。所有工具调用（含 `tools.media_read`）都 resolve 到 string，结果不再携带 image block。
