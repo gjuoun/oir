@@ -14,16 +14,20 @@ const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
 {/* self-stretch gives the aside the full height of the flex row so the sticky nav
     inside has room to travel; align-items: start on the row would otherwise shrink it. */}
-<aside data-toc class="hidden w-48 shrink-0 self-stretch min-[1200px]:block">
+<aside data-toc class="hidden w-72 shrink-0 self-stretch min-[1200px]:block">
   <nav aria-label={copy.tocTitle} class="sticky top-6">
-    <p class="mb-2 font-code text-[0.7rem] tracking-[0.08em] text-bf-fg-muted uppercase">
+    <p class="mb-3 text-xs font-semibold tracking-[0.02em] text-bf-fg-muted">
       {copy.tocTitle}
     </p>
-    <ul class="m-0 list-none space-y-1.5 p-0 text-[13px]">
+    <ul class="m-0 list-none border-l border-border p-0 text-[13px]">
       {
         items.map((heading) => (
-          <li class={heading.depth === 3 ? "pl-3" : ""}>
-            <a href={`#${heading.slug}`} class="text-bf-fg-muted no-underline hover:text-bf-primary">
+          <li class={heading.depth === 3 ? "pl-2" : ""}>
+            <a
+              href={`#${heading.slug}`}
+              title={heading.text}
+              class="-ml-px block truncate border-l-2 border-transparent py-1 pr-1 pl-2.5 leading-5 text-bf-fg-muted no-underline hover:text-bf-primary"
+            >
               {heading.text}
             </a>
           </li>
@@ -38,6 +42,7 @@ const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
      utility classes on the link. */
   [data-toc] a[data-active] {
     color: var(--bf-primary);
+    border-left-color: var(--bf-primary);
   }
 </style>
 

@@ -1,15 +1,15 @@
 /* Element defaults for rendered Markdown. Plain elements only, colours via the theme's tokens. */
 @layer base {
   .prose {
-    max-width: 38em;
-    margin-inline: auto;
+    max-width: 42rem;
+    margin-inline: 0;
     min-width: 0;
     overflow-wrap: break-word;
-    font-size: 1.0625rem;
-    line-height: 1.8;
+    font-size: 1rem;
+    line-height: 1.6;
   }
 
-  .prose:lang(en) {
+  .prose:lang(zh) {
     line-height: 1.7;
   }
 
@@ -22,7 +22,17 @@
     line-height: 1.35;
     letter-spacing: 0;
     color: var(--bf-fg);
-    margin: 2.5rem 0 1rem;
+  }
+
+  /* zh headings: pair PingFang SC with Open Sans (--font-sans) instead of the
+     chunky QuBlack Sans display face, which clashes with CJK bold strokes. */
+  .prose:lang(zh) h1,
+  .prose:lang(zh) h2,
+  .prose:lang(zh) h3,
+  .prose:lang(zh) h4 {
+    font-family: var(--font-sans);
+    font-weight: 700;
+    line-height: 1.4;
   }
 
   .prose:lang(en) h1,
@@ -34,24 +44,29 @@
   }
 
   .prose h1 {
-    font-size: 2rem;
-    margin-top: 0;
+    font-size: 2.25rem;
+    margin: 0 0 0.75rem;
   }
 
   .prose h2 {
     font-size: 1.5rem;
+    margin: 2.5rem 0 0.75rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--bf-neutral-15);
   }
 
   .prose h3 {
     font-size: 1.2rem;
+    margin: 1.75rem 0 0.5rem;
   }
 
   .prose h4 {
     font-size: 1.05rem;
+    margin: 1.25rem 0 0.5rem;
   }
 
   .prose p {
-    margin: 1.25em 0;
+    margin: 1em 0;
   }
 
   .prose a {
@@ -67,7 +82,7 @@
 
   .prose ul,
   .prose ol {
-    margin: 1.25em 0;
+    margin: 1em 0;
     padding-inline-start: 1.4em;
   }
 
@@ -90,24 +105,34 @@
   .prose :not(pre) > code {
     font-family: var(--font-mono);
     font-variant-ligatures: none;
-    font-size: 0.92em;
-    background: var(--bf-neutral-5);
-    border: 1px solid var(--bf-neutral-15);
-    border-radius: 0.35rem;
-    padding: 0.05em 0.3em;
+    font-size: 0.85em;
+    background: color-mix(in srgb, var(--bf-neutral-15) 45%, transparent);
+    border: 0;
+    border-radius: 0.25rem;
+    padding: 0.1em 0.35em;
     overflow-wrap: anywhere;
     word-break: break-word;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .prose :is(h1, h2, h3, h4) code {
+    font-size: 0.88em;
+    padding: 0.05em 0.25em;
+    font-weight: 600;
+    letter-spacing: 0;
   }
 
   .prose pre {
     font-family: var(--font-mono);
     font-variant-ligatures: none;
-    font-size: 0.9375rem;
-    line-height: 1.7;
+    font-size: 0.875rem;
+    line-height: 1.55;
     margin: 1rem 0;
-    padding: 1rem 1.25rem;
+    padding: 1rem;
     border: 1px solid var(--bf-neutral-15);
     border-radius: var(--radius-lg);
+    background: var(--bf-neutral-5);
     overflow-x: auto;
     max-width: 100%;
     min-width: 0;
@@ -118,67 +143,6 @@
     background: none;
     border: 0;
     padding: 0;
-  }
-
-  /* Code blocks are wrapped in .code-block by src/scripts/copy-code.ts so the
-     icon-only copy button can sit at the top-right without touching the pre's
-     1rem padding (which the geometry gate requires to stay symmetric / 4px). */
-  .code-block {
-    position: relative;
-    max-width: 100%;
-    min-width: 0;
-    margin: 1rem 0;
-  }
-
-  .code-block > pre {
-    margin: 0;
-  }
-
-  .code-block .copy-code {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 1px solid var(--bf-neutral-15);
-    border-radius: 6px;
-    background: var(--bf-neutral-5);
-    color: var(--bf-neutral-50);
-    cursor: pointer;
-    line-height: 0;
-  }
-
-  .code-block .copy-code:hover,
-  .code-block .copy-code:focus-visible {
-    border-color: var(--bf-primary);
-    color: var(--bf-primary);
-  }
-
-  .code-block .copy-code:focus-visible {
-    outline: 2px solid var(--bf-primary);
-    outline-offset: 2px;
-  }
-
-  .code-block .copy-code[data-copied="true"] {
-    border-color: var(--bf-green);
-    color: var(--bf-green);
-  }
-
-  .code-block .copy-code-icon {
-    display: block;
-  }
-
-  .code-block .copy-code-icon-check,
-  .code-block .copy-code[data-copied="true"] .copy-code-icon-copy {
-    display: none;
-  }
-
-  .code-block .copy-code[data-copied="true"] .copy-code-icon-check {
-    display: block;
   }
 
   .prose blockquote {
@@ -220,11 +184,130 @@
   .prose th {
     background: var(--bf-neutral-5);
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Give the first column a real floor so flags/tokens never shred into one
+     character per line; the wrapper scrolls sideways on narrow screens. */
+  .prose td:first-child {
+    min-width: 11rem;
+  }
+
+  .prose td code,
+  .prose th code {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
   }
 
   .prose hr {
     border: 0;
     border-top: 1px solid var(--bf-neutral-15);
     margin: 2rem 0;
+  }
+
+  @media (max-width: 767px) {
+    .prose {
+      font-size: 0.96875rem;
+      line-height: 1.55;
+    }
+
+    .prose:lang(zh) {
+      line-height: 1.65;
+    }
+
+    .prose h1 {
+      font-size: 1.625rem;
+    }
+
+    .prose h2 {
+      margin-top: 2rem;
+    }
+  }
+}
+
+/* Code blocks are wrapped in .code-block by src/scripts/copy-code.ts so the
+   icon-only copy button can sit at the top-right without making the pre's
+   padding asymmetric (the geometry gate requires symmetric, 4px-multiple
+   padding on .prose pre). The right clearance lives on the inner code box. */
+.code-block {
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
+  margin: 1rem 0;
+}
+
+.code-block > pre {
+  margin: 0;
+}
+
+.code-block pre > code {
+  display: inline-block;
+  min-width: 100%;
+  padding-right: 2.5rem;
+  vertical-align: top;
+}
+
+.code-block .copy-code {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--bf-neutral-15);
+  border-radius: 8px;
+  background: var(--bf-neutral-5);
+  color: var(--bf-neutral-50);
+  cursor: pointer;
+  line-height: 0;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .code-block .copy-code {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.code-block .copy-code:hover,
+.code-block .copy-code:focus-visible {
+  border-color: var(--bf-primary);
+  color: var(--bf-primary);
+}
+
+.code-block .copy-code:focus-visible {
+  outline: 2px solid var(--bf-primary);
+  outline-offset: 2px;
+}
+
+.code-block .copy-code[data-copied="true"] {
+  border-color: var(--bf-green);
+  color: var(--bf-green);
+}
+
+.code-block .copy-code-icon {
+  display: block;
+}
+
+.code-block .copy-code-icon-check,
+.code-block .copy-code[data-copied="true"] .copy-code-icon-copy {
+  display: none;
+}
+
+.code-block .copy-code[data-copied="true"] .copy-code-icon-check {
+  display: block;
+}
+
+/* On phones a wide code block scrolls sideways, so its text would run under the
+   floating copy button again; let the lines wrap instead and keep the reserved
+   right clearance meaningful. */
+@media (max-width: 767px) {
+  .code-block pre > code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }

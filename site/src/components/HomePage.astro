@@ -12,55 +12,72 @@ const copy = ui[lang];
 const home = copy.home;
 ---
 
-<section class="border-b border-border pb-10">
-  <p class="font-code text-sm tracking-[0.08em] text-bf-fg-muted uppercase">
-    {home.eyebrow}
-  </p>
-  <h1 class="mt-3 text-5xl font-bold tracking-tight text-foreground">{site.name}</h1>
-  <p class="mt-3 text-xl text-bf-fg-muted">{copy.tagline}</p>
-  <p class="mt-4 max-w-2xl text-base text-foreground">
-    {home.lead}
-  </p>
-  <div class="mt-6 flex flex-wrap items-center gap-3">
-    <BGButton tone="glow" href={docHref(lang, "getting-started")}>{home.primaryCta}</BGButton>
-    <BGButton tone="ghost" href={site.repo}>{home.repoCta}</BGButton>
-  </div>
-</section>
+<div class="home">
+  <section class="max-w-[44rem] border-b border-border pb-10">
+    <p class="font-code text-sm tracking-[0.08em] text-bf-fg-muted uppercase">
+      {home.eyebrow}
+    </p>
+    <h1 class="mt-3 text-5xl font-bold tracking-tight text-foreground">{site.name}</h1>
+    <p class="mt-3 text-xl text-bf-fg-muted">{copy.tagline}</p>
+    <p class="mt-4 text-base leading-relaxed text-foreground">
+      {home.lead}
+    </p>
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+      <BGButton tone="glow" className="cta-glow" href={docHref(lang, "getting-started")}
+        >{home.primaryCta}</BGButton
+      >
+      <BGButton tone="ghost" href={site.repo}>{home.repoCta}</BGButton>
+    </div>
+  </section>
 
-<section class="border-b border-border py-10">
-  <h2 class="m-0 text-2xl font-bold text-foreground">{home.quickStartHeading}</h2>
-  <pre
-    class="mt-4 rounded-xl border border-border bg-bf-neutral-15/30 p-4 font-code text-sm text-foreground"
-  ><code>{home.quickStartCode}</code></pre>
-  <p class="mt-3 text-sm text-bf-fg-muted">
-    {home.quickStartNote.before}<a href={docHref(lang, "getting-started")}
-      >{home.quickStartNote.linkOne}</a
-    >{home.quickStartNote.joiner}<a href={docHref(lang, "configuration")}
-      >{home.quickStartNote.linkTwo}</a
-    >{home.quickStartNote.after}
-  </p>
-</section>
+  <section class="max-w-[44rem] border-b border-border py-10">
+    <h2 class="m-0 text-2xl font-bold text-foreground">{home.quickStartHeading}</h2>
+    <pre
+      class="mt-4 max-w-full min-w-0 overflow-x-auto rounded-xl border border-border bg-bf-neutral-5 p-4 font-code text-sm leading-[1.55] text-foreground"
+    ><code>{home.quickStartCode}</code></pre>
+    <p class="mt-3 text-sm leading-6 text-bf-fg-muted">
+      {home.quickStartNote.before}<a
+        class="text-bf-primary"
+        href={docHref(lang, "getting-started")}>{home.quickStartNote.linkOne}</a
+      >{home.quickStartNote.joiner}<a
+        class="text-bf-primary"
+        href={docHref(lang, "configuration")}>{home.quickStartNote.linkTwo}</a
+      >{home.quickStartNote.after}
+    </p>
+  </section>
 
-<section class="border-b border-border py-10">
-  <h2 class="m-0 text-2xl font-bold text-foreground">{home.highlightsHeading}</h2>
-  <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-    {
-      home.highlights.map((item) => (
-        <div class="rounded-xl border border-border p-4">
-          <h3 class="m-0 text-base font-semibold text-foreground">{item.title}</h3>
-          <p class="m-0 mt-2 text-sm text-bf-fg-muted">{item.body}</p>
-          <p class="m-0 mt-3 flex flex-wrap gap-3 text-sm">
-            {item.links.map((link) => (
-              <a
-                href={localizePath(link.href, lang)}
-                class="text-bf-primary no-underline hover:underline"
-              >
-                {link.label}
-              </a>
-            ))}
-          </p>
-        </div>
-      ))
-    }
-  </div>
-</section>
+  <section class="max-w-[60rem] py-10">
+    <h2 class="m-0 text-2xl font-bold text-foreground">{home.highlightsHeading}</h2>
+    <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {
+        home.highlights.map((item) => (
+          <div class="flex flex-col rounded-xl border border-border p-4">
+            <h3 class="m-0 text-base font-semibold text-foreground">{item.title}</h3>
+            <p class="mt-2 text-sm leading-6 text-bf-fg-muted">
+              {item.body.split(/(`[^`]+`)/g).map((part) =>
+                part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+                  <code>{part.slice(1, -1)}</code>
+                ) : (
+                  part
+                ),
+              )}
+            </p>
+            <p class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-sm">
+              {item.links.map((link, i) => (
+                <a
+                  href={localizePath(link.href, lang)}
+                  class:list={[
+                    "text-bf-primary no-underline hover:underline",
+                    i > 0 && "border-l border-border pl-3",
+                  ]}
+                >
+                  {link.label}
+                </a>
+              ))}
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+</div>

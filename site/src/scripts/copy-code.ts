@@ -68,6 +68,6 @@ function mount(copyLabel: string, copiedLabel: string, pre: HTMLPreElement): voi
 }
 
 const { copy, copied } = labels();
-for (const pre of document.querySelectorAll<HTMLPreElement>("article.prose pre")) {
+for (const pre of document.querySelectorAll<HTMLPreElement>("article pre")) {
   mount(copy, copied, pre);
 }

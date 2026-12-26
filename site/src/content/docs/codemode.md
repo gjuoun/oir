@@ -14,7 +14,7 @@ section: capabilities
 
 - 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` 中，不进入顶层 tools 数组。
 - `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/展示读改路径三条）→ `<codemode>` 段 → `append_system_prompt`（root 专属，非空时）→ `<project_context>`（root 专属，存在上下文文件时，文件规则见 [配置目录与 Schema](/zh/docs/config-location/)）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动）；`<rules>`、`<project_context>` 与 `<cwd>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
-- 段内不再有每工具 `### name` 分段：prose 头之后只有一个 ```ts types 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是单行 JSDoc（`/** <description> */`），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具通常用对象取参：`tools.read({ path })`；当 schema 恰有一个必填字符串字段时，裸字符串入参也会包装成该字段的对象（如 `tools.read("a.txt")`），其他非对象入参会返回说明预期形状的错误字符串。
+- 段内不再有每工具 `### name` 分段：prose 头之后只有一个 `ts types` 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是单行 JSDoc（`/** <description> */`），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具通常用对象取参：`tools.read({ path })`；当 schema 恰有一个必填字符串字段时，裸字符串入参也会包装成该字段的对象（如 `tools.read("a.txt")`），其他非对象入参会返回说明预期形状的错误字符串。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见，且不进入 types 块。
 - 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.all` 并行发起。
 

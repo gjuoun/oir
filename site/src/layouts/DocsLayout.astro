@@ -78,7 +78,7 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
     data-copied-label={copy.copied}
   >
     <Topbar lang={lang} counterpartPath={counterpartPath} />
-    <div class="mx-auto flex w-full max-w-[1320px] flex-1 items-start gap-8 px-6 py-8">
+    <div class="mx-auto flex w-full max-w-[1320px] flex-1 items-start gap-8 px-4 py-8 md:px-6">
       {!hideSidebar && <Sidebar docs={docs} activeSlug={activeSlug} lang={lang} />}
       <main class="min-w-0 flex-1">
         {
@@ -140,35 +140,37 @@ const redirectScript = `\n<script data-lang-redirect>\n(function () {\n  try {\n
             </details>
           )
         }
-        <article class:list={["prose", hideSidebar && "max-w-none"]}><slot /></article>
+        <article class:list={[!hideSidebar && "prose", "min-w-0"]}><slot /></article>
         {
           current && (
             <nav
               data-prev-next
               aria-label={copy.prevNextAria}
-              class="mt-12 flex items-center justify-between gap-4 border-t border-border pt-6 text-sm"
+              class="mt-12 grid grid-cols-1 gap-4 border-t border-border pt-6 text-sm sm:grid-cols-2"
             >
               {prev ? (
                 <a
                   data-prev
                   href={docHref(lang, prev.id)}
-                  class="text-bf-fg-muted no-underline hover:text-foreground"
+                  class="flex min-h-[44px] flex-col justify-center rounded-xl border border-border p-3 text-bf-fg-muted no-underline transition-colors hover:border-bf-primary hover:text-foreground"
                 >
-                  ← {prev.data.title}
+                  <span class="text-xs font-medium text-bf-fg-muted">{copy.prevLabel}</span>
+                  <span class="mt-1 text-foreground">← {prev.data.title}</span>
                 </a>
               ) : (
-                <span />
+                <span class="hidden sm:block" />
               )}
               {next ? (
                 <a
                   data-next
                   href={docHref(lang, next.id)}
-                  class="text-bf-fg-muted no-underline hover:text-foreground"
+                  class="flex min-h-[44px] flex-col justify-center rounded-xl border border-border p-3 text-bf-fg-muted no-underline transition-colors hover:border-bf-primary hover:text-foreground sm:text-right"
                 >
-                  {next.data.title} →
+                  <span class="text-xs font-medium text-bf-fg-muted">{copy.nextLabel}</span>
+                  <span class="mt-1 text-foreground">{next.data.title} →</span>
                 </a>
               ) : (
-                <span />
+                <span class="hidden sm:block" />
               )}
             </nav>
           )

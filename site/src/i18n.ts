@@ -79,7 +79,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "内建工具 + codemode + MCP",
-    body: "read / media_read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 mcp__<server>__<tool> 暴露。",
+    body: "`read` / `media_read` / `write` / `edit` / `bash` 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 `mcp__<server>__<tool>` 暴露。",
     links: [
       { label: "内建工具", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -106,7 +106,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Built-in tools + codemode + MCP",
-    body: "read / media_read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as mcp__<server>__<tool>.",
+    body: "`read` / `media_read` / `write` / `edit` / `bash` plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as `mcp__<server>__<tool>`.",
     links: [
       { label: "Built-in tools", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -150,7 +150,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配 hooks 与 MCP。",
+      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配 hooks。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "快速开始",
@@ -168,7 +168,7 @@ export const ui: Record<Lang, UiCopy> = {
     docsIndex: {
       title: "文档",
       description: "oir 文档索引：开始、运行时、能力与配置四章。",
-      intro: "oir 文档按四章组织：开始 → 运行时 → 能力 → 配置。",
+      intro: "oir 文档按四章组织：开始\u00a0→\u00a0运行时\u00a0→\u00a0能力\u00a0→\u00a0配置。",
     },
   },
   en: {
@@ -196,7 +196,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, plus hooks and MCP.",
+      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, plus hooks.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "Quick start",
@@ -216,7 +216,7 @@ export const ui: Record<Lang, UiCopy> = {
       description:
         "oir docs index: four chapters — Start, Runtime, Capabilities, and Configuration.",
       intro:
-        "The oir docs are organized into four chapters: Start → Runtime → Capabilities → Configuration.",
+        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Runtime\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration.",
     },
   },
 };

@@ -12,6 +12,7 @@
 
 /* CJK fallbacks on top of the vendored theme's stacks (theme.css stays verbatim). */
 @theme inline {
+  --color-bf-neutral-5: var(--bf-neutral-5);
   --font-sans:
     "Open Sans", "QuBlack Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     "Noto Sans CJK SC", sans-serif;
@@ -20,4 +21,68 @@
     sans-serif;
   --font-mono:
     "QuBlack Mono", ui-monospace, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
+}
+
+/* Home page: inline code + capped measure. The landing page is not inside .prose. */
+.home code {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 0.85em;
+  background: color-mix(in srgb, var(--bf-neutral-15) 45%, transparent);
+  border-radius: 0.25rem;
+  padding: 0.1em 0.35em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* The vendored glow tone carries a dark-theme inset highlight and a heavy halo.
+   Override only in site CSS; the bigface component stays untouched. */
+.cta-glow,
+.cta-glow:hover {
+  box-shadow: none;
+}
+
+/* Mobile tap targets: at least 44x44px. The top-bar row keeps every child the
+   same height, as the geometry gate requires. */
+@media (max-width: 767px) {
+  [data-topbar] a,
+  [data-topbar] [data-slot="button"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  [data-topbar] .items-center.gap-3 {
+    gap: 0.25rem;
+  }
+
+  [data-doc-toc] summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  [data-doc-toc] a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  [data-breadcrumb] a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  [data-footer] a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
