@@ -28,5 +28,5 @@ pub use limits::Limits;
 pub use payload::{last_report, report_payload, spawn_payload, tool_description, tool_schema};
 pub use profile::{Context, DEFAULT_CONTEXT, MAX_STEPS, NAME};
 pub use report_file::write_report;
-pub use request::{SpawnRequest, parse_spawn_request, schema_instructions};
-pub use spawn::{SpawnPlan, git_runner, make_worktree, prepare_spawn, prepare_spawn_detached};
+pub use request::{SpawnRequest, parse_spawn_request};
+pub use spawn::{SpawnPlan, prepare_spawn, prepare_spawn_detached};

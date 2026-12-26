@@ -44,7 +44,6 @@ fn only_declares_codemode_alone() {
     );
     assert_eq!(names(&root), ["codemode"]);
     let child = TurnSetup::worker(
-        None,
         1,
         Subagents::On,
         Limits::default(),

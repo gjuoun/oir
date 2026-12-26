@@ -15,7 +15,6 @@ mod suite {
             "do thing",
             Context::Fork,
             true,
-            "/wt",
             "m1",
         ))
         .unwrap();
@@ -25,7 +24,6 @@ mod suite {
         assert_eq!(spawn["description"], "do thing");
         assert_eq!(spawn["context"], "fork");
         assert_eq!(spawn["background"], true);
-        assert_eq!(spawn["worktree"], "/wt");
         assert_eq!(spawn["model"], "m1");
         let report: Value = serde_json::from_str(&report_payload(
             "s_child",

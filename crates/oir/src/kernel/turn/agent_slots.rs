@@ -3,7 +3,7 @@
 //! One `AgentSlots` is created per turn from `TurnSetup.limits.max_parallel`
 //! (`subagent_max_parallel`). A tokio `Semaphore` is fair/FIFO: calls beyond
 //! the limit wait for a permit instead of being rejected, and only calls
-//! that hold a permit allocate a child session or worktree (keeping the
+//! that hold a permit allocate a child session (keeping the
 //! queued bridge memory to the shared host handle plus the request value).
 //! Permits are `OwnedSemaphorePermit` RAII guards, so every success, error
 //! and cancellation path releases its slot.

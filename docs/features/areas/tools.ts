@@ -111,12 +111,12 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork/worktree；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话与 worktree 在 turn loop 内处理",
+		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话在 turn loop 内处理",
 		entry: "crates/oir/src/kernel/subagent/mod.rs",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
-		api: "worktree",
+		api: "fresh/fork",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → worker spawn/worktree/无 type schema/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
+		expect: "cargo test -p oir subagent → worker spawn/无 type schema/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",

@@ -137,8 +137,8 @@ async fn codemode_agent_limit_parallel_one_serializes() {
 }
 
 #[tokio::test]
-async fn codemode_agent_limit_error_releases_slot() {
-    let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', isolation: 'worktree', background: false } : { task: 'job' + i, background: false }))); return rs.join('|');";
+async fn codemode_agent_limit_error_does_not_block_queue() {
+    let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', context: 'bogus', background: false } : { task: 'job' + i, background: false }))); return rs.join('|');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1, 1).await;
@@ -148,8 +148,8 @@ async fn codemode_agent_limit_error_releases_slot() {
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
     assert!(
-        content.contains("REPORT-job0|error:") && content.contains("worktree"),
-        "middle job failure is an error string after taking the slot: {content}"
+        content.contains("REPORT-job0|error:") && content.contains("fresh or fork"),
+        "middle job failure is an error string: {content}"
     );
     assert!(
         content.contains("REPORT-job2"),
@@ -158,6 +158,6 @@ async fn codemode_agent_limit_error_releases_slot() {
     assert_eq!(
         child_sessions(&fx.store, &fx.sid).len(),
         2,
-        "failed worktree spawn creates no session"
+        "failed spawn creates no session"
     );
 }

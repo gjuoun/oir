@@ -10,7 +10,6 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     };
     // Worker child: codemode-only projection; section omits agent and MCP.
     let child = TurnSetup::worker(
-        None,
         1,
         Subagents::On,
         Limits::default(),

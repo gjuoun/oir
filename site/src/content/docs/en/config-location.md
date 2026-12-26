@@ -26,7 +26,7 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 - `oir.db`: SQLite event store. See [Sessions and event store](/docs/sessions/) for tables and migrations.
 - `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log. When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256).
 - Global context file: in the config directory, the first readable regular UTF-8 file among `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD`; it comes before context files from cwd and its ancestors and together they render the root session's `<project_context>` (root session only).
-- The config directory is also the data directory: subagent isolation worktrees go under `worktrees/<repo>/<child_id>` and oversized tool output under `tool-output/<session>/`.
+- The config directory is also the data directory: oversized tool output goes under `tool-output/<session>/`.
 
 ## Project layer
 

@@ -59,7 +59,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 - Time spent waiting on a subagent does not consume the script budget (there is no wall-clock limit by default); only when a script wall clock is set is waiting time excluded, and a CPU-bound loop still times out on the remaining budget.
 - Subagent session events are isolated from the parent: the parent only gets the outer `codemode` result, and the subagent's final report goes back to the script only; the script decides how to aggregate or write files.
 - `background: true` returns a start acknowledgement immediately, and the report arrives later as a following message.
-- Depth limits, `fork`, `worktree` and `output_schema` keep the same semantics as calling `agent` directly; with `subagents: "off"` the script gets an `error: …` string (no throw; the script continues).
+- Depth limits and `fork` keep the same semantics as calling `agent` directly; with `subagents: "off"` the script gets an `error: …` string (no throw; the script continues).
 
 ## Limits and output
 

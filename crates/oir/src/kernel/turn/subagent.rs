@@ -12,9 +12,7 @@ type SpawnFn = fn(
     Subagents,
     u8,
     &Limits,
-    &Path,
     &str,
-    &mut dyn FnMut(&[&str]) -> Option<String>,
 ) -> std::result::Result<subagent::SpawnPlan, subagent::SubagentError>;
 
 /// A prepared child spawn plus everything needed to run its turn later
@@ -35,7 +33,7 @@ pub(super) struct PreparedOutcome {
     pub(super) report_path: String,
 }
 
-/// Cheap validation without allocating a session or worktree: spawn
+/// Cheap validation without allocating a session: spawn
 /// permission (worker children cannot spawn), limits and request shape.
 /// Returns the message a rejected `agent` call surfaces.
 pub(super) fn validate_agent_call(
@@ -100,17 +98,13 @@ pub(super) async fn spawn_agent(
     } else {
         Vec::new()
     };
-    let data_dir = tool_ctx
-        .data_dir
-        .clone()
-        .unwrap_or_else(|| tool_ctx.cwd.clone());
     let spawn: SpawnFn = if detached {
         subagent::prepare_spawn_detached
     } else {
         subagent::prepare_spawn
     };
-    // prepare_spawn may run git (worktree create) and touches SQLite; keep it
-    // off the current_thread runtime so other sessions keep running.
+    // prepare_spawn touches SQLite; keep it off the current_thread runtime
+    // so other sessions keep running.
     let mut store_handle = store.clone();
     let parent_sid = parent_sid.to_owned();
     let cwd = tool_ctx.cwd.clone();
@@ -119,7 +113,6 @@ pub(super) async fn spawn_agent(
     let model = params.model.clone();
     let (subagents, depth, limits) = (setup.subagents, setup.depth, setup.limits);
     let plan = tokio::task::spawn_blocking(move || {
-        let mut runner = |args: &[&str]| subagent::git_runner(args);
         spawn(
             &mut store_handle,
             &parent_sid,
@@ -130,16 +123,13 @@ pub(super) async fn spawn_agent(
             subagents,
             depth,
             &limits,
-            &data_dir,
             &model,
-            &mut runner,
         )
         .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("agent spawn task failed: {e}"))??;
     let child_setup = TurnSetup::worker(
-        plan.request.output_schema.as_ref(),
         setup.depth + 1,
         setup.subagents,
         setup.limits,

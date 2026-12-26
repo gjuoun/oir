@@ -40,41 +40,6 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
         Arc::ptr_eq(&prep.params.hooks, &hooks),
         "hooks shared as Arc"
     );
-
-    let schema_input = json!({"task": "structured", "output_schema": {"type": "object"}});
-    let prep2 = prepare_agent_call(
-        &mut fx.store,
-        &fx.sid,
-        "call_b",
-        &schema_input,
-        &tctx,
-        &p,
-        &cancel,
-        &parent_setup,
-    )
-    .await
-    .expect("prepare worker with schema");
-    assert!(
-        prep2
-            .setup
-            .system
-            .contains("Your final message must be a single JSON value"),
-        "{}",
-        prep2.setup.system
-    );
-    assert!(
-        prep2.setup.system.contains("JSON Schema"),
-        "{}",
-        prep2.setup.system
-    );
-    assert!(
-        !Arc::ptr_eq(&prep2.setup.system, &parent_setup.base_system),
-        "schema instruction is a new Arc"
-    );
-    assert!(Arc::ptr_eq(
-        &prep2.setup.base_system,
-        &parent_setup.base_system
-    ));
 }
 
 #[test]
@@ -97,7 +62,6 @@ fn worker_tool_defs_shared_arc_is_codemode_only() {
     let root_names: Vec<String> = tool_defs_for(&root).into_iter().map(|d| d.name).collect();
     assert_eq!(root_names, ["codemode"]);
     let child = TurnSetup::worker(
-        None,
         1,
         Subagents::On,
         Limits::default(),
