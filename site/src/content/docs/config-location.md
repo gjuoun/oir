@@ -25,6 +25,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 - `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置的配置不会自动迁移。
 - `oir.db`：SQLite 事件库。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
 - `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。
+- `daemon.lock`：daemon 启动锁（flock，常驻不删）。并发首调时各 daemon 进程在锁内依次做 connect 检查与 bind，只有一个能绑定 socket，其余发现已有 daemon 后直接退出。
 - 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 root 会话的 `<project_context>`（仅 root 会话）。
 - 配置目录同时是数据目录：超长工具输出落在 `tool-output/<session>/`。
 

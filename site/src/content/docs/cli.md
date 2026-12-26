@@ -30,7 +30,7 @@ PROMPT 是位置参数；`-` 读 stdin。
 
 每条 prompt 运行都经本地 daemon 执行；daemon 按配置目录隔离（不同配置目录各自一个 daemon），通过本地 Unix domain socket 通信。配置目录解析与 daemon 的 socket/pid/日志文件位置见 [配置目录与 Schema](/zh/docs/config-location/)。`--version` 与 `--help` 仍在本地处理（手写解析器，退出码：帮助/版本 0、用法错误 2）。
 
-- daemon 首次调用自动拉起；后续调用复用同一进程。daemon 不在、上次被强杀留下 stale socket、或二进制升级导致版本不一致时，客户端会清理并重新拉起（版本不一致时自动重试一次）。
+- daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或二进制升级导致版本不一致时，客户端会清理并重新拉起（版本不一致时自动重试一次）。
 - daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与版本。`serve` 不需要加载配置，只按配置目录定位 daemon（见 [配置目录与 Schema](/zh/docs/config-location/)）。
 - daemon 由首个客户端拉起并继承其环境；请求会携带客户端环境变量供配置解析，但工具与 hook 子进程仍继承 daemon 进程的环境（已知限制）。
 - 输出格式、stderr 形状与退出码与进程内运行完全一致。

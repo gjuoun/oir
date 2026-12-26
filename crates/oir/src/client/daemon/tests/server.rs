@@ -8,6 +8,7 @@ use tokio::sync::Notify;
 
 use super::{BindOutcome, bind_with_stale};
 use crate::client::daemon::connection::handle_connection;
+use crate::client::daemon::paths::DaemonPaths;
 use crate::client::daemon::proto::{self, ErrorKind, Line, Request, RunOverrides, RunPrompt};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -99,9 +100,9 @@ async fn server_shutdown_request_acks_and_notifies_shutdown() {
 #[tokio::test]
 async fn server_bind_reports_already_running_when_daemon_alive() {
     let dir = temp_dir("alive");
-    let path = dir.join("daemon.sock");
-    let listener = UnixListener::bind(&path).unwrap();
-    let outcome = bind_with_stale(&path).await.unwrap();
+    let paths = DaemonPaths::for_dir(&dir);
+    let listener = UnixListener::bind(&paths.socket).unwrap();
+    let outcome = bind_with_stale(&paths).await.unwrap();
     assert!(matches!(outcome, BindOutcome::AlreadyRunning));
     drop(listener);
     let _ = std::fs::remove_dir_all(&dir);
@@ -110,18 +111,91 @@ async fn server_bind_reports_already_running_when_daemon_alive() {
 #[tokio::test]
 async fn server_bind_replaces_stale_socket() {
     let dir = temp_dir("stale");
-    let path = dir.join("daemon.sock");
+    let paths = DaemonPaths::for_dir(&dir);
     {
-        let _listener = UnixListener::bind(&path).unwrap();
+        let _listener = UnixListener::bind(&paths.socket).unwrap();
     }
-    assert!(path.exists(), "stale socket file should remain after close");
-    let outcome = bind_with_stale(&path).await.unwrap();
+    assert!(
+        paths.socket.exists(),
+        "stale socket file should remain after close"
+    );
+    let outcome = bind_with_stale(&paths).await.unwrap();
     match outcome {
-        BindOutcome::Bound(listener) => {
-            assert!(path.exists());
+        BindOutcome::Bound { listener, lock } => {
+            assert!(paths.socket.exists());
+            drop(lock);
             drop(listener);
         }
         BindOutcome::AlreadyRunning => panic!("stale socket must not count as alive"),
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn server_bind_waits_for_startup_lock_and_keeps_socket() {
+    let dir = temp_dir("starting");
+    let paths = DaemonPaths::for_dir(&dir);
+    std::fs::create_dir_all(&paths.dir).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&paths.lock)
+        .unwrap();
+    lock.lock().unwrap();
+    let listener = UnixListener::bind(&paths.socket).unwrap();
+    let mut starter = tokio::spawn({
+        let paths = paths.clone();
+        async move { bind_with_stale(&paths).await }
+    });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        !starter.is_finished(),
+        "starter must wait for the startup lock"
+    );
+    assert!(
+        paths.socket.exists(),
+        "socket must not be removed while the starter holds the lock"
+    );
+    drop(lock);
+    let outcome = tokio::time::timeout(Duration::from_secs(2), &mut starter)
+        .await
+        .expect("starter must finish after lock release")
+        .unwrap()
+        .unwrap();
+    assert!(matches!(outcome, BindOutcome::AlreadyRunning));
+    assert!(paths.socket.exists(), "live socket must survive");
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn server_bind_serializes_concurrent_starters() {
+    let dir = temp_dir("race");
+    let paths = DaemonPaths::for_dir(&dir);
+    let (a, b) = tokio::join!(
+        async {
+            match bind_with_stale(&paths).await.unwrap() {
+                BindOutcome::Bound { listener, lock } => {
+                    drop(lock);
+                    Some(listener)
+                }
+                BindOutcome::AlreadyRunning => None,
+            }
+        },
+        async {
+            match bind_with_stale(&paths).await.unwrap() {
+                BindOutcome::Bound { listener, lock } => {
+                    drop(lock);
+                    Some(listener)
+                }
+                BindOutcome::AlreadyRunning => None,
+            }
+        }
+    );
+    let bound = usize::from(a.is_some()) + usize::from(b.is_some());
+    assert_eq!(bound, 1, "exactly one concurrent starter may bind");
+    drop(a);
+    drop(b);
     let _ = std::fs::remove_dir_all(&dir);
 }

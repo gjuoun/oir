@@ -11,6 +11,7 @@ fn paths_short_config_dir_lives_under_config_dir() {
     assert_eq!(paths.socket, dir.join("daemon.sock"));
     assert_eq!(paths.pid, dir.join("daemon.pid"));
     assert_eq!(paths.log, dir.join("daemon.log"));
+    assert_eq!(paths.lock, dir.join("daemon.lock"));
     assert!(paths.socket.as_os_str().len() <= super::MAX_SOCKET_PATH_BYTES);
 }
 
@@ -37,6 +38,7 @@ fn paths_long_config_dir_falls_back_to_deterministic_tmp_hash() {
     assert_eq!(socket_path(&long), hash, "hash must be deterministic");
     assert_eq!(DaemonPaths::for_dir(&long).pid, long.join("daemon.pid"));
     assert_eq!(DaemonPaths::for_dir(&long).log, long.join("daemon.log"));
+    assert_eq!(DaemonPaths::for_dir(&long).lock, long.join("daemon.lock"));
 }
 
 #[test]
@@ -48,4 +50,5 @@ fn paths_from_env_uses_oir_config_dir() {
     assert_eq!(paths.socket, PathBuf::from("/tmp/oir-env-cfg/daemon.sock"));
     assert_eq!(paths.pid, PathBuf::from("/tmp/oir-env-cfg/daemon.pid"));
     assert_eq!(paths.log, PathBuf::from("/tmp/oir-env-cfg/daemon.log"));
+    assert_eq!(paths.lock, PathBuf::from("/tmp/oir-env-cfg/daemon.lock"));
 }

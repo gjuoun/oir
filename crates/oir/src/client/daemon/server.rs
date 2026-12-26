@@ -2,10 +2,13 @@
 //! a client sends the shutdown request.
 
 use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Notify;
@@ -16,37 +19,65 @@ use super::proto::VERSION;
 use super::shared::Shared;
 
 const MAX_LOG_BYTES: u64 = 1 << 20;
-const BIND_RETRIES: usize = 3;
+const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+const LOCK_POLL: Duration = Duration::from_millis(5);
 
-/// Result of binding the daemon socket.
+/// Result of binding the daemon socket. `Bound` carries the startup lock
+/// guard, which must be held until the daemon is ready to accept.
 pub(crate) enum BindOutcome {
-    Bound(UnixListener),
+    Bound { listener: UnixListener, lock: File },
     AlreadyRunning,
 }
 
-/// Binds the socket, detecting an already-live daemon or replacing a
-/// stale socket file left by a crashed daemon.
-pub(crate) async fn bind_with_stale(path: &Path) -> std::io::Result<BindOutcome> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut last = None;
-    for _ in 0..BIND_RETRIES {
-        match UnixListener::bind(path) {
-            Ok(listener) => return Ok(BindOutcome::Bound(listener)),
-            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
-                if UnixStream::connect(path).await.is_ok() {
-                    return Ok(BindOutcome::AlreadyRunning);
+/// Takes the per-config-dir startup lock, polling until it is free.
+async fn acquire_startup_lock(path: &Path) -> std::io::Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    let start = tokio::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => {
+                if start.elapsed() >= LOCK_TIMEOUT {
+                    return Err(std::io::Error::new(
+                        ErrorKind::TimedOut,
+                        "daemon startup lock timed out",
+                    ));
                 }
-                let _ = std::fs::remove_file(path);
-                last = Some(err);
+                tokio::time::sleep(LOCK_POLL).await;
             }
-            Err(err) => return Err(err),
+            Err(TryLockError::Error(err)) => return Err(err),
         }
     }
-    Err(last.unwrap_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::AddrInUse, "daemon socket bind failed")
-    }))
+}
+
+/// Binds the socket under the startup lock, detecting an already-live daemon
+/// or replacing a stale socket file left by a crashed daemon. The lock
+/// serializes concurrent starters, so no daemon is ever mid-bind (between
+/// bind and listen) while another decides the socket is stale.
+pub(crate) async fn bind_with_stale(paths: &DaemonPaths) -> std::io::Result<BindOutcome> {
+    std::fs::create_dir_all(&paths.dir)?;
+    if let Some(parent) = paths.socket.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let lock = acquire_startup_lock(&paths.lock).await?;
+    if UnixStream::connect(&paths.socket).await.is_ok() {
+        return Ok(BindOutcome::AlreadyRunning);
+    }
+    match UnixListener::bind(&paths.socket) {
+        Ok(listener) => Ok(BindOutcome::Bound { listener, lock }),
+        Err(err) if err.kind() == ErrorKind::AddrInUse => {
+            // The startup lock rules out another daemon mid-bind, and a live
+            // daemon would have accepted the connect above, so the socket is stale.
+            let _ = std::fs::remove_file(&paths.socket);
+            let listener = UnixListener::bind(&paths.socket)?;
+            Ok(BindOutcome::Bound { listener, lock })
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Appends one line to the daemon log file (never stderr).
@@ -90,8 +121,8 @@ async fn run_daemon() -> ExitCode {
     if std::fs::create_dir_all(&paths.dir).is_err() {
         return ExitCode::from(1);
     }
-    let listener = match bind_with_stale(&paths.socket).await {
-        Ok(BindOutcome::Bound(listener)) => listener,
+    let (listener, startup_lock) = match bind_with_stale(&paths).await {
+        Ok(BindOutcome::Bound { listener, lock }) => (listener, lock),
         Ok(BindOutcome::AlreadyRunning) => return ExitCode::SUCCESS,
         Err(e) => {
             append_log(&paths.log, &format!("bind failed: {e}"));
@@ -123,6 +154,7 @@ async fn run_daemon() -> ExitCode {
     let shut = shutdown.notified();
     tokio::pin!(shut);
     append_log(&paths.log, "daemon ready");
+    drop(startup_lock);
     loop {
         tokio::select! {
             () = &mut shut => {

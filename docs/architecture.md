@@ -59,7 +59,7 @@
 | session | `crates/oir/src/client/cli/session.rs` | `session new/continue/list/show/steer/queue/stop` 的 CLI 实现：本地创建/解析会话、经 daemon 控制请求（list/show/steer/queue/stop）与 prompt 运行渲染。 |
 | serve | `crates/oir/src/client/cli/serve.rs` | `oir serve start|stop|restart|status`：不加载配置，直接按配置目录控制本地 daemon。 |
 | turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：本地打开 Store、恢复/创建 session、构造 `TurnParams`（默认 max_steps=200、max_tokens=64_000）；`turn_limits`/`limit_params` 供 daemon 复用。 |
-| daemon | `crates/oir/src/client/daemon` | 本地 Unix socket JSON-lines daemon：`proto.rs` 定义 `Request`（run/shutdown/steer/queue/stop/list/show）与 `Line`（事件/result/ack/sessions/session/error）；`connection.rs` 按连接分派；`session.rs` 保存 per-session running/steer/queue 状态，`session_control.rs` 处理 list/show/steer/queue/stop（空闲 steer/queue 启动 detached turn），`session_run.rs`/`session_turn.rs` 跑多轮 turn 循环并在队列清空后结束；`shared.rs` 缓存 config/bundle/MCP/store。 |
+| daemon | `crates/oir/src/client/daemon` | 本地 Unix socket JSON-lines daemon：`proto.rs` 定义 `Request`（run/shutdown/steer/queue/stop/list/show）与 `Line`（事件/result/ack/sessions/session/error）；`connection.rs` 按连接分派；`session.rs` 保存 per-session running/steer/queue 状态，`session_control.rs` 处理 list/show/steer/queue/stop（空闲 steer/queue 启动 detached turn），`session_run.rs`/`session_turn.rs` 跑多轮 turn 循环并在队列清空后结束；`shared.rs` 缓存 config/bundle/MCP/store；`server.rs` 启动时用配置目录下的 `daemon.lock` 串行化 connect 检查与 bind，并发首调只起一个 daemon，stale socket 仅在锁内确认无 live daemon 后替换。 |
 
 ## 3. Turn 状态机
 

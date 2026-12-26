@@ -12,7 +12,7 @@ const NO_SUBCOMMAND = "oir <name> → 报 unexpected argument（无子命令；�
 export const cli = area("CLI 命令", {
 	daemon: feature({
 		status: "done",
-		does: "默认 daemon 模式：每条 prompt / session 命令发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源，支持 steer/queue/stop/list/show）；首次调用自动拉起与版本不一致重建；常驻直到 oir serve stop 显式停止（先 flush 全部 store，再退出并删除 socket/pid）",
+		does: "默认 daemon 模式：每条 prompt / session 命令发给按配置目录隔离的本地 Unix socket daemon（JSON-lines，并发 session 共享进程资源，支持 steer/queue/stop/list/show）；首次调用自动拉起（并发首调经 daemon.lock 串行化只起一个 daemon）与版本不一致重建；常驻直到 oir serve stop 显式停止（先 flush 全部 store，再退出并删除 socket/pid）",
 		entry: "crates/oir/src/client/daemon/server.rs",
 		ui: [
 			"crates/oir/src/client/daemon/server.rs",
@@ -23,7 +23,7 @@ export const cli = area("CLI 命令", {
 		],
 		api: "__daemon",
 		fields: ["oi: src/main.zig"],
-		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；oir serve status → daemon running/not running",
+		expect: "bash oir-daemon-e2e.sh → daemon e2e ok: 12 checks；cargo test -p oir daemon → 并发启动只绑一个 daemon、启动锁内不误删 socket 用例绿；oir serve status → daemon running/not running",
 	}),
 	"sub-sessions": feature({
 		status: "done",

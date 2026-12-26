@@ -17,6 +17,7 @@ pub struct DaemonPaths {
     pub socket: PathBuf,
     pub pid: PathBuf,
     pub log: PathBuf,
+    pub lock: PathBuf,
 }
 
 impl DaemonPaths {
@@ -35,6 +36,7 @@ impl DaemonPaths {
             socket: socket_path(dir),
             pid: dir.join("daemon.pid"),
             log: dir.join("daemon.log"),
+            lock: dir.join("daemon.lock"),
         }
     }
 }
