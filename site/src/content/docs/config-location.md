@@ -1,0 +1,55 @@
+---
+
+title: 配置目录与 Schema
+description: 配置目录解析、目录里的文件、项目层配置与 config.json 的 JSON Schema。
+order: 11
+section: config
+---
+
+# 配置目录与 Schema
+
+oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本身分用户层与项目层。本页说明路径解析、目录内容、项目层与 JSON Schema；各配置键与合并规则见 [配置指南](/zh/docs/configuration/)，命令行 flag 见 [CLI 参考](/zh/docs/cli/)。
+
+## 配置目录解析
+
+按顺序取第一个可用项：
+
+1. `$OIR_CONFIG_DIR`（非空时生效；设置为不存在的目录会直接报配置错误，并点名 `OIR_CONFIG_DIR`）
+2. `$XDG_CONFIG_HOME/oir`（`$XDG_CONFIG_HOME` 非空时）
+3. `$HOME/.config/oir`（`$HOME` 非空时）
+
+三个变量都不可用时，不加载用户层配置，事件库退化为相对路径 `oir/oir.db`；daemon 状态目录回退到系统临时目录下的 `oir`。
+
+## 配置目录里的文件
+
+- `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置的配置不会自动迁移。
+- `oir.db`：SQLite 事件库；`--no-save` 改用内存库 `:memory:`，不落盘。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
+- `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。
+- 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 root 会话的 `<project_context>`（仅 root 会话）。
+- 常规（非 `--no-save`）运行时，配置目录同时是数据目录：子 agent 的隔离工作区落在 `worktrees/<repo>/<child_id>`，超长工具输出落在 `tool-output/<session>/`。`--no-save` 时工具输出改存系统临时目录的 `oir/tool-output`，worktree 落在 cwd。
+
+## 项目层配置
+
+每个项目可以在 `<cwd>/.oir/config.json` 放项目层配置（untrusted），在用户层之后加载：
+
+- 普通键覆盖用户层；`providers` 与 `models` 按名字逐项合并（同名覆盖、其他保留）；`mcp` 与 `hooks` 跨层累加（用户层在前、项目层在后）。
+- 已删除的键一律报配置错误并点名文件与键；未知顶层键忽略。
+- 项目层不能设置 `append_system_prompt` 或 `append_system_prompt_file`；设置任一个都会报配置错误，指出只允许用户配置层。
+- 合并所有层后才检查每个模型的 `provider` 是否已定义，因此项目层可以引用用户层的 provider，反之亦然。
+
+## JSON Schema
+
+`config.json` 的 JSON Schema 托管在 <https://oir.qqntt.com/schema/config.schema.json>，按 draft 2020-12 编写。在 `config.json` 顶层写 `"$schema"` 后，编辑器会按它提供补全与校验：
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash"
+}
+```
+
+- `$schema` 键本身被 oir 忽略，不影响运行行为。
+- schema 校验 JSON 结构、类型、枚举与必填项，拒绝所有已删除的键，并检查 provider 凭据二选一、`media_read` 只接受 `image`、hook 项形状，以及 `append_system_prompt` 与 `append_system_prompt_file` 不能同时出现；顶层与多数对象允许未知键，`thinkingLevelMap`、`media_read`、`hooks` 等封闭映射会拒绝未知键。
+- schema 不校验跨字段或运行时语义：`model` 是否在 `models` 中、模型的 `provider` 是否已定义、`api_key_env` 与 MCP headers 引用的环境变量是否存在、`append_system_prompt_file` 指向的文件是否可读、`media_read.image` 是否指向已配置模型，这些仍在配置加载或会话启动/请求时检查并报错。
+
+配置位置之外，配置键与追加 system prompt 见 [配置指南](/zh/docs/configuration/)，上下文文件加载与 root 系统提示词顺序见 [codemode 沙箱](/zh/docs/codemode/)。

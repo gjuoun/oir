@@ -13,8 +13,8 @@ section: capabilities
 ## codemode-only 与 `<codemode>` 段
 
 - 顶层只声明 `codemode`；其余工具只出现在 system prompt 的 `<codemode>` 段与脚本的 `tools.<name>(args)` 中，不进入顶层 tools 数组。
-- `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/文件路径/read 优先四条）→ `<codemode>` 段 → `append_system_prompt`（root 专属）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动），`<cwd>`/`<rules>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
-- 段内不再有每工具 `### name` 分段：prose 头之后只有一个 ```ts types 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是单行 JSDoc（`/** <description> */`），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具按对象取参：`tools.read({ path })`。
+- `<codemode>` 段由 kernel 在每个 turn 动态注入；root system prompt 顺序是 base → `<rules>`（批处理/简洁/展示读改路径三条）→ `<codemode>` 段 → `append_system_prompt`（root 专属，非空时）→ `<project_context>`（root 专属，存在上下文文件时，文件规则见 [配置目录与 Schema](/zh/docs/config-location/)）→ `<cwd>`（工作目录绝对路径，放末尾因为 cwd 可能变动）；`<rules>`、`<project_context>` 与 `<cwd>` 仅 root 有；各段在会话内字节稳定，不扰动 prompt cache。
+- 段内不再有每工具 `### name` 分段：prose 头之后只有一个 ```ts types 块，工具签名集中在末尾 types 块（`declare const blocks: ...` 加单个 `declare const tools: { ... }`）。每个工具成员上方是单行 JSDoc（`/** <description> */`），每个参数字段尾随单行 `// <description>` 并在同一对象内按列对齐；返回类型统一为 `Promise<string>`（不再有 `ToolResult` / `JsonValue` 别名）。取参对象按 schema 递归渲染（深度 3，超出、`$ref`、`allOf` 记为 `any`），required 按数组序在前、可选参数按字母序在后；数组渲染为 `Array<T>`，enum 为字面量并集；非 object schema 记为 `args: object`。工具通常用对象取参：`tools.read({ path })`；当 schema 恰有一个必填字符串字段时，裸字符串入参也会包装成该字段的对象（如 `tools.read("a.txt")`），其他非对象入参会返回说明预期形状的错误字符串。
 - 段有 16,000 字节预算；累计超预算后，剩余工具压缩成一行 `Signatures omitted for length: <name>, ...`，工具名仍可见，且不进入 types 块。
 - 段前言和 `codemode` 工具描述都写明批处理规则：独立调用用 `Promise.all` 并行发起。
 
@@ -22,7 +22,7 @@ section: capabilities
 
 - 每次调用都新建一个 JavaScript 运行时与上下文，调用之间不保留 JS 状态。
 - 脚本作为 async IIFE 执行，因此 top-level `await` 与 `return` 可用；微任务会在返回前跑完。
-- prelude 提供 `log(...values)`（结构化 XML 输出）、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description}` 列表）。
+- prelude 提供 `log(...values)`（结构化 XML 输出）、初始 `ALL_TOOLS` 以及 `tools` 代理；每次执行前注入本次可达集的 `ALL_TOOLS`（内建 + MCP 的 `{name, description, input_schema}` 列表）。
 
 ## 调用工具
 
@@ -30,8 +30,8 @@ section: capabilities
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断（oir 与 pi 不同，pi 仍 throw），因此 `Promise.all([成功, 失败])` 两者都拿到字符串；只有脚本自身的抛错（`throw`）才会让外层结果失败。看到 `error: ` 前缀应换路，不要把失败字符串当成功结果继续使用。
 - 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
-- 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` hook 仍可介入。
-- codemode 不能递归调用自己；`then` 也不是合法工具名（返回 `error: …` 字符串）。
+- 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` / `after_tool` hook 仍可介入（MCP、agent 与 codemode 外层不经过这两个事件）。
+- codemode 不能递归调用自己；`then` 也不是合法工具名：`tools.then` 为 `undefined`（避免被 Promise 当成 thenable），调用它会抛 JS TypeError，而不是返回工具结果。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
 - `tools.bash` 的 blocking 调用最多等固定 30 s（无 config 覆盖、无 per-call `timeout_ms`）：到点还在跑就软截断转后台 job（notify=true、owner=当前 session），返回 `[job <id> pid <n>]` 加 `Still running after 30000 ms — moved to background; its completion arrives as a <bash-result job-id="…"> message; DO NOT POLL.`，进程继续跑、输出继续捕获，不再杀进程组。长任务也可直接用 `tools.bash({ command, background: true })` 立刻拿到 `[job <id> pid <n>]`；`notify` 默认 true，server/watcher 用 `notify: false` 保持静默（不唤醒、不等待）；完成或被杀以 `<bash-result job-id="…">` 到达——即使模型已结束 turn 也会等它完成再继续，DO NOT POLL；`tools.process({ action: "status" | "kill", job_id })` 只用于一次性 status 或 kill，每个 turn 的 `status`/`list` 合计最多 3 次（`kill` 不计），第 4 次起返回 `error: poll limit reached (3 per turn) — stop polling; end your turn, the completion arrives as a <bash-result job-id="…"> message` 并掐断 turn（有 running notify job 就等它完成注入 `<bash-result job-id="…">` 续跑，否则 `stop_reason` 记为 `poll_limit`）；status 查到 job 还在跑时文本末尾带 `[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id="…"> message]`（completed/killed 不带）。
 
@@ -64,4 +64,4 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 ## 限额与输出
 
 - 默认堆 64 MiB、无墙钟上限（`Limits.timeout_ms` 默认 `None`；设为 `Some(ms)` 时恢复 deadline 与中断逻辑）；解释器在字节码之间响应取消，桥在每次内层调用前后检查 deadline（设置时）与取消信号。
-- 输出是 `log(..)` 的 `<log>` XML 块（每个 key 一个标签，嵌套对象嵌套、数组重复 `<item>`、值做 XML 转义）；返回值也会被 `log()`。所有工具调用（含 `tools.media_read`）都 resolve 到 string，结果不再携带 image block。
+- 输出是 `log(..)` 的 `<log>` XML 块（每个 key 一个标签，嵌套对象嵌套、数组重复 `<item>`、值做 XML 转义）；返回值也会被 `log()`；`console.*` 输出作为普通文本追加在 log 块之后；完全没有输出时返回 `(no output: use log(...) to show results)`。所有工具调用（含 `tools.media_read`）都 resolve 到 string，结果不再携带 image block。

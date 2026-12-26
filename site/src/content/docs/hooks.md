@@ -12,14 +12,16 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 
 ## 六个事件
 
-| 事件            | 时机                             | 可用答案字段        |
-| --------------- | -------------------------------- | ------------------- |
-| `session_start` | 本进程内会话的第一次 Turn        | `context`           |
-| `user_prompt`   | 模型看到用户消息之前             | `block`、`context`  |
-| `before_tool`   | 工具执行之前                     | `deny`、`input`     |
-| `after_tool`    | 工具执行后、模型看到结果之前     | `content`、`append` |
-| `stop`          | agent 准备结束 Turn 时           | `continue`          |
-| `notification`  | 审批等待或 Turn 结束（忽略答案） | —                   |
+| 事件            | 时机                                           | 可用答案字段        |
+| --------------- | ---------------------------------------------- | ------------------- |
+| `session_start` | 本进程内会话的第一次 Turn（root）              | `context`           |
+| `user_prompt`   | 模型看到用户消息之前                           | `block`、`context`  |
+| `before_tool`   | 内建工具执行之前                               | `deny`、`input`     |
+| `after_tool`    | 内建工具执行后、模型看到结果之前               | `content`、`append` |
+| `stop`          | agent 准备结束 Turn 时                         | `continue`          |
+| `notification`  | root Turn 结束（`kind: "turn_end"`，忽略答案） | —                   |
+
+`before_tool` 与 `after_tool` 只环绕经 dispatch 的内建工具（`read` / `media_read` / `write` / `edit` / `bash` / `process`）；codemode 外层、`agent` 与 MCP 调用不触发，脚本内层的内建工具调用会触发。
 
 ## 配置形状
 
@@ -33,16 +35,17 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 }
 ```
 
+- 事件名必须是上述六个之一，未知事件名报配置错误；每项的命令必须非空。
 - `timeout_ms` 默认 60,000，夹在 1,000..=1,800,000 之间。
 - `matcher` 是锚定在工具名上的 pattern：空或 `*` 匹配全部，否则按 `|` 分隔多个备选并支持 `*` 通配；非法 pattern 退化为精确相等。
 - hooks 跨配置层累加；所有已配置 hook（包括项目层）直接运行，没有权限审批（OIR-90 删除了 permission 系统；hook 本身仍可用 `deny` 阻断工具）。
 
 ## shell 执行与语义
 
-- hook 通过 shell 执行（`OIR_SHELL` → `SHELL` → `/bin/sh`），事件 payload 以 JSON 写到 stdin；环境变量提供 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`、`OIR_TOOL_NAME`、`OIR_FILE`（工具输入里的 `path`）与 `OIR_MESSAGE`（payload 的 `message`）。
-- **exit 0**：成功；stdout 不是 JSON 时，在 `session_start` / `user_prompt` 作为 `context`。JSON 答案字段可含 `context`、`block` / `deny`、`input`、`content`、`append`、`continue`，多个 hook 的答案按顺序合并。
-- **exit 2**：阻断——`before_tool` 记 `deny`、`user_prompt` 记 `block`、`stop` 记 `continue`（把 stderr 交回模型继续工作）、`after_tool` 记 `append`。
-- 其他退出码记为 notice 并忽略。
-- `user_prompt` 的 `block` 会把 head 退回并结束 Turn；`context` 注入为 context 事件。`stop` 连续 `continue` 最多 8 次。headless 下 Ask / Review 没有审批通道，直接返回错误工具结果。
+- hook 通过 shell 执行（`OIR_SHELL` → `SHELL` → `/bin/sh`），事件 payload 以 JSON 写到 stdin；环境变量提供 `OIR_HOOK_EVENT`、`OIR_SESSION_ID`，以及相应字段存在时的 `OIR_TOOL_NAME`、`OIR_FILE`（工具输入里的 `path`）与 `OIR_MESSAGE`（payload 的 `message`）。
+- **exit 0**：成功；stdout 不是 JSON 时，在 `session_start` / `user_prompt` 作为 `context`，其他事件记为 notice。JSON 答案字段可含 `context`、`block` / `deny`、`input`、`content`、`append`、`continue`，多个 hook 的答案按顺序合并，`deny` / `block` 命中后停止后续 hook。
+- **exit 2**：阻断——`before_tool` 记 `deny`、`user_prompt` 记 `block`、`stop` 记 `continue`（把 stderr 交回模型继续工作，stderr 为空时用 stdout，再否则用 `blocked by hook`）、`after_tool` 记 `append`；其他事件记为 notice。
+- 其他退出码、超时或启动失败记为 notice 并忽略。
+- `user_prompt` 的 `block` 会把 head 退回并结束 Turn；`context` 注入为 context 事件。`stop` 连续 `continue` 最多 8 次。
 
 hook 运行与 [Turn 生命周期](/zh/docs/architecture/) 配合。

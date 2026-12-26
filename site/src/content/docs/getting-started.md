@@ -8,7 +8,7 @@ section: start
 
 # 快速开始
 
-oir 是 oi 的 Rust 原生单二进制 coding agent：安装后得到一个可执行文件，配置、事件库与凭据都落在配置目录里。
+oir 是 oi 的 Rust 原生单二进制 coding agent：安装后得到一个可执行文件，配置、事件库与凭据都在配置目录里（位置见 [配置目录与 Schema](/zh/docs/config-location/)）。
 
 ## 安装
 
@@ -24,7 +24,7 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 
 ## 配置
 
-配置目录默认是 `$HOME/.config/oir`，可用 `OIR_CONFIG_DIR` 覆盖；完整解析顺序与配置键见 [配置指南](/zh/docs/configuration/)。在其中的 `config.json` 里声明 provider、model 与凭据，`$schema` 行让编辑器校验与补全该文件：
+在 `config.json` 里声明 provider、model 与凭据；配置目录位置、目录内容与 JSON Schema 说明见 [配置目录与 Schema](/zh/docs/config-location/)。用 `$schema` 关联 schema 可获得编辑器补全与校验：
 
 ```json
 {
@@ -49,21 +49,21 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 headless 模式用 `-p/--print` 传入 prompt：
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"
+oir -p "总结这个仓库的布局"
 ```
 
 工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行；`before_tool` hook 仍可否决或改写某次调用。示例：
 
 ```bash
-OIR_CONFIG_DIR=~/.config/oir oir -p "把 TODO 整理成 notes.md"
+oir -p "把 TODO 整理成 notes.md"
 ```
 
 `--no-save` 使用内存事件库 `:memory:`，不落盘；它不能与 `-c/--continue` 或 `-s/--session` 同时使用：
 
 ```bash
-OIR_CONFIG_DIR=/tmp/oir-smoke oir --no-save -p "只读检查 README.md"
+oir --no-save -p "只读检查 README.md"
 ```
 
 ## 下一步
 
-配置项与命令行参数见 [配置](/zh/docs/configuration/)，工具面见 [工具](/zh/docs/tools/)。
+配置目录与 Schema 见 [配置目录与 Schema](/zh/docs/config-location/)，配置键与命令行参数见 [配置](/zh/docs/configuration/)，工具面见 [工具](/zh/docs/tools/)。

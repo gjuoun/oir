@@ -1,82 +1,54 @@
 ---
 
 title: 配置指南
-description: 配置目录、单文件 config.json、合并优先级、主要配置键与 --no-save 约束。
-order: 11
+description: config.json 的合并优先级、主要配置键、追加 system prompt 与 --no-save 约束。
+order: 12
 section: config
 ---
 
 # 配置指南
 
-oir 按层加载单个 `config.json` 并合并，provider、model 与 MCP server 都声明在同一文件里；命令行 flag 见 [CLI 参考](/zh/docs/cli/)。
-
-## 配置目录
-
-配置目录解析顺序：`$OIR_CONFIG_DIR`（非空；设置但目录不存在时报错）→ `$XDG_CONFIG_HOME/oir` → `$HOME/.config/oir`。用户级配置 `config.json` 与事件库 `oir.db` 都以该目录为基准；三个变量都不可用时数据库退化为相对路径 `oir/oir.db`。
-
-`config.json` 含凭据 (`api_key`)，建议设为仅本人可读 (`chmod 600`，代码不强制检查)。从旧位置的配置不自动迁移，请按 `config.json` 当前格式重新声明 provider、model 与 MCP 配置。
-
-## 单文件配置
-
-每层只有一个配置文件：
-
-| #   | 文件                       | 说明                                                                     |
-| --- | -------------------------- | ------------------------------------------------------------------------ |
-| 1   | `<config dir>/config.json` | 用户层配置 (trusted)；`providers`、`models` 与 `mcp` 键都在这里声明。    |
-| 2   | `<cwd>/.oir/config.json`   | 项目层配置 (untrusted)，可覆盖普通配置键；部分 trusted-only 键会被忽略。 |
-
-`mcp` 键的值就是 MCP server 列表 (顶层 `servers` 或 `mcpServers`)，见 [MCP](/zh/docs/mcp/)。
-
-## JSON Schema
-
-`config.json` 的 JSON Schema 托管在 <https://oir.qqntt.com/schema/config.schema.json>。在 `config.json` 顶层写 `"$schema"` 后，编辑器会按 draft 2020-12 为该文件提供补全与校验：
-
-```json
-{
-  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash"
-}
-```
-
-`$schema` 键本身会被 oir 忽略，不影响运行行为；schema 只描述 JSON 结构，model 与 provider 的对应关系、环境变量是否存在等仍在启动或请求时检查。
+oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server 都声明在同一文件里；配置目录位置、目录内容与 JSON Schema 见 [配置目录与 Schema](/zh/docs/config-location/)，命令行 flag 见 [CLI 参考](/zh/docs/cli/)。
 
 ## 合并优先级
 
 从低到高：
 
 1. 默认值
-2. 用户 `config.json`
-3. 项目 `.oir/config.json`
+2. 用户层 `config.json`（trusted）
+3. 项目层 `config.json`（untrusted）
 4. CLI flags
 
-`providers` 与 `models` 按 name/id 逐项合并：项目层同名条目覆盖用户层，其他条目保留。`mcp` 键按 user → project 顺序累加，`hooks` 同样跨层累加。模型与 base URL 没有环境变量覆盖入口，只从配置与 CLI flag 取得 (`-m` 改 `model` 选择，`--effort` / `--fast` 改对应配置)。已删除的键（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills`）出现会直接报配置错误（OIR-90），不会被静默忽略。
+- `providers` 与 `models` 按 name/id 逐项合并：项目层同名条目覆盖用户层，其他条目保留。
+- `mcp` 键按用户层 → 项目层顺序累加，`hooks` 同样跨层累加。
+- 模型与 base URL 没有环境变量覆盖入口，只从配置与 CLI flag 取得（`-m` 改 `model` 选择，`--effort` / `--fast` 改对应配置）。项目层不能设置 `append_system_prompt*`（见下文），两层位置与项目层文件见 [配置目录与 Schema](/zh/docs/config-location/)。
 
 ## `config.json` 主要配置键
 
-| 键                                                           | 默认 / 取值                                                                                                                                                                                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`                                                      | 默认模型 id，必须是 `models` 里已配置的 id；`-m` 可覆盖选择。未配置任何模型且未设置 `model` / `-m` 时报错并列出已配置 id。                                                                                                              |
-| `providers`                                                  | provider 声明表：`api` (四值，见 [模型与 Provider](/zh/docs/models/))、`base_url`、`api_key` 或 `api_key_env` 二选一。                                                                                                                  |
-| `models`                                                     | 模型声明表：`provider` 必填且必须已定义；可选 `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat` 能力，见 [模型与 Provider](/zh/docs/models/)。 |
-| `mcp`                                                        | MCP server 列表 (顶层 `servers` 或 `mcpServers`)，跨层累加，见 [MCP](/zh/docs/mcp/)。                                                                                                                                                   |
-| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关 (对应 `-s` / `-c`)。                                                                                                                                                                                         |
-| `max_steps` / `max_tokens`                                   | 每 Turn 步数上限 200；单次输出上限 0 表示回退模型 `maxTokens`（默认 16,384）。                                                                                                                                                          |
-| `effort` / `fast` / `prompt_cache`                           | 推理强度 (默认 `high`)、fast 模式 (默认 `false`)、prompt 缓存 `5m` (默认) / `1h` / `off`。                                                                                                                                              |
-| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `on` (默认) / `explicit` / `off`；并行 20；深度 1。                                                                                                                                                                                     |
-| `media_read`                                                 | per-kind 专用模型 map：`{"image": "<model id>"}` —— `media_read` 看图时用该模型发一次新的模型请求；未配置或缺 kind 时用会话模型，模型 `input` 不含 image 时工具报错。                                                                   |
-| `hooks`                                                      | 生命周期 hook 设置，见 [Hooks](/zh/docs/hooks/)。                                                                                                                                                                                       |
-| `append_system_prompt` / `append_system_prompt_file`         | 追加到 **root 会话** system prompt 末尾（preamble 之后）的文本，见下节；不透传 subagents。                                                                                                                                              |
+| 键                                                           | 默认 / 取值                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`                                                      | 默认模型 id，必须是 `models` 里已配置的 id；`-m` 可覆盖选择。未设置 `model` / `-m` 时，运行会话报 `no model configured` 并列出已配置 id（若没有已配置模型也会说明）；未知模型报错并列出已配置 id。                                                                   |
+| `providers`                                                  | provider 声明表：`api` 必填，取四值之一（解析时去空白并转小写，见 [模型与 Provider](/zh/docs/models/)），`base_url` 必填且非空，`api_key` 或 `api_key_env` 二选一。                                                                                                  |
+| `models`                                                     | 模型声明表：`provider` 必填，合并所有层后必须指向已定义的 provider；可选 `name` / `reasoning` / `efforts` / `fast` / `fast_tier` / `contextWindow` / `maxTokens` / `input` / `cost` / `thinkingLevelMap` / `compat`，见 [模型与 Provider](/zh/docs/models/)。        |
+| `mcp`                                                        | MCP server 列表（对象顶层 `servers`，也接受 `mcpServers`；同时存在时 `servers` 优先），跨层累加，见 [MCP](/zh/docs/mcp/)。                                                                                                                                           |
+| `session` / `continue_last`                                  | 会话 id 与继续最近会话开关（对应 `-s` / `-c`）。                                                                                                                                                                                                                     |
+| `max_steps` / `max_tokens`                                   | 每 Turn 步数上限（默认 200）；单次输出上限，`0` 表示回退模型 `maxTokens`（默认 16,384）。                                                                                                                                                                            |
+| `effort` / `fast` / `prompt_cache`                           | `effort` 非空字符串（默认 `high`）；`fast` 取 bool 或 `on` / `true` / `off` / `false`（默认 `false`）；`prompt_cache` 取 `5m`（默认）/ `1h` / `off`。                                                                                                                |
+| `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `subagents` 取 `on`（默认）/ `explicit` / `off`，也接受布尔值（true=on，false=off）；`explicit` 当前行为同 `on`（尚未加限制或提示）；`subagent_max_parallel` 默认 20（≥1）；`subagent_max_depth` 默认 1。                                                            |
+| `media_read`                                                 | per-kind 专用模型 map：只接受 `image` kind（其他 kind 报配置错误），值是非空模型 id；`media_read` 看图时用该模型发一次新的模型请求，模型必须存在于 `models`（否则会话启动时报错并点名 `media_read.image`）；未配置时用会话模型，模型 `input` 不含 image 时工具报错。 |
+| `hooks`                                                      | 生命周期 hook 设置，见 [Hooks](/zh/docs/hooks/)。                                                                                                                                                                                                                    |
+| `append_system_prompt` / `append_system_prompt_file`         | 追加到 **root 会话** system prompt 末尾（preamble 之后）的文本，见下节；不透传 subagents。                                                                                                                                                                           |
 
-- `db`、`budget_usd`、`auto_mode`、`compact_threshold` 与 `bash_timeout_ms` 已删除（`compact_threshold` 见 OIR-79：压缩阈值改由模型 `contextWindow` 与 `maxTokens` 推导；`bash_timeout_ms` 见 OIR-119：blocking bash 超时固定 30 s，长任务用 `background: true`），顶层 `base_url` 也已退休 (base URL 归 provider)：`config.json` 里出现任意一个都会直接报配置错误并点名该键。
-- 未知键会被忽略；类型错误或非法取值 (如已删除键 `permission_mode` / `permissions` / `write_roots` / `skills`、未知 provider 的 `api`、模型指向未定义的 provider) 同样报配置错误并点名文件与键。
-- `--no-save` 把事件库切到内存 `:memory:` (不落盘)，不能与 `-c/--continue` 或 `-s/--session` 同时使用。
+- `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与 `maxTokens` 推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s）。
+- 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`hooks` 事件名与 `media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
+- `--no-save` 把事件库切到内存 `:memory:`（不落盘），不能与 `-c/--continue` 或 `-s/--session` 同时使用。
 
 ## 追加 system prompt
 
 harness 可以把一段固定文本追加到 **root 会话** system prompt 的末尾（preamble 之后），逐字追加、不改写 preamble 本身。两种写法二选一：
 
 - `append_system_prompt`：内联字符串。
-- `append_system_prompt_file`：文件路径；相对路径以 `config.json` 所在目录（配置目录）为基准，绝对路径原样使用。
+- `append_system_prompt_file`：文件路径；相对路径以该 `config.json` 所在目录为基准，绝对路径原样使用。
 
 ```json
 {
@@ -85,7 +57,7 @@ harness 可以把一段固定文本追加到 **root 会话** system prompt 的�
 }
 ```
 
-两个键同时出现在同一个 `config.json` 里、或文件读不到，都直接报配置错误并点名该键与文件；空字符串等同于未设置。**只接受用户层配置**：项目层（`<cwd>/.oir/config.json`，不受信）设置这两个键会报配置错误。
+两个键同时出现在同一个 `config.json` 里、`append_system_prompt_file` 为空路径、或文件读不到，都直接报配置错误并点名该键与文件；`append_system_prompt` 为空字符串、或文件内容为空时等同于未设置。**只接受用户层配置**（trusted）：项目层（untrusted）设置这两个键会报配置错误。
 
 追加的文本**只进 root 会话**：`agent` 工具派生的子 agent 仍只拿到共享的 base system prompt（preamble），不含这段追加，见 [子 agent](/zh/docs/subagents/)。
 

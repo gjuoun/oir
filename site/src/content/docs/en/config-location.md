@@ -1,0 +1,55 @@
+---
+
+title: Config location and schema
+description: Config directory resolution, files in the directory, the project layer and the config.json JSON Schema.
+order: 11
+section: config
+---
+
+# Config location and schema
+
+oir keeps user config, the event store and daemon state isolated per config directory; configuration itself has a user layer and a project layer. This page covers path resolution, directory contents, the project layer and the JSON Schema; for config keys and merge rules see the [Configuration guide](/docs/configuration/), and for CLI flags see the [CLI reference](/docs/cli/).
+
+## Config directory resolution
+
+First available in order:
+
+1. `$OIR_CONFIG_DIR` (when non-empty; pointing at a missing directory is a config error naming `OIR_CONFIG_DIR`)
+2. `$XDG_CONFIG_HOME/oir` (when `$XDG_CONFIG_HOME` is non-empty)
+3. `$HOME/.config/oir` (when `$HOME` is non-empty)
+
+When all three are unavailable, the user layer is not loaded, the event store falls back to the relative path `oir/oir.db`, and the daemon state directory falls back to `oir` under the system temp directory.
+
+## Files in the config directory
+
+- `config.json`: user-layer config (trusted). It may contain `api_key`, so keep it owner-only readable (`chmod 600` recommended; not enforced). Config at an old location is not migrated automatically.
+- `oir.db`: SQLite event store; `--no-save` uses in-memory `:memory:` and writes nothing. See [Sessions and event store](/docs/sessions/) for tables and migrations.
+- `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log. When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256).
+- Global context file: in the config directory, the first readable regular UTF-8 file among `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD`; it comes before context files from cwd and its ancestors and together they render the root session's `<project_context>` (root session only).
+- For normal (non-`--no-save`) runs the config directory is also the data directory: subagent isolation worktrees go under `worktrees/<repo>/<child_id>` and oversized tool output under `tool-output/<session>/`. With `--no-save`, tool output goes to `oir/tool-output` under the system temp directory and worktrees fall back to cwd.
+
+## Project layer
+
+A project can put a project-layer config (untrusted) at `<cwd>/.oir/config.json`, loaded after the user layer:
+
+- Ordinary keys override the user layer; `providers` and `models` merge entry by entry by name (same name overrides, other entries are kept); `mcp` and `hooks` accumulate across layers (user first, then project).
+- Any removed key is a config error naming the file and key; unknown top-level keys are ignored.
+- The project layer cannot set `append_system_prompt` or `append_system_prompt_file`; setting either is a config error saying only the user config layer is allowed.
+- Each model's `provider` is checked only after all layers merge, so a project model may use a user provider and vice versa.
+
+## JSON Schema
+
+The JSON Schema for `config.json` is hosted at <https://oir.qqntt.com/schema/config.schema.json> and written for draft 2020-12. Add `"$schema"` at the top level of `config.json` and editors will use it for completion and validation:
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "model": "group/flash"
+}
+```
+
+- The `$schema` key itself is ignored by oir and does not affect runtime behavior.
+- The schema validates JSON structure, types, enums and required fields, rejects every removed key, and checks the provider credential one-of, that `media_read` only accepts `image`, hook entry shapes, and that `append_system_prompt` and `append_system_prompt_file` cannot both appear; the top level and most objects allow unknown keys, while closed maps such as `thinkingLevelMap`, `media_read` and `hooks` reject unknown keys.
+- The schema does not check cross-field or runtime semantics: whether `model` exists in `models`, whether a model's `provider` is defined, whether env vars referenced by `api_key_env` and MCP headers exist, whether the file named by `append_system_prompt_file` is readable, or whether `media_read.image` names a configured model; those are still checked at config load or session start/request time and error out.
+
+Beyond config location, see the [Configuration guide](/docs/configuration/) for keys and the appended system prompt, and the [codemode sandbox](/docs/codemode/) for context-file loading and root prompt order.

@@ -79,7 +79,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "内建工具 + codemode + MCP",
-    body: "read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 mcp__<server>__<tool> 暴露。",
+    body: "read / media_read / write / edit / bash 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 mcp__<server>__<tool> 暴露。",
     links: [
       { label: "内建工具", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -106,7 +106,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Built-in tools + codemode + MCP",
-    body: "read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as mcp__<server>__<tool>.",
+    body: "read / media_read / write / edit / bash plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as mcp__<server>__<tool>.",
     links: [
       { label: "Built-in tools", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
@@ -154,7 +154,7 @@ export const ui: Record<Lang, UiCopy> = {
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "快速开始",
-      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "总结这个仓库的布局"`,
+      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\noir -p "总结这个仓库的布局"`,
       quickStartNote: {
         before: "无需 Rust 工具链；完整说明见 ",
         linkOne: "快速开始",
@@ -200,7 +200,7 @@ export const ui: Record<Lang, UiCopy> = {
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "Quick start",
-      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\nOIR_CONFIG_DIR=~/.config/oir oir -p "Summarize the layout of this repository"`,
+      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\noir -p "Summarize the layout of this repository"`,
       quickStartNote: {
         before: "No Rust toolchain needed; see ",
         linkOne: "Quick start",
