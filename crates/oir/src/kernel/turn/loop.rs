@@ -55,6 +55,10 @@ pub(super) async fn loop_impl(
     let mut total = Usage::default();
     let mut overflows: u32 = 0;
     let mut cutoffs: u32 = 0;
+    // Incremental build_messages cache for this turn's steps (W-3):
+    // appends since the last step are parsed once; a rewritten head
+    // path (compaction/branch) fails the fingerprint check and rebuilds.
+    let mut msg_cache = agent::MessageCache::new();
     let mut stop_continues: u32 = 0;
     let mut pending_background: Vec<PreparedAgent> = Vec::new();
     // One FIFO slot pool per turn for codemode inner foreground agents.
@@ -118,6 +122,7 @@ pub(super) async fn loop_impl(
             on_event,
             &mut total,
             &mut overflows,
+            &mut msg_cache,
         )
         .await?;
         total += result.usage;

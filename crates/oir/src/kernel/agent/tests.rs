@@ -1,6 +1,6 @@
 use super::*;
 
-fn ev(kind: &str, payload: &str) -> Event {
+pub(super) fn ev(kind: &str, payload: &str) -> Event {
     Event {
         id: String::new(),
         parent_id: String::new(),

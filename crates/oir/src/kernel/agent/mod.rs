@@ -12,7 +12,9 @@
 use serde_json::{Value, json};
 
 use crate::kernel::llm::{StreamResult, ToolDef};
+#[cfg(test)]
 use crate::kernel::store::Event;
+#[cfg(test)]
 use crate::kernel::types::kind;
 
 /// Minimal static M1 system prompt. Wording is intentionally short:
@@ -88,156 +90,11 @@ pub fn assistant_payload(result: &StreamResult) -> String {
     Value::Object(obj).to_string()
 }
 
-fn parse(payload: &str) -> Option<Value> {
-    serde_json::from_str(payload).ok()
-}
+mod cache;
 
-fn push_msg(msgs: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
-    if blocks.is_empty() {
-        return;
-    }
-    if let Some(last) = msgs.last_mut()
-        && last.get("role").and_then(Value::as_str) == Some(role)
-        && let Some(existing) = last.get_mut("content").and_then(Value::as_array_mut)
-    {
-        existing.append(&mut blocks);
-        return;
-    }
-    msgs.push(json!({ "role": role, "content": blocks }));
-}
+pub use cache::{MessageCache, build_messages};
 
-fn tool_result_block(id: &str, content: &str, is_error: bool, images: &[Value]) -> Value {
-    let mut blk = json!({
-        "type": "tool_result",
-        "tool_use_id": id,
-        "content": content,
-    });
-    if !images.is_empty() {
-        blk["images"] = json!(images);
-    }
-    if is_error {
-        blk["is_error"] = json!(true);
-    }
-    blk
-}
-
-fn user_blocks(v: &Value) -> Vec<Value> {
-    let mut blocks = Vec::new();
-    if let Some(text) = v.get("text").and_then(Value::as_str)
-        && !text.is_empty()
-    {
-        blocks.push(json!({ "type": "text", "text": text }));
-    }
-    if let Some(extra) = v.get("blocks").and_then(Value::as_array) {
-        blocks.extend(extra.iter().cloned());
-    }
-    blocks
-}
-
-/// Rebuild Anthropic-shaped messages from a root-to-leaf event path.
-pub fn build_messages(events: &[Event]) -> Value {
-    let mut msgs: Vec<Value> = Vec::new();
-    let mut pending: Vec<String> = Vec::new();
-    for ev in events {
-        match ev.kind.as_str() {
-            kind::USER | kind::STEER | kind::CONTEXT => {
-                let Some(v) = parse(&ev.payload) else {
-                    continue;
-                };
-                push_msg(&mut msgs, "user", user_blocks(&v));
-            }
-            kind::ASSISTANT => {
-                let Some(v) = parse(&ev.payload) else {
-                    continue;
-                };
-                if v.get("stop_reason").and_then(Value::as_str) == Some("refusal") {
-                    continue;
-                }
-                let Some(content) = v.get("content").and_then(Value::as_array) else {
-                    continue;
-                };
-                if content.is_empty() {
-                    continue;
-                }
-                for blk in content {
-                    if blk.get("type").and_then(Value::as_str) == Some("tool_use")
-                        && let Some(id) = blk.get("id").and_then(Value::as_str)
-                    {
-                        pending.push(id.to_owned());
-                    }
-                }
-                push_msg(&mut msgs, "assistant", content.clone());
-            }
-            "agent_report" => {
-                let Some(v) = parse(&ev.payload) else {
-                    continue;
-                };
-                let agent_name = v.get("agent").and_then(Value::as_str).unwrap_or("");
-                let status = v.get("status").and_then(Value::as_str).unwrap_or("");
-                let agent_id = v.get("agent_id").and_then(Value::as_str).unwrap_or("");
-                let report = v.get("report").and_then(Value::as_str).unwrap_or("");
-                let footer = v.get("footer").and_then(Value::as_str).unwrap_or("");
-                let path = v.get("path").and_then(Value::as_str).unwrap_or("");
-                let mut text =
-                    format!("[agent {agent_name} \u{00b7} {status} \u{00b7} id {agent_id}]");
-                if !path.is_empty() {
-                    text.push_str(&format!("\nreport: {path}"));
-                }
-                text.push('\n');
-                text.push_str(report);
-                if !footer.is_empty() {
-                    text.push('\n');
-                    text.push_str(footer);
-                }
-                push_msg(
-                    &mut msgs,
-                    "user",
-                    vec![json!({ "type": "text", "text": text })],
-                );
-            }
-            kind::TOOL_RESULT => {
-                let Some(v) = parse(&ev.payload) else {
-                    continue;
-                };
-                let Some(id) = v.get("tool_use_id").and_then(Value::as_str) else {
-                    continue;
-                };
-                let Some(pos) = pending.iter().position(|p| p == id) else {
-                    continue; // orphaned result (rewound past its tool_use)
-                };
-                pending.remove(pos);
-                let content = v.get("content").and_then(Value::as_str).unwrap_or("");
-                let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-                let images = v
-                    .get("images")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                push_msg(
-                    &mut msgs,
-                    "user",
-                    vec![tool_result_block(id, content, is_error, &images)],
-                );
-            }
-            _ => {}
-        }
-    }
-    if !pending.is_empty() {
-        let blocks: Vec<Value> = pending
-            .iter()
-            .map(|id| {
-                tool_result_block(
-                    id,
-                    "no result was recorded for this call (interrupted)",
-                    true,
-                    &[],
-                )
-            })
-            .collect();
-        push_msg(&mut msgs, "user", blocks);
-    }
-    Value::Array(msgs)
-}
-
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod tests;

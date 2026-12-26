@@ -14,6 +14,7 @@ pub(super) async fn run_step(
     on_event: &mut dyn FnMut(TurnEvent),
     total: &mut Usage,
     overflows: &mut u32,
+    msg_cache: &mut agent::MessageCache,
 ) -> Result<StreamResult, TurnError> {
     let emit_events = setup.emit_events;
     let result = loop {
@@ -48,7 +49,7 @@ pub(super) async fn run_step(
         }
         let messages = match vis.compaction {
             Some(ci) => context::replay_messages(&events, &events[ci].payload),
-            None => agent::build_messages(&events),
+            None => msg_cache.build(&events),
         };
         drop(events);
         let req = Request {
