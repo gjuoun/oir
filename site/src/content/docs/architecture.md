@@ -37,7 +37,7 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
    - 模型因 `max_tokens` 截断时，未完成的工具调用写成“未执行”错误结果；连续 3 次截断即以 `max_tokens` 结束，否则注入续写提示进入下一步。
    - 没有工具调用时运行 stop hooks（连续上限 8）；没有 `continue` 则先等运行中的 notify 后台 shell 任务（有完成结果就注入 `<bash-result>` 并继续下一步），再回收后台工作、发出 `TurnEnd` 并结束。
    - 有工具调用时逐个执行并写入工具结果：`agent` 递归运行子 agent；`codemode` 脚本内每次调用直接分发（脚本里的 `await tools.agent(...)` 会异步运行子 agent，并发受 `subagent_max_parallel` 限制，等待时不消耗脚本超时预算）；MCP 工具名为 `mcp__<server>__<tool>`；其余交给内建工具。
-   - 工具调用滑动窗口（每个 session 最近 10 次）中最后 3 次连续是 `process` 的 `status`/`list` 且本会话有 running notify 后台任务时，触发后台任务轮询上限：等待 notify 任务完成、注入 `<bash-result>` 后继续下一步，或按 `poll_limit` 结束。
+   - 工具调用滑动窗口（每个 session 最近 10 次）中出现连续 3 个 `process` 的 `status`/`list` 且本会话有 running notify 后台任务时，触发后台任务轮询上限：等待 notify 任务完成、注入 `<bash-result>` 后继续下一步，或按 `poll_limit` 结束。
 4. **步骤上限用尽**：回收后台工作、触发 `turn_end` 通知，并以 `max_steps` 结束。
 
 取消信号会传播到所有子任务，并在步骤开始、等待或读取模型流以及工具执行前检查。

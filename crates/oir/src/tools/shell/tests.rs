@@ -185,6 +185,23 @@ fn shell_poll_window_trips_on_three_consecutive_polls() {
 }
 
 #[test]
+fn shell_poll_window_trips_on_a_run_anywhere_in_the_window() {
+    let sid = format!("shell-poll-anyrun-{}", std::process::id());
+    reset_poll_count(&sid);
+    for _ in 0..3 {
+        record_tool_call(&sid, true);
+    }
+    record_tool_call(&sid, false);
+    record_tool_call(&sid, false);
+    assert!(poll_limit_hit(&sid));
+    for _ in 0..6 {
+        record_tool_call(&sid, false);
+    }
+    assert!(!poll_limit_hit(&sid));
+    reset_poll_count(&sid);
+}
+
+#[test]
 fn shell_poll_window_requires_consecutive_polls() {
     let sid = format!("shell-poll-nonconsecutive-{}", std::process::id());
     reset_poll_count(&sid);
