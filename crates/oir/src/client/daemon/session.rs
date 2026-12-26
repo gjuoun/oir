@@ -33,6 +33,7 @@ fn result_line(
     is_error: bool,
     error: Option<&str>,
     result: &str,
+    report_path: &str,
     steps: usize,
     usage: &Usage,
     spec: &ModelSpec,
@@ -45,6 +46,7 @@ fn result_line(
         is_error,
         error: error.map(str::to_owned),
         result: result.to_owned(),
+        report_path: report_path.to_owned(),
         steps,
         usage: UsageLine::from(usage),
         cost: CostLine::from(&cost::compute(usage, &spec.caps.cost)),
@@ -192,6 +194,8 @@ pub(crate) async fn run_session(
         Err(message) => {
             if !is_text {
                 let usage = Usage::default();
+                let report_path =
+                    crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
                 emit(result_line(
                     &sid,
                     &model,
@@ -200,6 +204,7 @@ pub(crate) async fn run_session(
                     true,
                     Some(&message),
                     &accumulated,
+                    &report_path,
                     0,
                     &usage,
                     &spec,
@@ -208,6 +213,8 @@ pub(crate) async fn run_session(
             runtime_error(emit, message);
         }
         Ok(outcome) => {
+            let report_path =
+                crate::kernel::subagent::write_report(&accumulated).unwrap_or_default();
             emit(result_line(
                 &sid,
                 &model,
@@ -216,6 +223,7 @@ pub(crate) async fn run_session(
                 false,
                 None,
                 &accumulated,
+                &report_path,
                 outcome.steps,
                 &outcome.usage,
                 &spec,

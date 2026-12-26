@@ -70,6 +70,7 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
 pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
     let list: Vec<serde_json::Value> = defs
         .iter()
+        .filter(|d| d.name != "codemode")
         .map(|d| json!({ "name": d.name, "description": d.description, "input_schema": d.input_schema }))
         .collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())

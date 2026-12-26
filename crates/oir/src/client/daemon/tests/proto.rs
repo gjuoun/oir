@@ -87,6 +87,7 @@ fn proto_each_line_roundtrips() {
             is_error: false,
             error: None,
             result: "hi".to_owned(),
+            report_path: "/tmp/oir/agent-0123abcd-report.md".to_owned(),
             steps: 1,
             usage,
             cost,
@@ -107,6 +108,10 @@ fn proto_each_line_roundtrips() {
         serde_json::from_str(&encode_line(&lines[4]).expect("encode result")).expect("json");
     assert_eq!(result_json["type"], "result");
     assert_eq!(result_json["cost"]["cacheRead"], 0.0);
+    assert_eq!(
+        result_json["report_path"],
+        "/tmp/oir/agent-0123abcd-report.md"
+    );
 }
 
 #[test]

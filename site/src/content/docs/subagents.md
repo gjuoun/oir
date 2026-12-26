@@ -32,6 +32,12 @@ section: capabilities
 - `worker` 不派生子 agent，没有自己的 profile body；它的提示词是共享的 base system prompt + worker 自己的 `<codemode>` 段（内建工具去掉 agent、无 MCP），只有本次调用带 `output_schema` 时才再追加 JSON 指令。配置键 `append_system_prompt` / `append_system_prompt_file` 只追加到 root 会话的 system prompt，不会透传给子 agent（见 [配置指南](/zh/docs/configuration/#追加-system-prompt)）。
 - 父子会话顶层都只声明 `codemode`；worker 的 `<codemode>` 段不含 agent 与 MCP 工具；`worktree` 子 agent 的 cwd 切换到该 worktree 路径。
 
+## 报告落盘
+
+- 每次子 agent 结束（前台或后台）都会把最终报告写到 `<temp_dir>/oir/agent-<8位hex>-report.md`（与 `tool-output` 同根）；空报告或写盘失败时路径为空串，不影响 turn。
+- 后台 `agent_report` 事件的 payload 带 `path` 字段；父会话渲染的 `[agent … · status · id …]` 头之后会多一行 `report: <path>`（路径为空则不加）。
+- 根会话 `-p` 一轮结束时同样把最终 assistant 文本写盘，JSON 结果对象的 `report_path` 给出该路径；纯文本模式输出不变。
+
 ## 配置与限制
 
 - `subagents`：`on`（默认）/ `explicit`（仅在用户明确要求委派时使用，工具描述会追加提示）/ `off`（禁止派生，直接报错）。

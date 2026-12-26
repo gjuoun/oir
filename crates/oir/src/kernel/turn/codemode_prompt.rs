@@ -23,6 +23,9 @@ pub(crate) fn section(defs: &[ToolDef]) -> String {
     let mut omitted: Vec<&str> = Vec::new();
     let mut included: Vec<&ToolDef> = Vec::new();
     for def in defs {
+        if def.name == "codemode" {
+            continue;
+        }
         if !omitted.is_empty() {
             omitted.push(&def.name);
             continue;
@@ -122,6 +125,30 @@ mod tests {
             !rendered.contains(forbidden),
             "section must not mention {forbidden}: {rendered}"
         );
+        assert!(!rendered.contains("codemode: (args:"), "{rendered}");
+        for name in [
+            "read",
+            "media_read",
+            "write",
+            "edit",
+            "bash",
+            "process",
+            "agent",
+        ] {
+            assert!(
+                rendered.contains(&format!("  {name}: (args: ")),
+                "missing {name}: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn codemode_prompt_payload_excludes_codemode() {
+        let payload = crate::kernel::codemode::all_tools_json(&builtins());
+        assert!(!payload.contains("\"name\":\"codemode\""), "{payload}");
+        let list: Vec<serde_json::Value> = serde_json::from_str(&payload).expect("payload json");
+        assert_eq!(list.len(), 7, "{payload}");
+        assert!(list.iter().any(|t| t["name"] == "read"), "{payload}");
     }
 
     #[test]
