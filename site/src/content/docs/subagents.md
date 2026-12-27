@@ -1,6 +1,6 @@
 ---
 title: 子 agent
-description: agent 工具、模板（内置 general + agents/*.md）、run/续跑/steer/kill、fresh/fork、background 与并行/深度限制。
+description: agent 工具、模板（内置 general + agents/*.md）、prompt/kill（新起、steer、续跑）、fresh/fork、background 与并行/深度限制。
 order: 7
 section: capabilities
 ---

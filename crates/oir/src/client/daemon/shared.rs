@@ -71,7 +71,8 @@ pub(super) fn file_fp(path: &Path) -> String {
 }
 
 fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
-    let user = config::config_dir_from(env).map(|d| d.join("config.json"));
+    let config_dir = config::config_dir_from(env);
+    let user = config_dir.as_ref().map(|d| d.join("config.json"));
     let mut fp = String::new();
     if let Some(p) = &user {
         fp.push_str(&file_fp(p));
@@ -80,6 +81,13 @@ fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     let project = cwd.join(".oir").join("config.json");
     fp.push_str(&file_fp(&project));
     super::bundle::append_file_fp(&project, &mut fp);
+    // Sub-agent templates are config too: an edited agents/*.md rebuilds.
+    if let Some(dir) = &config_dir {
+        fp.push_str(&super::bundle::agents_dir_fp(&dir.join("agents")));
+    }
+    fp.push_str(&super::bundle::agents_dir_fp(
+        &cwd.join(".oir").join("agents"),
+    ));
     fp
 }
 

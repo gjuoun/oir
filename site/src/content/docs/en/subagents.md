@@ -1,6 +1,6 @@
 ---
 title: Subagents
-description: The agent tool, templates (built-in general + agents/*.md), run/resume/steer/kill, fresh/fork, background, and parallelism/depth limits.
+description: The agent tool, templates (built-in general + agents/*.md), prompt/kill (new, steer, continue), fresh/fork, background, and parallelism/depth limits.
 order: 7
 section: capabilities
 ---

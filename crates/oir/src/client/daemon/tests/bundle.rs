@@ -181,3 +181,43 @@ fn bundle_agents_md_change_rebuilds_root_system() {
         "root system reflects the edited AGENTS.md"
     );
 }
+#[test]
+fn bundle_agent_template_change_rebuilds_config() {
+    let (cfg_dir, work, env) = fixture("agentstpl", "true");
+    let agents = cfg_dir.join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let path = agents.join("reviewer.md");
+    std::fs::write(
+        &path,
+        "---\ndescription: read-only reviewer\n---\nYou review.\n",
+    )
+    .unwrap();
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(
+        cfg1.subagent_templates.iter().any(|t| t.name == "reviewer"),
+        "template file loaded"
+    );
+    // Editing the template alone (config.json untouched; different length
+    // so the metadata fingerprint changes on coarse-mtime filesystems).
+    std::fs::write(
+        &path,
+        "---\ndescription: strict read-only reviewer\n---\nYou review strictly.\n",
+    )
+    .unwrap();
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(
+        !Arc::ptr_eq(&cfg1, &cfg2),
+        "template edit must rebuild the cached Config"
+    );
+    let t = cfg2
+        .subagent_templates
+        .iter()
+        .find(|t| t.name == "reviewer")
+        .unwrap();
+    assert_eq!(t.description, "strict read-only reviewer");
+}

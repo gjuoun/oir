@@ -108,6 +108,39 @@ fn parse_append_target(config_path: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Metadata fingerprint of one sub-agent templates directory: every `*.md`
+/// entry's name, length and mtime, sorted. Missing dir hashes as empty.
+pub(super) fn agents_dir_fp(dir: &Path) -> String {
+    use std::time::UNIX_EPOCH;
+    let mut entries: Vec<(String, u64, u128)> = Vec::new();
+    if let Ok(read) = std::fs::read_dir(dir) {
+        for entry in read.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("md") {
+                continue;
+            }
+            if let Ok(m) = entry.metadata() {
+                let ns = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                entries.push((
+                    entry.file_name().to_string_lossy().into_owned(),
+                    m.len(),
+                    ns,
+                ));
+            }
+        }
+    }
+    entries.sort();
+    let mut out = format!("{}:{};", dir.display(), entries.len());
+    for (name, len, ns) in entries {
+        out.push_str(&format!("{name}:{len}:{ns};"));
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "tests/bundle.rs"]
 mod tests;
