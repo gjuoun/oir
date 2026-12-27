@@ -28,5 +28,10 @@ jobs:
       - name: Install pinned toolchain
         run: rustup show
 
+      # The peer test fixtures run fake_acp.mjs with bun.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
       - name: Guardrails and unit tests
         run: bash scripts/check.sh fmt clippy lite unit lines300 boundary

@@ -86,7 +86,11 @@ fn probe_exited(pid: i32) -> Option<bool> {
         return None;
     }
     #[cfg(target_os = "linux")]
-    let si_pid = unsafe { info.si_pid() };
+    let si_pid = {
+        // SAFETY: `info` was filled by a successful waitid above; si_pid()
+        // only reads its pid field.
+        unsafe { info.si_pid() }
+    };
     #[cfg(not(target_os = "linux"))]
     let si_pid = info.si_pid;
     Some(si_pid != 0)
