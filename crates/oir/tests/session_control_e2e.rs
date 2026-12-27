@@ -108,7 +108,6 @@ async fn start_mock(
     });
     (format!("http://{addr}/v1"), bodies, task)
 }
-
 fn reply_for(body: &str) -> String {
     if body.contains("again") {
         text_sse("reply-two")
@@ -118,9 +117,9 @@ fn reply_for(body: &str) -> String {
         text_sse("reply-one")
     }
 }
-
 async fn stop_daemon(root: &Path) {
     let _ = run_oir(root, &["serve", "stop"]).await;
+    let _ = std::fs::remove_file(oir::client::daemon::paths::socket_path(&root.join("cfg")));
     let _ = std::fs::remove_dir_all(root);
 }
 

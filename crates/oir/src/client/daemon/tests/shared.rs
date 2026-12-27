@@ -1,22 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::super::test_support::TempTree;
 use super::{CACHE_CAP, Shared};
 use crate::kernel::config::CliOverrides;
 use crate::kernel::store::SessionOptions;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("oir-shared-{name}-{}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_config(cfg_dir: &Path, model: &str) {
     let text = serde_json::json!({
@@ -28,20 +17,16 @@ fn write_config(cfg_dir: &Path, model: &str) {
     std::fs::write(cfg_dir.join("config.json"), text).unwrap();
 }
 
-fn fixture(name: &str) -> (PathBuf, PathBuf, BTreeMap<String, String>) {
-    let root = temp_dir(name);
-    let cfg_dir = root.join("cfg");
-    let work = root.join("work");
-    let home = root.join("home");
-    for d in [&cfg_dir, &work, &home] {
-        std::fs::create_dir_all(d).unwrap();
-    }
+fn fixture(name: &str) -> (TempTree, PathBuf, BTreeMap<String, String>) {
+    let tree = TempTree::new("oir-shared", name);
+    let cfg_dir = tree.cfg().to_path_buf();
+    let work = tree.work().to_path_buf();
     write_config(&cfg_dir, "m/one");
     let env = BTreeMap::from([
         ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
-        ("HOME".to_string(), home.display().to_string()),
+        ("HOME".to_string(), tree.home().display().to_string()),
     ]);
-    (cfg_dir, work, env)
+    (tree, work, env)
 }
 
 #[test]

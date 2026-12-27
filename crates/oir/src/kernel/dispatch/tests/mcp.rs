@@ -4,7 +4,7 @@ use crate::kernel::mcp::{McpToolDef, Supervisor};
 
 #[tokio::test]
 async fn mcp_dispatch_calls_http_fixture() {
-    let dir = temp_dir("mcp-http");
+    let dir = TempDir::new("mcp-http");
     let (url, _log, _handle) = start_http_mcp_mock(false, None, false).await;
     let sup = Arc::new(Supervisor::connect(&[http_config("echo", url)], &dir).await);
     let out = execute_mcp_tool_use(
@@ -22,7 +22,7 @@ async fn mcp_dispatch_calls_http_fixture() {
 
 #[tokio::test]
 async fn mcp_dispatch_unknown_lists_catalog() {
-    let dir = temp_dir("mcp-unknown");
+    let dir = TempDir::new("mcp-unknown");
     let catalog = vec![McpToolDef {
         server: "echo".to_owned(),
         name: "echo".to_owned(),
@@ -57,12 +57,12 @@ async fn mcp_dispatch_unknown_lists_catalog() {
 
 #[tokio::test]
 async fn mcp_dispatch_huge_result_spilled() {
-    let dir = temp_dir("mcp-spill");
+    let dir = TempDir::new("mcp-spill");
     let (url, _log, _handle) = start_http_mcp_mock(false, None, false).await;
     let sup = Arc::new(Supervisor::connect(&[http_config("echo", url)], &dir).await);
     let big = "z".repeat(60_000);
     let ctx = ToolCtx {
-        data_dir: Some(dir.clone()),
+        data_dir: Some(dir.to_path_buf()),
         session: Some("sess-spill".to_owned()),
         ..tool_ctx(&dir)
     };

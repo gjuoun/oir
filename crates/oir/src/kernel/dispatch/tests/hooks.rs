@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn dispatch_hook_before_tool_deny_blocks_execution() {
-    let dir = temp_dir("hook-before-deny");
+    let dir = TempDir::new("hook-before-deny");
     let script = hook_script(
         &dir,
         "deny.sh",
@@ -22,7 +22,7 @@ async fn dispatch_hook_before_tool_deny_blocks_execution() {
 
 #[tokio::test]
 async fn dispatch_hook_before_tool_rewrites_input() {
-    let dir = temp_dir("hook-before-rewrite");
+    let dir = TempDir::new("hook-before-rewrite");
     let script = hook_script(
         &dir,
         "rewrite.sh",
@@ -45,7 +45,7 @@ async fn dispatch_hook_before_tool_rewrites_input() {
 
 #[tokio::test]
 async fn dispatch_hook_after_tool_content_and_append() {
-    let dir = temp_dir("hook-after");
+    let dir = TempDir::new("hook-after");
     let replace = hook_script(
         &dir,
         "replace.sh",

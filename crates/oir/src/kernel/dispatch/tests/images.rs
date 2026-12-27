@@ -16,7 +16,7 @@ fn png_2x1() -> Vec<u8> {
 
 #[tokio::test]
 async fn dispatch_tool_result_payload_carries_images() {
-    let dir = temp_dir("read-image");
+    let dir = TempDir::new("read-image");
     let bytes = png_2x1();
     std::fs::write(dir.join("pic.png"), &bytes).expect("seed png");
     let cancel = CancellationToken::new();
@@ -50,7 +50,7 @@ async fn dispatch_tool_result_payload_carries_images() {
 
 #[tokio::test]
 async fn dispatch_tool_result_without_images_keeps_old_shape() {
-    let dir = temp_dir("read-text");
+    let dir = TempDir::new("read-text");
     std::fs::write(dir.join("a.txt"), "hello\n").expect("seed file");
     let cancel = CancellationToken::new();
     let out = execute_tool_use(

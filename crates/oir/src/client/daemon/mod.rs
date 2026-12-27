@@ -12,4 +12,6 @@ pub mod session_run;
 pub mod session_turn;
 pub mod shared;
 pub mod spawn;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod transport;

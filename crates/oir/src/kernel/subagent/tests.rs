@@ -24,7 +24,23 @@ mod suite {
         }
     }
 
-    fn spawn_fixture(tag: &str) -> (std::path::PathBuf, Store, String, Event) {
+    pub(super) struct TempDir(std::path::PathBuf);
+
+    impl std::ops::Deref for TempDir {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn spawn_fixture(tag: &str) -> (TempDir, Store, String, Event) {
         let dir = std::env::temp_dir().join(format!(
             "oir-subagent-{tag}-{}-{}",
             std::process::id(),
@@ -54,6 +70,6 @@ mod suite {
                 AppendOptions::default(),
             )
             .unwrap();
-        (dir, store, sid, assistant)
+        (TempDir(dir), store, sid, assistant)
     }
 }

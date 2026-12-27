@@ -201,6 +201,12 @@ struct Fixture {
     sid: String,
 }
 
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 fn fixture(tag: &str) -> Fixture {
     let dir = temp_dir(tag);
     let mut store = Store::open(dir.join("oir.db")).expect("open store");

@@ -63,6 +63,7 @@ impl Drop for Tree {
         if let Some(pid) = self.daemon_pid() {
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
+        let _ = fs::remove_file(oir::client::daemon::paths::socket_path(&self.cfg()));
         let _ = fs::remove_dir_all(&self.0);
     }
 }

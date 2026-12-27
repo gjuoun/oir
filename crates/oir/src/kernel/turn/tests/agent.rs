@@ -108,7 +108,6 @@ async fn turn_agent_tool_rejects_depth() {
 async fn turn_agent_worker_inherits_parent_read_only() {
     let fx_probe = fixture("agent-readonly-probe");
     let target = fx_probe.dir.join("nope.txt");
-    drop(fx_probe);
     let agent_args =
         serde_json::to_string(&json!({"task": "search", "type": "explore", "background": false}))
             .unwrap();

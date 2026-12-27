@@ -1,21 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::shared::Shared;
+use super::super::test_support::TempTree;
 use crate::kernel::config::CliOverrides;
-
-fn temp_dir(name: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("oir-bundle-{name}-{}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_config(cfg_dir: &Path, hook_cmd: &str) {
     let text = serde_json::json!({
@@ -28,20 +17,16 @@ fn write_config(cfg_dir: &Path, hook_cmd: &str) {
     std::fs::write(cfg_dir.join("config.json"), text).unwrap();
 }
 
-fn fixture(name: &str, hook_cmd: &str) -> (PathBuf, PathBuf, BTreeMap<String, String>) {
-    let root = temp_dir(name);
-    let cfg_dir = root.join("cfg");
-    let work = root.join("work");
-    let home = root.join("home");
-    for d in [&cfg_dir, &work, &home] {
-        std::fs::create_dir_all(d).unwrap();
-    }
+fn fixture(name: &str, hook_cmd: &str) -> (TempTree, PathBuf, BTreeMap<String, String>) {
+    let tree = TempTree::new("oir-bundle", name);
+    let cfg_dir = tree.cfg().to_path_buf();
+    let work = tree.work().to_path_buf();
     write_config(&cfg_dir, hook_cmd);
     let env = BTreeMap::from([
         ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
-        ("HOME".to_string(), home.display().to_string()),
+        ("HOME".to_string(), tree.home().display().to_string()),
     ]);
-    (cfg_dir, work, env)
+    (tree, work, env)
 }
 
 #[test]
@@ -94,12 +79,9 @@ fn bundle_hooks_reflect_config_change() {
 
 #[test]
 fn bundle_append_system_prompt_follows_config_and_file() {
-    let root = temp_dir("append");
-    let cfg_dir = root.join("cfg");
-    let work = root.join("work");
-    for d in [&cfg_dir, &work] {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let tree = TempTree::new("oir-bundle", "append");
+    let cfg_dir = tree.cfg().to_path_buf();
+    let work = tree.work().to_path_buf();
     write_config(&cfg_dir, "true");
     let base = std::fs::read_to_string(cfg_dir.join("config.json")).unwrap();
     let mut v: serde_json::Value = serde_json::from_str(&base).unwrap();
@@ -109,7 +91,7 @@ fn bundle_append_system_prompt_follows_config_and_file() {
     std::fs::write(&persona, "PERSONA-ONE").unwrap();
     let env = BTreeMap::from([
         ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
-        ("HOME".to_string(), root.join("home").display().to_string()),
+        ("HOME".to_string(), tree.home().display().to_string()),
     ]);
     let shared = Shared::default();
     let cfg1 = shared

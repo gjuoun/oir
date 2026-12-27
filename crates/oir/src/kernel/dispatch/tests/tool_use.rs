@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn dispatch_allows_read_tool() {
-    let dir = temp_dir("allows-read");
+    let dir = TempDir::new("allows-read");
     std::fs::write(
         dir.join("a.txt"),
         "hello dispatch
@@ -23,7 +23,7 @@ async fn dispatch_allows_read_tool() {
 
 #[tokio::test]
 async fn dispatch_write_executes_without_gate() {
-    let dir = temp_dir("ask-denies-write");
+    let dir = TempDir::new("ask-denies-write");
     let input = json!({ "path": "out.txt", "content": "x" });
     let cancel = CancellationToken::new();
     let out = execute_tool_use("t2", "write", &input, &tool_ctx(&dir), &[], &cancel).await;
@@ -36,7 +36,7 @@ async fn dispatch_write_executes_without_gate() {
 
 #[tokio::test]
 async fn dispatch_unknown_tool_errors() {
-    let dir = temp_dir("unknown-tool");
+    let dir = TempDir::new("unknown-tool");
     let cancel = CancellationToken::new();
     let out = execute_tool_use("t3", "nope_tool", &json!({}), &tool_ctx(&dir), &[], &cancel).await;
     assert!(out.is_error, "{out:?}");

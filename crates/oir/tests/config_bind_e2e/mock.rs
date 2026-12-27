@@ -60,6 +60,7 @@ impl Drop for TempTree {
                 let _ = Command::new("kill").args(["-9", pid]).status();
             }
         }
+        let _ = fs::remove_file(oir::client::daemon::paths::socket_path(&self.cfg()));
         let _ = fs::remove_dir_all(&self.root);
     }
 }
