@@ -28,9 +28,9 @@ section: capabilities
 
 - 脚本里用 `tools.<name>(input)` 调用工具，返回 Promise 并经宿主桥分发；一个脚本装下这一步已知的所有独立调用，不要一个调用写一个脚本：`const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); log({ a, b });` 有依赖的调用在脚本内链式等待，不要为了看中间结果就结束回合。
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断（oir 与 pi 不同，pi 仍 throw），因此 `Promise.all([成功, 失败])` 两者都拿到字符串；只有脚本自身的抛错（`throw`）才会让外层结果失败。看到 `error: ` 前缀应换路，不要把失败字符串当成功结果继续使用。
-- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"`、不可派生或没有任何可用模板（`subagent_general: false` 且无模板文件）时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
+- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent_prompt/agent_steer/agent_kill 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"`、不可派生或没有任何可用模板（`subagent_general: false` 且无模板文件）时三个 agent 工具从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
-- 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` / `after_tool` hook 仍可介入（MCP、agent 与 codemode 外层不经过这两个事件）。
+- 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` / `after_tool` hook 仍可介入（MCP、三个 agent 工具与 codemode 外层不经过这两个事件）。
 - codemode 不能递归调用自己；`then` 也不是合法工具名：`tools.then` 为 `undefined`（避免被 Promise 当成 thenable），调用它会抛 JS TypeError，而不是返回工具结果。
 - 只有外层的工具结果写入事件存储，内层工具结果只回传给脚本。
 - `tools.bash` 的 blocking 调用最多等固定 30 s（无 config 覆盖、无 per-call `timeout_ms`；已知长命令 cargo test/build/check/clippy、scripts/check.sh、feature-gate 前台只探 5 s）：到点还在跑就软截断转后台 job（notify=true、owner=当前 session），返回 `[job <id> pid <n>]` 加 `Still running after 30000 ms — moved to background; its completion arrives as a <bash-result job-id="…"> message; DO NOT POLL.`，进程继续跑、输出继续捕获，不再杀进程组。长任务也可直接用 `tools.bash({ command, background: true })` 立刻拿到 `[job <id> pid <n>]`；`notify` 默认 true，server/watcher 用 `notify: false` 保持静默（不唤醒、不等待）；完成或被杀以 `<bash-result job-id="…">` 到达——即使模型已结束 turn 也会等它完成再继续，DO NOT POLL；`tools.process({ action: "status" | "kill", job_id })` 只用于一次性 status 或 kill；每个 session 保留最近 10 次工具调用（`status`/`list` 记为 poll，`kill` 与其他工具都记为非 poll），当窗口内出现连续 3 个 poll 且该 session 当前有 running 的 notify 后台 job 时触发 poll limit：process 返回 `error: poll limit reached (3 consecutive process status calls) — end your turn; the completion arrives as a <bash-result job-id="…"> message` 并掐断 turn（等该 notify job 完成、注入 `<bash-result job-id="…">` 后继续 loop；没有 running 后台 job 时永不触发，读已完成 job 的输出合法）；turn 开始时和每次注入 `<bash-result job-id="…">` 后重置窗口；status 查到 job 还在跑时文本末尾带 `[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id="…"> message]`（completed/killed 不带）。前台 `sleep` 是纯等待：命令以 `sleep <n>`（n ≥ 2 s 或参数不可解析）开头且未带 `background: true` 时立即返回 `error: foreground sleep is not allowed — end your turn; the harness resumes you when the background job completes …`，不占 30 s blocking 槽（短 `sleep 0.1` 循环与后台 sleep 仍放行）。
@@ -53,13 +53,13 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## 并行调用子 agent
 
-- `tools.agent(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent({ task: ... })))` 同时派多个子 agent。
+- `tools.agent_prompt(input)` 返回 Promise，可以直接 `await`，也可以用 `await Promise.all(items.map(i => tools.agent_prompt({ task: ... })))` 同时派多个子 agent。
 - 普通工具（read/write/edit/bash/process）与 MCP 同样返回 Promise，统一用 `await` 或 `Promise.all` 编排。
 - 并发受 `subagent_max_parallel` 限制，超出的调用按先进先出排队等待而不是被拒绝。
-- 等待子 agent 的时间不消耗脚本预算（默认无墙钟上限）；只有显式设置脚本墙钟时，等待子 agent 的时间才不计入预算，脚本自己的 CPU 死循环仍按剩余预算超时。
-- 子 agent 的会话事件与父会话隔离：父会话只拿到外层 `codemode` 的结果，子 agent 的最终报告只回传给脚本；脚本自行决定如何聚合或写入文件。
-- `background: true` 立即返回启动回执，报告在子 agent 完成后作为下一条消息到达。
-- 深度限制与 `fork` 的语义与直接调用 `agent` 相同；`subagents: "off"` 时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
+- `tools.agent_prompt(...)` 从不等待：job 始终后台运行，调用立即 resolve 为 job 的 ack，报告后续作为主 Agent 会话中的一条消息到达；脚本自身的 CPU 死循环仍按脚本预算超时。
+- job 与脚本解耦运行：父会话拿到外层 `codemode` 结果加上后续的 `agent_report`；脚本内层 `agent_prompt` 调用不写外层 `agent_spawn` 事件。
+- `tools.agent_prompt(...)` 立即返回 ack（job 始终后台运行），报告在 subagent job 完成后作为下一条消息到达；`tools.agent_steer({ job_id, task })` 给运行中/排队中的 job 发指令，`tools.agent_kill({ job_id })` 取消其当前 turn。
+- 深度限制与 `fork` 的语义与直接调用 `agent_prompt` 相同；`subagents: "off"` 时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
 
 ## 限额与输出
 

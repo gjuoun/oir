@@ -16,11 +16,7 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let tree = TempTree::new("subagent-spawn");
     tree.write("work/hello.txt", "hi\n");
     let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_a",
-            "agent",
-            &json!({"task": "find x", "description": "find x", "background": false}),
-        ),
+        1 => completions_tool_call("call_a", "agent_prompt", &json!({"task": "find x"})),
         2 => completions_text("CHILD REPORT"),
         _ => completions_text("FINAL"),
     });
@@ -38,13 +34,15 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
-        parent_system.contains("  agent: (args: {\n    action?:"),
-        "parent section advertises agent: {parent_system}"
+        parent_system.contains("  agent_prompt: (args: {"),
+        "parent section advertises agent_prompt: {parent_system}"
     );
     assert!(child_system.contains("<codemode>"), "{child_system}");
     assert!(
-        !child_system.contains("  agent: (args: {"),
-        "child section omits agent: {child_system}"
+        !child_system.contains("  agent_prompt: (args: {")
+            && !child_system.contains("  agent_steer: (args: {")
+            && !child_system.contains("  agent_kill: (args: {"),
+        "child section omits agent tools: {child_system}"
     );
     assert_eq!(tool_names(parent1), ["codemode"]);
     assert_eq!(tool_names(child), ["codemode"]);
@@ -62,8 +60,8 @@ fn config_bind_subagent_fork_e2e() {
     let server = MockServer::start(|n, _, _| match n {
         1 => completions_tool_call(
             "call_f",
-            "agent",
-            &json!({"task": "continue", "context": "fork", "background": false}),
+            "agent_prompt",
+            &json!({"task": "continue", "context": "fork"}),
         ),
         2 => completions_text("FORK CHILD REPORT"),
         _ => completions_text("PARENT FINAL"),
@@ -83,7 +81,7 @@ fn config_bind_subagent_fork_e2e() {
         "fork child inherits parent history: {child_text}"
     );
     assert!(
-        child_text.contains("forked sub-agent (general)"),
+        child_text.contains("forked subagent job (general)"),
         "fork seed names general: {child_text}"
     );
     assert!(
@@ -97,11 +95,7 @@ fn config_bind_subagent_fork_e2e() {
 fn config_bind_subagent_background_e2e() {
     let tree = TempTree::new("subagent-bg");
     let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_bg",
-            "agent",
-            &json!({"task": "bg work", "background": true, "description": "bg"}),
-        ),
+        1 => completions_tool_call("call_bg", "agent_prompt", &json!({"task": "bg work"})),
         2 => completions_text("BG WORKER REPORT"),
         _ => completions_text("PARENT FINAL"),
     });
@@ -116,12 +110,15 @@ fn config_bind_subagent_background_e2e() {
     assert_eq!(reqs.len(), 3, "parent+child+parent requests");
     let parent2 = message_texts(&reqs[2].body);
     assert!(
-        parent2.contains("Started background agent"),
+        parent2.contains("Started background subagent job"),
         "ack present: {parent2}"
     );
-    assert!(parent2.contains("(general"), "ack names general: {parent2}");
     assert!(
-        parent2.contains("[agent general"),
+        parent2.contains("(preset general)"),
+        "ack names the preset: {parent2}"
+    );
+    assert!(
+        parent2.contains("[subagent job general"),
         "report header: {parent2}"
     );
     assert!(

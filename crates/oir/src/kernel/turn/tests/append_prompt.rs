@@ -1,4 +1,4 @@
-use super::agent_support::child_id_from_spawn;
+use super::agent_support::job_id_from_spawn;
 use super::*;
 
 /// The system message (`system` or `developer` role) of a captured
@@ -77,7 +77,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         http_response(
             "200 OK",
             "content-type: text/event-stream\r\n",
-            &tool_call_sse("call_a", "agent", &agent_args),
+            &tool_call_sse("call_a", "agent_prompt", &agent_args),
         ),
         text_resp("CHILD REPORT"),
         text_resp("DONE"),
@@ -142,7 +142,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         "second root request"
     );
     drop(seen);
-    let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
+    let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     assert_eq!(kinds(&fx.store, &child_id), ["user", "assistant"]);
 }
 

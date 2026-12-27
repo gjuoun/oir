@@ -30,8 +30,9 @@ use crate::tools::ToolOutput;
 
 /// Future returned by an async inner agent call.
 pub type AgentFuture = Pin<Box<dyn Future<Output = ToolOutput> + 'static>>;
-/// Host hook running one tools.agent(input) call from a script.
-pub type AgentHook = Rc<dyn Fn(&Json) -> AgentFuture>;
+/// Host hook running one inner agent-tool call (`agent_prompt`,
+/// `agent_steer` or `agent_kill`) from a script.
+pub type AgentHook = Rc<dyn Fn(&str, &Json) -> AgentFuture>;
 /// Future returned by an async inner ordinary tool call.
 pub type ToolFuture = Pin<Box<dyn Future<Output = ToolOutput> + 'static>>;
 /// Host hook running one tools.<name>(input) call from a script.
@@ -155,7 +156,7 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
     if name == "then" {
         return error_envelope("tools.then is not a tool");
     }
-    if name == "agent" {
+    if name == "agent" || crate::kernel::subagent::is_agent_tool(name) {
         return error_envelope(AGENT_DIRECT_ERROR);
     }
     if expired(host) {
@@ -192,18 +193,18 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
     }
 }
 
-/// Register __host_agent(inputJson) -> Promise<string>: resolves to a
+/// Register __host_agent(name, inputJson) -> Promise<string>: resolves to a
 /// JSON envelope {"content": ...} or {"error": ...}; the prelude turns
 /// the error envelope into a rejected Promise with the exact message.
 fn register_agent(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
     let slot = slot.clone();
     let agent = Function::new(
         ctx.clone(),
-        Async(move |input_json: String| {
+        Async(move |name: String, input_json: String| {
             let host = active(&slot).map(|host| host.snapshot());
             async move {
                 let out = match host {
-                    Some(host) => invoke_agent(&host, &input_json).await,
+                    Some(host) => invoke_agent(&host, &name, &input_json).await,
                     None => json!({ "error": "codemode sandbox is not active" }).to_string(),
                 };
                 Ok::<String, rquickjs::Error>(out)
@@ -224,7 +225,7 @@ fn expired(host: &Host) -> bool {
             .is_some_and(|deadline| Instant::now() >= deadline)
 }
 
-async fn invoke_agent(host: &Host, input_json: &str) -> String {
+async fn invoke_agent(host: &Host, tool_name: &str, input_json: &str) -> String {
     let error = |msg: String| json!({ "error": msg }).to_string();
     if expired(host) {
         return error(expired_message(
@@ -242,11 +243,11 @@ async fn invoke_agent(host: &Host, input_json: &str) -> String {
         }
     };
     let started = Instant::now();
-    let input = match input_shape::shape_input(&host.arg_schemas, "agent", input) {
+    let input = match input_shape::shape_input(&host.arg_schemas, tool_name, input) {
         Ok(input) => input,
         Err(msg) => return error(msg),
     };
-    let out = (host.call_agent)(&input).await;
+    let out = (host.call_agent)(tool_name, &input).await;
     // Waiting on the child does not consume the script's own budget.
     if let Some(deadline) = host.deadline.get() {
         host.deadline.set(Some(deadline + started.elapsed()));
@@ -265,5 +266,6 @@ async fn invoke_agent(host: &Host, input_json: &str) -> String {
     }
 }
 
-/// Exact message tools::execute("agent") returns for a direct call.
-pub(super) const AGENT_DIRECT_ERROR: &str = "the agent tool runs through the turn loop (it spawns a child session); it cannot run as a direct tool call";
+/// Exact message tools::execute("agent_prompt"|"agent_steer"|"agent_kill")
+/// returns for a direct call.
+pub(super) const AGENT_DIRECT_ERROR: &str = "the agent tools run through the turn loop (they spawn a subagent job); they cannot run as a direct tool call";

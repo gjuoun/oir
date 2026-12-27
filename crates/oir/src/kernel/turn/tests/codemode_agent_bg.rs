@@ -6,7 +6,7 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: 'bg work', background: true });",
+            "return await tools.agent_prompt({ task: 'bg work' });",
         ),
         sse_resp(&text_sse("BG REPORT")),
         sse_resp(&text_sse("FINAL")),
@@ -42,7 +42,10 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     assert_eq!(ack["name"], "codemode", "{ack}");
     assert_eq!(ack["is_error"], false, "{ack}");
     let ack_text = ack["content"].as_str().unwrap_or_default();
-    assert!(ack_text.contains("Started background agent"), "{ack_text}");
+    assert!(
+        ack_text.contains("Started background subagent job"),
+        "{ack_text}"
+    );
     assert!(!ack_text.contains("BG REPORT"), "{ack_text}");
     let report_ev = events
         .iter()
@@ -51,14 +54,14 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     assert!(report_ev.tainted, "agent_report is tainted");
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     assert_eq!(report["report"], "BG REPORT", "{report}");
-    assert_eq!(report["agent"], "general", "{report}");
+    assert_eq!(report["preset"], "general", "{report}");
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     assert_eq!(
         children[0].spawn_event, "",
         "detached background child has no parent spawn event"
     );
-    assert_eq!(report["agent_id"], children[0].id, "{report}");
+    assert_eq!(report["job_id"], children[0].id, "{report}");
     assert!(
         events.iter().all(|e| e.kind != "agent_spawn"),
         "no parent agent_spawn event"
@@ -72,7 +75,7 @@ async fn codemode_agent_default_background_returns_ack_and_reports_later() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: 'default bg work' });",
+            "return await tools.agent_prompt({ task: 'default bg work' });",
         ),
         sse_resp(&text_sse("DEFAULT BG REPORT")),
         sse_resp(&text_sse("FINAL")),
@@ -99,7 +102,7 @@ async fn codemode_agent_default_background_returns_ack_and_reports_later() {
     assert_eq!(ack["is_error"], false, "{ack}");
     let ack_text = ack["content"].as_str().unwrap_or_default();
     assert!(
-        ack_text.contains("Started background agent"),
+        ack_text.contains("Started background subagent job"),
         "inner call returns the ack: {ack_text}"
     );
     assert!(!ack_text.contains("DEFAULT BG REPORT"), "{ack_text}");

@@ -17,12 +17,12 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
         "edit" => files::edit(input, ctx),
         "bash" => files::bash(input, ctx).await,
         "process" => shell::process(input, ctx).await,
-        "agent" => ToolOutput::err(
-            "the agent tool runs through the turn loop (it spawns a child session); it cannot run as a direct tool call",
+        "agent_prompt" | "agent_steer" | "agent_kill" | "agent" => ToolOutput::err(
+            "the agent tools run through the turn loop (they spawn a subagent job); they cannot run as a direct tool call",
         ),
         "codemode" => ToolOutput::err("codemode must be invoked through the turn loop"),
         other => ToolOutput::err(format!(
-            "unknown tool `{other}`; available: read, media_read, write, edit, bash, process, agent, codemode"
+            "unknown tool `{other}`; available: read, media_read, write, edit, bash, process, agent_prompt, agent_steer, agent_kill, codemode"
         )),
     };
     spill_if_needed(name, out, ctx)

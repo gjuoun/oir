@@ -54,7 +54,7 @@ fn agent_messages_render_agent_report() {
         ev(kind::USER, r#"{"text":"go"}"#),
         ev(
             "agent_report",
-            r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BG REPORT","footer":"","usage":{}}"#,
+            r#"{"job_id":"s_child","preset":"worker","description":"d","status":"stop","report":"BG REPORT","footer":"","usage":{}}"#,
         ),
         ev(
             kind::ASSISTANT,
@@ -64,8 +64,8 @@ fn agent_messages_render_agent_report() {
     let msgs = build_messages(&events);
     let text = msgs.to_string();
     assert!(text.contains("BG REPORT"), "{msgs}");
-    assert!(text.contains("[agent worker"), "{msgs}");
-    assert!(text.contains("id s_child"), "{msgs}");
+    assert!(text.contains("[subagent job worker"), "{msgs}");
+    assert!(text.contains("job_id s_child"), "{msgs}");
     let arr = msgs.as_array().unwrap();
     // Consecutive user blocks merge: report text is the second block.
     assert_eq!(arr[0]["role"], "user");
@@ -80,10 +80,10 @@ fn agent_messages_render_agent_report() {
 
 #[test]
 fn subagent_report_render_includes_path() {
-    let header = "[agent worker \u{00b7} stop \u{00b7} id s_child]";
+    let header = "[subagent job worker \u{00b7} stop \u{00b7} job_id s_child]";
     let with_path = vec![ev(
         "agent_report",
-        r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"/tmp/oir/agent-0123abcd-report.md","usage":{}}"#,
+        r#"{"job_id":"s_child","preset":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"/tmp/oir/agent-0123abcd-report.md","usage":{}}"#,
     )];
     let msgs = build_messages(&with_path);
     let text = msgs[0]["content"][0]["text"].as_str().unwrap_or_default();
@@ -95,7 +95,7 @@ fn subagent_report_render_includes_path() {
     );
     let without_path = vec![ev(
         "agent_report",
-        r#"{"agent_id":"s_child","agent":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"","usage":{}}"#,
+        r#"{"job_id":"s_child","preset":"worker","description":"d","status":"stop","report":"BODY","footer":"","path":"","usage":{}}"#,
     )];
     let msgs = build_messages(&without_path);
     let text = msgs[0]["content"][0]["text"].as_str().unwrap_or_default();

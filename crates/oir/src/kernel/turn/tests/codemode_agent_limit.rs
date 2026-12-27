@@ -83,24 +83,42 @@ fn codemode_content(fx: &Fixture) -> String {
     payload["content"].as_str().unwrap_or_default().to_owned()
 }
 
+fn report_texts(fx: &Fixture) -> Vec<String> {
+    fx.store
+        .head_path(&fx.sid)
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == "agent_report")
+        .map(|e| {
+            let v: serde_json::Value = serde_json::from_str(&e.payload).unwrap();
+            v["report"].as_str().unwrap_or_default().to_owned()
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn codemode_agent_limit_parallel_two_queues_fifo() {
-    let script = "const rs = await Promise.all([0,1,2,3].map(i => tools.agent({ task: 'job' + i, background: false }))); return rs.join(',');";
+    let script = "const rs = await Promise.all([0,1,2,3].map(i => tools.agent_prompt({ task: 'job' + i }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2, 1).await;
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        metrics.max.load(Ordering::SeqCst),
-        2,
+    assert!(
+        metrics.max.load(Ordering::SeqCst) <= 2,
         "subagent_max_parallel=2 bounds concurrent children"
     );
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
-    assert!(
-        content.contains("REPORT-job0,REPORT-job1,REPORT-job2,REPORT-job3"),
-        "all four reports return in index order: {content}"
+    assert_eq!(
+        content.matches("Started background subagent job").count(),
+        4,
+        "script collects four acks, not reports: {content}"
+    );
+    assert_eq!(
+        report_texts(&fx),
+        ["REPORT-job0", "REPORT-job1", "REPORT-job2", "REPORT-job3"],
+        "reports land in FIFO order as agent_report events"
     );
     assert_eq!(
         child_sessions(&fx.store, &fx.sid).len(),
@@ -116,7 +134,7 @@ async fn codemode_agent_limit_parallel_two_queues_fifo() {
 
 #[tokio::test]
 async fn codemode_agent_limit_parallel_one_serializes() {
-    let script = "const rs = await Promise.all([0,1].map(i => tools.agent({ task: 'job' + i, background: false }))); return rs.join(',');";
+    let script = "const rs = await Promise.all([0,1].map(i => tools.agent_prompt({ task: 'job' + i }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1, 1).await;
@@ -129,16 +147,22 @@ async fn codemode_agent_limit_parallel_one_serializes() {
     );
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
-    assert!(
-        content.contains("REPORT-job0,REPORT-job1"),
-        "both reports return in index order: {content}"
+    assert_eq!(
+        content.matches("Started background subagent job").count(),
+        2,
+        "script collects two acks: {content}"
+    );
+    assert_eq!(
+        report_texts(&fx),
+        ["REPORT-job0", "REPORT-job1"],
+        "reports land in FIFO order"
     );
     assert_eq!(child_sessions(&fx.store, &fx.sid).len(), 2, "two children");
 }
 
 #[tokio::test]
 async fn codemode_agent_limit_error_does_not_block_queue() {
-    let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent(i === 1 ? { task: 'job1', context: 'bogus', background: false } : { task: 'job' + i, background: false }))); return rs.join('|');";
+    let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent_prompt(i === 1 ? { task: 'job1', context: 'bogus' } : { task: 'job' + i }))); return rs.join('|');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1, 1).await;
@@ -147,13 +171,19 @@ async fn codemode_agent_limit_error_does_not_block_queue() {
     assert_eq!(metrics.max.load(Ordering::SeqCst), 1, "limit still honored");
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
-    assert!(
-        content.contains("REPORT-job0|error:") && content.contains("fresh or fork"),
-        "middle job failure is an error string: {content}"
+    assert_eq!(
+        content.matches("Started background subagent job").count(),
+        2,
+        "the two valid jobs ack: {content}"
     );
     assert!(
-        content.contains("REPORT-job2"),
-        "later job still runs after the error path released the slot: {content}"
+        content.contains("error:") && content.contains("fresh or fork"),
+        "middle job failure is an error string: {content}"
+    );
+    assert_eq!(
+        report_texts(&fx),
+        ["REPORT-job0", "REPORT-job2"],
+        "later job still runs after the error path released the slot"
     );
     assert_eq!(
         child_sessions(&fx.store, &fx.sid).len(),

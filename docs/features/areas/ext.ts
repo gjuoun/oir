@@ -56,7 +56,7 @@ export const ext = area("扩展面", {
 		entry: "crates/oir/src/kernel/subagent/profile.rs",
 		api: 'pub const NAME: &str = "general"',
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → general 默认模板/模板解析/prompt·kill 两动词/无模板隐藏用例绿",
+		expect: "cargo test -p oir subagent → general 默认模板/模板解析/prompt/steer/kill 三工具/无模板隐藏用例绿",
 	}),
 	"mcp-server": feature({
 		status: "done",

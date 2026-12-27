@@ -61,7 +61,9 @@ async fn tools_specs_in_order() {
         ("edit", vec!["path", "edits"]),
         ("bash", vec!["command"]),
         ("process", vec!["action"]),
-        ("agent", vec![]),
+        ("agent_prompt", vec!["task"]),
+        ("agent_steer", vec!["task", "job_id"]),
+        ("agent_kill", vec!["job_id"]),
         ("codemode", vec!["code"]),
     ];
     assert_eq!(list.len(), expected.len());
@@ -124,8 +126,8 @@ async fn tools_specs_in_order() {
         "{}",
         process.description
     );
-    assert_eq!(list[7].name, "codemode");
-    let required: Vec<&str> = list[7].schema["required"]
+    assert_eq!(list[9].name, "codemode");
+    let required: Vec<&str> = list[9].schema["required"]
         .as_array()
         .expect("required array")
         .iter()
@@ -149,9 +151,11 @@ async fn tools_specs_in_order() {
 #[tokio::test]
 async fn tools_agent_execute_points_to_turn() {
     let ctx = ToolCtx::default();
-    let out = execute("agent", &json!({"task": "x"}), &ctx).await;
-    assert!(out.is_error);
-    assert!(out.content.contains("turn loop"), "{}", out.content);
+    for name in ["agent_prompt", "agent_steer", "agent_kill", "agent"] {
+        let out = execute(name, &json!({"task": "x", "job_id": "s_1"}), &ctx).await;
+        assert!(out.is_error, "{name}");
+        assert!(out.content.contains("turn loop"), "{name}: {}", out.content);
+    }
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! Argument shaping for `tools.<name>(input)` and `tools.agent(input)`: a bare
+//! Argument shaping for `tools.<name>(input)` and the agent tools: a bare
 //! value for a tool whose schema has exactly one required string property
 //! becomes `{ <key>: value }`. Any other non-object value is an error that
 //! names the expected shape, returned to the script as the tool's result.

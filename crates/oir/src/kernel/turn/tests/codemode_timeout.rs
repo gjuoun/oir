@@ -64,10 +64,10 @@ where
 }
 
 #[tokio::test]
-async fn codemode_timeout_slow_child_extends_deadline() {
+async fn codemode_timeout_slow_child_no_longer_blocks_script() {
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-slow",
-        "return await tools.agent({ task: 'slow child', background: false });",
+        "return await tools.agent_prompt({ task: 'slow child' });",
         50,
         |_body| {
             Box::pin(async {
@@ -80,23 +80,26 @@ async fn codemode_timeout_slow_child_extends_deadline() {
     .await;
     assert!(
         !payload.is_error,
-        "50 ms script budget must not kill a 150 ms child wait: {}",
+        "ack returns inside the 50 ms budget: {}",
         payload.content
     );
     assert!(
-        payload.content.contains("SLOW CHILD REPORT"),
+        payload.content.contains("Started background subagent job"),
         "{}",
         payload.content
     );
-    assert!(elapsed >= Duration::from_millis(150), "elapsed {elapsed:?}");
-    assert_eq!(requests, 1, "one child model request");
+    assert!(
+        elapsed < Duration::from_millis(150),
+        "script did not wait for the slow job: elapsed {elapsed:?}"
+    );
+    assert_eq!(requests, 0, "the job model request happens at drain time");
 }
 
 #[tokio::test]
 async fn codemode_timeout_cpu_spin_after_child_still_times_out() {
     let (payload, elapsed, _requests) = run_script(
         "cm-timeout-spin",
-        "await tools.agent({ task: 'job', background: false }); while (true) {}",
+        "await tools.agent_prompt({ task: 'job' }); while (true) {}",
         50,
         |_body| Box::pin(async { sse_resp(&text_sse("CHILD OK")) }),
         CancellationToken::new(),
@@ -112,34 +115,25 @@ async fn codemode_timeout_cpu_spin_after_child_still_times_out() {
 }
 
 #[tokio::test]
-async fn codemode_timeout_cancel_during_child_returns_cancelled() {
+async fn codemode_timeout_cancelled_before_child_returns_cancelled() {
     let cancel = CancellationToken::new();
-    let handler_cancel = cancel.clone();
+    cancel.cancel();
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-cancel",
-        "return await tools.agent({ task: 'slow child', background: false });",
+        "return await tools.agent_prompt({ task: 'slow child' });",
         5_000,
-        move |_body| {
-            let c = handler_cancel.clone();
-            Box::pin(async move {
-                // The parent turn is cancelled while the child is running.
-                c.cancel();
-                tokio::time::sleep(Duration::from_millis(1_500)).await;
-                sse_resp(&text_sse("NEVER"))
-            })
-        },
+        |_body| Box::pin(async { sse_resp(&text_sse("NEVER")) }),
         cancel,
     )
     .await;
-    assert!(!payload.is_error, "{}", payload.content);
     assert!(
-        payload.content.contains("error: cancelled"),
-        "cancel surfaces as an error string: {}",
+        payload.content.contains("cancelled"),
+        "cancel surfaces: {}",
         payload.content
     );
     assert!(
         elapsed < Duration::from_millis(1_000),
-        "child future dropped promptly, elapsed {elapsed:?}"
+        "returns promptly, elapsed {elapsed:?}"
     );
-    assert_eq!(requests, 1, "no extra child requests after cancel");
+    assert_eq!(requests, 0, "no child request after cancel");
 }

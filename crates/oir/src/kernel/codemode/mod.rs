@@ -9,7 +9,7 @@
 //! microtask runs to completion before the sandbox is torn down. Output:
 //! `log(..)` renders XML `<log>` blocks (one tag per key).
 //!
-//! Host bridge: ordinary `tools.<name>` calls and `tools.agent(input)` both
+//! Host bridge: ordinary `tools.<name>` calls and the agent tools both
 //! return Promises backed by async host bridges (`__host_call` /
 //! `__host_agent`) so a script can `await` them (or run several with
 //! `Promise.all`); a long inner tool call awaits on the runtime instead of
@@ -76,9 +76,9 @@ pub(crate) fn no_tool_calls() -> ToolHook {
 }
 
 /// Rejection hook used before real inner agent spawning is wired in:
-/// matches `tools::execute("agent", ...)`'s direct-call error.
+/// matches `tools::execute("agent_prompt", ...)`'s direct-call error.
 pub fn unavailable_agent() -> AgentHook {
-    std::rc::Rc::new(|_input: &serde_json::Value| {
+    std::rc::Rc::new(|_name: &str, _input: &serde_json::Value| {
         Box::pin(async { crate::tools::ToolOutput::err(bridge::AGENT_DIRECT_ERROR) })
     })
 }

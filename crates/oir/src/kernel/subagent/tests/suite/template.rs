@@ -33,7 +33,7 @@ mod suite {
         assert_eq!(t.model.as_deref(), Some("group/flash"));
         assert_eq!(t.effort.as_deref(), Some("low"));
         assert_eq!(t.context, Context::Fork);
-        assert!(!t.background);
+        assert_eq!(t.name, "finder");
         assert_eq!(t.prompt, "You find things.\nBe thorough.");
     }
 
@@ -45,7 +45,6 @@ mod suite {
         assert_eq!(t.model, None);
         assert_eq!(t.effort, None);
         assert_eq!(t.context, Context::Fresh);
-        assert!(t.background, "background defaults to true");
         assert_eq!(t.prompt, "Body only.");
     }
 
@@ -66,7 +65,6 @@ mod suite {
     fn template_general_builtin_and_worker_alias() {
         let g = Template::general();
         assert_eq!(g.name, "general");
-        assert!(g.background);
         assert_eq!(g.context, Context::Fresh);
         assert_eq!(g.prompt, crate::kernel::subagent::GENERAL_PROMPT);
         let registry = vec![g];
@@ -125,7 +123,7 @@ mod suite {
         assert!(lookup_template(&disabled, "finder").is_some());
 
         let empty = load_templates(None, &root.join("nowhere"), false);
-        assert!(empty.is_empty(), "no general + no files = no sub-agents");
+        assert!(empty.is_empty(), "no general + no files = no presets");
         let only_general = load_templates(None, &root.join("nowhere"), true);
         assert_eq!(only_general, vec![Template::general()]);
         let _: &Template = &only_general[0];

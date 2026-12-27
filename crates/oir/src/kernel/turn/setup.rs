@@ -24,7 +24,7 @@ pub(crate) struct TurnSetup {
     pub emit_events: bool,
     /// MCP supervisor handle (root turns wired by the CLI; None otherwise).
     pub mcp: Option<Arc<Supervisor>>,
-    /// Available sub-agent templates; empty hides the agent tool.
+    /// Available sub-agent templates; empty hides the three agent tools.
     pub templates: Arc<Vec<subagent::Template>>,
     /// Running children of this turn (steer/kill registry).
     pub running: ChildRegistry,
@@ -164,21 +164,27 @@ impl TurnSetup {
     }
 
     /// Tools reachable from this setup's codemode scripts: builtins in specs
-    /// order (agent only when spawning is allowed and at least one
-    /// template is available, with a dynamic description/schema listing
-    /// the templates) plus the MCP catalog.
+    /// order (the three agent tools only when spawning is allowed and at
+    /// least one template is available, with dynamic prompt
+    /// description/schema listing the templates) plus the MCP catalog.
     pub(super) fn reachable_defs(&self) -> Vec<ToolDef> {
         let show_agent =
             self.can_spawn && self.subagents != Subagents::Off && !self.templates.is_empty();
         let mut defs: Vec<ToolDef> = Vec::new();
         for s in crate::tools::spec_refs() {
-            if s.name == subagent::TOOL_NAME {
+            if subagent::is_agent_tool(s.name) {
                 if show_agent {
-                    defs.push(ToolDef::new(
-                        s.name,
-                        subagent::tool_description(self.subagents, &self.templates),
-                        subagent::tool_schema(self.subagents, &self.templates),
-                    ));
+                    let (description, schema) = match s.name {
+                        subagent::PROMPT_NAME => (
+                            subagent::prompt_description(self.subagents, &self.templates),
+                            subagent::prompt_schema(&self.templates),
+                        ),
+                        subagent::STEER_NAME => {
+                            (subagent::steer_description(), subagent::steer_schema())
+                        }
+                        _ => (subagent::kill_description(), subagent::kill_schema()),
+                    };
+                    defs.push(ToolDef::new(s.name, description, schema));
                 }
             } else {
                 defs.push(ToolDef::new(s.name, s.description, s.schema.clone()));

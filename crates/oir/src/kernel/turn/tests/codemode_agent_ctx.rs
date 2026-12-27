@@ -6,7 +6,7 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent({ task: 'forked task marker', context: 'fork', background: false });",
+            "return await tools.agent_prompt({ task: 'forked task marker', context: 'fork' });",
         ),
         sse_resp(&text_sse("FORK REPORT")),
         sse_resp(&text_sse("DONE")),
@@ -40,15 +40,27 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let events = fx.store.head_path(&fx.sid).unwrap();
     assert_eq!(
         kinds(&fx.store, &fx.sid),
-        ["user", "assistant", "tool_result", "assistant"]
+        [
+            "user",
+            "assistant",
+            "tool_result",
+            "agent_report",
+            "assistant"
+        ]
     );
     let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
     assert!(
         payload["content"]
             .as_str()
             .unwrap_or_default()
-            .contains("FORK REPORT"),
-        "{payload}"
+            .contains("Started background subagent job"),
+        "script gets the ack: {payload}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.kind == "agent_report" && e.payload.contains("FORK REPORT")),
+        "{events:?}"
     );
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one fork child session");

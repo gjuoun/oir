@@ -9,7 +9,7 @@ use super::{AgentHook, Limits, ToolHook, execute, no_tool_calls, unavailable_age
 use crate::tools::ToolOutput;
 
 fn no_agent() -> AgentHook {
-    Rc::new(|_input: &Value| Box::pin(async { ToolOutput::err("agent not expected") }))
+    Rc::new(|_name: &str, _input: &Value| Box::pin(async { ToolOutput::err("agent not expected") }))
 }
 
 #[tokio::test]
@@ -19,7 +19,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
     let hook: AgentHook = {
         let active = active.clone();
         let max = max.clone();
-        Rc::new(move |input: &Value| {
+        Rc::new(move |_name: &str, input: &Value| {
             let active = active.clone();
             let max = max.clone();
             let n = input.get("n").and_then(Value::as_i64).unwrap_or(0);
@@ -37,7 +37,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
     let out = execute(
-        "const rs = await Promise.all([1,2,3].map(n => tools.agent({ task: 't', n }))); return rs.join(',');",
+        "const rs = await Promise.all([1,2,3].map(n => tools.agent_prompt({ task: 't', n }))); return rs.join(',');",
         "default",
         "[]",
         &limits,
@@ -55,7 +55,7 @@ async fn codemode_async_promise_all_concurrent_in_order() {
 async fn codemode_async_agent_error_returns_string_in_promise_all() {
     // OIR-114: a failed tool call resolves to `error: ...`, never rejects,
     // so Promise.all keeps the successful sibling and the script finishes.
-    let hook: AgentHook = Rc::new(|input: &Value| {
+    let hook: AgentHook = Rc::new(|_name: &str, input: &Value| {
         let task = input
             .get("task")
             .and_then(Value::as_str)
@@ -72,7 +72,7 @@ async fn codemode_async_agent_error_returns_string_in_promise_all() {
     let limits = Limits::default();
     let cancel = CancellationToken::new();
     let out = execute(
-        "const rs = await Promise.all([tools.agent({ task: 'good' }), tools.agent({ task: 'bad' })]); return rs.join('|');",
+        "const rs = await Promise.all([tools.agent_prompt({ task: 'good' }), tools.agent_prompt({ task: 'bad' })]); return rs.join('|');",
         "default",
         "[]",
         &limits,
@@ -92,7 +92,7 @@ async fn codemode_async_agent_error_returns_string_in_promise_all() {
 
 #[tokio::test]
 async fn codemode_async_deadline_defers_for_slow_agent() {
-    let hook: AgentHook = Rc::new(|_input: &Value| {
+    let hook: AgentHook = Rc::new(|_name: &str, _input: &Value| {
         Box::pin(async {
             tokio::time::sleep(Duration::from_millis(150)).await;
             ToolOutput::ok("slow-child-done")
@@ -104,7 +104,7 @@ async fn codemode_async_deadline_defers_for_slow_agent() {
     };
     let cancel = CancellationToken::new();
     let out = execute(
-        "return await tools.agent({ task: 'slow' });",
+        "return await tools.agent_prompt({ task: 'slow' });",
         "default",
         "[]",
         &limits,

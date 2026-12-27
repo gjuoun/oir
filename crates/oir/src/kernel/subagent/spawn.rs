@@ -12,29 +12,26 @@ use super::payload::spawn_payload;
 use super::profile::{Context, NAME};
 use super::request::{AgentAction, AgentRequest, parse_agent_request};
 use super::template::{Template, lookup_template, normalize_name, template_names};
-use super::{KIND_SPAWN, TOOL_NAME};
+use super::{KIND_SPAWN, PROMPT_NAME};
 
-/// A prepared spawn (or resume): the child session exists (and, for a new
-/// fork child, is seeded); the turn loop only has to run the child's turn.
+/// A prepared spawn (or resume): the subagent job session exists (and,
+/// for a new fork job, is seeded); the turn loop only has to run its turn.
 #[derive(Debug, Clone)]
 pub struct SpawnPlan {
-    pub child_id: String,
+    pub job_id: String,
     pub request: AgentRequest,
-    /// Resolved template (drives model, effort, and the child system body).
+    /// Resolved preset template (drives model, effort, and the job system body).
     pub template: Template,
     pub cwd: PathBuf,
     pub spawn_event_id: String,
-    /// True when `child` continued an existing child instead of
+    /// True when `job_id` continued an existing job instead of
     /// creating a new session.
     pub resumed: bool,
 }
 
-/// Validate limits/template, record the parent agent_spawn event, create
-/// the child session, and seed a fork child with its task tool_result
-/// plus sibling placeholders. With `child` in the input, continues
-/// that existing child session instead (no new session or spawn event).
-/// Blocking: async callers offload this to a blocking thread
-/// (turn/subagent.rs spawn_agent).
+/// Validate limits/preset, record the parent agent_spawn event, create
+/// the job session, and seed a fork job. With `job_id`, continues that
+/// existing job instead. Blocking; async callers offload to a thread.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_spawn(
     store: &mut Store,
@@ -65,7 +62,7 @@ pub fn prepare_spawn(
     )
 }
 
-/// Detached spawn for codemode inner agent calls: the child session is
+/// Detached spawn for codemode inner agent calls: the job session is
 /// created (parent_session set, spawn_event empty) and fork seeding still
 /// happens, but no `agent_spawn` event is appended to the parent.
 #[allow(clippy::too_many_arguments)]
@@ -105,7 +102,6 @@ fn ephemeral_template(name: &str) -> Template {
         model: None,
         effort: None,
         context: Context::Fresh,
-        background: true,
         prompt: String::new(),
     }
 }
@@ -116,7 +112,7 @@ fn resolve_template(
     resumed: Option<&SessionInfo>,
 ) -> Result<Template, SubagentError> {
     if let Some(info) = resumed {
-        // Resume inherits the template the child was started with, even
+        // Resume inherits the preset the job was started with, even
         // if that template file has since been removed.
         let agent = if info.agent.is_empty() {
             NAME
@@ -127,15 +123,15 @@ fn resolve_template(
             .cloned()
             .unwrap_or_else(|| ephemeral_template(agent)));
     }
-    lookup_template(templates, &request.subagent)
+    lookup_template(templates, &request.preset)
         .cloned()
         .ok_or_else(|| {
             let mut known = template_names(templates);
             if known.is_empty() {
                 known.push("none".to_owned());
             }
-            SubagentError::UnknownProfile {
-                found: request.subagent.clone(),
+            SubagentError::UnknownPreset {
+                found: request.preset.clone(),
                 known: known.join(", "),
             }
         })
@@ -159,17 +155,18 @@ fn prepare_spawn_mode(
     let request = parse_agent_request(input, templates)?;
     if request.action != AgentAction::Prompt {
         return Err(SubagentError::Store(
-            "action kill does not spawn a child (handled by the turn loop)".to_owned(),
+            "only agent_prompt spawns a subagent job (steer/kill are handled by the turn loop)"
+                .to_owned(),
         ));
     }
     // Resume: the session must exist and belong to this parent.
-    let resumed_info: Option<SessionInfo> = match &request.child {
+    let resumed_info: Option<SessionInfo> = match &request.job_id {
         Some(id) => {
             let info = store
                 .get_session(id)?
-                .ok_or_else(|| SubagentError::UnknownChild { found: id.clone() })?;
+                .ok_or_else(|| SubagentError::UnknownJob { found: id.clone() })?;
             if info.parent_session != parent_sid {
-                return Err(SubagentError::NotAChild { found: id.clone() });
+                return Err(SubagentError::NotAJob { found: id.clone() });
             }
             if mode == Subagents::Off {
                 return Err(SubagentError::Disabled);
@@ -186,7 +183,7 @@ fn prepare_spawn_mode(
             PathBuf::from(&info.cwd)
         };
         return Ok(SpawnPlan {
-            child_id: info.id.clone(),
+            job_id: info.id.clone(),
             spawn_event_id: info.spawn_event.clone(),
             request,
             template,
@@ -214,7 +211,7 @@ fn prepare_spawn_mode(
     };
     let effective_model = template.model.as_deref().unwrap_or(model);
     let name = template.name.clone();
-    let child_id = store.new_session_id()?;
+    let job_id = store.new_session_id()?;
     let spawn_id = if detached {
         String::new()
     } else {
@@ -224,11 +221,10 @@ fn prepare_spawn_mode(
                 KIND_SPAWN,
                 &spawn_payload(
                     call_id,
-                    &child_id,
+                    &job_id,
                     &name,
-                    &request.description,
+                    &template.description,
                     request.context,
-                    request.background,
                     effective_model,
                 ),
                 AppendOptions::default(),
@@ -237,26 +233,35 @@ fn prepare_spawn_mode(
     };
     let cwd = parent_cwd.to_path_buf();
     let head = fork_event.as_ref().map_or_default(|e| e.id.clone());
+    let title: String = request
+        .task
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(60)
+        .collect();
     store.create_session(
         &cwd.to_string_lossy(),
         SessionOptions {
-            id: Some(child_id.clone()),
+            id: Some(job_id.clone()),
             parent_session: parent_sid.to_owned(),
             spawn_event: spawn_id.clone(),
             agent: name.clone(),
             head,
-            title: request.description.clone(),
+            title,
         },
     )?;
     if let Some(ev) = &fork_event {
         let text = format!(
-            "You are now a forked sub-agent ({name}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Your task:\n\n{}",
+            "You are now a forked subagent job ({name}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Your task:\n\n{}",
             request.task
         );
         store.append(
-            &child_id,
+            &job_id,
             kind::TOOL_RESULT,
-            &json!({"tool_use_id": call_id, "name": TOOL_NAME, "content": text, "is_error": false})
+            &json!({"tool_use_id": call_id, "name": PROMPT_NAME, "content": text, "is_error": false})
                 .to_string(),
             AppendOptions::default(),
         )?;
@@ -275,9 +280,9 @@ fn prepare_spawn_mode(
                 }
                 let name_attr = blk.get("name").and_then(Value::as_str).unwrap_or("");
                 store.append(
-                    &child_id,
+                    &job_id,
                     kind::TOOL_RESULT,
-                    &json!({"tool_use_id": id, "name": name_attr, "content": "(handled by the parent agent; not visible to you)", "is_error": false})
+                    &json!({"tool_use_id": id, "name": name_attr, "content": "(handled by the parent; not visible to you)", "is_error": false})
                         .to_string(),
                     AppendOptions::default(),
                 )?;
@@ -285,7 +290,7 @@ fn prepare_spawn_mode(
         }
     }
     Ok(SpawnPlan {
-        child_id,
+        job_id,
         request,
         template,
         cwd,

@@ -17,7 +17,8 @@ pub(super) struct State {
 /// the `tools` proxy. `execute` injects the
 /// reachable tool list before each script; ordinary `tools.<name>(input)`
 /// calls await the async `__host_call` bridge (a JSON envelope), while
-/// `tools.agent(input)` goes through the async `__host_agent` bridge.
+/// `tools.agent_prompt`/`agent_steer`/`agent_kill` go through the async
+/// `__host_agent` bridge (with the tool name).
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
@@ -56,15 +57,15 @@ pub(super) const PRELUDE: &str = r#"(function () {
     if (res.error !== undefined) return `error: ${res.error}`;
     return res.content;
   };
-  const invokeAgent = async (input) => {
-    const res = JSON.parse(await __host_agent(JSON.stringify(input ?? {})));
+  const invokeAgent = async (name, input) => {
+    const res = JSON.parse(await __host_agent(String(name), JSON.stringify(input ?? {})));
     if (res.error !== undefined) return `error: ${res.error}`;
     return res.content;
   };
   globalThis.tools = new Proxy(Object.create(null), {
     get: (_, name) => {
       if (typeof name !== "string" || name === "then") return undefined;
-      return name === "agent" ? (input) => invokeAgent(input) : (input) => invoke(name, input);
+      return (name === "agent_prompt" || name === "agent_steer" || name === "agent_kill" || name === "agent") ? (input) => invokeAgent(name, input) : (input) => invoke(name, input);
     },
   });
 })();

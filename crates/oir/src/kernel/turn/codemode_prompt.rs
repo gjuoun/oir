@@ -121,7 +121,9 @@ mod tests {
             "  read: (args: {\n    path: string;        // ",
             "    start_line?: number; // ",
             "  }) => Promise<string>;",
-            "  agent: (args: {\n    action?: \"prompt\" | \"kill\";",
+            "  agent_prompt: (args: {",
+            "  agent_steer: (args: {",
+            "  agent_kill: (args: {",
             "  mcp__slim__tools_search: (args: {\n    $name: string;\n    query?: string;\n  }) => Promise<string>;",
             "/**",
             "Read a text file",
@@ -160,7 +162,9 @@ mod tests {
             "edit",
             "bash",
             "process",
-            "agent",
+            "agent_prompt",
+            "agent_steer",
+            "agent_kill",
         ] {
             assert!(
                 rendered.contains(&format!("  {name}: (args: ")),
@@ -174,7 +178,7 @@ mod tests {
         let payload = crate::kernel::codemode::all_tools_json(&builtins());
         assert!(!payload.contains("\"name\":\"codemode\""), "{payload}");
         let list: Vec<serde_json::Value> = serde_json::from_str(&payload).expect("payload json");
-        assert_eq!(list.len(), 7, "{payload}");
+        assert_eq!(list.len(), 9, "{payload}");
         assert!(list.iter().any(|t| t["name"] == "read"), "{payload}");
     }
 

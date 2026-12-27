@@ -5,25 +5,27 @@ use super::profile::{Context, DEFAULT_CONTEXT};
 use super::template::{
     GENERAL_NAME, Template, default_templates, lookup_template, normalize_name, template_names,
 };
+use super::{LEGACY_TOOL_NAME, action_for_tool};
 
 /// The verb of one agent-tool call (ACP-aligned vocabulary: one verb
 /// that sends text, one that terminates).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AgentAction {
-    /// Send a task: no `child` starts a new child; with `child` it steers
-    /// a running/queued child or continues a finished one.
+    /// Send a task: no `job_id` starts a new subagent job; with `job_id`
+    /// it continues a finished job in the same subagent session.
     #[default]
     Prompt,
-    /// Terminate a child's running turn; the session stays alive.
+    /// Send instructions to a running/queued job (by `job_id`).
+    Steer,
+    /// Terminate a job's running turn; the subagent session stays alive.
     Kill,
 }
 
 impl AgentAction {
     pub fn parse(s: &str) -> Option<AgentAction> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "prompt" | "run" | "steer" | "resume" | "continue" | "start" => {
-                Some(AgentAction::Prompt)
-            }
+            "prompt" | "run" | "resume" | "continue" | "start" => Some(AgentAction::Prompt),
+            "steer" => Some(AgentAction::Steer),
             "kill" | "stop" | "cancel" => Some(AgentAction::Kill),
             _ => None,
         }
@@ -32,6 +34,7 @@ impl AgentAction {
     pub fn as_str(self) -> &'static str {
         match self {
             AgentAction::Prompt => "prompt",
+            AgentAction::Steer => "steer",
             AgentAction::Kill => "kill",
         }
     }
@@ -42,15 +45,14 @@ impl AgentAction {
 pub struct AgentRequest {
     pub action: AgentAction,
     pub task: String,
-    pub description: String,
-    /// Template name (normalized; legacy `worker` reads as `general`).
-    pub subagent: String,
-    /// True when the caller named `subagent` explicitly.
-    pub subagent_explicit: bool,
-    /// Existing child to continue/steer (prompt) or kill.
-    pub child: Option<String>,
+    /// Preset (template) name (normalized; legacy `worker` reads as
+    /// `general`; omitted preset defaults to `general`).
+    pub preset: String,
+    /// True when the caller named `preset` explicitly.
+    pub preset_explicit: bool,
+    /// Existing subagent job to continue/steer (prompt) or kill.
+    pub job_id: Option<String>,
     pub context: Context,
-    pub background: bool,
 }
 
 /// Backward-compatible alias: a spawn request is an agent request whose
@@ -65,58 +67,84 @@ fn str_field<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-/// Parse and validate agent tool input against the template registry.
-/// Template defaults fill `context`/`background` unless the input sets
-/// them explicitly. `type` is ignored (legacy input); `subagent` selects
-/// the template.
+/// Parse and validate agent tool input against the preset registry.
+/// Template defaults fill `context` unless the input sets it explicitly.
+/// `type` is ignored (legacy input); `preset` selects the template.
+/// Jobs always run in the background (no foreground mode).
+pub fn parse_agent_request_for(
+    tool_name: &str,
+    input: &Value,
+    templates: &[Template],
+) -> Result<AgentRequest, SubagentError> {
+    let action = match action_for_tool(tool_name) {
+        Some(action) => action,
+        None if tool_name == LEGACY_TOOL_NAME => {
+            let action_raw = str_field(input, "action").unwrap_or("prompt");
+            AgentAction::parse(action_raw)
+                .ok_or_else(|| SubagentError::InvalidAction(action_raw.to_owned()))?
+        }
+        None => return Err(SubagentError::InvalidAction(tool_name.to_owned())),
+    };
+    parse_with_action(action, input, templates)
+}
+
+/// Legacy parse: the `action` input field decides (default `prompt`).
+/// Kept for internal callers without a tool name (spawn preparation).
 pub fn parse_agent_request(
     input: &Value,
     templates: &[Template],
 ) -> Result<AgentRequest, SubagentError> {
-    let action_raw = str_field(input, "action").unwrap_or("prompt");
-    let action = AgentAction::parse(action_raw)
-        .ok_or_else(|| SubagentError::InvalidAction(action_raw.to_owned()))?;
-    let child = str_field(input, "child")
+    parse_agent_request_for(LEGACY_TOOL_NAME, input, templates)
+}
+
+fn parse_with_action(
+    action: AgentAction,
+    input: &Value,
+    templates: &[Template],
+) -> Result<AgentRequest, SubagentError> {
+    // Canonical `job_id` first; the older id spellings remain hidden
+    // parse aliases (they appear in no schema or description).
+    let job_id = str_field(input, "job_id")
         .or_else(|| str_field(input, "session_id"))
         .or_else(|| str_field(input, "child_id"))
-        .or_else(|| str_field(input, "job_id"))
+        .or_else(|| str_field(input, "child"))
         .or_else(|| str_field(input, "agent_id"))
         .map(ToOwned::to_owned);
-    if action == AgentAction::Kill && child.is_none() {
-        return Err(SubagentError::MissingChild);
+    if action != AgentAction::Prompt && job_id.is_none() {
+        return Err(SubagentError::MissingJobId);
     }
-    let subagent_raw = str_field(input, "subagent");
-    let subagent_explicit = subagent_raw.is_some();
-    let subagent = subagent_raw.map_or_else(|| GENERAL_NAME.to_owned(), normalize_name);
-    // With a child, subagent/context do not apply (continue/steer).
-    let template = if child.is_none() {
-        lookup_template(templates, &subagent)
+    let preset_raw = str_field(input, "preset").or_else(|| str_field(input, "subagent"));
+    let preset_explicit = preset_raw.is_some();
+    let preset = preset_raw.map_or_else(|| GENERAL_NAME.to_owned(), normalize_name);
+    // With a job_id (or for steer/kill), preset/context do not apply.
+    let template = if action == AgentAction::Prompt && job_id.is_none() {
+        lookup_template(templates, &preset)
     } else {
         None
     };
-    if action == AgentAction::Prompt && child.is_none() && subagent_explicit && template.is_none() {
+    if action == AgentAction::Prompt && job_id.is_none() && preset_explicit && template.is_none() {
         let mut known = template_names(templates);
         if known.is_empty() {
             known.push("none".to_owned());
         }
-        return Err(SubagentError::UnknownProfile {
-            found: subagent_raw.unwrap_or_default().to_owned(),
+        return Err(SubagentError::UnknownPreset {
+            found: preset_raw.unwrap_or_default().to_owned(),
             known: known.join(", "),
         });
     }
     let task_raw = match action {
-        AgentAction::Prompt => str_field(input, "task")
+        AgentAction::Prompt | AgentAction::Steer => str_field(input, "task")
             .or_else(|| str_field(input, "instruction"))
             .or_else(|| str_field(input, "message"))
             .unwrap_or(""),
         AgentAction::Kill => "",
     };
     let task = task_raw.trim().to_owned();
-    if action == AgentAction::Prompt && task.is_empty() {
+    if action != AgentAction::Kill && task.is_empty() {
         return Err(SubagentError::EmptyTask);
     }
-    // `context` only applies to a new child; with `child` it is ignored.
-    let context = if child.is_some() {
+    // `context` only applies to a new job; with `job_id` it is ignored.
+    let context = if job_id.is_some() {
         DEFAULT_CONTEXT
     } else {
         match str_field(input, "context") {
@@ -126,26 +154,13 @@ pub fn parse_agent_request(
             None => template.map_or(DEFAULT_CONTEXT, |t| t.context),
         }
     };
-    let background = match input.get("background") {
-        Some(Value::Bool(b)) => *b,
-        _ => template.is_none_or(|t| t.background),
-    };
-    let description = str_field(input, "description").map_or_else(
-        || match action {
-            AgentAction::Kill => format!("kill {}", child.as_deref().unwrap_or("agent")),
-            AgentAction::Prompt => first_chars(task.lines().next().unwrap_or(""), 60),
-        },
-        ToOwned::to_owned,
-    );
     Ok(AgentRequest {
         action,
         task,
-        description,
-        subagent,
-        subagent_explicit,
-        child,
+        preset,
+        preset_explicit,
+        job_id,
         context,
-        background,
     })
 }
 
@@ -153,8 +168,4 @@ pub fn parse_agent_request(
 /// (kept for callers without a loaded registry).
 pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError> {
     parse_agent_request(input, &default_templates())
-}
-
-fn first_chars(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
 }

@@ -20,6 +20,7 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
         &mut fx.store,
         &fx.sid,
         "call_a",
+        subagent::PROMPT_NAME,
         &input,
         &tctx,
         &p,
@@ -31,14 +32,14 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     assert!(
         prep.setup
             .base_system
-            .starts_with("BASE-SHARED\n\nYou are a general-purpose sub-agent"),
+            .starts_with("BASE-SHARED\n\nYou are a general-purpose subagent"),
         "{}",
         &prep.setup.base_system[..80.min(prep.setup.base_system.len())]
     );
     assert!(
         prep.setup
             .system
-            .starts_with("BASE-SHARED\n\nYou are a general-purpose sub-agent working")
+            .starts_with("BASE-SHARED\n\nYou are a general-purpose subagent working")
     );
     assert!(prep.setup.system.contains("\n\n<codemode>"));
     assert!(

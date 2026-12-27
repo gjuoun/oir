@@ -200,10 +200,15 @@ fn loop_boxed<'a>(
     })
 }
 
-pub(super) fn agent_payload(call_id: &str, content: String, is_error: bool) -> String {
+pub(super) fn agent_payload(
+    call_id: &str,
+    tool_name: &str,
+    content: String,
+    is_error: bool,
+) -> String {
     dispatch::ToolResultPayload {
         tool_use_id: call_id.to_owned(),
-        name: subagent::TOOL_NAME.to_owned(),
+        name: tool_name.to_owned(),
         content,
         is_error,
         images: Vec::new(),

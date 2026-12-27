@@ -132,11 +132,7 @@ fn config_bind_session_affinity_subagent_reuses_parent_session_e2e() {
     let tree = TempTree::new("affinity-subagent");
     tree.write("cfg/config.json", &config("group/flash", true));
     let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_a",
-            "agent",
-            &json!({"task": "find x", "description": "find x", "background": false}),
-        ),
+        1 => completions_tool_call("call_a", "agent_prompt", &json!({"task": "find x"})),
         2 => completions_text("CHILD REPORT"),
         _ => completions_text("FINAL"),
     });

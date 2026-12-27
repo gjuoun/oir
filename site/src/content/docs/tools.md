@@ -36,4 +36,4 @@ section: capabilities
 
 ## 分发
 
-向模型广告的工具面只有 `codemode`（没有 config 开关）：read / media_read / write / edit / bash / process / agent 与 MCP wire 名只出现在 system prompt 的 `<codemode>` 段与脚本 `tools.<name>(args)` 可达集中，由 Turn 循环分发。直接调用本地工具执行入口仍可执行（kernel 不做 call-time 门）；所有工具调用直接分发执行（无权限 gate），内建工具（read / media_read / write / edit / bash / process）的 `before_tool` / `after_tool` hook 可否决、改写或追加内容，codemode 外层、`agent` 与 MCP 不经过这两个事件，见 [Hooks](/zh/docs/hooks/)。`agent` 默认后台（OIR-94）：调用立即返回 ack，报告在后续 step 以 `agent_report` 送达；显式 `background: false` 才在本次调用内等待报告，详见 [子 agent](/zh/docs/subagents/)。
+向模型广告的工具面只有 `codemode`（没有 config 开关）：read / media_read / write / edit / bash / process / agent_prompt / agent_steer / agent_kill 与 MCP wire 名只出现在 system prompt 的 `<codemode>` 段与脚本 `tools.<name>(args)` 可达集中，由 Turn 循环分发。直接调用本地工具执行入口仍可执行（kernel 不做 call-time 门）；所有工具调用直接分发执行（无权限 gate），内建工具（read / media_read / write / edit / bash / process）的 `before_tool` / `after_tool` hook 可否决、改写或追加内容，codemode 外层、三个 agent 工具与 MCP 不经过这两个事件，见 [Hooks](/zh/docs/hooks/)。subagent job 始终后台运行（OIR-94）：`agent_prompt` 调用立即返回带 job_id 的 ack，报告在后续 step 以 `agent_report` 送达，详见 [子 agent](/zh/docs/subagents/)。

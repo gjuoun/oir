@@ -228,7 +228,7 @@ export const config = area("配置键", {
 	}),
 	"subagent-general": feature({
 		status: "done",
-		does: "配置键 subagent_general：布尔（默认 true）开关内置 general 子 agent 模板；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md 文件模板（同名项目覆盖全局），注册表为空时 agent 工具整体隐藏",
+		does: "配置键 subagent_general：布尔（默认 true）开关内置 general subagent preset；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md preset 文件（同名项目覆盖全局），preset 注册表为空时三个 agent 工具整体隐藏",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/template.rs"],
 		api: "pub subagent_general: bool",

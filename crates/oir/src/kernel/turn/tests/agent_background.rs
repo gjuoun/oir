@@ -3,10 +3,9 @@ use super::*;
 
 #[tokio::test]
 async fn turn_agent_background_returns_ack_and_delivers_report() {
-    let agent_args =
-        serde_json::to_string(&json!({"task": "bg work", "background": true})).unwrap();
+    let agent_args = serde_json::to_string(&json!({"task": "bg work"})).unwrap();
     let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent", &agent_args)),
+        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         sse_resp(&text_sse("BG REPORT")),
         sse_resp(&text_sse("FINAL")),
     ];
@@ -43,7 +42,7 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
         ack["content"]
             .as_str()
             .unwrap()
-            .contains("Started background agent"),
+            .contains("Started background subagent job"),
         "{ack}"
     );
     assert!(
@@ -52,15 +51,15 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
     );
     let report_ev = events.iter().find(|e| e.kind == "agent_report").unwrap();
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
-    let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
-    assert_eq!(report["agent_id"], child_id);
+    let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
+    assert_eq!(report["job_id"], child_id);
     assert_eq!(
         ack["content"].as_str().unwrap().matches(&child_id).count(),
         1,
         "background ack mentions the child id once: {ack}"
     );
     assert_eq!(report["report"], "BG REPORT");
-    assert_eq!(report["agent"], "general");
+    assert_eq!(report["preset"], "general");
     assert!(!report["status"].as_str().unwrap().is_empty(), "{report}");
     assert_eq!(report["usage"]["input_tokens"], 13, "{report}");
     assert!(report_ev.tainted, "agent_report appended tainted");
@@ -68,7 +67,7 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
 
 #[tokio::test]
 async fn turn_agent_background_parallel_limit_queues() {
-    let args = serde_json::to_string(&json!({"task": "bg work", "background": true})).unwrap();
+    let args = serde_json::to_string(&json!({"task": "bg work"})).unwrap();
     let responses = vec![
         sse_resp(&two_agent_calls_sse(&args, &args)),
         sse_resp(&text_sse("BG ONE")),
@@ -109,7 +108,7 @@ async fn turn_agent_background_parallel_limit_queues() {
     assert_eq!(reports[0]["report"], "BG ONE");
     assert_eq!(reports[1]["report"], "BG TWO");
     assert_ne!(
-        reports[0]["agent_id"], reports[1]["agent_id"],
+        reports[0]["job_id"], reports[1]["job_id"],
         "call order preserved"
     );
 }

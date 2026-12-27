@@ -19,7 +19,7 @@ use crate::tools::ToolOutput;
 /// `<temp_dir>/jun-blocks-<session>/<name>` and the script gets a
 /// `const blocks = …;` prefix; extraction warnings are prefixed `[blocks] `
 /// ahead of the output. `call_tool` runs one inner `tools.<name>` call as a
-/// future; `call_agent` runs one inner `tools.agent(input)` call as a future
+/// future; `call_agent` runs one inner agent-tool call as a future
 /// and settles the Promise with its result. Inner results are returned to the
 /// script, never written to the store: only the outer codemode tool_result is.
 pub async fn execute(

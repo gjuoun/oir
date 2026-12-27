@@ -109,14 +109,23 @@ impl Builder {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
-                let agent_name = v.get("agent").and_then(Value::as_str).unwrap_or("");
+                let preset = v
+                    .get("preset")
+                    .or_else(|| v.get("agent"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 let status = v.get("status").and_then(Value::as_str).unwrap_or("");
-                let agent_id = v.get("agent_id").and_then(Value::as_str).unwrap_or("");
+                let job_id = v
+                    .get("job_id")
+                    .or_else(|| v.get("agent_id"))
+                    .or_else(|| v.get("child"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 let report = v.get("report").and_then(Value::as_str).unwrap_or("");
                 let footer = v.get("footer").and_then(Value::as_str).unwrap_or("");
                 let path = v.get("path").and_then(Value::as_str).unwrap_or("");
                 let mut text =
-                    format!("[agent {agent_name} \u{00b7} {status} \u{00b7} id {agent_id}]");
+                    format!("[subagent job {preset} \u{00b7} {status} \u{00b7} job_id {job_id}]");
                 if !path.is_empty() {
                     text.push_str(&format!("\nreport: {path}"));
                 }

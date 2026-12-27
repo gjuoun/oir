@@ -5,10 +5,10 @@ use super::profile::{Context, DEFAULT_CONTEXT};
 /// Name of the built-in default sub-agent template.
 pub const GENERAL_NAME: &str = "general";
 /// Description advertised for the built-in `general` template.
-pub const GENERAL_DESCRIPTION: &str = "General-purpose sub-agent for research and multi-step tasks (sees only the task unless context is fork)";
+pub const GENERAL_DESCRIPTION: &str = "General-purpose subagent for research and multi-step tasks (sees only the task unless context is fork)";
 /// Body of the built-in `general` template: the pre-template worker role
 /// (inherit the parent system prompt and tools, do only the assigned task).
-pub const GENERAL_PROMPT: &str = "You are a general-purpose sub-agent working on a single self-contained task assigned by the parent agent. Do only that task, use the tools available to you, and finish with a concise final report of what you found or did (paths, commands, and evidence included). You cannot spawn further sub-agents.";
+pub const GENERAL_PROMPT: &str = "You are a general-purpose subagent working on a single self-contained task assigned by the main agent. Do only that task, use the tools available to you, and finish with a concise final report of what you found or did (paths, commands, and evidence included). You cannot spawn further subagent jobs.";
 
 /// One sub-agent template: a markdown file (frontmatter + system-prompt
 /// body) or the built-in `general` template.
@@ -16,17 +16,16 @@ pub const GENERAL_PROMPT: &str = "You are a general-purpose sub-agent working on
 pub struct Template {
     /// Template name (file stem without `.md`, or `general`).
     pub name: String,
-    /// One-line description listed in the agent tool (required in files).
+    /// One-line description listed in the agent_prompt preset list
+    /// (required in files).
     pub description: String,
     /// Model override; `None` inherits the parent session's model.
     pub model: Option<String>,
     /// Effort override; `None` inherits the parent turn's effort.
     pub effort: Option<String>,
-    /// Default context for children started with this template.
+    /// Default context for jobs started with this template.
     pub context: Context,
-    /// Default `background` for children started with this template.
-    pub background: bool,
-    /// System-prompt body appended to the child's inherited base prompt.
+    /// System-prompt body appended to the job's inherited base prompt.
     pub prompt: String,
 }
 
@@ -40,7 +39,6 @@ impl Template {
             model: None,
             effort: None,
             context: DEFAULT_CONTEXT,
-            background: true,
             prompt: GENERAL_PROMPT.to_owned(),
         }
     }
@@ -88,20 +86,11 @@ fn unquote(value: &str) -> &str {
     if quoted { &v[1..v.len() - 1] } else { v }
 }
 
-fn parse_bool(key: &str, value: &str) -> Result<bool, String> {
-    match unquote(value) {
-        "true" | "on" | "yes" => Ok(true),
-        "false" | "off" | "no" => Ok(false),
-        other => Err(format!(
-            "invalid {key} value {other:?} (expected true or false)"
-        )),
-    }
-}
-
 /// Parse one template file: YAML-ish frontmatter between `---` lines plus
-/// the markdown body. `description` is required; `model`, `effort`,
-/// `context` (fresh|fork, default fresh) and `background` (default true)
-/// are optional. Unknown keys are ignored.
+/// the markdown body. `description` is required (it is listed in the
+/// agent_prompt preset list); `model`, `effort` and `context`
+/// (fresh|fork, default fresh) are optional. Unknown keys (including a
+/// legacy `background`) are ignored: jobs always run in the background.
 pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines();
@@ -115,7 +104,6 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
     let mut model: Option<String> = None;
     let mut effort: Option<String> = None;
     let mut context = DEFAULT_CONTEXT;
-    let mut background = true;
     let mut body_start: Option<usize> = None;
     let mut offset = first.len() + 1;
     for line in &mut lines {
@@ -138,7 +126,6 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
                 context = Context::parse(&value)
                     .ok_or_else(|| format!("invalid context {value:?} (expected fresh or fork)"))?;
             }
-            "background" => background = parse_bool("background", &value)?,
             _ => {}
         }
     }
@@ -154,7 +141,6 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
         model,
         effort,
         context,
-        background,
         prompt: text[start..].trim().to_owned(),
     })
 }

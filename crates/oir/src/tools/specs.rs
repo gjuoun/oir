@@ -7,7 +7,7 @@ use crate::kernel::subagent;
 
 use super::ToolSpec;
 
-/// The eight built-in tools, in the order they are advertised to the model
+/// The ten built-in tools, in the order they are advertised to the model
 /// (the tool list is the front of the cached prefix and must not change
 /// mid-session).
 pub fn specs() -> Vec<ToolSpec> {
@@ -115,12 +115,22 @@ fn build_specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
-            name: "agent",
+            name: subagent::PROMPT_NAME,
             description: Box::leak(
-                subagent::tool_description(Subagents::On, &subagent::default_templates())
+                subagent::prompt_description(Subagents::On, &subagent::default_templates())
                     .into_boxed_str(),
             ),
-            schema: subagent::tool_schema(Subagents::On, &subagent::default_templates()),
+            schema: subagent::prompt_schema(&subagent::default_templates()),
+        },
+        ToolSpec {
+            name: subagent::STEER_NAME,
+            description: Box::leak(subagent::steer_description().into_boxed_str()),
+            schema: subagent::steer_schema(),
+        },
+        ToolSpec {
+            name: subagent::KILL_NAME,
+            description: Box::leak(subagent::kill_description().into_boxed_str()),
+            schema: subagent::kill_schema(),
         },
         ToolSpec {
             name: "codemode",

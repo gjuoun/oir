@@ -26,8 +26,5 @@ fn codemode_only_request_declares_codemode() {
         system.contains("  bash: (args: {\n    command: string;"),
         "{system}"
     );
-    assert!(
-        system.contains("  agent: (args: {\n    action?:"),
-        "{system}"
-    );
+    assert!(system.contains("  agent_prompt: (args: {"), "{system}");
 }

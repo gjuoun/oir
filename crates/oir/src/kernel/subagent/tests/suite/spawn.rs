@@ -26,15 +26,15 @@ mod suite {
             &default_templates(),
         )
         .unwrap();
-        assert_eq!(plan.child_id.len(), 8, "{}", plan.child_id);
-        assert!(plan.child_id.starts_with("s_"));
+        assert_eq!(plan.job_id.len(), 8, "{}", plan.job_id);
+        assert!(plan.job_id.starts_with("s_"));
         assert!(
-            plan.child_id[2..]
+            plan.job_id[2..]
                 .chars()
                 .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
         );
         let child = store
-            .get_session(&plan.child_id)
+            .get_session(&plan.job_id)
             .unwrap()
             .expect("child session");
         assert_eq!(child.parent_session, sid);
@@ -50,13 +50,13 @@ mod suite {
             .expect("spawn event");
         assert_eq!(spawn_ev.id, plan.spawn_event_id);
         let payload: Value = serde_json::from_str(&spawn_ev.payload).unwrap();
-        assert_eq!(payload["child"], plan.child_id);
+        assert_eq!(payload["job_id"], plan.job_id);
         assert_eq!(payload["call_id"], "call_1");
-        assert_eq!(payload["agent"], "general");
-        assert_eq!(payload["child"], plan.child_id);
+        assert_eq!(payload["preset"], "general");
+        assert_eq!(payload["job_id"], plan.job_id);
         assert!(payload.get("session_id").is_none(), "{payload}");
         assert_eq!(payload["context"], "fresh");
-        assert_eq!(store.head_path(&plan.child_id).unwrap(), []);
+        assert_eq!(store.head_path(&plan.job_id).unwrap(), []);
     }
 
     #[test]
@@ -79,13 +79,13 @@ mod suite {
         )
         .unwrap();
         let child = store
-            .get_session(&plan.child_id)
+            .get_session(&plan.job_id)
             .unwrap()
             .expect("child session");
         // Seeded tool_results hang off the parent assistant anchor, so the
         // child head path anchors on it (head itself moved to the last seed).
         assert_ne!(child.head, assistant.id);
-        let child_path = store.head_path(&plan.child_id).unwrap();
+        let child_path = store.head_path(&plan.job_id).unwrap();
         let kinds: Vec<&str> = child_path.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(
             kinds,
@@ -103,7 +103,7 @@ mod suite {
             seed["content"]
                 .as_str()
                 .unwrap()
-                .contains("forked sub-agent (general)"),
+                .contains("forked subagent job (general)"),
             "{seed}"
         );
         assert!(
@@ -154,7 +154,7 @@ mod suite {
             &sid,
             &dir,
             "call_2",
-            &json!({"task": "again", "child": plan.child_id}),
+            &json!({"task": "again", "job_id": plan.job_id}),
             &parent_head,
             Subagents::On,
             0,
@@ -164,7 +164,7 @@ mod suite {
         )
         .unwrap();
         assert!(resumed.resumed);
-        assert_eq!(resumed.child_id, plan.child_id);
+        assert_eq!(resumed.job_id, plan.job_id);
         assert_eq!(resumed.template.name, "general");
         let spawns = store
             .head_path(&sid)
@@ -178,7 +178,7 @@ mod suite {
             &sid,
             &dir,
             "call_3",
-            &json!({"task": "x", "child": "s_nope"}),
+            &json!({"task": "x", "job_id": "s_nope"}),
             &parent_head,
             Subagents::On,
             0,
@@ -200,7 +200,7 @@ mod suite {
             &other,
             &dir,
             "call_4",
-            &json!({"task": "x", "child": plan.child_id}),
+            &json!({"task": "x", "job_id": plan.job_id}),
             &parent_head,
             Subagents::On,
             0,
@@ -210,7 +210,7 @@ mod suite {
         )
         .unwrap_err()
         .to_string();
-        assert!(err2.contains("unknown child"), "{err2}");
+        assert!(err2.contains("unknown job"), "{err2}");
     }
 
     #[test]
@@ -221,7 +221,6 @@ mod suite {
             model: Some("m2".to_owned()),
             effort: Some("low".to_owned()),
             context: Context::Fresh,
-            background: false,
             prompt: "FINDER BODY".to_owned(),
         }];
         let (dir, mut store, sid, _assistant) = spawn_fixture("custom-template");
@@ -231,7 +230,7 @@ mod suite {
             &sid,
             &dir,
             "call_1",
-            &json!({"task": "find", "subagent": "finder"}),
+            &json!({"task": "find", "preset": "finder"}),
             &parent_head,
             Subagents::On,
             0,
@@ -243,11 +242,7 @@ mod suite {
         assert!(!plan.resumed);
         assert_eq!(plan.template.name, "finder");
         assert_eq!(plan.template.prompt, "FINDER BODY");
-        assert!(
-            !plan.request.background,
-            "template background default applies"
-        );
-        let child = store.get_session(&plan.child_id).unwrap().expect("child");
+        let child = store.get_session(&plan.job_id).unwrap().expect("child");
         assert_eq!(child.agent, "finder");
         let parent_events = store.head_path(&sid).unwrap();
         let spawn_ev = parent_events
@@ -255,14 +250,15 @@ mod suite {
             .find(|e| e.kind == KIND_SPAWN)
             .expect("spawn");
         let payload: Value = serde_json::from_str(&spawn_ev.payload).unwrap();
-        assert_eq!(payload["agent"], "finder");
+        assert_eq!(payload["preset"], "finder");
+        assert_eq!(payload["description"], "finds things");
         assert_eq!(payload["model"], "m2", "template model override wins");
         let err = prepare_spawn(
             &mut store,
             &sid,
             &dir,
             "call_2",
-            &json!({"task": "x", "subagent": "bogus"}),
+            &json!({"task": "x", "preset": "bogus"}),
             &parent_head,
             Subagents::On,
             0,

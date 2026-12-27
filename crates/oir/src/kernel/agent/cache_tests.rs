@@ -28,7 +28,7 @@ fn cache_path() -> Vec<Event> {
             "e4",
             "e3",
             "agent_report",
-            r#"{"agent_id":"s_child","agent":"worker","status":"stop","report":"BG","footer":"","path":""}"#,
+            r#"{"job_id":"s_child","preset":"worker","status":"stop","report":"BG","footer":"","path":""}"#,
         ),
         id_ev(
             "e5",

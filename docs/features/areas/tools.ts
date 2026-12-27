@@ -1,5 +1,5 @@
 // docs/features/areas/tools.ts — 「工具」行（原 docs/feature-map.md 表）。
-// M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent/codemode；
+// M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent_prompt/agent_steer/agent_kill/codemode；
 // 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
@@ -115,12 +115,12 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：按模板启动子 agent（默认内置 general；可用 <config>/agents/*.md 与 <cwd>/.oir/agents/*.md 模板文件自定义，body 为子 agent system prompt）（fresh/fork；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path，text 模式跳过根报告写盘）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话在 turn loop 内处理；agent 工具 `action` 只有 prompt/kill 两动词：prompt 不带 child 新起、带 child 时运行中/排队中为 steer、已结束后为 continue（同一 child 会话、context 保留），kill 终止当前 turn 为 cancelled 后可再 prompt，idle 时幂等返回，没有任何可用模板或 subagents=off 时工具从工具面、codemode 声明与 prompt 中整体隐藏",
+		does: "工具 agent_prompt/agent_steer/agent_kill：按模板启动子 agent（默认内置 general；可用 <config>/agents/*.md 与 <cwd>/.oir/agents/*.md 模板文件自定义，body 为子 agent system prompt）（fresh/fork；job 始终后台运行——调用立即返回带 job_id 的 ack、报告以 agent_report 在后续 step 送达，无前台模式、无 background 参数，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path，text 模式跳过根报告写盘）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话在 turn loop 内处理；三个平级工具：agent_prompt 不带 job_id 新起（preset 不填=general，填了=模板文件名去 .md）、带已结束 job_id 时 continue（同一 job 会话、context 保留），运行中/排队中报错提示用 agent_steer；agent_steer 只给运行中/排队中 job 以 job_id 发指令（idle 报错提示用 agent_prompt）；agent_kill 以 job_id 终止当前 turn 为 cancelled 后可再用 agent_prompt 续跑，idle 时幂等返回；术语统一：session=主 Agent、job=subagent job（background job/ACP job）；没有任何可用 preset 或 subagents=off 时三个工具整体隐藏；agent_prompt 描述与 types 块 JSDoc 列全部 preset（名字+description，含内置 general 与 agents/*.md 模板），payload description=模板 description、ack 不带 description",
 		entry: "crates/oir/src/kernel/subagent/mod.rs",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "fresh/fork",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → 模板 prompt/continue/steer/kill/无模板隐藏/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
+		expect: "cargo test -p oir subagent → 模板 prompt/continue/steer/kill/无 preset 隐藏/始终后台 ack 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",
@@ -132,7 +132,7 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（types 块与 ALL_TOOLS 都排除 codemode 自身；段尾单个 types 块：成员 JSDoc + 字段行内 // 注释、Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<project_context>→<cwd>）；脚本可达内建含 agent + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent 返回 Promise 可 await，受 subagent_max_parallel 限流，等待子 agent 顺延 deadline；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface；工具输出按 per-tool policy 封顶（tools/output.rs OutputPolicy：cap + head/tail 预览 + 渐进读取提示；write/edit 不设 cap），外层 codemode 结果与 MCP 结果（外层与 codemode 内 tools.mcp__*，dispatch/mcp.rs 走同一 spill_if_needed）超过 50,000 字节都落盘、只回 head/tail 预览；prompt Output 规则提示分页读与过滤 grep）",
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（types 块与 ALL_TOOLS 都排除 codemode 自身；段尾单个 types 块：成员 JSDoc + 字段行内 // 注释、Promise<string>、16KB 预算压缩、root 顺序 base→<rules>→段→append→<project_context>→<cwd>）；脚本可达内建含 agent_prompt/agent_steer/agent_kill + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/jun-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent_prompt/agent_steer/agent_kill 返回 Promise 可 await，受 subagent_max_parallel 限流，agent_prompt 立即 ack、job 后台运行（报告后续到达）；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface；工具输出按 per-tool policy 封顶（tools/output.rs OutputPolicy：cap + head/tail 预览 + 渐进读取提示；write/edit 不设 cap），外层 codemode 结果与 MCP 结果（外层与 codemode 内 tools.mcp__*，dispatch/mcp.rs 走同一 spill_if_needed）超过 50,000 字节都落盘、只回 head/tail 预览；prompt Output 规则提示分页读与过滤 grep）",
 		entry: "crates/oir/src/kernel/codemode/mod.rs",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/blocks.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/declare_types.rs", "crates/oir/src/kernel/codemode/input_shape.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs", "crates/oir/src/kernel/turn/project_context.rs", "crates/oir/src/kernel/turn/compact.rs", "crates/oir/src/kernel/dispatch/mcp.rs", "crates/oir/src/tools/output.rs"],
 		api: "rquickjs",

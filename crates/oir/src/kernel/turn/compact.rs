@@ -140,7 +140,7 @@ pub(super) async fn compact(
 
 /// Execute one codemode tool_use: run
 /// the script with every inner tools.<name> call dispatched through
-/// dispatch::execute_tool_use (ordinary tools) or AgentHost (tools.agent)
+/// dispatch::execute_tool_use (ordinary tools) or AgentHost (agent tools)
 /// Only this outer tool_result is
 /// persisted; inner calls stay inside the script.
 #[allow(clippy::too_many_arguments)]
@@ -239,12 +239,12 @@ pub(super) async fn codemode_result(
             out
         })
     });
-    let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, opts, cancel, slots);
+    let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, cancel, slots);
     let host_hook = host.hook();
     let agent_stats = Rc::clone(&inner_stats);
-    let agent_hook: codemode::AgentHook = Rc::new(move |input: &Value| {
-        agent_stats.borrow_mut().record_call("agent", input);
-        let future = host_hook(input);
+    let agent_hook: codemode::AgentHook = Rc::new(move |name: &str, input: &Value| {
+        agent_stats.borrow_mut().record_call(name, input);
+        let future = host_hook(name, input);
         let done_stats = Rc::clone(&agent_stats);
         Box::pin(async move {
             let out = future.await;
