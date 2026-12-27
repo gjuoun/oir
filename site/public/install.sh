@@ -6,7 +6,7 @@
 #   curl -fsSL https://oir.qqntt.com/install.sh | sh
 #
 # Environment:
-#   OIR_VERSION       version to install, e.g. 0.0.1 (default: the latest release)
+#   OIR_VERSION       version to install, e.g. 0.0.2 (default: the latest release)
 #   OIR_INSTALL_DIR   directory for the binary (default: ~/.local/bin)
 #   OIR_RELEASES_URL  release base URL (default: https://github.com/gjuoun/oir/releases)
 set -eu
@@ -31,6 +31,9 @@ case "$(uname -m)" in
 esac
 if [ "$os" = darwin ] && [ "$arch" = x64 ]; then
   err "there is no Intel macOS build; on an Apple silicon Mac, run this from a native (not Rosetta) terminal"
+fi
+if [ "$os" = linux ] && [ "$arch" = arm64 ]; then
+  err "there is no Linux arm64 build; download the Linux x64 build or build from source"
 fi
 asset="oir-$os-$arch"
 

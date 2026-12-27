@@ -57,7 +57,7 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 | `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                                                         |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                                                     |
 | `--fast`                       | Fast mode.                                                                                                                                                                                         |
-| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.1`).                                                                                                                                                               |
+| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.2`).                                                                                                                                                               |
 
 `-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and session continuation is `oir session continue`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
 

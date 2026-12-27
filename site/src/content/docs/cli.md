@@ -57,7 +57,7 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 | `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                                                                 |
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                                  |
 | `--fast`                       | fast 模式。                                                                                                                              |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.1`）。                                                                                                         |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.2`）。                                                                                                         |
 
 `-p/--print`、`-c/--continue`、`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数，继续会话用 `oir session continue`。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yes` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
 

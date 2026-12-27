@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "oir"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "image",
  "miniz_oxide 0.8.9",
