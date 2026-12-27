@@ -159,7 +159,7 @@ export const ui: Record<Lang, UiCopy> = {
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "全局模式",
-      quickStartCode: `oir "what's the status of this repository"`,
+      quickStartCode: `oir -g "what's the status of this repository"`,
       quickStartOutput: [
         "分支：main（与 origin 同步）",
         "工作区：干净，无未跟踪文件。",
@@ -171,7 +171,7 @@ export const ui: Record<Lang, UiCopy> = {
       ].join("\n"),
       quickStartNote: {
         before:
-          '默认 `oir "message"` 用共享的 global session：不用建会话，跨目录同一个会话，换目录会自动加一条提示（`--new` 重置）。详见 ',
+          "默认是目录模式：每个目录一个 session（自动建、复用）；`-g` 进入 global 模式：跨目录共享一个 session，换目录会加一条提示（`--new` 重置）。详见 ",
         linkOne: "快速开始",
         joiner: " 与 ",
         linkTwo: "配置",
@@ -217,7 +217,7 @@ export const ui: Record<Lang, UiCopy> = {
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "Global mode",
-      quickStartCode: `oir "what's the status of this repository"`,
+      quickStartCode: `oir -g "what's the status of this repository"`,
       quickStartOutput: [
         "Branch: main (up to date with origin)",
         "Working tree: clean, no untracked files.",
@@ -229,7 +229,7 @@ export const ui: Record<Lang, UiCopy> = {
       ].join("\n"),
       quickStartNote: {
         before:
-          'By default, `oir "message"` uses one shared global session across directories — no session setup, with a notice added on directory change (`--new` resets). See ',
+          "The default is directory mode: one session per directory, auto-created and reused. `-g` switches to global mode: one shared session across directories, with a notice added on directory change (`--new` resets). See ",
         linkOne: "Quick start",
         joiner: " and ",
         linkTwo: "Configuration",

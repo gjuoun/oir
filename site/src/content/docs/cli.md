@@ -52,18 +52,18 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
 ## Flags
 
-| Flag                           | 说明                                                                                                                                     |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                                    |
+| Flag                           | 说明                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                                                   |
 | `-g, --global`                 | Global 模式：所有目录共用同一个 global session；cwd 与上一轮不同时往会话里追加一条 `cwd changed: <old> → <new>` 的 user message（只有 global 模式有）。 |
-| `--new`                        | 换新 session：目录模式下为该目录新开一个；配 `-g` 时重置 global session。与 `--session` 冲突。 |
-| `-s, --session <ID>`           | 指定会话：存在就续用，不存在就用这个 id 新建。与 `--global` / `--new` 冲突。 |
-| `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
-| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                           |
-| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                                                                 |
-| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                                  |
-| `--fast`                       | fast 模式。                                                                                                                              |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.2`）。                                                                                                         |
+| `--new`                        | 换新 session：目录模式下为该目录新开一个；配 `-g` 时重置 global session。与 `--session` 冲突。                                                          |
+| `-s, --session <ID>`           | 指定会话：存在就续用，不存在就用这个 id 新建。与 `--global` / `--new` 冲突。                                                                            |
+| `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。                       |
+| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                                          |
+| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                                                                                |
+| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                                                 |
+| `--fast`                       | fast 模式。                                                                                                                                             |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.2`）。                                                                                                                        |
 
 `-p/--print`、`-c/--continue`、`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数，指定会话用 `--session <ID>`。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yes` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
 
