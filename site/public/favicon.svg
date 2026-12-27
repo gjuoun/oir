@@ -1,13 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
   <style>
     .tile { fill: #f8f8f0; stroke: #c1c2bb; }
-    .glyph-o { fill: #0076c2; }
-    .glyph-i { fill: #8758d3; }
+    .glyph-o, .glyph-i { fill: #0076c2; }
     .glyph-r { fill: #d53600; }
     @media (prefers-color-scheme: dark) {
       .tile { fill: #252925; stroke: #50544f; }
-      .glyph-o { fill: #00b0ff; }
-      .glyph-i { fill: #ae81ff; }
+      .glyph-o, .glyph-i { fill: #00b0ff; }
       .glyph-r { fill: #fc5d23; }
     }
   </style>
