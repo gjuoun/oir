@@ -122,6 +122,10 @@ impl Builder {
                     .to_string()
                     .replace('<', "\\u003c")
                     .replace('>', "\\u003e");
+                let job_id = job_id
+                    .replace('<', "\\u003c")
+                    .replace('>', "\\u003e")
+                    .replace('"', "\\u0022");
                 let text = format!("<peer-result job-id=\"{job_id}\">\n{body}\n</peer-result>");
                 push_msg(
                     &mut self.msgs,

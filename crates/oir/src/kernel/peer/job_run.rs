@@ -50,6 +50,7 @@ impl Drop for SettleGuard {
                 token.cancel();
             }
             entry.queue.clear();
+            entry.oir = None;
             entry.running = false;
         }
         drop(reg);
@@ -104,25 +105,35 @@ async fn run_turns(
         let Some(mut session) = session_opt.take() else {
             break;
         };
-        let cancel = first_cancel.take().unwrap_or_default();
-        // Register this turn's cancel token under the registry lock and
-        // check the shutdown generation in the same critical section.
+        // Take the turn's cancel token under the registry lock and check
+        // the shutdown generation in the same critical section. The next
+        // token is pre-registered when the previous turn queues it, so
+        // entry.cancel stays Some for the whole running lifetime and a
+        // peer_kill landing between turns still cancels the next one.
         let mut stale = false;
-        {
+        let cancel = {
             let mut reg = lock_registry();
             let generation = reg.generation;
             match reg.jobs.get_mut(&job_id) {
                 Some(entry) if entry.generation == generation => {
-                    entry.cancel = Some(cancel.clone());
+                    if entry.cancel.is_none() {
+                        entry.cancel = Some(first_cancel.take().unwrap_or_default());
+                    }
+                    entry.cancel.clone().unwrap_or_default()
                 }
                 Some(entry) => {
                     entry.running = false;
                     entry.queue.clear();
+                    entry.oir = None;
                     stale = true;
+                    CancellationToken::new()
                 }
-                None => stale = true,
+                None => {
+                    stale = true;
+                    CancellationToken::new()
+                }
             }
-        }
+        };
         if stale {
             // Shutdown (or eviction) raced the queue pop: drop the
             // session (kills a live child) instead of respawning.
@@ -149,16 +160,24 @@ async fn run_turns(
         );
         let generation = reg.generation;
         let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
-            entry.cancel = None;
             if entry.generation != generation {
+                entry.cancel = None;
                 entry.running = false;
                 entry.queue.clear();
+                entry.oir = None;
                 None
             } else if entry.queue.is_empty() {
+                entry.cancel = None;
                 entry.session = Some(session);
                 entry.running = false;
                 None
             } else {
+                // Pre-register the next turn's cancel token inside this
+                // lock: entry.running stays true and entry.cancel stays
+                // Some across the inter-turn boundary.
+                let next_cancel = CancellationToken::new();
+                entry.cancel = Some(next_cancel.clone());
+                first_cancel = Some(next_cancel);
                 session_opt = Some(session);
                 Some(entry.queue.remove(0))
             }

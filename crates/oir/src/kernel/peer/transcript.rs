@@ -47,7 +47,9 @@ fn open_private(path: &Path) -> Option<std::fs::File> {
     opts.create(true)
         .append(true)
         .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW);
+        // O_NONBLOCK: a pre-existing FIFO must not hang the open; the
+        // is_file() check below rejects it right after.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     let file = opts.open(path).ok()?;
     let fmeta = file.metadata().ok()?;
     if !fmeta.is_file() || fmeta.uid() != current_uid() {
@@ -67,6 +69,7 @@ fn open_private(path: &Path) -> Option<std::fs::File> {
     opts.open(path).ok()
 }
 
+#[cfg(unix)]
 #[allow(unsafe_code)]
 fn current_uid() -> u32 {
     // SAFETY: geteuid takes no arguments, touches no memory and cannot

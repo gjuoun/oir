@@ -131,7 +131,13 @@ impl OirPeerSession {
             effort: self.template.effort.clone(),
             prompt,
         };
-        let outcome = self.host.run_turn(request, cancel.clone()).await?;
+        let mut outcome = self.host.run_turn(request, cancel.clone()).await?;
+        if cancel.is_cancelled() && outcome.status != "cancelled" {
+            // A host that returned "completed" after the cancel fired
+            // still settles as cancelled (and must not mark greeted).
+            outcome.status = "cancelled".to_owned();
+            outcome.stop_reason = "cancelled".to_owned();
+        }
         if outcome.status != "error" && outcome.status != "cancelled" {
             self.greeted = true;
         }

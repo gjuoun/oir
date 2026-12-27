@@ -18,6 +18,7 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
     };
     let mut paths: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
     paths.sort();
+    let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
     for path in paths {
         if path
             .extension()
@@ -33,6 +34,19 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
             path: path.clone(),
             message,
         };
+        if let Some(first) = seen.get(stem) {
+            entries.insert(
+                stem.to_owned(),
+                Err(err(format!(
+                    "peer template {stem:?} is defined twice in {}: {} and {}",
+                    dir.display(),
+                    first.display(),
+                    path.display()
+                ))),
+            );
+            continue;
+        }
+        seen.insert(stem.to_owned(), path.clone());
         let entry = match read_template(&path) {
             Ok(text) => parse_peer_template(stem, &text)
                 .and_then(|t| check_layer(stem, t, project))
@@ -47,7 +61,21 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
 /// a size cap so a project-provided FIFO or huge file cannot hang or
 /// exhaust memory.
 fn read_template(path: &Path) -> Result<String, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("peer template cannot be read: {e}"))?;
+    use std::io::Read as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // O_NONBLOCK: opening a FIFO must not hang before the type check.
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("peer template cannot be read: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("peer template cannot be read: {e}"))?;
     if !meta.is_file() {
         return Err("peer template is not a regular file".to_owned());
     }
@@ -56,7 +84,16 @@ fn read_template(path: &Path) -> Result<String, String> {
             "peer template is larger than {MAX_TEMPLATE_BYTES} bytes"
         ));
     }
-    std::fs::read_to_string(path).map_err(|e| format!("peer template cannot be read: {e}"))
+    let mut bytes = Vec::new();
+    file.take(MAX_TEMPLATE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("peer template cannot be read: {e}"))?;
+    if bytes.len() as u64 > MAX_TEMPLATE_BYTES {
+        return Err(format!(
+            "peer template is larger than {MAX_TEMPLATE_BYTES} bytes"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "peer template is not valid UTF-8".to_owned())
 }
 
 /// Project layer (`<cwd>/.oir/peers`, untrusted) only allows `type:

@@ -86,6 +86,9 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
             .session
             .take()
             .ok_or_else(|| format!("peer job {job_id} has no live session; start a new job"))?;
+        // Defensive: an idle job should never carry queued steers, but
+        // drop any leftovers so they cannot run after the new task.
+        entry.queue.clear();
         entry.running = true;
         entry.cancel = Some(cancel.clone());
         entry.touched = seq;
@@ -227,11 +230,26 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 return Err(e);
             }
             let peer = template.name.clone();
-            {
+            // Re-check after the store write: a shutdown or kill that
+            // landed meanwhile must not report "running" or leave the
+            // recorded session row behind as a live job.
+            let still_valid = !first_cancel.is_cancelled() && {
                 let mut reg = lock_registry();
-                if let Some(entry) = reg.jobs.get_mut(&job_id) {
-                    entry.oir = session.oir_handle();
+                let generation_now = reg.generation;
+                match reg.jobs.get_mut(&job_id) {
+                    Some(entry) if entry.generation == generation_now => {
+                        entry.oir = session.oir_handle();
+                        true
+                    }
+                    _ => false,
                 }
+            };
+            if !still_valid {
+                session.kill_child();
+                guard.disarm();
+                let reason = format!("peer job {job_id} was cancelled while starting");
+                fail_start(&job_id, &reason);
+                return Err(reason);
             }
             guard.disarm();
             super::job_run::spawn_turn(

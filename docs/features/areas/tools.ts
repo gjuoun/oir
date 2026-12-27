@@ -126,7 +126,7 @@ export const tools = area("工具", {
 		does: "工具 peer_prompt/peer_steer/peer_kill：peer job 三工具（支持 type: acp 与 type: oir；仅当有效 peer 模板存在且当前不是 type: oir peer session 时声明）——peer_prompt 不带 job_id 必须给 peer 新开、带 job_id 续同一 session（运行中报错提示 peer_steer），同时传 job_id 和 peer / task 纯空白 / job_id 为空串均报错，model/effort/mode 只在模板；始终后台：立即 ack JSON {job_id, peer, status}，完成在 step 边界注入 peer_report（渲染为 <peer-result job-id=\"…\">，含 status/report/transcript_path/usage，report 为本轮 assistant 文本汇总，tainted、行 tokens 0，usage 为 external 记账不进父会话 token/费用合计但会出现在 peer-result 文本）；peer_steer 对运行中 type: oir 原生注入（下一步边界生效、ack 不带 fallback；未在跑则回退排队并带 fallback:true），对 type: acp 总是排队到当前 turn 结束回执 fallback:true，非 running job 报错提示 peer_prompt；peer_kill 取消当前 turn 并保留 session（已排队的 fallback steer 仍会在下一轮执行），idle 幂等返回 status:idle，缺 job_id 或未知 job_id 返回错误（is_error）；独立槽位 peer_max_parallel（默认 4）满额立即报错不排队，与 subagent_max_parallel 无关",
 		entry: "crates/oir/src/kernel/peer/mod.rs",
 		ui: ["crates/oir/src/kernel/turn/peer_host.rs", "crates/oir/src/kernel/peer/job.rs", "crates/oir/src/kernel/peer/job_ops.rs"],
-		expect: "cargo test -p oir peer_tools → 声明门控/prompt 校验矩阵（含 job_id+peer、空白 task、空 job_id）/kill 取消与缺未知 job_id 报错/续跑用例绿；cargo test -p oir peer::tests::oir → oir 原生 steer 无 fallback 与 kill 取消用例绿；cargo test -p oir peer::tests::job → ack/注入/跨会话拒绝/kill-all/槽位上限用例绿",
+		expect: "cargo test -p oir peer_tools → 声明门控/steer fallback 与 kill 流程/turn 结束等待用例绿；cargo test -p oir peer::tests::job → prompt 校验矩阵（含 job_id+peer、空白 task、空 job_id）/ack/注入/跨会话拒绝/kill-all/槽位上限用例绿；cargo test -p oir peer::tests::oir → oir 原生 steer 无 fallback 与 kill 取消用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",

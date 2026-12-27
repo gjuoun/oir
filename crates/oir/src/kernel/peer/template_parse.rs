@@ -45,15 +45,15 @@ pub(super) fn unquote(value: &str) -> Result<String, String> {
 /// Split on commas outside quotes; backslash escapes inside double
 /// quotes do not close the quote. A trailing comma is allowed; empty
 /// items in the middle are returned as empty strings so the caller can
-/// reject them. Unclosed quotes and missing commas (text glued after a
-/// closing quote) are errors.
+/// reject them. Unclosed quotes, text glued after a closing quote and
+/// unquoted flow brackets are errors.
 fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    let mut closed_at: Option<usize> = None;
-    for (i, c) in inner.char_indices() {
+    let mut after_quote = false;
+    for c in inner.chars() {
         if escaped {
             cur.push(c);
             escaped = false;
@@ -66,26 +66,28 @@ fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
                     escaped = true;
                 } else if c == q {
                     quote = None;
-                    closed_at = Some(i);
+                    after_quote = true;
+                }
+            }
+            None if after_quote => {
+                if c == ',' {
+                    after_quote = false;
+                    parts.push(std::mem::take(&mut cur));
+                } else if !c.is_whitespace() {
+                    return Err(format!("missing comma near {c:?} in {inner:?}"));
                 }
             }
             None if c == '"' || c == '\'' => {
                 quote = Some(c);
                 cur.push(c);
             }
-            None if c == ',' => {
-                closed_at = None;
-                parts.push(std::mem::take(&mut cur));
+            None if c == ',' => parts.push(std::mem::take(&mut cur)),
+            None if matches!(c, '[' | ']' | '{' | '}') => {
+                return Err(format!(
+                    "unexpected {c:?} in a flow value (quote values that contain brackets) in {inner:?}"
+                ));
             }
-            None => {
-                if let Some(at) = closed_at.take()
-                    && i == at + 1
-                    && !c.is_whitespace()
-                {
-                    return Err(format!("missing comma near {c:?} in {inner:?}"));
-                }
-                cur.push(c);
-            }
+            None => cur.push(c),
         }
     }
     if quote.is_some() {
@@ -155,7 +157,7 @@ pub(super) fn parse_env(name: &str, raw: &str) -> Result<BTreeMap<String, String
             ));
         }
         let value = unquote(value).map_err(|e| format!("peer template {name:?}: env value {e}"))?;
-        if value.is_empty() {
+        if value.trim().is_empty() {
             return Err(format!(
                 "peer template {name:?}: env key {key:?} has an empty value"
             ));

@@ -12,55 +12,10 @@ use tokio_util::sync::CancellationToken;
 use crate::kernel::config::CliOverrides;
 use crate::kernel::peer::{OirTurnOutcome, OirTurnRequest};
 
-use super::proto::{Line, UsageLine};
+use super::peer_round::{Sink, round_status};
+use super::proto::UsageLine;
 use super::session_turn::{prepare_turn, run_one_turn};
 use super::shared::Shared;
-
-struct Captured {
-    stop_reason: Option<String>,
-    is_error: bool,
-    error: Option<String>,
-    result: String,
-    usage: UsageLine,
-}
-
-/// Collects per-round results from the turn emit callback; the pending
-/// prompt text is consumed by the next result line.
-struct Sink {
-    rounds: Vec<(String, Captured)>,
-    pending: Option<String>,
-    error_line: Option<String>,
-}
-
-impl Sink {
-    fn push(&mut self, line: Line) {
-        match line {
-            Line::Result {
-                stop_reason,
-                is_error,
-                error,
-                result,
-                usage,
-                ..
-            } => {
-                if let Some(prompt) = self.pending.take() {
-                    self.rounds.push((
-                        prompt,
-                        Captured {
-                            stop_reason,
-                            is_error,
-                            error,
-                            result,
-                            usage,
-                        },
-                    ));
-                }
-            }
-            Line::Error { message, .. } => self.error_line = Some(message),
-            _ => {}
-        }
-    }
-}
 
 fn usage_json(u: &UsageLine) -> Value {
     json!({
@@ -80,19 +35,6 @@ fn zero_usage() -> Value {
         "cache_write_tokens": 0,
         "external": true,
     })
-}
-
-fn round_status(cap: &Captured, cancelled: bool) -> String {
-    if cancelled || cap.stop_reason.as_deref() == Some("cancelled") {
-        "cancelled".to_owned()
-    } else if cap.is_error {
-        "error".to_owned()
-    } else {
-        match cap.stop_reason.as_deref() {
-            None | Some("" | "end_turn" | "stop") => "completed".to_owned(),
-            Some(other) => other.to_owned(),
-        }
-    }
 }
 
 pub(super) async fn run_oir_turn(
@@ -162,7 +104,9 @@ pub(super) async fn run_oir_turn(
                 let mut text = request.prompt.clone();
                 loop {
                     run_one_turn(&mut ctx, &text, &lease.token, &mut |line| sink.push(line)).await;
-                    if cancel.is_cancelled() || lease.token.is_cancelled() {
+                    let round_cancelled = cancel.is_cancelled() || lease.token.is_cancelled();
+                    sink.close_round(round_cancelled);
+                    if round_cancelled {
                         break;
                     }
                     match shared.sessions.next_or_finish(&sid, lease.id) {
@@ -211,13 +155,20 @@ pub(super) async fn run_oir_turn(
             "external": true,
         });
         let stop_reason = last.stop_reason.clone().unwrap_or_default();
-        let status = round_status(last, cancel.is_cancelled());
+        let status = round_status(last);
         let report = if status == "error" {
             error_msg.unwrap_or_else(|| reports.join("\n\n"))
         } else {
             reports.join("\n\n")
         };
         (status, stop_reason, report, usage)
+    } else if cancel.is_cancelled() {
+        (
+            "cancelled".to_owned(),
+            "cancelled".to_owned(),
+            String::new(),
+            zero_usage(),
+        )
     } else {
         (
             "error".to_owned(),
@@ -234,7 +185,7 @@ pub(super) async fn run_oir_turn(
         transcript.push(
             json!({
                 "type": "result",
-                "status": round_status(cap, cancel.is_cancelled()),
+                "status": round_status(cap),
                 "stop_reason": cap.stop_reason.clone().unwrap_or_default(),
                 "report": cap.result,
                 "usage": usage_json(&cap.usage),

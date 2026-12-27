@@ -72,7 +72,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 ## Peer 子命令
 
-- `oir peers`：列出当前生效的全部 peer 模板，每行一个（名字、类型、命令、描述、模型，空格分隔；`type: oir` 的 command 列显示 `-`，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；模板与错误行都为空时输出 `(no peers configured)`；退出码恒为 0。见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
+- `oir peers`：列出当前生效的全部 peer 模板，每行一个（名字、类型、命令、描述、模型，空格分隔；`type: oir` 的 command 列显示 `-`，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；模板与错误行都为空时输出 `(no peers configured)`；模板解析错误不影响退出码（仍为 0；配置目录本身加载失败才退出 2）。见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 
 ## Flags
 

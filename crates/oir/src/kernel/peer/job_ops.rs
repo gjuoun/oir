@@ -14,6 +14,9 @@ use super::job_session::JobSession;
 use super::template::{PeerLoadError, PeerTemplate};
 use crate::kernel::store::{AppendOptions, Store};
 
+/// Most fallback steers queued behind one running peer turn.
+const MAX_QUEUED_STEERS: usize = 64;
+
 /// Everything a peer tool call needs from the calling turn.
 #[derive(Clone)]
 pub struct PeerCtx {
@@ -120,17 +123,46 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         if oir.host.steer(&oir.session_id, &task)? {
             return Ok(ack(&job_id, &peer, "running", json!({})));
         }
+        // The lock was released across host.steer: re-check the entry
+        // before queueing a fallback (the turn may have ended, or a
+        // shutdown may have bumped the generation meanwhile).
         reg = lock_registry();
+        let generation = reg.generation;
         let Some(entry) = reg.jobs.get_mut(&job_id) else {
             return Err(format!(
                 "peer job {job_id} ended; start a new job with peer_prompt and a peer name"
             ));
         };
-        entry.queue.push(task);
+        if entry.parent_sid != ctx.parent_sid {
+            return Err(format!("peer job {job_id:?} belongs to another session"));
+        }
+        if entry.generation != generation {
+            return Err(format!(
+                "peer job {job_id} was stopped by shutdown; start a new job with peer_prompt and a peer name"
+            ));
+        }
+        if !entry.running {
+            return Err(format!(
+                "peer job {job_id} is no longer running; use peer_prompt with job_id {job_id} to continue it"
+            ));
+        }
+        push_steer(entry, &job_id, task)?;
         return Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })));
     }
-    entry.queue.push(task);
+    push_steer(entry, &job_id, task)?;
     Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })))
+}
+
+/// Queue one fallback steer, bounded so a caller cannot grow the queue
+/// without limit.
+fn push_steer(entry: &mut super::job::JobEntry, job_id: &str, task: String) -> Result<(), String> {
+    if entry.queue.len() >= MAX_QUEUED_STEERS {
+        return Err(format!(
+            "peer job {job_id} already has {MAX_QUEUED_STEERS} queued steers; wait for a turn to finish"
+        ));
+    }
+    entry.queue.push(task);
+    Ok(())
 }
 
 pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
@@ -150,7 +182,7 @@ pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
             token.cancel();
         }
         Ok(ack(&job_id, &peer, "cancelled", json!({})))
-    } else if entry.session.is_none() && entry.oir.is_none() {
+    } else if entry.session.is_none() {
         Ok(ack(
             &job_id,
             &peer,
@@ -181,15 +213,18 @@ pub fn kill_all_children() {
         // Drop queued fallback steers so a cancelled turn cannot start
         // the next one (and respawn a child) during shutdown.
         entry.queue.clear();
+        entry.oir = None;
         if let Some(session) = entry.session.take() {
             idle_sessions.push(session);
         }
-        entry.running = false;
+        // Running flags stay set until the turn task settles (cancelled),
+        // so slot counts never briefly under-report during shutdown.
     }
     drop(reg);
     // Dropping idle sessions kills their children outside the lock.
     drop(idle_sessions);
     super::acp_live::kill_all_live_children();
+    super::job_report::notify_completion();
 }
 
 /// Test-only gate serializing tests that register real peer jobs

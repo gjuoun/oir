@@ -3,6 +3,7 @@
 
 mod acp;
 mod acp_live;
+mod acp_prompt;
 mod acp_reader;
 mod job;
 mod job_ops;

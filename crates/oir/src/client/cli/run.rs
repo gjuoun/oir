@@ -91,8 +91,6 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// Resolves `--work-dir` (relative to the process cwd); errors on missing or
-/// non-directory paths so the run never silently falls back elsewhere.
 /// Replace control characters, Unicode line/paragraph separators and
 /// bidi overrides so a template field cannot forge extra listing lines.
 fn single_line(text: &str) -> String {
@@ -101,7 +99,13 @@ fn single_line(text: &str) -> String {
             if c.is_control()
                 || matches!(
                     c,
-                    '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                    '\u{061c}'
+                        | '\u{200e}'
+                        | '\u{200f}'
+                        | '\u{2028}'
+                        | '\u{2029}'
+                        | '\u{202a}'..='\u{202e}'
+                        | '\u{2066}'..='\u{2069}'
                 )
             {
                 ' '
@@ -152,6 +156,8 @@ pub(super) fn render_peers(cfg: &Config) -> String {
     out
 }
 
+/// Resolves `--work-dir` (relative to the process cwd); errors on missing or
+/// non-directory paths so the run never silently falls back elsewhere.
 pub(super) fn resolve_work_dir(base: &Path, raw: &Path) -> Result<std::path::PathBuf, ExitCode> {
     let path = if raw.is_absolute() {
         raw.to_path_buf()

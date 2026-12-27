@@ -43,7 +43,7 @@ The number of simultaneously running peer jobs is capped by the `peer_max_parall
 
 ## oir peers
 
-`oir peers` lists every effective peer template (name, type, command, description, model; `-` in the command column for `type: oir`, `-` when no model) plus `<name> ERROR <message>` rows for template files that failed to parse; it always exits 0:
+`oir peers` lists every effective peer template (name, type, command, description, model; `-` in the command column for `type: oir`, `-` when no model) plus `<name> ERROR <message>` rows for template files that failed to parse; template parse errors do not change the exit code (still 0; only failing to load the config itself exits 2):
 
 ```console
 $ oir peers
@@ -52,7 +52,7 @@ agy acp agy acp --dangerously-skip-permissions agycode (helium low) gemini-heliu
 
 ## Records
 
-Every peer job gets its own session record in the store (template, per-turn status and report, transcript path, usage). A `type: oir` job is a normal root oir session (visible in `oir session list`, session id = `job_id`, DB `sessions.agent` column = `peer:<template name>`, `oir session list` title = `peer <template name>`), but it is **never** picked by `oir -c` as the directory's latest session and declares no peer tools (cannot spawn nested peers); a `type: acp` job session only records peer events. Process output is kept at `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`; peer `usage` is ledgered separately (marked external) and is **not** added to the parent session's token or cost totals, though the `usage` JSON still appears in the `<peer-result>` text. Idle peer sessions are not reaped; when the daemon exits, every peer child process is terminated.
+Every peer job gets its own session record in the store (template, per-turn status and report, transcript path, usage). A `type: oir` job is a normal root oir session (visible in `oir session list`, session id = `job_id`, DB `sessions.agent` column = `peer:<template name>`, `oir session list` title = `peer <template name>`), but it is **never** picked by `oir -c` as the directory's latest session and declares no peer tools (cannot spawn nested peers); a `type: acp` job session only records peer events. Process output is kept at `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`; peer `usage` is ledgered separately (marked external) and is **not** added to the parent session's token or cost totals, though the `usage` JSON still appears in the `<peer-result>` text. Idle peer sessions are kept for continuation by default; at the 512-entry registry cap the least-recently-used idle jobs are evicted (their children terminated); when the daemon exits, every peer child process is terminated.
 
 ## Trust and security
 

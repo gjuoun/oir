@@ -131,3 +131,69 @@ fn transcript_open_is_private_and_rejects_symlinks() {
     assert!(super::super::job::open_private_append(&link).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+#[tokio::test(flavor = "current_thread")]
+async fn peer_oversize_open_frame_aborts_without_newline() {
+    let record = record_path("hard-oversize-open");
+    let mut session = PeerSession::start(
+        template(&record, "oversize_open"),
+        &std::env::temp_dir(),
+        transcript("hard-oversize-open-t"),
+    )
+    .await
+    .expect("start");
+    let err = tokio::time::timeout(
+        Duration::from_secs(20),
+        session.prompt_task("work", &CancellationToken::new()),
+    )
+    .await
+    .expect("oversize frame without newline must abort promptly")
+    .expect_err("oversize frame must fail the request");
+    assert!(err.contains("exceeds"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_open_rejects_fifo() {
+    let dir = std::env::temp_dir().join(format!("oir-peer-fifo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("peer-fifo-transcript.jsonl");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        assert!(super::super::job::open_private_append(&path).is_none());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn template_loader_rejects_oversized_and_fifo_files() {
+    let dir = std::env::temp_dir().join(format!("oir-peer-big-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("big.md"), vec![b'x'; 1024 * 1024 + 1]).unwrap();
+    let fifo_ok = std::process::Command::new("mkfifo")
+        .arg(dir.join("pipe.md"))
+        .status()
+        .is_ok_and(|s| s.success());
+    let load = super::super::load_peer_templates(None, &dir);
+    assert_eq!(load.templates.len(), 0);
+    let big = load
+        .errors
+        .iter()
+        .find(|e| e.name == "big")
+        .expect("big error");
+    assert!(big.message.contains("larger than"), "{}", big.message);
+    if fifo_ok {
+        let pipe = load
+            .errors
+            .iter()
+            .find(|e| e.name == "pipe")
+            .expect("pipe error");
+        assert!(pipe.message.contains("regular file"), "{}", pipe.message);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

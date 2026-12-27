@@ -4,7 +4,7 @@
 //! are answered through the dedicated writer channel.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -24,6 +24,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Caps on the update notifications kept for one prompt turn.
 const MAX_TURN_UPDATES: usize = 20_000;
 const MAX_TURN_BYTES: usize = 16 * 1024 * 1024;
+/// Byte budget for notifications buffered in the channel between turns.
+pub(super) const UPDATE_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Push one update into a turn buffer within the count and byte caps.
 pub(super) fn push_update(updates: &mut Vec<Value>, bytes: &mut usize, update: Value) {
@@ -63,17 +65,19 @@ fn allow_option_id(params: &Value) -> Option<String> {
     })
 }
 
-/// Frame reader: responses resolve pending requests; notifications go
-/// to the update channel; permission requests are answered by sending
-/// a reply frame to the writer task (never writing inline, so a full
-/// stdin pipe cannot stall stdout consumption). An oversized frame, an
-/// invalid JSON frame, or a writer that stopped consuming replies ends
-/// the connection with a clear error for every pending request.
+/// Frame reader: responses resolve pending requests; session/update
+/// notifications go to the bounded update channel; permission requests
+/// are answered by sending a reply frame to the writer task (never
+/// writing inline, so a full stdin pipe cannot stall stdout
+/// consumption). An oversized frame (newline or not), an invalid JSON
+/// frame, or a writer that stopped consuming replies ends the
+/// connection immediately with a clear error for every pending request.
 pub(super) async fn read_frames(
     stdout: ChildStdout,
     pending: Pending,
     replies: mpsc::Sender<Value>,
-    tx: mpsc::Sender<Value>,
+    tx: mpsc::Sender<(Value, usize)>,
+    queued: Arc<AtomicUsize>,
     alive: Arc<AtomicBool>,
 ) {
     let mut reader = BufReader::new(stdout);
@@ -81,7 +85,6 @@ pub(super) async fn read_frames(
     let mut failure = "peer process exited".to_owned();
     'frames: loop {
         buf.clear();
-        let mut oversized = false;
         let mut eof = false;
         loop {
             let chunk = match reader.fill_buf().await {
@@ -98,22 +101,17 @@ pub(super) async fn read_frames(
             };
             let newline = chunk.iter().position(|b| *b == b'\n');
             let take = newline.map_or(chunk.len(), |i| i + 1);
-            if !oversized {
-                if buf.len() + take > MAX_FRAME_BYTES {
-                    oversized = true;
-                    buf = Vec::new();
-                } else {
-                    buf.extend_from_slice(&chunk[..take]);
-                }
+            if buf.len() + take > MAX_FRAME_BYTES {
+                // Too large with or without a newline: abort right away
+                // so a stalled/streaming child cannot hang the caller.
+                failure = format!("peer frame exceeds {MAX_FRAME_BYTES} bytes");
+                break 'frames;
             }
+            buf.extend_from_slice(&chunk[..take]);
             reader.consume(take);
             if newline.is_some() {
                 break;
             }
-        }
-        if oversized {
-            failure = format!("peer frame exceeds {MAX_FRAME_BYTES} bytes");
-            break;
         }
         if buf.is_empty() {
             break;
@@ -139,20 +137,35 @@ pub(super) async fn read_frames(
                     );
                     json!({ "jsonrpc": "2.0", "id": req_id, "result": { "outcome": outcome } })
                 } else {
+                    let short: String = m.chars().take(64).collect();
                     json!({
                         "jsonrpc": "2.0", "id": req_id,
-                        "error": { "code": -32601, "message": format!("unsupported client request {m}") }
+                        "error": { "code": -32601, "message": format!("unsupported client request {short}") }
                     })
                 };
-                if replies.try_send(reply).is_err() {
-                    failure = "peer stopped reading stdin (reply queue full)".to_owned();
+                if let Err(e) = replies.try_send(reply) {
+                    failure = match e {
+                        mpsc::error::TrySendError::Full(_) => {
+                            "peer stopped reading stdin (reply queue full)".to_owned()
+                        }
+                        mpsc::error::TrySendError::Closed(_) => {
+                            "peer reply writer stopped".to_owned()
+                        }
+                    };
                     break 'frames;
                 }
             }
-            (Some(_), None) => {
-                // Bounded notification queue: a harness flooding
-                // session/update cannot grow daemon memory without bound.
-                let _ = tx.try_send(frame);
+            (Some(m), None) => {
+                // Only session/update notifications reach the turn
+                // buffer, under a count cap and a byte budget.
+                if m == "session/update" {
+                    let size = buf.len();
+                    if queued.load(Ordering::Relaxed) + size <= UPDATE_QUEUE_BYTES
+                        && tx.try_send((frame, size)).is_ok()
+                    {
+                        queued.fetch_add(size, Ordering::Relaxed);
+                    }
+                }
             }
             (None, Some(req_id)) => {
                 let Some(req_id) = req_id.as_i64() else {
@@ -231,7 +244,9 @@ pub(super) async fn write_frame_locked(
     }
 }
 
-pub(super) async fn next_update(updates: &Updates) -> Option<Value> {
+pub(super) async fn next_update(updates: &Updates, queued: &AtomicUsize) -> Option<Value> {
     let mut guard = updates.lock().await;
-    guard.recv().await
+    let (value, size) = guard.recv().await?;
+    queued.fetch_sub(size, Ordering::Relaxed);
+    Some(value)
 }

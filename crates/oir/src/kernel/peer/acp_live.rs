@@ -34,7 +34,9 @@ pub(super) fn unregister_child(child: &Arc<Mutex<Child>>) {
 /// leader (and free its pid for reuse) before the group signal goes out.
 pub(super) fn kill_child_handle(child: &Arc<Mutex<Child>>) {
     if let Ok(mut handle) = child.lock() {
-        if let Some(pid) = handle.id() {
+        if let Some(pid) = handle.id()
+            && pid > 0
+        {
             kill_process_group(pid);
         }
         let _ = handle.start_kill();

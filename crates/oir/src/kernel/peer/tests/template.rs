@@ -99,6 +99,10 @@ fn template_env_and_command_are_strict() {
         "---\ntype: acp\ncommand: [\"agy\" \"acp\"]\ndescription: d\n---\n",
         "---\ntype: acp\ncommand: [\"   \"]\ndescription: d\n---\n",
         "---\ntype: acp\ncommand: [\"agy\"] [\"x\"]\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [a] [b]\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"\"acp\"]\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: 1} {B: 2}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"   \"}\n---\n",
     ] {
         assert!(
             parse_peer_template("p", bad).is_err(),
@@ -122,5 +126,27 @@ fn load_project_layer_rejects_acp_templates() {
     assert!(load.templates.is_empty(), "{:?}", load.templates);
     assert_eq!(load.errors.len(), 1);
     assert!(load.errors[0].message.contains("user config layer"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn loader_rejects_duplicate_stems_in_one_dir() {
+    let dir = tmpdir("dup-stem");
+    let _ = fs::create_dir_all(&dir);
+    let ok = "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\n---\n";
+    let _ = fs::write(dir.join("foo.md"), ok);
+    let _ = fs::write(dir.join("foo.MD"), ok);
+    let both = fs::read_dir(&dir).is_ok_and(|r| r.count() == 2);
+    if both {
+        let load = load_peer_templates(Some(&dir), &tmpdir("dup-proj"));
+        assert_eq!(load.templates.len(), 0);
+        assert!(
+            load.errors
+                .iter()
+                .any(|e| e.message.contains("defined twice")),
+            "{:?}",
+            load.errors
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }

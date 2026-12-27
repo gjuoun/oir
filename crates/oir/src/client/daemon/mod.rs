@@ -5,6 +5,7 @@ pub mod client;
 pub mod connection;
 pub mod paths;
 pub mod peer_host;
+mod peer_round;
 mod peer_turn;
 pub mod proto;
 pub mod server;

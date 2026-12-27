@@ -48,6 +48,11 @@ async function handlePrompt(id, params) {
     process.stdout.write("x".repeat(9 * 1024 * 1024) + "\n");
     return;
   }
+  if (mode === "oversize_open") {
+    process.stdout.write("x".repeat(9 * 1024 * 1024));
+    await sleep(60000);
+    return;
+  }
   // One permission request per prompt; wait for the allow answer.
   const answer = new Promise((resolve) => {
     permResolve = resolve;

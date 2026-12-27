@@ -63,7 +63,7 @@ pub fn steer_schema() -> Value {
 /// peer_kill description.
 #[must_use]
 pub fn kill_description() -> &'static str {
-    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id). Queued steer messages still run as the next turn after the cancelled one. A missing or unknown job_id is an error; an idle job answers with status idle."
+    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id). Queued steer messages still run as the next turn after the cancelled one (except when the job is cancelled while still starting: its queued steers are then dropped with an error report). A missing or unknown job_id is an error; an idle job answers with status idle."
 }
 
 /// peer_kill input schema.

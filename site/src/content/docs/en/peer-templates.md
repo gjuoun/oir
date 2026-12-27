@@ -8,7 +8,7 @@ section: peer
 
 # Peer templates
 
-Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.config/oir/peers/`; resolution and cache-fingerprint rules in [Config location and schema](/docs/config-location/)), and project templates under `<cwd>/.oir/peers/*.md` override global ones with the same name (both directories enter the daemon config cache fingerprint; extension matching is case-insensitive and follows symlinks).
+Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.config/oir/peers/`; resolution and cache-fingerprint rules in [Config location and schema](/docs/config-location/)), and project templates under `<cwd>/.oir/peers/*.md` override global ones with the same name (both directories enter the daemon config cache fingerprint; extension matching is case-insensitive, symlinks are followed, and dangling symlinks still enter the fingerprint).
 
 Overrides are **fail-closed**: if a project template fails to parse, that peer name errors instead of falling back to the global template; if the global template fails but the project template is valid, the project template wins.
 
@@ -17,8 +17,9 @@ Frontmatter is parsed strictly. Any of the following fails that template file â€
 - Must start with `---` and close with `---`; the body becomes the role prompt.
 - Unknown keys (including misspellings), unrecognized `type`, or missing required `description`.
 - Non-empty lines without a colon, or duplicate keys.
-- For `type: acp`, `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`); empty values or block-style maps error.
-- For `type: acp`, `command` must be a flow list whose first element (the program name) is non-empty; double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element.
+- For `type: acp`, `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`); empty or blank values, duplicate keys, empty keys, comma holes, or block-style maps error.
+- For `type: acp`, `command` must be a flow list whose first element (the program name) is non-empty; double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element; unquoted values containing `[ ] { }` and missing commas after a quoted value error.
+- A template file must be a regular file (after resolving symlinks) of at most 1 MiB; two files in one directory whose names differ only by case (`foo.md` and `foo.MD`) error.
 - `type: oir` allows only `type`, `description`, `model`, and `effort`; `command`, `mode`, or `env` errors.
 
 First-turn prompt composition depends on the peer type; later turns always send only `task`:

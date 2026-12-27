@@ -166,7 +166,15 @@ impl PeerSession {
             let _ = tokio::time::timeout(grace, self.conn.cancel(&self.session_id)).await;
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if let Ok(outcome) = tokio::time::timeout(remaining, &mut fut).await {
-                outcome?
+                match outcome {
+                    Ok(pair) => pair,
+                    // The harness closed the connection instead of
+                    // answering after session/cancel: still cancelled.
+                    Err(_) if cancel.is_cancelled() => {
+                        return Ok(cancelled_outcome(&self.transcript_path));
+                    }
+                    Err(e) => return Err(e),
+                }
             } else {
                 // Release the prompt future before touching the update
                 // queue: a suspended prompt holds that queue's lock, so
