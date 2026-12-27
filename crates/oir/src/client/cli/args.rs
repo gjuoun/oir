@@ -49,6 +49,7 @@ pub struct Cli {
     pub output_format: Option<OutputFormat>,
     pub effort: Option<Effort>,
     pub fast: bool,
+    pub interactive: bool,
 }
 
 fn unexpected(arg: &str) -> ParseError {
@@ -145,6 +146,7 @@ impl Cli {
                 )?);
             }
             "fast" => self.fast = true,
+            "interactive" => self.interactive = true,
             other => return Err(unexpected(&format!("--{other}"))),
         }
         Ok(())
@@ -157,6 +159,7 @@ impl Cli {
             'h' => return Err(ParseError::Help),
             'v' => return Err(ParseError::Version),
             'g' => self.global = true,
+            'i' => self.interactive = true,
             ch @ ('m' | 's') => {
                 let rest: String = chars[pos + 1..].iter().collect();
                 let value = if let Some(stripped) = rest.strip_prefix('=') {
@@ -264,6 +267,7 @@ impl Cli {
             output_format: self.output_format.map(|f| f.as_str().to_string()),
             global_mode: self.global,
             new_session: self.new_session,
+            interactive: self.interactive,
         }
     }
 }

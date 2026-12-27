@@ -22,6 +22,8 @@ pub struct RunOverrides {
     pub global_mode: bool,
     #[serde(default)]
     pub new_session: bool,
+    #[serde(default)]
+    pub interactive: bool,
 }
 
 impl RunOverrides {
@@ -36,6 +38,7 @@ impl RunOverrides {
             output_format: o.output_format.clone(),
             global_mode: o.global_mode,
             new_session: o.new_session,
+            interactive: o.interactive,
         }
     }
 
@@ -50,6 +53,7 @@ impl RunOverrides {
             output_format: self.output_format.clone(),
             global_mode: self.global_mode,
             new_session: self.new_session,
+            interactive: self.interactive,
         }
     }
 }

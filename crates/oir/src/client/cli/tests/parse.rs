@@ -247,3 +247,34 @@ fn cli_init_parses_rejects_extras_and_conflicts() {
         help_text()
     );
 }
+
+#[test]
+fn cli_interactive_flag_parses_and_validates() {
+    let cli = Cli::try_parse_from(["oir", "-i"]).expect("short interactive");
+    assert!(cli.interactive);
+    let cli = Cli::try_parse_from(["oir", "hi", "--interactive", "--model", "m"])
+        .expect("long interactive");
+    assert!(cli.interactive);
+    assert!(validate_cli_conflicts(&cli).is_ok());
+    let cli = Cli::try_parse_from(["oir", "hi", "-i", "--output-format", "json"]).unwrap();
+    let err = validate_cli_conflicts(&cli).unwrap_err();
+    assert!(err.contains("--interactive"), "{err}");
+    for args in [
+        vec!["oir", "-i", "init"],
+        vec!["oir", "-i", "setup"],
+        vec!["oir", "-i", "serve", "status"],
+        vec!["oir", "-i", "session", "list"],
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        let err = validate_cli_conflicts(&cli).unwrap_err();
+        assert!(err.contains("--interactive"), "{err}");
+    }
+}
+
+#[test]
+fn help_documents_interactive_mode() {
+    let help = super::super::args::help_text();
+    for needle in ["-i, --interactive", "\u{2713}", "\u{203a}", "exit"] {
+        assert!(help.contains(needle), "help missing {needle}: {help}");
+    }
+}

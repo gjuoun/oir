@@ -72,10 +72,13 @@ fn resolve_text(text: &str) -> Option<String> {
 
 /// Top-level positional prompt (also supports --prompt-file).
 pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> ExitCode {
+    if cli.interactive {
+        return super::interactive::run(cli, cfg);
+    }
     let prompt = match prompt_parts(cli) {
         Ok(Some(parts)) => parts,
         Ok(None) => {
-            eprintln!("oir: interactive mode not wired yet (use a prompt)");
+            eprintln!("oir: no prompt (use -i for interactive mode)");
             return ExitCode::from(2);
         }
         Err(msg) => {
@@ -86,8 +89,18 @@ pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> Exit
     run_prompt(cfg, &prompt)
 }
 
-/// Sends a Run request to the per-config-dir daemon and renders its lines.
 fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
+    let (exit, _) = run_turn(cfg, prompt, None);
+    ExitCode::from(exit)
+}
+
+/// Sends a Run request to the per-config-dir daemon and renders its lines,
+/// returning the exit code and the resolved session id when one arrived.
+pub(super) fn run_turn(
+    cfg: &Config,
+    prompt: &PromptParts,
+    interactive: Option<usize>,
+) -> (u8, Option<String>) {
     let overrides = CliOverrides {
         model: cfg.model.clone(),
         session: cfg.session.clone(),
@@ -97,6 +110,7 @@ fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
         output_format: Some(cfg.output_format.clone()),
         global_mode: cfg.global_mode,
         new_session: cfg.new_session,
+        interactive: cfg.interactive,
     };
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -107,17 +121,24 @@ fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
             if cfg.output_format == "text" {
                 eprintln!("oir: failed to start runtime: {e}");
             }
-            return ExitCode::from(1);
+            return (1, None);
         }
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let paths = DaemonPaths::from_env(&env);
-    let exit = {
+    let (exit, session_id) = {
         let mut out = std::io::stdout().lock();
         let mut err = std::io::stderr().lock();
         let mut renderer = Renderer::new(&cfg.output_format, &mut out, &mut err);
+        if let Some(columns) = interactive {
+            renderer = renderer.interactive(columns);
+        }
+        let mut session_id: Option<String> = None;
         let result = rt.block_on(async {
             let mut on_line = |line: Line| {
+                if let Some(sid) = line_session_id(&line) {
+                    session_id = Some(sid.to_owned());
+                }
                 let _ = renderer.line(&line);
             };
             client::run_request(&paths, &cfg.cwd, &overrides, prompt, &env, &mut on_line).await
@@ -125,9 +146,16 @@ fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
         if let Err(msg) = result {
             renderer.report_fatal(&msg);
         }
-        renderer.exit_code()
+        (renderer.exit_code(), session_id)
     };
-    ExitCode::from(exit)
+    (exit, session_id)
+}
+
+fn line_session_id(line: &Line) -> Option<&str> {
+    match line {
+        Line::TextDelta { session_id, .. } | Line::Result { session_id, .. } => Some(session_id),
+        _ => None,
+    }
 }
 
 fn control(cfg: &Config, request: &Request) -> ExitCode {

@@ -8,12 +8,13 @@ section: config
 
 # CLI reference
 
-`oir` parses CLI arguments, loads config and sends every prompt run to a local daemon; `oir session ...` manages and controls sessions, and `oir serve` controls the daemon. Interactive mode is not wired up yet.
+`oir` parses CLI arguments, loads config and sends every prompt run to a local daemon; `oir session ...` manages and controls sessions, `oir serve` controls the daemon, and `-i/--interactive` starts interactive mode.
 
 ## Usage
 
 ```
 oir [OPTIONS] [PROMPT]
+oir -i [PROMPT]
 oir session list
 oir session show <ID>
 oir session steer <ID> <TEXT...>
@@ -63,9 +64,16 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 | `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                                          |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                                      |
 | `--fast`                       | Fast mode.                                                                                                                                                                          |
+| `-i, --interactive`            | Interactive mode: prompt `› `, read a line, run one turn on the same session and stream the reply; each tool call prints `✓ <tool> {params}` on stdout truncated to the terminal width (`COLUMNS`, default 80, trailing `…`, no wrapping); `exit` / EOF (Ctrl-D) exits 0; a prompt given with `-i` runs first, then the loop; text output only (other formats exit 2). |
 | `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.2`).                                                                                                                                                |
 
 `-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and a specific session is picked with `--session <ID>`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
+
+## Interactive mode
+
+`-i` / `--interactive` loops in the terminal: print a `› ` prompt, read one line, run one turn on the same session, stream the assistant text, wait for the next line. `exit` or EOF (Ctrl-D) quits with exit code 0. Every tool call prints one line on stdout, `✓ <tool> {params}` (for example `✓ read {"path":"src/main.rs"}`), truncated to the terminal width: width comes from the `COLUMNS` environment variable, falling back to 80 when unset or invalid, cut with a trailing `…` and never wrapped.
+
+A prompt (or `--prompt-file`) given with `-i` runs first and then the loop starts; `-g`/`--global`, `--new`, `--session <id>`, `--work-dir`, `--model`, `--effort` and `--fast` work as usual (the session resolved by the first turn is reused for the whole loop). `-i` supports only `--output-format text` (json / stream-json error with exit 2) and cannot be combined with subcommands.
 
 ## Output formats
 
@@ -79,9 +87,9 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0         | Success (including `--help` / `--version`).                                                                                                                                                                               |
 | 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first; pre-turn failures like `no model configured` exit 1 with empty stdout and stderr), unknown session, nothing running. |
-| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt.                                                                                        |
+| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, no prompt without `-i`.                                                                                                          |
 | 130       | The turn was cancelled by `oir session stop`.                                                                                                                                                                             |
 
-Interactive mode is not wired up yet: without a prompt it prints `oir: interactive mode not wired yet (use a prompt)` and exits with code 2.
+Without a prompt and without `-i` it prints `oir: no prompt (use -i for interactive mode)` and exits with code 2.
 
 For config keys overridden by flags see [Configuration guide](/docs/configuration/).

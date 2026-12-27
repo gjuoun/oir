@@ -57,6 +57,8 @@ pub struct Config {
     /// `--new`: fresh directory session, or reset the global session with -g.
     pub new_session: bool,
     pub fast: bool,
+    /// `-i/--interactive`: client-side REPL; daemon forwards tool calls.
+    pub interactive: bool,
     pub output_format: String,
     /// Configured providers (providers key), merged key-by-key across layers.
     pub providers: BTreeMap<String, ProviderConfig>,
@@ -126,6 +128,7 @@ pub struct CliOverrides {
     pub output_format: Option<String>,
     pub global_mode: bool,
     pub new_session: bool,
+    pub interactive: bool,
 }
 
 /// Configuration loading error. File-related errors carry the offending path.

@@ -183,3 +183,79 @@ fn render_config_error_exits_2() {
     assert_eq!(err_json, "oir: invalid config\n");
     assert_eq!(exit_json, 2);
 }
+
+fn render_interactive(format: &str, lines: &[Line], columns: usize) -> (String, String, u8) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut err: Vec<u8> = Vec::new();
+    let exit;
+    {
+        let mut r = Renderer::new(format, &mut out, &mut err).interactive(columns);
+        for line in lines {
+            r.line(line).expect("render line");
+        }
+        exit = r.exit_code();
+    }
+    (
+        String::from_utf8(out).expect("utf8 out"),
+        String::from_utf8(err).expect("utf8 err"),
+        exit,
+    )
+}
+
+fn tool_call(name: &str, input: serde_json::Value) -> Line {
+    Line::ToolCall {
+        session_id: "s1".to_owned(),
+        id: "c1".to_owned(),
+        name: name.to_owned(),
+        input,
+    }
+}
+
+#[test]
+fn interactive_tool_line_truncated_to_columns() {
+    let long = tool_call(
+        "read",
+        serde_json::json!({"path": "very/long/path/that/overflows/terminal/width/file.txt"}),
+    );
+    let (out, err, exit) = render_interactive("text", &[long, result(false, None)], 36);
+    assert_eq!(err, "");
+    assert_eq!(exit, 0);
+    let first = out.lines().next().expect("tool line");
+    assert!(first.starts_with("\u{2713} read {"), "{out}");
+    assert_eq!(first.chars().count(), 36, "{first}");
+    assert!(first.ends_with('\u{2026}'), "{first}");
+    assert_eq!(
+        out.lines().count(),
+        1,
+        "one tool line, no blank line: {out:?}"
+    );
+}
+
+#[test]
+fn interactive_tool_line_only_in_interactive() {
+    let short = tool_call("ls", serde_json::json!({}));
+    let (out, err, exit) = render_interactive("text", std::slice::from_ref(&short), 80);
+    assert_eq!(out, "\u{2713} ls {}\n");
+    assert_eq!((err.as_str(), exit), ("", 0));
+    let (headless, _, _) = render("text", &[short]);
+    assert_eq!(headless, "");
+}
+
+#[test]
+fn interactive_text_streams_around_tool_lines() {
+    let lines = [
+        Line::TextDelta {
+            session_id: "s1".to_owned(),
+            text: "hi".to_owned(),
+        },
+        tool_call("ls", serde_json::json!({})),
+        Line::TextDelta {
+            session_id: "s1".to_owned(),
+            text: "bye".to_owned(),
+        },
+        result(false, None),
+    ];
+    let (out, _, exit) = render_interactive("text", &lines, 80);
+    assert_eq!(out, "hi\n\u{2713} ls {}\nbye\n", "{out:?}");
+    assert_eq!(exit, 0);
+}

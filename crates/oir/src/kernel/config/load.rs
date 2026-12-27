@@ -43,6 +43,7 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         global_mode: false,
         new_session: false,
         fast: false,
+        interactive: false,
         output_format: "text".to_owned(),
         providers: BTreeMap::new(),
         models: BTreeMap::new(),
@@ -125,6 +126,9 @@ fn apply_cli(cfg: &mut Config, cli: &CliOverrides) {
     }
     if cli.new_session {
         cfg.new_session = true;
+    }
+    if cli.interactive {
+        cfg.interactive = true;
     }
 }
 

@@ -71,6 +71,7 @@ cd ~/code/a && oir -g --new "start over"                  # reset the global ses
 - `--new`: start a fresh session (a new session for this directory, or resets the global session with `-g`).
 - `--session <id>`: use that session (resume if it exists, create it with that id if not).
 - `--work-dir <path>`: working directory for this run (session cwd and prompt/tool cwd; errors if missing or not a directory).
+- `-i` / `--interactive`: interactive mode (`› ` prompt loop on one session, `exit` / Ctrl-D quits, tool calls print `✓ <tool> {params}` truncated to the terminal width), e.g. `oir -i`.
 - `--model` / `--effort` and other flags work in both modes.
 - Session control subcommands: `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 

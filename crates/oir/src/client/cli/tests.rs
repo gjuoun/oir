@@ -5,6 +5,7 @@ use crate::kernel::config::Config;
 mod global;
 mod output;
 mod parse;
+mod render;
 mod wiring;
 
 pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: bool) -> Config {
@@ -19,6 +20,7 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         global_mode: false,
         new_session: false,
         fast: false,
+        interactive: false,
         output_format: "text".to_owned(),
         providers: std::collections::BTreeMap::new(),
         models: std::collections::BTreeMap::new(),

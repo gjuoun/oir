@@ -42,7 +42,7 @@ pub(super) fn needs_onboarding(cfg: &Config) -> bool {
 pub(super) fn will_run_turn(cli: &Cli) -> bool {
     let has_prompt = cli.prompt.is_some() || cli.prompt_file.is_some();
     match &cli.command {
-        None => has_prompt,
+        None => has_prompt || cli.interactive,
         Some(_) => false,
     }
 }

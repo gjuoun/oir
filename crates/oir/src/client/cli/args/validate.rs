@@ -1,5 +1,5 @@
 use super::Cli;
-use super::types::Command;
+use super::types::{Command, OutputFormat};
 
 pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     let prompt_run = cli.command.is_none();
@@ -14,6 +14,9 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
         return Err("cannot use both a prompt and --prompt-file".to_string());
     }
     if !prompt_run {
+        if cli.interactive {
+            return Err("--interactive can only be used with a prompt run".to_string());
+        }
         if cli.global {
             return Err("--global can only be used with a prompt run".to_string());
         }
@@ -29,6 +32,14 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     }
     if cli.new_session && cli.session.is_some() {
         return Err("--new cannot be used with --session".to_string());
+    }
+    if cli.interactive
+        && !matches!(
+            cli.output_format.unwrap_or(OutputFormat::Text),
+            OutputFormat::Text
+        )
+    {
+        return Err("--interactive requires --output-format text".to_string());
     }
     Ok(())
 }

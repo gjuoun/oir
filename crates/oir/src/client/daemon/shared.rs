@@ -143,6 +143,7 @@ fn applied_key(base: &str, o: &CliOverrides) -> String {
     key.push(if o.fast { 'f' } else { '-' });
     key.push(if o.global_mode { 'g' } else { '-' });
     key.push(if o.new_session { 'n' } else { '-' });
+    key.push(if o.interactive { 'i' } else { '-' });
     key
 }
 

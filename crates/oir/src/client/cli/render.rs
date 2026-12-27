@@ -10,6 +10,8 @@ pub struct Renderer<'a> {
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
     exit: u8,
+    interactive: Option<usize>,
+    line_start: bool,
 }
 
 impl<'a> Renderer<'a> {
@@ -19,7 +21,16 @@ impl<'a> Renderer<'a> {
             out,
             err,
             exit: 0,
+            interactive: None,
+            line_start: true,
         }
+    }
+
+    /// Enables interactive text rendering: tool calls print `✓ <tool> {params}`
+    /// on stdout, truncated to `columns` terminal columns with a trailing `…`.
+    pub fn interactive(mut self, columns: usize) -> Self {
+        self.interactive = Some(columns);
+        self
     }
 
     fn is_text(&self) -> bool {
@@ -91,12 +102,32 @@ impl<'a> Renderer<'a> {
         self.out.flush()
     }
 
+    fn write_tool(&mut self, name: &str, input: &serde_json::Value) -> std::io::Result<()> {
+        let Some(columns) = self.interactive else {
+            return Ok(());
+        };
+        if !self.line_start {
+            self.out.write_all(b"\n")?;
+        }
+        let params = serde_json::to_string(input).unwrap_or_else(|_| "{}".to_owned());
+        let line = format!("✓ {name} {params}");
+        writeln!(self.out, "{}", truncate_to_columns(&line, columns))?;
+        self.line_start = true;
+        self.out.flush()
+    }
+
     /// Consumes one protocol line, updating stdout/stderr and exit state.
     pub fn line(&mut self, line: &Line) -> std::io::Result<()> {
         match line {
             Line::TextDelta { text, .. } if self.is_text() => {
+                if !text.is_empty() {
+                    self.line_start = false;
+                }
                 self.out.write_all(text.as_bytes())?;
                 self.out.flush()
+            }
+            Line::ToolCall { name, input, .. } if self.is_text() && self.interactive.is_some() => {
+                self.write_tool(name, input)
             }
             Line::TextDelta { .. }
             | Line::ToolCall { .. }
@@ -119,10 +150,11 @@ impl<'a> Renderer<'a> {
                     self.exit = 1;
                 }
                 if self.is_text() {
-                    if !*is_error {
+                    if !*is_error && (self.interactive.is_none() || !self.line_start) {
                         self.out.write_all(b"\n")?;
                         self.out.flush()?;
                     }
+                    self.line_start = true;
                     Ok(())
                 } else {
                     self.write_encoded(line)
@@ -197,6 +229,15 @@ impl<'a> Renderer<'a> {
     }
 }
 
-#[cfg(test)]
-#[path = "tests/render.rs"]
-mod tests;
+/// Truncates `line` to at most `columns` characters, appending `…` when cut.
+pub(crate) fn truncate_to_columns(line: &str, columns: usize) -> String {
+    if line.chars().count() <= columns {
+        return line.to_owned();
+    }
+    if columns == 0 {
+        return String::new();
+    }
+    let mut out: String = line.chars().take(columns - 1).collect();
+    out.push('…');
+    out
+}

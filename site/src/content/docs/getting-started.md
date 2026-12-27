@@ -71,6 +71,7 @@ cd ~/code/a && oir -g --new "重新开始"            # 重置 global session
 - `--new`：换新 session（目录模式下为该目录新开一个；配 `-g` 是重置 global session）。
 - `--session <id>`：指定 session（存在就续用，不存在就用这个 id 新建）。
 - `--work-dir <path>`：指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它；目录不存在或不是目录会报错）。
+- `-i` / `--interactive`：进入交互模式（`› ` 提示符循环、同一 session、`exit` / Ctrl-D 退出、工具调用打印截断到终端宽度的 `✓ <tool> {params}`），例如 `oir -i`。
 - `--model` / `--effort` 等 flag 在两种模式下都照常生效。
 - 会话控制子命令：`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 
