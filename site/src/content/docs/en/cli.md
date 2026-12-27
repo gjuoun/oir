@@ -57,7 +57,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 
 - The first call auto-spawns the daemon; later calls reuse the same process. Concurrent first calls serialize startup on `daemon.lock` in the config directory, so only one daemon binds the socket and the rest reuse the ready daemon. When the daemon is absent, a previous run left a stale socket, or a `Run` request detects a binary upgrade version mismatch, the client cleans up and restarts it (only `Run` requests carry version info and retry once automatically; control subcommands and `serve` skip version checks).
 - The daemon stays resident until explicitly stopped; there is no idle auto-exit. Use `oir serve <start|stop|restart|status>` to control or inspect it: `start` spawns the daemon (or reports the running one) and prints pid/socket once ready; `stop` makes the daemon flush every store, exit, and waits for the socket and pid file to disappear; `restart` stops then starts; `status` prints running state, pid, socket path, and the CLI binary's compiled-in version (not queried from the running daemon). `serve` loads no config and locates the daemon by config directory only.
-- The daemon is spawned by the first client and inherits its environment; `Run` requests carry the client environment for config resolution, but the context fingerprint of the pre-assembled system prompt, control subcommands (`list` / `show` / `steer` / `queue` / `stop`, including turns spawned by `steer` / `queue` on idle sessions), and tool subprocesses still use the daemon process's cwd and environment (known limitation).
+- The daemon is spawned by the first client and inherits its environment; `Run` requests carry the client environment for config resolution, but the context fingerprint of the pre-assembled system prompt, control subcommands (`list` / `show` / `steer` / `queue` / `stop`, including turns spawned by `steer` / `queue` on idle sessions), and tool subprocesses (including `type: oir` peer sessions) still use the daemon process's cwd and environment (known limitation).
 - The CLI has no in-process execution mode; every prompt run executes through the daemon.
 
 ## Session subcommands
@@ -72,7 +72,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 
 ## Peer subcommands
 
-- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` in the command column for `type: oir`, `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` when there are none; always exits 0. See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
+- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` in the command column for `type: oir`, `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` only when both templates and error rows are empty; always exits 0. See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 
 ## Flags
 

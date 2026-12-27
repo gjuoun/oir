@@ -32,7 +32,7 @@ peer 是具有独立循环、上下文、工具与模型的 coding agent（外�
 | `peer_kill`   | `job_id`（必填）                                       | 取消 job 的当前 turn（session 保留，仍可用 `peer_prompt` + `job_id` 续跑）；idle job 返回幂等 ack（`status: "idle"`）。缺 `job_id` 或未知 `job_id` 返回错误（`is_error`）；已排队的 fallback steer 在 kill 之后仍会作为下一轮执行         |
 
 - 新开的 job 始终在后台运行：调用立即返回 JSON ack（带 `job_id`、`peer`、`status: "running"`），不阻塞当前步骤。
-- 首轮 prompt 会带上模板正文（role prompt）：`type: acp` 在首轮 `session/prompt` 里发两个 text block（正文为空则只发 `task` 一个 block）；`type: oir` 把正文与 `task` 拼成单条 prompt（`role` + 空行 + `task`）；后续轮次只发 `task`。详见 [Peer 模板](/zh/docs/peer-templates/)。
+- 首轮 prompt 会带上模板正文（role prompt）：`type: acp` 在首轮 `session/prompt` 里发两个 text block（正文为空则只发 `task` 一个 block）；`type: oir` 把正文与 `task` 拼成单条 prompt（`role` + 空行 + `task`；正文为空则只发 `task`）；后续轮次只发 `task`。详见 [Peer 模板](/zh/docs/peer-templates/)。
 - job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`agent_message_chunk` 拼接，不保证只有最后一段）。
 - 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对非 running job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`（带 `job_id`）。
 - 模型、努力程度与模式只在模板里配置，工具参数里没有这些字段。
@@ -52,7 +52,7 @@ agy acp agy acp --dangerously-skip-permissions agycode（helium low） gemini-he
 
 ## 记录
 
-每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身是一个普通 root oir session（`oir session list` 可见，session id 即 `job_id`，`agent` 列为 `peer:<模板名>`），但**不会**被 `oir -c` 当作该目录的最近会话，内部也不声明 peer 工具（不能再开 peer）；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 `usage` 单独记账（标记为 external），**不进**父会话的 token / 费用合计，但 `usage` JSON 会出现在 `<peer-result>` 文本里。空闲的 peer session 不回收；daemon 退出时所有 peer 子进程都会被终止。
+每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身是一个普通 root oir session（`oir session list` 可见，session id 即 `job_id`，数据库 `sessions.agent` 列为 `peer:<模板名>`，`oir session list` 的标题列显示 `peer <模板名>`），但**不会**被 `oir -c` 当作该目录的最近会话，内部也不声明 peer 工具（不能再开 peer）；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 `usage` 单独记账（标记为 external），**不进**父会话的 token / 费用合计，但 `usage` JSON 会出现在 `<peer-result>` 文本里。空闲的 peer session 不回收；daemon 退出时所有 peer 子进程都会被终止。
 
 ## 信任与安全
 

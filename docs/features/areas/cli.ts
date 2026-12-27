@@ -66,7 +66,7 @@ export const cli = area("CLI 命令", {
 		entry: "crates/oir/src/client/cli/run.rs",
 		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/client/cli/args/help.rs"],
 		api: "Command::Peers",
-		expect: "cargo test -p oir client::cli::tests::peers → 解析/正常行/type oir command -/ERROR 行/空列表与退出码 0 用例绿",
+		expect: "cargo test -p oir client::cli::tests::peers → 解析/正常行/type oir command -/ERROR 行/控制字符单行化/空列表用例绿（run 对 Command::Peers 直接返回 ExitCode::SUCCESS）",
 	}),
 	"first-run": feature({
 		status: "done",

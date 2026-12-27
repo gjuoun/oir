@@ -58,7 +58,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 ### Sessions and blobs
 
-- Session records support create, read, list root sessions (root sessions only, newest `created_ns` first) and set title. New sessions (root and subagent share one generator) get an `s_` + 6 base36-char random id (8 chars), re-rolled on a store collision; ids are no longer time-ordered, ordering uses `created_ns`. Imported sessions may keep a specified id. Subagent sessions link to the parent Turn through the parent session, spawn event and agent fields; a fork child session can point its initial head at a parent event. A `type: oir` peer session is an ordinary root session (`id = job_id`, `agent = peer:<template name>`, visible in `oir session list`), but is excluded from `oir -c`'s latest-session lookup.
+- Session records support create, read, list root sessions (root sessions only, newest `created_ns` first) and set title. New sessions (root and subagent share one generator) get an `s_` + 6 base36-char random id (8 chars), re-rolled on a store collision; ids are no longer time-ordered, ordering uses `created_ns`. Imported sessions may keep a specified id. Subagent sessions link to the parent Turn through the parent session, spawn event and agent fields; a fork child session can point its initial head at a parent event. A `type: oir` peer session is an ordinary root session (`id = job_id`, DB `sessions.agent = peer:<template name>`, visible in `oir session list` with title `peer <template name>`), but is excluded from `oir -c`'s latest-session lookup.
 - Content blobs are deduplicated by SHA-256 (lowercase hex) as the key and can be fetched by hash.
 
 ### Session selection and control

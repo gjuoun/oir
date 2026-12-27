@@ -57,7 +57,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 - daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或 `Run` 请求检测到二进制升级导致版本不一致时，客户端会清理并重新拉起（仅 `Run` 请求携带版本并自动重试一次；控制子命令与 `serve` 不做版本校验）。
 - daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon。
-- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
+- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程（含 `type: oir` peer 会话）仍使用 daemon 进程的 cwd / 环境（已知限制）。
 - CLI 没有进程内执行模式；所有 prompt 运行均经 daemon 执行。
 
 ## Session 子命令
@@ -72,7 +72,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 ## Peer 子命令
 
-- `oir peers`：列出当前生效的全部 peer 模板，每行一个（名字、类型、命令、描述、模型，空格分隔；`type: oir` 的 command 列显示 `-`，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；没有模板时输出 `(no peers configured)`；退出码恒为 0。见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
+- `oir peers`：列出当前生效的全部 peer 模板，每行一个（名字、类型、命令、描述、模型，空格分隔；`type: oir` 的 command 列显示 `-`，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；模板与错误行都为空时输出 `(no peers configured)`；退出码恒为 0。见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 
 ## Flags
 
