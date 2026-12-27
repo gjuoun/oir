@@ -18,15 +18,15 @@ No Rust toolchain needed — install with one curl line:
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.4` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory, and `OIR_RELEASES_URL=...` to override the release base URL (default `https://github.com/gjuoun/oir/releases`). Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH (the daemon uses a named pipe on Windows and creates no socket file; shell tools need `sh` on PATH, e.g. Git Bash or MSYS2).
+Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.5` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory, and `OIR_RELEASES_URL=...` to override the release base URL (default `https://github.com/gjuoun/oir/releases`). Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH (the daemon uses a named pipe on Windows and creates no socket file; shell tools need `sh` on PATH, e.g. Git Bash or MSYS2).
 
-| Platform    | v0.0.4 size (approx.) |
+| Platform    | v0.0.5 size (approx.) |
 | ----------- | --------------------- |
 | macOS arm64 | 2.8 MB                |
 | Linux x64   | 4.1 MB                |
 | Windows x64 | 3.6 MB                |
 
-After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.4`.
+After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.5`.
 
 ## Configure
 

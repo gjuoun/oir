@@ -18,15 +18,15 @@ oir 是一个轻量、为 print mode 而生的 Rust 单二进制 coding agent：
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.4` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录、`OIR_RELEASES_URL=...` 覆盖发布源（默认 `https://github.com/gjuoun/oir/releases`）。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.5` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录、`OIR_RELEASES_URL=...` 覆盖发布源（默认 `https://github.com/gjuoun/oir/releases`）。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
 
-| 平台        | v0.0.4 体积（约） |
+| 平台        | v0.0.5 体积（约） |
 | ----------- | ----------------- |
 | macOS arm64 | 2.8 MB            |
 | Linux x64   | 4.1 MB            |
 | Windows x64 | 3.6 MB            |
 
-安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.4`。
+安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.5`。
 
 ## 配置
 
