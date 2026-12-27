@@ -8,12 +8,8 @@ use super::types::ConfigError;
 
 /// Parses the `hooks` config key: an object keyed by event name whose values
 /// are lists of command strings or `{command, matcher?, timeout_ms?}` objects.
-/// Specs append to `cfg.hooks` in file order with the layer's `trusted` flag.
-pub(super) fn hooks_value(
-    path: &Path,
-    value: &Value,
-    trusted: bool,
-) -> Result<Vec<HookSpec>, ConfigError> {
+/// Specs append to `cfg.hooks` in file order.
+pub(super) fn hooks_value(path: &Path, value: &Value) -> Result<Vec<HookSpec>, ConfigError> {
     let map = value.as_object().ok_or_else(|| ConfigError::InvalidType {
         path: path.to_path_buf(),
         key: "hooks".to_string(),
@@ -81,7 +77,6 @@ pub(super) fn hooks_value(
                 command,
                 matcher,
                 timeout_ms,
-                trusted,
             });
         }
     }

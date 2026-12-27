@@ -81,7 +81,6 @@ fn hooks_config_parses_string_and_object_forms() {
     assert_eq!(starts[0].command, "echo hi");
     assert_eq!(starts[0].matcher, "");
     assert_eq!(starts[0].timeout_ms, 60_000);
-    assert!(starts[0].trusted);
     assert_eq!(starts[1].command, "cat");
     assert_eq!(starts[1].matcher, "write");
     assert_eq!(starts[1].timeout_ms, 1_500);
@@ -125,7 +124,7 @@ fn hooks_config_rejects_bad_values() {
 }
 
 #[test]
-fn hooks_config_accumulates_layers_with_trusted() {
+fn hooks_config_accumulates_layers_in_order() {
     let tmp = TempDir::new("hooks-layers");
     let home = tmp.0.join("home");
     let xdg_config = tmp.0.join("xdg-config");
@@ -142,11 +141,11 @@ fn hooks_config_accumulates_layers_with_trusted() {
         r#"{"hooks": {"stop": ["project-cmd"]}}"#,
     );
     let cfg = load_with(&cwd, &CliOverrides::default(), &env).unwrap();
-    let stops: Vec<(&str, bool)> = cfg
+    let stops: Vec<&str> = cfg
         .hooks
         .iter()
         .filter(|h| h.event == HookEvent::Stop)
-        .map(|h| (h.command.as_str(), h.trusted))
+        .map(|h| h.command.as_str())
         .collect();
-    assert_eq!(stops, vec![("user-cmd", true), ("project-cmd", false)]);
+    assert_eq!(stops, vec!["user-cmd", "project-cmd"]);
 }

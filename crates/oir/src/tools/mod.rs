@@ -1,14 +1,17 @@
 //! Built-in tools: registry, JSON schemas, execution (owner: OIR-15 / M1-T4).
 //!
 //! Public API:
-//! - [`specs`]: the four built-in tool specs in the stable order
-//!   `read`, `write`, `edit`, `bash`.
+//! - [`specs`]: the ten built-in tool specs in the stable order
+//!   `read`, `media_read`, `write`, `edit`, `bash`, `process`, `agent_prompt`,
+//!   `agent_steer`, `agent_kill`, `codemode` (agent_* and codemode are
+//!   dispatched by the turn loop; peer_* specs are declared per turn).
 //! - [`execute`]: dispatch a tool call by name against a [`ToolCtx`].
 //! - [`ToolSpec`], [`ToolOutput`], [`FileChange`], [`ToolCtx`]: the plain
 //!   data shared with the rest of the kernel.
 //!
 //! `execute` is side-effect free apart from the tools themselves: it does not
-//! //! this module behind the dispatch loop.
+//! touch the store; the turn loop appends tool_result events around the
+//! dispatch loop.
 
 mod exec;
 pub mod files;
@@ -21,6 +24,6 @@ mod types;
 mod tests;
 
 pub use exec::execute;
-pub(crate) use output::spill_if_needed;
+pub(crate) use output::{spill_if_needed, truncate_middle};
 pub use specs::{spec_refs, specs};
 pub use types::{FileChange, ImageBlock, MAX_OUTPUT, ToolCtx, ToolOutput, ToolSpec};

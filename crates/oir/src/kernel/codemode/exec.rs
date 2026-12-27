@@ -16,7 +16,7 @@ use crate::tools::ToolOutput;
 /// Run `script` (the body of an async function) in a fresh sandbox.
 ///
 /// `// __block.<name>` … `// __end__` regions are lifted out into
-/// `<temp_dir>/jun-blocks-<session>/<name>` and the script gets a
+/// `<temp_dir>/oir-blocks-<session>/<name>` and the script gets a
 /// `const blocks = …;` prefix; extraction warnings are prefixed `[blocks] `
 /// ahead of the output. `call_tool` runs one inner `tools.<name>` call as a
 /// future; `call_agent` runs one inner agent-tool call as a future

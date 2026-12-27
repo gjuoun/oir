@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a tag such as v0.0.3 publishes a static musl Linux x64 binary,
+# Pushing a tag such as v0.0.5 publishes a static musl Linux x64 binary,
 # a native macOS arm64 binary, and a native Windows x64 binary plus
 # checksums.txt to a GitHub Release. The Linux x64 leg builds static musl
 # with cargo-zigbuild on ubuntu-latest; macOS builds natively on
@@ -26,14 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # max_size = measured baseline + 5% (bytes):
-          #   oir-linux-x64 4,068,056 -> 4,271,459
-          #   oir-darwin-arm64 2,834,336 -> 2,976,053
-          #   oir-windows-x64.exe 3,636,224 -> 3,818,035
-          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 4310972, cross: true }
-          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 2993827 }
+          # max_size = measured baseline (v0.0.5 release assets) + 5% (bytes):
+          #   oir-linux-x64 4,111,960 -> 4,317,558
+          #   oir-darwin-arm64 2,867,808 -> 3,011,198
+          #   oir-windows-x64.exe 3,676,672 -> 3,860,505
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 4317558, cross: true }
+          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 3011198 }
           # Windows: native MSVC build on windows-latest (no zigbuild).
-          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-windows-x64.exe, max_size: 3858893 }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-windows-x64.exe, max_size: 3860505 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7

@@ -207,14 +207,13 @@ async fn hooks_project_hooks_run_without_permission_gate() {
         "mark.sh",
         &format!("cat >/dev/null; touch '{}'", marker.display()),
     );
-    let mut untrusted = spec(HookEvent::BeforeTool, command);
-    untrusted.trusted = false;
+    let hook = spec(HookEvent::BeforeTool, command);
     let cancel = CancellationToken::new();
     let c = ctx(&tmp.0, &cancel);
-    let out = run_hooks(&[untrusted], HookEvent::BeforeTool, &json!({}), "", &c).await;
+    let out = run_hooks(&[hook], HookEvent::BeforeTool, &json!({}), "", &c).await;
     assert!(
         marker.exists(),
-        "project hooks run with no permission gate (OIR-90)"
+        "hooks run with no permission gate (OIR-90)"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
 }

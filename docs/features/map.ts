@@ -8,7 +8,8 @@
 //     @gjuoun/domain-ts 0.3.0): done / partial / todo (not built) / gap (decided not
 //     to build, or known missing).
 //   - `does` is present-tense behaviour; `expect` is an observable assertion (a command
-//     and what it must print).
+//     and what it must print) — human-checked text: no gate executes `expect`, so keep
+//     counts out of it or accept that they drift.
 //   - core fields (0.3.0) are `entry` / `dependsOn` / `expect`; `dependsOn` is an
 //     optional checkable edge between keys (a dangling reference fails check).
 //   - pointers: `entry` is required on every node (a file string, or { file, symbol })
@@ -99,12 +100,19 @@ const build = area("构建", {
 	}),
 	"check-sh": feature({
 		status: "done",
-		does: "本地门禁 scripts/check.sh：fmt / clippy / test / check / features / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok",
+		does: "本地门禁 scripts/check.sh：fmt / clippy / test / lite / features / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok；lite stage 跑 cargo check --no-default-features --all-targets",
 		entry: "scripts/check.sh",
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
 		fields: ["oi: docs/architecture.md"],
-		expect: "bash scripts/check.sh → 每 stage ok、ok test: 651 passed、ok lines300: 404 files, max 300 lines、末行 gate ok",
+		expect: "bash scripts/check.sh → 每 stage ok（ok test: <N> passed 的 N 随测试数增长）、ok lines300: <N> files, max 300 lines、末行 gate ok",
+	}),
+	"ignored-tests": feature({
+		status: "partial",
+		does: "6 个 #[ignore] 测试（默认 cargo test 不跑，需 --ignored 手动跑）：3 个 perf probe（turn perf_c1、agent cache、llm）、2 个 live acme gateway（turn codemode、llm live）、1 个 peer real_agy 冒烟；各带 reason 字符串",
+		entry: "crates/oir/src/kernel/peer/tests/real_agy.rs",
+		ui: ["crates/oir/src/kernel/llm/tests/suite/live.rs", "crates/oir/src/kernel/turn/tests/perf_c1.rs"],
+		expect: "rg -n '#\\[ignore' crates/oir/src → 6 处，各带 reason",
 	}),
 });
 

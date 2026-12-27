@@ -31,9 +31,13 @@ fn hooks_mark_started_once_per_sid() {
 
 #[test]
 fn hooks_truncate_middle_keeps_ends() {
-    let s = "a".repeat(100);
-    let t = truncate_middle(&s, 30);
-    assert!(t.len() < 100);
+    let s = "a".repeat(400);
+    let t = truncate_middle(&s, 200);
+    assert!(
+        t.len() <= 200,
+        "truncated output stays within max: {}",
+        t.len()
+    );
     assert!(t.starts_with("aaaaaaaaaaaaaaaaaaaa"));
     assert!(t.ends_with("aaaaaaaaaa"));
     assert!(t.contains("bytes elided"));

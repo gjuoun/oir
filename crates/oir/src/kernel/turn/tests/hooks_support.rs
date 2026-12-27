@@ -19,6 +19,5 @@ pub(super) fn hook(event: HookEvent, command: String) -> HookSpec {
         command,
         matcher: String::new(),
         timeout_ms: 10_000,
-        trusted: true,
     }
 }

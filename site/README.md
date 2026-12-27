@@ -1,6 +1,6 @@
 # oir 文档站
 
-oir 的成品官网（`site/`）：Astro 7 + Tailwind v4 静态文档站，Bigface Light 纸质主题，无暗色模式、无运行时主题切换。调色板来自 Bigface Light，代码高亮用配套的 Shiki 主题，chrome 是纯 Astro + vendored 的 Bigface 按钮组件。
+oir 的成品官网（`site/`）：Astro 7 + Tailwind v4 静态文档站，Bigface Light 纸质主题（默认浅色）＋深色主题（`src/layouts/DocsLayout.astro` 的 theme-init 脚本、`src/components/Topbar.astro` 的切换按钮与 `src/styles/bigface/tokens.css` 的 `.dark` 变量）。调色板来自 Bigface Light，代码高亮用配套的浅/深两套 Shiki 主题，chrome 是纯 Astro + vendored 的 Bigface 按钮组件。
 
 模板拷自 [bigface-theme](https://github.com/gjuoun/bigface-theme) 的 `templates/astro`；所有借用的资源都 vendored 在 `src/` 下，不依赖 bigface-theme 工作区。
 
@@ -42,7 +42,7 @@ section: internals
 正文。`h2` 与 `h3` 标题会进入右侧目录。
 ```
 
-`title`、`description`、`order` 与 `section` 由 `src/content.config.ts` 的 schema 要求；`section` 必须是 `src/i18n.ts` 的 `sectionKeys` 四章之一，拼错会让 build 直接失败。
+`title`、`description`、`order` 与 `section` 由 `src/content.config.ts` 的 schema 要求；`section` 必须是 `src/i18n.ts` 的 `sectionKeys` 五章之一，拼错会让 build 直接失败。
 
 ## 改站点配置与文案
 
@@ -54,16 +54,17 @@ section: internals
 
 ## Vendored 文件
 
-| 路径                                   | 来源                                                                                       | 许可                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------- |
-| `src/styles/bigface/tokens.css`        | bigface-theme `palette/bigface-light.json`（经 `packages/ui/scripts/gen-tokens.ts`）       | MITNC-1.0                 |
-| `src/styles/bigface/theme.css`         | bigface-theme `packages/ui/src/styles/theme.css`（原样）                                   | MITNC-1.0                 |
-| `src/styles/bigface/reset-palette.css` | bigface-theme `site/src/styles/reset-palette.css`                                          | MITNC-1.0                 |
-| `src/styles/bigface/LICENSE`           | bigface-theme `packages/ui/LICENSE`                                                        | MITNC-1.0                 |
-| `src/shiki/bigface-light.json`         | 派生自 Bigface Light `palette/bigface-light.json` 的 `.syntax`（见 `src/shiki/NOTICE.md`） | MITNC-1.0                 |
-| `src/components/ui/button.tsx`         | bigface-theme `packages/ui/src/components/ui/button.tsx`                                   | MITNC-1.0                 |
-| `src/components/bg/button.tsx`         | bigface-theme `packages/ui/src/components/bg/button.tsx`                                   | MITNC-1.0                 |
-| `src/lib/utils.ts`                     | bigface-theme `packages/ui/src/lib/utils.ts`                                               | MITNC-1.0                 |
-| Recursive 字体                         | 运行时从 Google Fonts 加载                                                                 | SIL Open Font License 1.1 |
+| 路径                                   | 来源                                                                                       | 许可                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `src/styles/bigface/tokens.css`        | bigface-theme `palette/bigface-light.json`（经 `packages/ui/scripts/gen-tokens.ts`）       | MITNC-1.0                                                        |
+| `src/styles/bigface/theme.css`         | bigface-theme `packages/ui/src/styles/theme.css`（原样）                                   | MITNC-1.0                                                        |
+| `src/styles/bigface/reset-palette.css` | bigface-theme `site/src/styles/reset-palette.css`                                          | MITNC-1.0                                                        |
+| `src/styles/bigface/LICENSE`           | bigface-theme `packages/ui/LICENSE`                                                        | MITNC-1.0                                                        |
+| `src/shiki/bigface-light.json`         | 派生自 Bigface Light `palette/bigface-light.json` 的 `.syntax`（见 `src/shiki/NOTICE.md`） | MITNC-1.0                                                        |
+| `src/components/ui/button.tsx`         | bigface-theme `packages/ui/src/components/ui/button.tsx`                                   | MITNC-1.0                                                        |
+| `src/components/bg/button.tsx`         | bigface-theme `packages/ui/src/components/bg/button.tsx`                                   | MITNC-1.0                                                        |
+| `src/lib/utils.ts`                     | bigface-theme `packages/ui/src/lib/utils.ts`                                               | MITNC-1.0                                                        |
+| `public/fonts/OpenSans-latin.woff2`    | Open Sans（自托管 latin 子集，`src/styles/fonts.css` 引用）                                | SIL Open Font License 1.1（`public/fonts/OpenSans-LICENSE.txt`） |
+| `public/fonts/QuBlack*.woff2`          | QuBlack Sans / Mono（自托管）                                                              | SIL Open Font License 1.1（`public/fonts/OFL.txt`）              |
 
 站点自身许可见 `LICENSE`。

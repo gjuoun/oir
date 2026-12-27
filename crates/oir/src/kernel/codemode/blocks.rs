@@ -1,6 +1,6 @@
 //! `// __block.<name>` … `// __end__` extraction (aligned with xiaoyi
 //! `blocks.parser.ts`): the raw lines between the markers become a file under
-//! `<temp_dir>/jun-blocks-<session>/<name>`, the block is removed from the
+//! `<temp_dir>/oir-blocks-<session>/<name>`, the block is removed from the
 //! script, and the script sees a `const blocks = {...};` global.
 
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ pub(crate) struct Block {
     pub path: String,
 }
 
-/// Directory the block files land in: `<temp_dir>/jun-blocks-<session>`, with
+/// Directory the block files land in: `<temp_dir>/oir-blocks-<session>`, with
 /// every character outside `[A-Za-z0-9_.-]` replaced by `_` so a session id
 /// cannot escape the temp directory.
 pub(crate) fn dir_for(session: &str) -> PathBuf {
@@ -33,7 +33,7 @@ pub(crate) fn dir_for(session: &str) -> PathBuf {
     } else {
         safe.as_str()
     };
-    std::env::temp_dir().join(format!("jun-blocks-{safe}"))
+    std::env::temp_dir().join(format!("oir-blocks-{safe}"))
 }
 
 /// `^//[ \t]*__block\.([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*$` on one line.
@@ -219,13 +219,13 @@ mod tests {
     #[test]
     fn dir_for_keeps_session_inside_temp_dir() {
         let dir = std::env::temp_dir();
-        assert_eq!(dir_for("abc-1.2"), dir.join("jun-blocks-abc-1.2"));
-        assert_eq!(dir_for(""), dir.join("jun-blocks-default"));
+        assert_eq!(dir_for("abc-1.2"), dir.join("oir-blocks-abc-1.2"));
+        assert_eq!(dir_for(""), dir.join("oir-blocks-default"));
         let escaped = dir_for("../a/b");
         assert_eq!(escaped.parent(), Some(dir.as_path()));
         assert_eq!(
             escaped.file_name().and_then(|n| n.to_str()),
-            Some("jun-blocks-.._a_b")
+            Some("oir-blocks-.._a_b")
         );
     }
 }

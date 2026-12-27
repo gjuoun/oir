@@ -134,9 +134,9 @@ pub(super) async fn build() -> Result<Sandbox, String> {
 }
 
 /// Fill this thread's warm pool to `WARM_POOL` pristine sandboxes.
-/// Retained for tests; the daemon no longer pre-warms at startup (SZ-3),
-/// so `execute` builds a fresh sandbox when the pool is empty.
-#[allow(dead_code)]
+/// Test-only: the daemon no longer pre-warms at startup (SZ-3), so `execute`
+/// builds a fresh sandbox when the pool is empty.
+#[cfg(test)]
 pub(crate) async fn warm() -> Result<(), String> {
     loop {
         let have = WARM.with(|pool| pool.borrow().len());

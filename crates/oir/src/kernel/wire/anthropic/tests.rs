@@ -260,9 +260,10 @@ mod suite {
         let built = super::build_request(&spec, "test-key", &req, &opts).expect("builds");
         assert_eq!(built.url, "https://api.anthropic.com/v1/messages");
         assert!(
-            built
-                .headers
-                .contains(&("anthropic-version".to_owned(), "2026-10-21".to_owned())),
+            built.headers.contains(&(
+                "anthropic-version".to_owned(),
+                crate::kernel::wire::anthropic::API_VERSION.to_owned()
+            )),
             "{:?}",
             built.headers
         );

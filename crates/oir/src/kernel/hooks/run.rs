@@ -1,12 +1,11 @@
 use serde_json::{Map, Value, json};
 
 use super::shell::{apply_result, run_shell};
-use super::types::{HookCtx, HookEvent, HookOutcome, HookSpec, PLUGIN_HOOK, any, matches};
+use super::types::{HookCtx, HookEvent, HookOutcome, HookSpec, any, matches};
 
 /// Runs every hook for event; answer is the merged object ({} when no hook
 /// said anything). Never fails: a broken hook becomes a notice and is
-/// skipped. Plugin hooks run first, then matching shell hooks in config
-/// order. A deny/block stops the chain.
+/// skipped. Matching hooks run in config order; a deny/block stops the chain.
 pub async fn run_hooks(
     specs: &[HookSpec],
     event: HookEvent,
@@ -18,30 +17,23 @@ pub async fn run_hooks(
     let mut notices = Vec::new();
     let mut stopped = false;
     let mut payload = payload.clone();
-    if let Some(plugin) = PLUGIN_HOOK.get()
-        && let Some(answer) = plugin(event, &payload, tool)
-    {
-        merge(&mut merged, &mut payload, &answer, &mut stopped);
-    }
-    if !stopped {
-        for spec in specs {
-            if spec.event != event || !matches(spec, tool) {
-                continue;
-            }
-            let payload_text = payload.to_string();
-            let res = run_shell(spec, event, &payload, tool, ctx, &payload_text).await;
-            apply_result(
-                &mut merged,
-                &mut payload,
-                &mut stopped,
-                &mut notices,
-                event,
-                spec,
-                &res,
-            );
-            if stopped {
-                break;
-            }
+    for spec in specs {
+        if spec.event != event || !matches(spec, tool) {
+            continue;
+        }
+        let payload_text = payload.to_string();
+        let res = run_shell(spec, event, &payload, tool, ctx, &payload_text).await;
+        apply_result(
+            &mut merged,
+            &mut payload,
+            &mut stopped,
+            &mut notices,
+            event,
+            spec,
+            &res,
+        );
+        if stopped {
+            break;
         }
     }
     HookOutcome {
@@ -50,7 +42,7 @@ pub async fn run_hooks(
     }
 }
 
-/// Fire-and-forget notification hooks (approval waiting, turn finished).
+/// Fire-and-forget notification hooks (turn finished).
 /// The answer is ignored; notices are returned for the caller to surface.
 pub async fn notify(
     specs: &[HookSpec],

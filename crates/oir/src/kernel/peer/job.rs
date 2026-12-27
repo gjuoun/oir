@@ -13,12 +13,10 @@ use tokio_util::sync::CancellationToken;
 use super::job_session::{JobSession, OirHandle};
 pub(super) use super::transcript::{open_private_append, transcript_path_for};
 
-/// Event kind recorded on the job session when it starts.
-pub const KIND_SPAWN: &str = "peer_spawn";
-/// Event kind recorded on the job session after each finished turn.
-pub const KIND_TURN: &str = "peer_turn";
-/// Event kind injected into the parent session at a step boundary.
-pub const KIND_REPORT: &str = "peer_report";
+/// Peer event kinds, re-exported from the shared vocabulary.
+pub use crate::kernel::types::kind::{
+    PEER_REPORT as KIND_REPORT, PEER_SPAWN as KIND_SPAWN, PEER_TURN as KIND_TURN,
+};
 
 /// Most idle job entries kept in the registry before the least
 /// recently used ones are evicted.

@@ -61,25 +61,9 @@ pub struct HookSpec {
     /// Anchored pattern over the tool name (tool events); "" = every tool.
     pub matcher: String,
     pub timeout_ms: u32,
-    /// From the user's own files; hooks from a project's .oir/config.json
-    /// run only when approved.
-    pub trusted: bool,
 }
 
-/// Seam for plugin (JS) hooks (OIR-34). Called before shell hooks; returns
-/// an answer object to merge, or None when no plugin hook answered. Until
-/// OIR-34 installs a plugin runtime this stays unset.
-pub type PluginHookFn = fn(HookEvent, &Value, &str) -> Option<Value>;
-
-pub(super) static PLUGIN_HOOK: OnceLock<PluginHookFn> = OnceLock::new();
-
-/// Installs the plugin hook callback (OIR-34). Returns false if one was
-/// already installed.
-pub fn install_plugin_hook(f: PluginHookFn) -> bool {
-    PLUGIN_HOOK.set(f).is_ok()
-}
-
-/// Per-run context shared by the runner and approval checks.
+/// Per-run context shared by the runner.
 pub struct HookCtx<'a> {
     pub cwd: &'a Path,
     pub session_id: &'a str,
@@ -116,9 +100,9 @@ impl HookOutcome {
     }
 }
 
-/// True when any hook (plugin or shell) is registered for event.
+/// True when any hook is registered for event.
 pub fn any(specs: &[HookSpec], event: HookEvent) -> bool {
-    specs.iter().any(|s| s.event == event) || PLUGIN_HOOK.get().is_some()
+    specs.iter().any(|s| s.event == event)
 }
 
 /// Marks sid as started; true when this call is the first in this process

@@ -14,6 +14,3 @@ pub use build::build_request;
 pub use parser::AnthropicParser;
 
 pub const API_VERSION: &str = "2026-10-21";
-
-#[allow(non_upper_case_globals)]
-pub const api_version: &str = API_VERSION;

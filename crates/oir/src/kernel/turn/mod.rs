@@ -1,15 +1,15 @@
-//! Turn state machine (owner: OIR-16 / M1-T5, wave 2).
+//! Turn state machine.
 //!
-//! Minimal headless loop (architecture §2 collapsed to one async
-//! fn): append user event, then per step rebuild messages from the
-//! store head path, stream the model (text deltas forwarded to the
-//! caller's sink), append the assistant event, dispatch any tool_use
-//! calls sequentially, append one tool_result event
-//! per call, and repeat until the model answers without tool calls.
-//! There is no step limit. The loop owns &mut Store on the caller's
-//! current_thread runtime; no LocalSet and no parallel scheduling in
-//! M1 (answers Q1). Context over-threshold is measured but takes no
-//! compaction action in M1 (answers Q2).
+//! `run_turn` appends the user event, then loops over steps: rebuild the
+//! visible context from the store head path (compacting first when the
+//! threshold is crossed), stream the model, append the assistant event,
+//! dispatch tool_use calls sequentially, append one tool_result per call,
+//! and repeat until the model answers without tool calls. There is no step
+//! limit. The submodules split the loop (`loop.rs`), per-step work
+//! (`step`/`compact`/`tool_calls`/`output_cut`), prompt setup
+//! (`setup`/`prompt_sections`/`pre_hooks`/`stop_hooks`), background draining
+//! (`background`/`subagent`/`agent_host`/`agent_slots`) and the peer host
+//! (`peer_host`).
 
 use std::future::Future;
 use std::pin::Pin;

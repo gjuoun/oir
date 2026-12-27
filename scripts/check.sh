@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / check / features / lines300 / boundary.
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / lite / features / lines300 / boundary.
 #
 # Usage: bash scripts/check.sh [stage ...]
-#   stages: fmt clippy test check features lines300 boundary   (default: all, in this order)
+#   stages: fmt clippy test lite features lines300 boundary   (default: all, in this order)
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
+# lite: the --no-default-features build (architecture.md §1) must still compile
+#   (cargo check -p oir --no-default-features --all-targets).
 # lines300: every crates/**/*.rs file (including tests) must be <= 300 lines.
 # boundary: crates/oir/src/kernel and crates/oir/src/tools must not
 #   reference crate::client.
@@ -14,7 +16,7 @@
 #     bun run features:check   domain-ts structure gate (status/does/expect/entry)
 #     bun run features:drift   domain-ts entry gate (entry files exist in repo)
 #     scripts/feature-gate.ts  the repo's own gate: entry/ui/api/flag/oi pointers outside docs/
-#                             + node floor (113) and the 8 required areas;
+#                             + node floor (136, from package.json features:gate) and the 8 required areas;
 #                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
 #     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts
 #   `bun run features` renders the map to stdout on demand (no file).
@@ -33,8 +35,16 @@ cd "$ROOT" || exit 1
 
 STAGES=("$@")
 if [ ${#STAGES[@]} -eq 0 ]; then
-  STAGES=(fmt clippy test check features lines300 boundary)
+  STAGES=(fmt clippy test lite features lines300 boundary)
 fi
+
+# Unknown stages fail the gate before anything runs.
+for s in "${STAGES[@]}"; do
+  case "$s" in
+    fmt|clippy|test|lite|features|lines300|boundary) ;;
+    *) echo "FAIL $s (unknown stage)"; exit 1 ;;
+  esac
+done
 
 want() {
   local s
@@ -67,7 +77,7 @@ run_stage() {
 if want fmt; then run_stage fmt cargo fmt --check; fi
 if want clippy; then run_stage clippy cargo clippy -p oir --all-targets -- -D warnings; fi
 if want test; then run_stage test cargo test -p oir; fi
-if want check; then run_stage check cargo check --workspace; fi
+if want lite; then run_stage lite cargo check -p oir --no-default-features --all-targets; fi
 
 if want features; then
   echo "== features =="
@@ -88,7 +98,7 @@ if want features; then
     }
     feat_run "features:check" bun run --silent features:check
     feat_run "features:drift" bun run --silent features:drift
-    feat_run "feature-gate" bun run scripts/feature-gate.ts . 113 build,session,cli,flags,tools,config,ext,sandbox
+    feat_run "feature-gate" bun run --silent features:gate
     feat_run "typecheck" bun run --silent typecheck
     if [ "$feat_fail" -eq 0 ]; then echo "ok features"; else echo "FAIL features"; fail=1; fi
   fi
@@ -119,7 +129,9 @@ fi
 
 if want boundary; then
   echo "== boundary =="
-  grep -rn --include='*.rs' 'crate::client' crates/oir/src/kernel crates/oir/src/tools >"$LOG" 2>&1
+  # Approximate check: crate::client / oir::client path segments in code lines (comments ignored).
+  { grep -rnE --include='*.rs' '(crate|oir)::client' crates/oir/src/kernel crates/oir/src/tools || true; } \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' >"$LOG" 2>&1
   rc=$?
   if [ "$rc" -eq 1 ]; then
     echo "ok boundary"
@@ -133,14 +145,6 @@ if want boundary; then
     fail=1
   fi
 fi
-
-# Unknown stages fail the gate instead of being silently skipped.
-for s in "${STAGES[@]}"; do
-  case "$s" in
-    fmt|clippy|test|check|features|lines300|boundary) ;;
-    *) echo "FAIL $s (unknown stage)"; fail=1 ;;
-  esac
-done
 
 if [ "$fail" -eq 0 ]; then
   echo "gate ok"

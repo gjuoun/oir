@@ -94,7 +94,7 @@ const negatives: [string, unknown][] = [
     { providers: { p: { api: "anthropic", base_url: "https://x.test" } } },
   ],
   ["model missing provider", { models: { m: { reasoning: true } } }],
-  ["effort ultra", { effort: "ultra" }],
+  ["effort empty", { effort: "" }],
   ["prompt_cache 2h", { prompt_cache: "2h" }],
   ["removed key permission_mode", { permission_mode: "yolo" }],
   ["removed key mode", { mode: "yolo" }],

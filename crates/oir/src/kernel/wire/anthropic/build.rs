@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::api_version;
+use super::API_VERSION;
 use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::PromptCache;
 use crate::kernel::llm::Request;
@@ -128,7 +128,7 @@ pub fn build_request(
     let mut headers = vec![
         ("content-type".to_owned(), "application/json".to_owned()),
         ("accept".to_owned(), "text/event-stream".to_owned()),
-        ("anthropic-version".to_owned(), api_version.to_owned()),
+        ("anthropic-version".to_owned(), API_VERSION.to_owned()),
         ("x-api-key".to_owned(), key.to_owned()),
     ];
     headers.extend(session_headers(

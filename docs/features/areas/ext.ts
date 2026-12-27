@@ -16,7 +16,7 @@ export const ext = area("扩展面", {
 	}),
 	hooks: feature({
 		status: "done",
-		does: "扩展面 hooks：session_start/user_prompt/before_tool/after_tool/stop/notification 的 shell runner——payload stdin + OIR_* env、exit 0/2/其他语义、字段合并、stop 最多 8 次 continue、notification turn_end；matcher 用 anchored 子集 |/\*，非法 pattern 退化精确匹配（与 oi regex 有差异）；插件 hook 仅留 call-order seam，待 OIR-34；hooks 代码与测试保留，但已从 oir 文档移除（site 文档不再写 hooks）",
+		does: "扩展面 hooks：session_start/user_prompt/before_tool/after_tool/stop/notification 的 shell runner——payload stdin + OIR_* env、exit 0/2/其他语义、字段合并、stop 最多 8 次 continue、notification turn_end；matcher 用 anchored 子集 |/\*，非法 pattern 退化精确匹配（与 oi regex 有差异）；无插件 hook seam（OIR-34 不做，插件 hook 入口已删）；hooks 代码与测试保留，但不在用户文档公开（site 文档不写 hooks，公开 schema 也不列 hooks）",
 		entry: "crates/oir/src/kernel/hooks/mod.rs",
 		ui: ["crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/hooks/types.rs", "crates/oir/src/kernel/turn/hooks_notice.rs"],
 		api: '"session_start"',

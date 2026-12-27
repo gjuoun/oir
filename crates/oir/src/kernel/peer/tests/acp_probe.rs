@@ -49,7 +49,13 @@ async fn peer_acp_probe_handshake() {
         "updates: {updates:?}"
     );
     conn.cancel(&sid).await.expect("cancel");
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    for _ in 0..100 {
+        let log = std::fs::read_to_string(&record).unwrap_or_default();
+        if log.contains("\"session/cancel\"") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     conn.kill_child();
     let log = std::fs::read_to_string(&record).expect("record file");
     for needle in [

@@ -171,7 +171,7 @@ pub(super) fn apply_json(
         cfg.subagent_max_depth = u8_value(path, "subagent_max_depth", value)?;
     }
     if let Some(value) = obj.get("hooks") {
-        cfg.hooks.extend(hooks_value(path, value, trusted)?);
+        cfg.hooks.extend(hooks_value(path, value)?);
     }
     if !trusted
         && (obj.contains_key("append_system_prompt")

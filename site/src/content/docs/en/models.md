@@ -59,7 +59,7 @@ All model and endpoint config lives in one `config.json` (see [Config location a
 
 ## Model capability fields
 
-The remaining `models.<id>` fields share pi's model field names, and each one changes runtime behavior:
+Each of the remaining `models.<id>` fields changes runtime behavior:
 
 | Field              | Default    | Runtime effect                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

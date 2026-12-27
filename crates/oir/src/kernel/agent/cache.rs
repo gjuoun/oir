@@ -105,7 +105,7 @@ impl Builder {
                 }
                 push_msg(&mut self.msgs, "assistant", content.clone());
             }
-            "peer_report" => {
+            kind::PEER_REPORT => {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
@@ -133,7 +133,7 @@ impl Builder {
                     vec![json!({ "type": "text", "text": text })],
                 );
             }
-            "agent_report" => {
+            kind::AGENT_REPORT => {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };

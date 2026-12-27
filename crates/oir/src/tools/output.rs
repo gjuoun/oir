@@ -183,7 +183,10 @@ fn preview(s: &str, head_max: usize, tail_max: usize) -> (String, usize) {
     (text, total)
 }
 
-fn truncate_middle(s: &str, max: usize) -> String {
+/// Keeps the first two-thirds and last third of an oversized string,
+/// reserving 64 bytes for the `[... N bytes elided ...]` marker so the
+/// result never exceeds `max`.
+pub(crate) fn truncate_middle(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }

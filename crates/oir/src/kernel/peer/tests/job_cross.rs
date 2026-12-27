@@ -177,11 +177,17 @@ async fn peer_job_background_slots_and_kill_all() {
     }
     assert!(!pid.is_empty(), "fixture pidfile written");
     kill_all_children();
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    let alive = std::process::Command::new("kill")
-        .args(["-0", &pid])
-        .status()
-        .is_ok_and(|s| s.success());
+    let mut alive = true;
+    for _ in 0..100 {
+        alive = std::process::Command::new("kill")
+            .args(["-0", &pid])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !alive {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert!(!alive, "fixture child {pid} must be gone after kill_all");
     for _ in 0..100 {
         if crate::kernel::peer::running_count() == 0 {

@@ -32,12 +32,10 @@ pub fn action_for_tool(name: &str) -> Option<AgentAction> {
         _ => None,
     }
 }
-/// Event kind recorded on the parent when a subagent job is spawned.
-pub const KIND_SPAWN: &str = "agent_spawn";
-/// Event kind carrying a background job's report back to the parent.
-pub const KIND_REPORT: &str = "agent_report";
-/// Event kind for background-job status lines (queued/running).
-pub const KIND_STATUS: &str = "agent_status";
+/// Subagent event kinds, re-exported from the shared vocabulary.
+pub use crate::kernel::types::kind::{
+    AGENT_REPORT as KIND_REPORT, AGENT_SPAWN as KIND_SPAWN, AGENT_STATUS as KIND_STATUS,
+};
 
 mod error;
 mod limits;

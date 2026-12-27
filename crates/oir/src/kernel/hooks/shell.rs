@@ -275,26 +275,3 @@ pub(crate) fn first_line(s: &str, max: usize) -> String {
     }
     line[..end].to_owned()
 }
-
-/// Keeps the first two-thirds and last third of an oversized string (oi
-/// util.truncateMiddle).
-pub(crate) fn truncate_middle(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.to_owned();
-    }
-    let mut head = max * 2 / 3;
-    let tail = max - head;
-    while head > 0 && !s.is_char_boundary(head) {
-        head -= 1;
-    }
-    let mut start_tail = s.len() - tail;
-    while start_tail < s.len() && !s.is_char_boundary(start_tail) {
-        start_tail += 1;
-    }
-    format!(
-        "{}\n\n[... {} bytes elided ...]\n\n{}",
-        &s[..head],
-        start_tail - head,
-        &s[start_tail..]
-    )
-}

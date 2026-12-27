@@ -31,7 +31,7 @@
         "properties": {
           "api": {
             "enum": ["openai-compatible", "anthropic", "responses", "gemini"],
-            "description": "Wire API used by this provider."
+            "description": "Wire API used by this provider (case-insensitive; oir normalizes it to lowercase)."
           },
           "base_url": {
             "type": "string",
@@ -243,8 +243,9 @@
       "description": "Single-output token cap; 0 falls back to the model's maxTokens."
     },
     "effort": {
-      "enum": ["low", "medium", "high", "xhigh", "max"],
-      "description": "Reasoning effort."
+      "type": "string",
+      "minLength": 1,
+      "description": "Reasoning effort: any non-empty string; common values are low, medium, high, xhigh and max."
     },
     "fast": {
       "description": "Fast mode: boolean or on/true/off/false.",
@@ -292,38 +293,13 @@
     },
     "media_read": {
       "type": "object",
-      "description": "Per-kind dedicated models for the media_read tool (OIR-108): kind -> model id. Today only image; unset kinds fall back to the session model.",
+      "description": "Per-kind dedicated models for the media_read tool: kind -> model id. Today only image; unset kinds fall back to the session model.",
       "additionalProperties": false,
       "properties": {
         "image": {
           "type": "string",
           "minLength": 1,
           "description": "Model id media_read uses for image files; must match an entry in models. Defaults to the session model."
-        }
-      }
-    },
-    "hooks": {
-      "type": "object",
-      "description": "Lifecycle hooks grouped by event name.",
-      "additionalProperties": false,
-      "properties": {
-        "session_start": {
-          "$ref": "#/$defs/hookList"
-        },
-        "user_prompt": {
-          "$ref": "#/$defs/hookList"
-        },
-        "before_tool": {
-          "$ref": "#/$defs/hookList"
-        },
-        "after_tool": {
-          "$ref": "#/$defs/hookList"
-        },
-        "stop": {
-          "$ref": "#/$defs/hookList"
-        },
-        "notification": {
-          "$ref": "#/$defs/hookList"
         }
       }
     },
@@ -377,7 +353,7 @@
         "url": {
           "type": "string",
           "minLength": 1,
-          "description": "Endpoint URL for an HTTP server (streamable HTTP; the only MCP transport since OIR-90)."
+          "description": "Endpoint URL for an HTTP server (streamable HTTP is the only MCP transport)."
         },
         "headers": {
           "$ref": "#/$defs/mcpRefs"
@@ -429,34 +405,6 @@
           }
         }
       ]
-    },
-    "hookList": {
-      "type": "array",
-      "items": {
-        "oneOf": [
-          {
-            "type": "string",
-            "minLength": 1
-          },
-          {
-            "type": "object",
-            "additionalProperties": true,
-            "required": ["command"],
-            "properties": {
-              "command": {
-                "type": "string",
-                "minLength": 1
-              },
-              "matcher": {
-                "type": "string"
-              },
-              "timeout_ms": {
-                "type": "integer"
-              }
-            }
-          }
-        ]
-      }
     }
   }
 }

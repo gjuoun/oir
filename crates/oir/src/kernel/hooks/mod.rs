@@ -4,10 +4,10 @@
 //!
 //!   session_start  first turn of a session in this process   {context}
 //!   user_prompt    before the model sees a user message      {block, context}
-//!   before_tool    before the capability gate                {deny, input}
+//!   before_tool    before the tool runs                      {deny, input}
 //!   after_tool     after a tool ran, before the model sees it {content, append}
 //!   stop           when an agent is about to end its turn    {continue}
-//!   notification   an approval waited, a turn ended          (ignored)
+//!   notification   a turn ended (turn_end)                   (ignored)
 //!
 //! Each hook gets the event payload as JSON on stdin, with OIR_HOOK_EVENT,
 //! OIR_SESSION_ID, OIR_TOOL_NAME, OIR_FILE and OIR_MESSAGE in the
@@ -23,11 +23,11 @@ mod shell;
 mod tests;
 mod types;
 
+pub(crate) use crate::tools::truncate_middle;
 pub use run::{notify, run_hooks};
-pub(crate) use shell::truncate_middle;
 #[cfg(test)]
 pub use types::clear_started;
 pub use types::{
     DEFAULT_TIMEOUT_MS, HookCtx, HookEvent, HookOutcome, HookSpec, MAX_STOP_CONTINUES,
-    MAX_TIMEOUT_MS, MIN_TIMEOUT_MS, PluginHookFn, any, install_plugin_hook, mark_started, matches,
+    MAX_TIMEOUT_MS, MIN_TIMEOUT_MS, any, mark_started, matches,
 };

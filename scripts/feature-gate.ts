@@ -6,10 +6,10 @@
 // and an array `ui` is never checked. This script closes them, walking the map with
 // its own nesting (no SDK internals):
 //   a. every node needs an `entry` (a string or { file, symbol? }, `#anchor` stripped)
-//      whose file exists in the repo; `ui`, when present, must be a string[] and every
-//      file in it must exist;
+//      whose file exists in the repo, and whose `symbol` (when given) is found in that
+//      file; `ui`, when present, must be a string[] and every file in it must exist;
 //   b. every `api` and every `fields: ["flag: --x"]` must be found by rg OUTSIDE
-//      docs/, node_modules/ and target/ — "the literal is still in the code";
+//      docs/, site/, .github/, node_modules/ and target/ — "the literal is still in the code";
 //   c. every `fields: ["oi: src/x.zig"]` must exist in the oi checkout (OI_SRC, default
 //      ../oi beside the repo) — the check the retired internal featuremap gate
 //      (the m0 arch check's `--stage featuremap`) used to do;
@@ -83,24 +83,38 @@ for (const area of Object.keys(mod.map)) walk(mod.map[area].nodes, area, "");
 
 // a. entry and ui pointers exist in the repo: entry required (string or { file, symbol? }),
 //    ui optional but must be a string[].
-const entryFile = (entry: unknown): string | undefined => {
-	if (typeof entry === "string") return entry.split("#")[0];
+interface EntryParts {
+	file: string;
+	symbol?: string;
+}
+const entryParts = (entry: unknown): EntryParts | undefined => {
+	if (typeof entry === "string") return { file: entry.split("#")[0] };
 	if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
 		const file = (entry as { file?: unknown }).file;
 		const symbol = (entry as { symbol?: unknown }).symbol;
 		if (typeof file === "string" && (symbol === undefined || typeof symbol === "string")) {
-			return file.split("#")[0];
+			return { file: file.split("#")[0], symbol };
 		}
 	}
 	return undefined;
+};
+const inFile = (rel: string, symbol: string): boolean => {
+	const hit = spawnSync("rg", ["-q", "-F", "-e", symbol, "--", rel], { cwd: repo, stdio: "ignore" });
+	if (hit.error) {
+		fail(`rg failed: ${hit.error.message}`);
+		return false;
+	}
+	return hit.status === 0;
 };
 for (const r of rows) {
 	if (r.def.entry === undefined) {
 		fail(`missing entry: ${r.key}`);
 	} else {
-		const rel = entryFile(r.def.entry);
-		if (rel === undefined) fail(`entry must be a string or { file, symbol }: ${r.key}`);
-		else if (!existsSync(join(repo, rel))) fail(`missing entry file: ${r.key} -> ${rel}`);
+		const parts = entryParts(r.def.entry);
+		if (parts === undefined) fail(`entry must be a string or { file, symbol }: ${r.key}`);
+		else if (!existsSync(join(repo, parts.file))) fail(`missing entry file: ${r.key} -> ${parts.file}`);
+		else if (parts.symbol !== undefined && !inFile(parts.file, parts.symbol))
+			fail(`entry symbol not found: ${r.key} -> ${parts.file} :: ${parts.symbol}`);
 	}
 	if (r.def.ui !== undefined) {
 		if (!Array.isArray(r.def.ui) || r.def.ui.some((x) => typeof x !== "string")) {
@@ -115,7 +129,18 @@ for (const r of rows) {
 }
 
 // b. api / flag literals must still be in the code (outside docs, deps and build output).
-const RG_EXCLUDES = ["--glob", "!docs/**", "--glob", "!node_modules/**", "--glob", "!target/**"];
+const RG_EXCLUDES = [
+	"--glob",
+	"!docs/**",
+	"--glob",
+	"!site/**",
+	"--glob",
+	"!.github/**",
+	"--glob",
+	"!node_modules/**",
+	"--glob",
+	"!target/**",
+];
 const inCode = (needle: string): boolean => {
 	const hit = spawnSync("rg", ["-q", "-F", "-e", needle, ...RG_EXCLUDES, "."], { cwd: repo, stdio: "ignore" });
 	if (hit.error) {

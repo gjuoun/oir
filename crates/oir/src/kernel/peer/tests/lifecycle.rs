@@ -131,7 +131,6 @@ async fn peer_lifecycle_respawn_load_continuation() {
     .await
     .expect("start");
     session.kill_child();
-    tokio::time::sleep(Duration::from_millis(200)).await;
     let out = tokio::time::timeout(
         Duration::from_secs(15),
         session.prompt_task("after respawn", &CancellationToken::new()),
@@ -160,7 +159,6 @@ async fn peer_lifecycle_load_refusal_errors() {
     .await
     .expect("start");
     session.kill_child();
-    tokio::time::sleep(Duration::from_millis(200)).await;
     let err = session
         .prompt_task("after death", &CancellationToken::new())
         .await
