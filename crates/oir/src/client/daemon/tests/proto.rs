@@ -44,22 +44,31 @@ fn proto_request_roundtrip() {
 
 #[test]
 fn proto_from_event_inner_tool_call() {
-    let line = Line::from_event(
-        "s1",
-        &TurnEvent::InnerToolCall {
-            name: "read".to_owned(),
-            input: json!({"path": "a.txt"}),
-        },
-    );
-    assert_eq!(
-        line,
-        Line::InnerToolCall {
-            session_id: "s1".to_owned(),
-            name: "read".to_owned(),
-            input: json!({"path": "a.txt"}),
-        }
-    );
-    assert_eq!(roundtrip_line(&line), line);
+    for is_error in [false, true] {
+        let line = Line::from_event(
+            "s1",
+            &TurnEvent::InnerToolCall {
+                name: "read".to_owned(),
+                input: json!({"path": "a.txt"}),
+                is_error,
+            },
+        );
+        assert_eq!(
+            line,
+            Line::InnerToolCall {
+                session_id: "s1".to_owned(),
+                name: "read".to_owned(),
+                input: json!({"path": "a.txt"}),
+                is_error,
+            }
+        );
+        let encoded = encode_line(&line).expect("encode inner line");
+        assert!(
+            encoded.contains(&format!("\"is_error\":{is_error}")),
+            "wire carries is_error: {encoded}"
+        );
+        assert_eq!(roundtrip_line(&line), line);
+    }
 }
 
 #[test]
@@ -92,6 +101,7 @@ fn proto_each_line_roundtrips() {
             session_id: "s1".to_owned(),
             name: "bash".to_owned(),
             input: json!({"command": "echo hi"}),
+            is_error: true,
         },
         Line::ToolResult {
             session_id: "s1".to_owned(),

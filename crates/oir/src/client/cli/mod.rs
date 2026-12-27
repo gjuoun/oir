@@ -15,9 +15,11 @@ mod render;
 mod run;
 mod serve;
 mod session;
+mod session_format;
 mod session_local;
 #[cfg(test)]
 mod tests;
+mod tool_display;
 mod tty_read;
 mod turn;
 mod wrap;

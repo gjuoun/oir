@@ -2,10 +2,11 @@
 
 use std::io::Write;
 
-use crate::client::daemon::proto::{ErrorKind, Line, SessionLine, encode_line};
+use crate::client::daemon::proto::{ErrorKind, Line, encode_line};
 
 use super::markdown::Markdown;
-use super::wrap::wrap_to_columns;
+use super::session_format::write_session;
+use super::tool_display::ToolView;
 
 /// Stateful line renderer for one CLI invocation.
 pub struct Renderer<'a> {
@@ -15,6 +16,7 @@ pub struct Renderer<'a> {
     exit: u8,
     interactive: Option<usize>,
     markdown: Option<Markdown>,
+    tool: Option<ToolView>,
     line_start: bool,
 }
 
@@ -27,15 +29,18 @@ impl<'a> Renderer<'a> {
             exit: 0,
             interactive: None,
             markdown: None,
+            tool: None,
             line_start: true,
         }
     }
 
-    /// Enables interactive text rendering: tool calls print `✓ <tool> {params}`
-    /// on stdout, wrapped to `columns` terminal columns, and assistant text
+    /// Enables interactive text rendering: tool blocks print `✓ <tool> <display>`
+    /// (indented inner calls with ✓/✗, blank lines around blocks) on stdout,
+    /// wrapped to `columns` terminal columns, and assistant text
     pub fn interactive(mut self, columns: usize, ansi: bool) -> Self {
         self.interactive = Some(columns);
         self.markdown = Some(Markdown::new(ansi));
+        self.tool = Some(ToolView::new(columns, ansi));
         self
     }
 
@@ -55,59 +60,6 @@ impl<'a> Renderer<'a> {
         self.out.flush()
     }
 
-    fn write_session(&mut self, s: &SessionLine) -> std::io::Result<()> {
-        writeln!(self.out, "id: {}", s.id)?;
-        writeln!(self.out, "title: {}", s.title)?;
-        writeln!(self.out, "cwd: {}", s.cwd)?;
-        writeln!(self.out, "created: {}", s.created_ns)?;
-        writeln!(self.out, "updated: {}", s.updated_ns)?;
-        writeln!(self.out, "events: {}", s.events)?;
-        writeln!(self.out, "state: {}", s.state)?;
-        writeln!(
-            self.out,
-            "stop_reason: {}",
-            s.stop_reason.as_deref().unwrap_or("-")
-        )?;
-        writeln!(self.out, "model: {}", s.model.as_deref().unwrap_or("-"))?;
-        writeln!(
-            self.out,
-            "usage: input={} output={} cache_read={} cache_write={}",
-            s.usage.input_tokens,
-            s.usage.output_tokens,
-            s.usage.cache_read_tokens,
-            s.usage.cache_write_tokens
-        )?;
-        let cost = s
-            .cost
-            .map_or_else(|| "-".to_owned(), |c| format!("{:.6}", c.total));
-        writeln!(self.out, "cost: {cost}")?;
-        writeln!(
-            self.out,
-            "tool_calls: {} (errors {})",
-            s.stats.tool_calls, s.stats.tool_errors
-        )?;
-        writeln!(
-            self.out,
-            "inner_tool_calls: {} (errors {})",
-            s.stats.inner_tool_calls, s.stats.inner_tool_errors
-        )?;
-        writeln!(self.out, "poll_calls: {}", s.stats.poll_calls)?;
-        writeln!(self.out, "retries: {}", s.stats.retries)?;
-        writeln!(self.out, "steps: {}", s.stats.steps)?;
-        let stop_reasons = if s.stats.stop_reasons.is_empty() {
-            "-".to_owned()
-        } else {
-            s.stats
-                .stop_reasons
-                .iter()
-                .map(|(reason, count)| format!("{reason}={count}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        writeln!(self.out, "stop_reasons: {stop_reasons}")?;
-        self.out.flush()
-    }
-
     fn flush_markdown(&mut self) -> std::io::Result<()> {
         let Some(md) = self.markdown.as_mut() else {
             return Ok(());
@@ -115,6 +67,9 @@ impl<'a> Renderer<'a> {
         let rendered = md.flush();
         if rendered.is_empty() {
             return Ok(());
+        }
+        if let Some(view) = self.tool.as_mut() {
+            view.before_text(&mut *self.out)?;
         }
         self.out.write_all(rendered.as_bytes())?;
         self.out.write_all(b"\n")?;
@@ -131,15 +86,41 @@ impl<'a> Renderer<'a> {
         if !self.line_start {
             self.out.write_all(b"\n")?;
         }
-        if name == "codemode" {
-            writeln!(self.out, "✓ codemode")?;
-        } else {
-            let params = serde_json::to_string(input).unwrap_or_else(|_| "{}".to_owned());
-            let line = format!("✓ {name} {params}");
-            for wrapped in wrap_to_columns(&line, columns) {
-                writeln!(self.out, "{wrapped}")?;
-            }
+        if self.tool.is_none() {
+            self.tool = Some(ToolView::new(columns, false));
         }
+        if let Some(view) = self.tool.as_mut() {
+            view.start_block(&mut *self.out, name, input)?;
+        }
+        self.line_start = true;
+        self.out.flush()
+    }
+
+    fn write_inner(
+        &mut self,
+        name: &str,
+        input: &serde_json::Value,
+        is_error: bool,
+    ) -> std::io::Result<()> {
+        let Some(view) = self.tool.as_mut() else {
+            return Ok(());
+        };
+        if !self.line_start {
+            self.out.write_all(b"\n")?;
+        }
+        view.inner(&mut *self.out, name, input, is_error)?;
+        self.line_start = true;
+        self.out.flush()
+    }
+
+    fn write_tool_error(&mut self, name: &str, content: &str) -> std::io::Result<()> {
+        let Some(view) = self.tool.as_mut() else {
+            return Ok(());
+        };
+        if !self.line_start {
+            self.out.write_all(b"\n")?;
+        }
+        view.tool_error(&mut *self.out, name, content)?;
         self.line_start = true;
         self.out.flush()
     }
@@ -153,6 +134,9 @@ impl<'a> Renderer<'a> {
                     .as_mut()
                     .map_or_else(|| text.clone(), |md| md.push(text));
                 if !rendered.is_empty() {
+                    if let Some(view) = self.tool.as_mut() {
+                        view.before_text(&mut *self.out)?;
+                    }
                     self.line_start = rendered.ends_with('\n');
                     self.out.write_all(rendered.as_bytes())?;
                     self.out.flush()?;
@@ -169,10 +153,21 @@ impl<'a> Renderer<'a> {
             Line::ToolCall { name, input, .. } if self.is_text() && self.interactive.is_some() => {
                 self.write_tool(name, input)
             }
-            Line::InnerToolCall { name, input, .. }
-                if self.is_text() && self.interactive.is_some() =>
-            {
-                self.write_tool(name, input)
+            Line::InnerToolCall {
+                name,
+                input,
+                is_error,
+                ..
+            } if self.is_text() && self.interactive.is_some() => {
+                self.write_inner(name, input, *is_error)
+            }
+            Line::ToolResult {
+                name,
+                content,
+                is_error: true,
+                ..
+            } if self.is_text() && self.interactive.is_some() => {
+                self.write_tool_error(name, content)
             }
             Line::TextDelta { .. }
             | Line::ToolCall { .. }
@@ -204,6 +199,9 @@ impl<'a> Renderer<'a> {
                         self.out.flush()?;
                     }
                     self.line_start = true;
+                    if let Some(view) = self.tool.as_mut() {
+                        view.end_turn();
+                    }
                     Ok(())
                 } else {
                     self.write_encoded(line)
@@ -258,7 +256,7 @@ impl<'a> Renderer<'a> {
             }
             Line::Session { session } => {
                 if self.is_text() {
-                    self.write_session(session)
+                    write_session(&mut *self.out, session)
                 } else {
                     self.write_encoded(line)
                 }

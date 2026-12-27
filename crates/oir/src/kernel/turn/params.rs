@@ -59,6 +59,7 @@ pub enum TurnEvent {
     InnerToolCall {
         name: String,
         input: Value,
+        is_error: bool,
     },
     ToolResult {
         id: String,

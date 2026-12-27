@@ -131,6 +131,7 @@ pub enum Line {
         session_id: String,
         name: String,
         input: Value,
+        is_error: bool,
     },
     ToolResult {
         session_id: String,
@@ -200,10 +201,15 @@ impl Line {
                 name: name.clone(),
                 input: input.clone(),
             },
-            TurnEvent::InnerToolCall { name, input } => Line::InnerToolCall {
+            TurnEvent::InnerToolCall {
+                name,
+                input,
+                is_error,
+            } => Line::InnerToolCall {
                 session_id: session_id.to_owned(),
                 name: name.clone(),
                 input: input.clone(),
+                is_error: *is_error,
             },
             TurnEvent::ToolResult {
                 id,

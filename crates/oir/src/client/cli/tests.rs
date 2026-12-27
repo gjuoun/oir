@@ -8,6 +8,11 @@ mod markdown;
 mod output;
 mod parse;
 mod render;
+mod render_blocks;
+mod render_box;
+mod render_tools;
+mod tool_display;
+mod tool_helpers;
 mod wiring;
 
 pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: bool) -> Config {

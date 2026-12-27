@@ -12,6 +12,9 @@ pub(super) use super::compact_bytes::request_bytes;
 #[cfg(test)]
 pub(super) use super::compact_bytes::request_bytes_calls;
 
+/// One codemode inner call: (name, input, is_error), backfilled on result.
+type InnerCall = (String, Value, bool);
+
 pub(super) fn overflow_error(err: &LlmError) -> TurnError {
     let message = format!(
         "{err} (the conversation still does not fit after compacting: rewind, or start a new session)"
@@ -100,11 +103,9 @@ pub(super) async fn compact(
     }
 }
 
-/// Execute one codemode tool_use: run
-/// the script with every inner tools.<name> call dispatched through
-/// dispatch::execute_tool_use (ordinary tools) or AgentHost (agent tools)
-/// Only this outer tool_result is
-/// persisted; inner calls stay inside the script.
+/// Execute one codemode tool_use: run the script with every inner
+/// tools.<name> call dispatched through dispatch::execute_tool_use or
+/// AgentHost. Only this outer tool_result is persisted.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn codemode_result(
     store: &Store,
@@ -144,19 +145,19 @@ pub(super) async fn codemode_result(
     let opts_owned = opts.clone();
     let params_owned = params.clone();
     let hook_stats = Rc::clone(&inner_stats);
-    // Inner calls are collected by the hooks (owned, 'static-safe: the
-    // codemode hook types cannot capture the borrowed on_event) and
-    // emitted as InnerToolCall events once the script finishes, still
-    // before the outer ToolResult event. Streaming-only, never stored.
-    let inner_events: Rc<RefCell<Vec<(String, Value)>>> = Rc::new(RefCell::new(Vec::new()));
+    // Inner calls recorded at call start (is_error backfilled on result),
+    // emitted after the script, before the outer ToolResult. Never stored.
+    let inner_events: Rc<RefCell<Vec<InnerCall>>> = Rc::new(RefCell::new(Vec::new()));
     let emit_events = setup.emit_events;
     let tool_events = Rc::clone(&inner_events);
     let call_tool: codemode::ToolHook = Rc::new(move |name: &str, input: &Value| {
-        if emit_events {
-            tool_events
-                .borrow_mut()
-                .push((name.to_owned(), input.clone()));
-        }
+        let index = if emit_events {
+            let mut events = tool_events.borrow_mut();
+            events.push((name.to_owned(), input.clone(), false));
+            Some(events.len() - 1)
+        } else {
+            None
+        };
         let tool_ctx = ctx_owned.clone();
         let hooks = hooks_owned.clone();
         let cancel = cancel_owned.clone();
@@ -164,52 +165,60 @@ pub(super) async fn codemode_result(
         let opts = opts_owned.clone();
         let params = params_owned.clone();
         let stats = Rc::clone(&hook_stats);
+        let event_sink = Rc::clone(&tool_events);
         let name = name.to_owned();
         let input = input.clone();
         Box::pin(async move {
-            if name == "codemode" {
-                return ToolOutput::err("codemode cannot call itself");
-            }
-            stats.borrow_mut().record_call(&name, &input);
-            if name != "process"
-                && let Some(sid) = tool_ctx.session.as_deref()
-            {
-                crate::tools::shell::record_tool_call(sid, false);
-            }
-            let inner = if mcp::is_mcp_tool_name(&name) {
-                dispatch::execute_mcp_tool_use(
-                    "__codemode_inner__",
-                    &name,
-                    &input,
-                    mcp.as_ref(),
-                    &tool_ctx,
-                )
-                .await
+            let out = if name == "codemode" {
+                ToolOutput::err("codemode cannot call itself")
             } else {
-                dispatch::execute_tool_use(
-                    "__codemode_inner__",
-                    &name,
-                    &input,
-                    &tool_ctx,
-                    &hooks,
-                    &cancel,
-                )
-                .await
-            };
-            // media_read answers through a fresh model request owned by
-            // the turn loop (OIR-108); the data half stays in tools.
-            let out = if name == "media_read" {
-                media_read::answer(inner, &input, &params, &opts, &cancel).await
-            } else {
-                ToolOutput {
-                    content: inner.content,
-                    is_error: inner.is_error,
-                    change: None,
-                    images: inner.images,
+                stats.borrow_mut().record_call(&name, &input);
+                if name != "process"
+                    && let Some(sid) = tool_ctx.session.as_deref()
+                {
+                    crate::tools::shell::record_tool_call(sid, false);
                 }
+                let inner = if mcp::is_mcp_tool_name(&name) {
+                    dispatch::execute_mcp_tool_use(
+                        "__codemode_inner__",
+                        &name,
+                        &input,
+                        mcp.as_ref(),
+                        &tool_ctx,
+                    )
+                    .await
+                } else {
+                    dispatch::execute_tool_use(
+                        "__codemode_inner__",
+                        &name,
+                        &input,
+                        &tool_ctx,
+                        &hooks,
+                        &cancel,
+                    )
+                    .await
+                };
+                // media_read answers through a fresh model request owned by
+                // the turn loop (OIR-108); the data half stays in tools.
+                let out = if name == "media_read" {
+                    media_read::answer(inner, &input, &params, &opts, &cancel).await
+                } else {
+                    ToolOutput {
+                        content: inner.content,
+                        is_error: inner.is_error,
+                        change: None,
+                        images: inner.images,
+                    }
+                };
+                if out.is_error {
+                    stats.borrow_mut().record_error();
+                }
+                out
             };
-            if out.is_error {
-                stats.borrow_mut().record_error();
+            if out.is_error
+                && let Some(index) = index
+            {
+                event_sink.borrow_mut()[index].2 = true;
             }
             out
         })
@@ -219,18 +228,24 @@ pub(super) async fn codemode_result(
     let agent_stats = Rc::clone(&inner_stats);
     let agent_events = Rc::clone(&inner_events);
     let agent_hook: codemode::AgentHook = Rc::new(move |name: &str, input: &Value| {
-        if emit_events {
-            agent_events
-                .borrow_mut()
-                .push((name.to_owned(), input.clone()));
-        }
+        let index = if emit_events {
+            let mut events = agent_events.borrow_mut();
+            events.push((name.to_owned(), input.clone(), false));
+            Some(events.len() - 1)
+        } else {
+            None
+        };
         agent_stats.borrow_mut().record_call(name, input);
         let future = host_hook(name, input);
         let done_stats = Rc::clone(&agent_stats);
+        let done_events = Rc::clone(&agent_events);
         Box::pin(async move {
             let out = future.await;
             if out.is_error {
                 done_stats.borrow_mut().record_error();
+                if let Some(index) = index {
+                    done_events.borrow_mut()[index].2 = true;
+                }
             }
             out
         })
@@ -248,8 +263,12 @@ pub(super) async fn codemode_result(
     )
     .await;
     if emit_events {
-        for (name, input) in inner_events.borrow_mut().drain(..) {
-            on_event(TurnEvent::InnerToolCall { name, input });
+        for (name, input, is_error) in inner_events.borrow_mut().drain(..) {
+            on_event(TurnEvent::InnerToolCall {
+                name,
+                input,
+                is_error,
+            });
         }
     }
     // The outer codemode result is a tool output too: a script that logs

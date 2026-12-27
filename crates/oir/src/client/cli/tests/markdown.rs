@@ -125,6 +125,7 @@ fn inner_tool_call(name: &str, input: serde_json::Value) -> Line {
         session_id: "s1".to_owned(),
         name: name.to_owned(),
         input,
+        is_error: false,
     }
 }
 
@@ -147,21 +148,11 @@ fn interactive_inner_tool_line_wraps_without_dropping() {
         serde_json::json!({"command": "echo a-very-long-command-that-wraps"}),
     );
     let out = render_lines(&[inner], "text", Some(24));
-    assert!(out.starts_with("✓ bash {"), "{out}");
+    assert!(out.starts_with("✓ bash "), "{out}");
     for line in out.lines() {
-        assert!(line.chars().count() <= 24, "{line}");
+        assert!(line.chars().count() <= 22, "{line}");
     }
-    let joined: String = out
-        .lines()
-        .enumerate()
-        .map(|(i, l)| {
-            if i == 0 {
-                l.to_owned()
-            } else {
-                l[2..].to_owned()
-            }
-        })
-        .collect();
+    let joined: String = out.lines().collect();
     assert!(
         joined.contains("echo a-very-long-command-that-wraps"),
         "{joined}"
@@ -177,6 +168,7 @@ fn inner_tool_line_only_when_interactive_and_stream_encodes() {
         streamed.contains("\"type\":\"inner_tool_call\""),
         "{streamed}"
     );
+    assert!(streamed.contains("\"is_error\":false"), "{streamed}");
 }
 
 #[test]

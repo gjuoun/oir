@@ -143,7 +143,7 @@ async fn turn_background_bash_completion_notifies_next_step() {
 async fn turn_codemode_emits_inner_tool_call_event_unstored() {
     let mut fx = fixture("events-inner");
     std::fs::write(fx.dir.join("seed.txt"), "hello events seed\n").expect("seed file");
-    let args = r#"{"code":"return await tools.read({ path: \"seed.txt\" });"}"#;
+    let args = r#"{"code":"const ok = await tools.read({ path: \"seed.txt\" }); const bad = await tools.read({ path: \"missing.txt\" }); return { ok, bad };"}"#;
     let first = tool_call_sse("call_ev2", "codemode", args);
     let (base, _bodies, server) = start_mock(move |n| {
         if n == 1 {
@@ -186,25 +186,37 @@ async fn turn_codemode_emits_inner_tool_call_event_unstored() {
         .iter()
         .position(|e| matches!(e, TurnEvent::ToolCall { name, .. } if name == "codemode"))
         .expect("outer codemode ToolCall");
-    let inner = events
+    let inner: Vec<usize> = events
         .iter()
-        .position(|e| matches!(e, TurnEvent::InnerToolCall { name, .. } if name == "read"))
-        .expect("inner read event");
+        .enumerate()
+        .filter(|(_, e)| matches!(e, TurnEvent::InnerToolCall { name, .. } if name == "read"))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(inner.len(), 2, "two inner reads: {events:?}");
     let result = events
         .iter()
         .position(|e| matches!(e, TurnEvent::ToolResult { .. }))
         .expect("tool result");
     assert!(
-        outer < inner && inner < result,
+        outer < inner[0] && inner[1] < result,
         "order outer<inner<result: {events:?}"
     );
-    match &events[inner] {
-        TurnEvent::InnerToolCall { name, input } => {
-            assert_eq!(name, "read");
-            assert_eq!(input["path"], "seed.txt");
-        }
-        other => panic!("expected InnerToolCall, got {other:?}"),
-    }
+    let seen: Vec<(&str, bool, bool)> = inner
+        .iter()
+        .map(|&i| match &events[i] {
+            TurnEvent::InnerToolCall {
+                name,
+                input,
+                is_error,
+            } => (name.as_str(), input["path"] == "seed.txt", *is_error),
+            other => panic!("expected InnerToolCall, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![("read", true, false), ("read", false, true)],
+        "call order kept, is_error backfilled per call"
+    );
     drop(events);
     assert_eq!(
         kinds(&fx.store, &fx.sid),
