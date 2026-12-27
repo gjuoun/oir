@@ -60,6 +60,10 @@ oir "把 TODO 整理成 notes.md"
 
 会话生命周期与控制用子命令：`oir session new [PROMPT]`、`oir session continue [<id>] [PROMPT]`、`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 
+## 故意不做的：skills 与 commands
+
+oir 故意不做 skills（`SKILL.md` 发现与 system prompt 注入）和 commands（自定义 slash commands）。因为 oir 是 headless agent，不需要它们；这不是缺功能，也不是待办，没有相关的配置键和子命令。
+
 ## 下一步
 
 配置目录与 Schema 见 [配置目录与 Schema](/zh/docs/config-location/)，配置键与命令行参数见 [配置](/zh/docs/configuration/)，工具面见 [工具](/zh/docs/tools/)。

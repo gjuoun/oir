@@ -100,3 +100,5 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 - **hooks** 见 [Hooks](/zh/docs/hooks/)。
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
+
+**skills** 与 **commands**（自定义 slash commands）故意不做，因为 headless agent 不需要它们；不是待办（见 [快速开始](/zh/docs/getting-started/)）。

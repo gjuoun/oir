@@ -60,6 +60,10 @@ oir "turn TODO into notes.md"
 
 Session lifecycle and control use subcommands: `oir session new [PROMPT]`, `oir session continue [<id>] [PROMPT]`, `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 
+## Deliberately left out: skills and commands
+
+oir deliberately does not implement skills (`SKILL.md` discovery and system prompt injection) or commands (custom slash commands). Because oir is a headless agent, it does not need them — this is not a missing feature or a TODO, and there are no corresponding config keys or subcommands.
+
 ## Next steps
 
 For config location and schema see [Config location and schema](/docs/config-location/), for config keys and CLI flags see [Configuration](/docs/configuration/), and for the tool surface see [Tools](/docs/tools/).

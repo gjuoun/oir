@@ -100,3 +100,5 @@ Tool calls have no permission gate (OIR-90 removed the permission system): parse
 
 - **hooks** are in [Hooks](/docs/hooks/).
 - **MCP** is in [MCP](/docs/mcp/).
+
+**skills** and **commands** (custom slash commands) are deliberately not implemented because a headless agent does not need them; neither is a TODO (see [Quick start](/docs/getting-started/)).

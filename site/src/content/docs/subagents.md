@@ -39,7 +39,7 @@ job 的行为由 **preset**（模板）决定：一个带 frontmatter 的 markdo
 
 ## 内置 worker
 
-默认提供一个内置 preset `worker`（只读研究 worker：先读 prompt 点名的 skill，再按其步骤执行；不改代码或项目文件，只写报告）。它始终可用，不能用配置关闭；同名文件模板可以覆盖它。
+默认提供一个内置 preset `worker`（只读研究 worker：先用 `read` 读取 prompt 的 `Read first:` 行指定的说明文件路径，再按其步骤执行；不改代码或项目文件，只写报告）。这里只是读取一个普通文件，oir 本身故意不做 skills 系统。它始终可用，不能用配置关闭；同名文件模板可以覆盖它。
 
 ## 限制与报告
 
