@@ -33,6 +33,7 @@ export interface HomeCopy {
   repoCta: string;
   quickStartHeading: string;
   quickStartCode: string;
+  quickStartOutput: string;
   quickStartNote: {
     before: string;
     linkOne: string;
@@ -129,7 +130,7 @@ const enHighlights: HomeHighlight[] = [
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
-    tagline: "好用易用的 print mode coding agent",
+    tagline: "好用易用的 global mode coding agent",
     description: "oir 官方文档站：快速开始、能力、配置与原理。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
@@ -157,10 +158,20 @@ export const ui: Record<Lang, UiCopy> = {
       lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
-      quickStartHeading: "快速开始",
-      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\noir -p "总结这个仓库的布局"`,
+      quickStartHeading: "全局模式",
+      quickStartCode: `oir "what's the status of this repository"`,
+      quickStartOutput: [
+        "分支：main（与 origin 同步）",
+        "工作区：干净，无未跟踪文件。",
+        "最近提交：",
+        "  38bb378 feat(cli): 首次运行引导",
+        "  fb9a6e3 site: 新增 subagents 亮点卡片",
+        "  a380d65 docs: 移除 hooks 文档",
+        "下一步：可直接建新分支开始修改。",
+      ].join("\n"),
       quickStartNote: {
-        before: "无需 Rust 工具链；完整说明见 ",
+        before:
+          '默认 `oir "message"` 用共享的 global session：不用建会话，跨目录同一个会话，换目录会自动加一条提示（`--new` 重置）。详见 ',
         linkOne: "快速开始",
         joiner: " 与 ",
         linkTwo: "配置",
@@ -176,7 +187,7 @@ export const ui: Record<Lang, UiCopy> = {
     },
   },
   en: {
-    tagline: "An easy-to-use coding agent for the print mode.",
+    tagline: "An easy-to-use coding agent in global mode.",
     description:
       "The official oir documentation site: quick start, capabilities, configuration, and internals.",
     nav: [{ label: "Docs", href: "/docs/" }],
@@ -205,14 +216,24 @@ export const ui: Record<Lang, UiCopy> = {
       lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
-      quickStartHeading: "Quick start",
-      quickStartCode: `curl -fsSL https://oir.qqntt.com/install.sh | sh\noir -p "Summarize the layout of this repository"`,
+      quickStartHeading: "Global mode",
+      quickStartCode: `oir "what's the status of this repository"`,
+      quickStartOutput: [
+        "Branch: main (up to date with origin)",
+        "Working tree: clean, no untracked files.",
+        "Recent commits:",
+        "  38bb378 feat(cli): first-run onboarding",
+        "  fb9a6e3 site: subagents highlight card",
+        "  a380d65 docs: drop hooks from docs",
+        "Next: start a new branch for your edits.",
+      ].join("\n"),
       quickStartNote: {
-        before: "No Rust toolchain needed; see ",
+        before:
+          'By default, `oir "message"` uses one shared global session across directories — no session setup, with a notice added on directory change (`--new` resets). See ',
         linkOne: "Quick start",
         joiner: " and ",
         linkTwo: "Configuration",
-        after: " for the full guide.",
+        after: ".",
       },
       highlightsHeading: "Highlights",
       highlights: enHighlights,

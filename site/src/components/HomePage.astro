@@ -10,6 +10,12 @@ interface Props {
 const { lang = "zh" } = Astro.props;
 const copy = ui[lang];
 const home = copy.home;
+
+const parseInlineCode = (text: string) =>
+  text.split(/(`[^`]+`)/g).map((part) => {
+    const isCode = part.startsWith("`") && part.endsWith("`") && part.length > 2;
+    return { isCode, text: isCode ? part.slice(1, -1) : part };
+  });
 ---
 
 <div class="home">
@@ -45,11 +51,15 @@ const home = copy.home;
           <span>sh</span>
         </div>
         <pre
-          class="m-0 max-w-full min-w-0 overflow-x-auto bg-transparent px-4 py-4 font-code text-[0.8rem] leading-[1.7] text-foreground sm:px-5"
-        ><code>{home.quickStartCode.split("\n").map((line) => (<span class="flex"><span class="mr-2.5 shrink-0 select-none text-bf-primary" aria-hidden="true">$</span><span class="whitespace-pre">{line}</span></span>))}</code></pre>
+          class="m-0 max-w-full min-w-0 overflow-x-auto bg-transparent px-4 py-4 font-code text-[0.72rem] leading-[1.7] text-foreground sm:px-5 sm:text-[0.8rem]"
+        ><code>{home.quickStartCode.split("\n").map((line) => (<span class="flex"><span class="mr-2.5 shrink-0 select-none text-bf-primary" aria-hidden="true">$</span><span class="whitespace-pre">{line}</span></span>))}<span class="mt-2.5 block whitespace-pre text-bf-fg-muted">{home.quickStartOutput}</span></code></pre>
       </div>
       <p class="mt-3 text-[13px] leading-6 text-bf-fg-muted">
-        {home.quickStartNote.before}<a
+        {
+          parseInlineCode(home.quickStartNote.before).map((part) =>
+            part.isCode ? <code>{part.text}</code> : part.text,
+          )
+        }<a
           class="text-[color:var(--link-accent)] underline decoration-[color:var(--link-accent)]/40 underline-offset-3 transition-colors hover:decoration-current"
           href={docHref(lang, "getting-started")}>{home.quickStartNote.linkOne}</a
         >{home.quickStartNote.joiner}<a
@@ -77,12 +87,8 @@ const home = copy.home;
               </span>
             </div>
             <p class="mt-2.5 text-sm leading-6 text-bf-fg-muted">
-              {item.body.split(/(`[^`]+`)/g).map((part) =>
-                part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-                  <code>{part.slice(1, -1)}</code>
-                ) : (
-                  part
-                ),
+              {parseInlineCode(item.body).map((part) =>
+                part.isCode ? <code>{part.text}</code> : part.text,
               )}
             </p>
             <p class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-5 text-[13.5px]">
