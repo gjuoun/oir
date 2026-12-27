@@ -35,6 +35,11 @@ enum Key {
 pub(super) enum Feed {
     Continue,
     Submit,
+    /// Ctrl-C on a non-empty buffer: the buffer was cleared, keep editing.
+    Cleared,
+    /// First Ctrl-C on an empty buffer: show the exit hint, keep editing.
+    Armed,
+    /// Second Ctrl-C on an empty buffer: exit the prompt loop with 0.
     Cancelled,
     Eof,
 }
@@ -50,6 +55,8 @@ pub(super) struct LineEditor {
     csi: String,
     utf8: Vec<u8>,
     utf8_need: usize,
+    armed: bool,
+    pasting: Option<Vec<u8>>,
 }
 
 mod key_parse;
@@ -66,6 +73,8 @@ impl LineEditor {
             csi: String::new(),
             utf8: Vec::new(),
             utf8_need: 0,
+            armed: false,
+            pasting: None,
         }
     }
 
@@ -82,6 +91,9 @@ impl LineEditor {
     }
 
     pub(super) fn feed_byte(&mut self, byte: u8) -> Feed {
+        if self.pasting.is_some() {
+            return self.feed_paste(byte);
+        }
         match self.escape {
             Escape::GotEsc => return self.feed_esc(byte),
             Escape::EscO => return self.feed_esc_o(byte),
@@ -101,16 +113,15 @@ impl LineEditor {
             }
             return Feed::Continue;
         }
+        if byte != 0x03 && byte != 0x1b {
+            self.armed = false;
+        }
         match byte {
             0x1b => self.escape = Escape::GotEsc,
-            b'\r' | b'\n' => return self.submit(),
-            0x03 => return Feed::Cancelled,
-            0x04 => {
-                if self.chars.is_empty() {
-                    return Feed::Eof;
-                }
-                self.apply(Key::Delete);
-            }
+            0x0a => self.apply(Key::Char('\n')),
+            0x0d => return self.submit(),
+            0x03 => return self.ctrl_c(),
+            0x04 => return self.ctrl_d(),
             0x01 => self.apply(Key::Home),
             0x05 => self.apply(Key::End),
             0x0b => self.apply(Key::KillLineRight),

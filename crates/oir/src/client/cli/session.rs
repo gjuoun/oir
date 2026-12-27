@@ -1,8 +1,11 @@
 //! `oir session ...` subcommands and the daemon-backed prompt runner.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use crate::client::daemon::client;
 use crate::client::daemon::paths::DaemonPaths;
@@ -124,7 +127,7 @@ pub(super) fn run_turn(
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let paths = DaemonPaths::from_env(&env);
-    let (exit, session_id) = {
+    let (exit, session_id, cancelled) = {
         let mut out = std::io::stdout().lock();
         let mut err = std::io::stderr().lock();
         let mut renderer = Renderer::new(&cfg.output_format, &mut out, &mut err);
@@ -133,27 +136,77 @@ pub(super) fn run_turn(
             let ansi = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
             renderer = renderer.interactive(columns, ansi);
         }
-        let mut session_id: Option<String> = None;
+        let session_id = RefCell::new(None::<String>);
+        let cancelable = interactive.is_some();
+        let mut cancelled = false;
         let result = rt.block_on(async {
             let mut on_line = |line: Line| {
                 if let Some(sid) = line_session_id(&line) {
-                    session_id = Some(sid.to_owned());
+                    *session_id.borrow_mut() = Some(sid.to_owned());
                 }
                 let _ = renderer.line(&line);
             };
-            client::run_request(&paths, &cfg.cwd, &overrides, prompt, &env, &mut on_line).await
+            let request =
+                client::run_request(&paths, &cfg.cwd, &overrides, prompt, &env, &mut on_line);
+            if !cancelable {
+                return request.await;
+            }
+            tokio::pin!(request);
+            let interrupt = tokio::signal::ctrl_c();
+            tokio::pin!(interrupt);
+            let mut stopped = false;
+            loop {
+                tokio::select! {
+                    result = &mut request => break result,
+                    _ = &mut interrupt, if !stopped => {
+                        stopped = true;
+                        cancelled = true;
+                        let sid = session_id
+                            .borrow()
+                            .clone()
+                            .or_else(|| cfg.session.clone());
+                        let Some(sid) = sid else {
+                            // Session id unknown: dropping the future closes the
+                            // request connection and the daemon aborts the turn.
+                            return Ok(());
+                        };
+                        let stop = Request::Stop { session_id: sid };
+                        let ack = tokio::time::timeout(
+                            Duration::from_secs(2),
+                            client::control_request(&paths, &stop),
+                        )
+                        .await;
+                        if !matches!(ack, Ok(Ok(_))) {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
         });
-        if let Err(msg) = result {
+        if let Err(msg) = result
+            && !cancelled
+        {
             renderer.report_fatal(&msg);
         }
-        (renderer.exit_code(), session_id)
+        let sid = session_id.into_inner();
+        (renderer.exit_code(), sid, cancelled)
     };
+    if cancelled {
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "cancelled");
+        let _ = out.flush();
+    }
     (exit, session_id)
 }
 
 fn line_session_id(line: &Line) -> Option<&str> {
     match line {
-        Line::TextDelta { session_id, .. } | Line::Result { session_id, .. } => Some(session_id),
+        Line::TextDelta { session_id, .. }
+        | Line::ToolCall { session_id, .. }
+        | Line::InnerToolCall { session_id, .. }
+        | Line::ToolResult { session_id, .. }
+        | Line::TurnEnd { session_id, .. }
+        | Line::Result { session_id, .. } => Some(session_id),
         _ => None,
     }
 }

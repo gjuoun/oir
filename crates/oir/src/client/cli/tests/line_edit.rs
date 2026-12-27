@@ -108,7 +108,7 @@ fn submit_records_history_without_duplicates() {
     assert_eq!(hist, vec!["one".to_owned()]);
     let mut ed = LineEditor::new(std::mem::take(&mut hist));
     feed(&mut ed, b"one");
-    feed(&mut ed, b"\n");
+    assert_eq!(feed(&mut ed, b"\r"), Feed::Submit);
     assert_eq!(ed.into_history(), vec!["one".to_owned()], "no duplicate");
     let mut ed = typed("");
     feed(&mut ed, b"\r");
@@ -116,15 +116,115 @@ fn submit_records_history_without_duplicates() {
 }
 
 #[test]
-fn cancel_and_eof_keys() {
-    let mut ed = typed("draft");
+fn ctrl_c_three_states() {
+    let mut ed = typed("draft\nlines");
+    assert_eq!(feed(&mut ed, &[0x03]), Feed::Cleared);
+    assert_eq!(ed.text(), "", "ctrl-c clears the buffer");
+    assert_eq!(ed.cursor(), 0);
+    assert_eq!(feed(&mut ed, &[0x03]), Feed::Armed);
+    feed(&mut ed, b"x");
+    assert_eq!(ed.text(), "x");
+    assert_eq!(feed(&mut ed, &[0x03]), Feed::Cleared);
+    assert_eq!(feed(&mut ed, &[0x03]), Feed::Armed);
     assert_eq!(feed(&mut ed, &[0x03]), Feed::Cancelled);
+    assert_eq!(feed(&mut ed, &[0x03]), Feed::Armed, "armed resets on exit");
+    // Kitty Ctrl+C (99;5u) follows the same state machine.
+    assert_eq!(feed(&mut ed, b"\x1b[99;5u"), Feed::Cancelled);
+    let mut ed = typed("abc");
+    assert_eq!(feed(&mut ed, b"\x1b[99;5u"), Feed::Cleared);
+    assert_eq!(ed.text(), "");
+}
+
+#[test]
+fn ctrl_d_eof_and_delete() {
     let mut ed = typed("");
     assert_eq!(feed(&mut ed, &[0x04]), Feed::Eof);
+    assert_eq!(feed(&mut ed, b"\x1b[100;5u"), Feed::Eof);
     let mut ed = typed("ab");
     feed(&mut ed, b"\x1b[H");
     feed(&mut ed, &[0x04]);
     assert_eq!(ed.text(), "b", "ctrl-d mid-line deletes a char");
+    feed(&mut ed, b"\x1b[100;5u");
+    assert_eq!(ed.text(), "", "kitty ctrl-d deletes a char mid-line");
+}
+
+#[test]
+fn ctrl_j_and_shift_enter_insert_newline() {
+    let mut ed = typed("one");
+    assert_eq!(feed(&mut ed, b"\n"), Feed::Continue, "ctrl-j keeps editing");
+    assert_eq!(ed.text(), "one\n");
+    assert_eq!(ed.cursor(), 4);
+    feed(&mut ed, b"two");
+    assert_eq!(feed(&mut ed, b"\x1b[13;2u"), Feed::Continue, "shift-enter");
+    assert_eq!(ed.text(), "one\ntwo\n");
+    feed(&mut ed, b"three");
+    assert_eq!(feed(&mut ed, b"\x1b[13u"), Feed::Submit, "enter submits");
+    let hist = ed.into_history();
+    assert_eq!(hist, vec!["one\ntwo\nthree".to_owned()]);
+}
+
+#[test]
+fn bracketed_paste_keeps_newlines_without_submit() {
+    let mut ed = LineEditor::new(Vec::new());
+    assert_eq!(
+        feed(&mut ed, b"\x1b[200~line1\nline2\r\nline3\x1b[201~"),
+        Feed::Continue
+    );
+    assert_eq!(ed.text(), "line1\nline2\nline3");
+    assert_eq!(ed.cursor(), 17);
+    feed(&mut ed, b"!");
+    assert_eq!(ed.text(), "line1\nline2\nline3!");
+    assert_eq!(feed(&mut ed, b"\r"), Feed::Submit);
+    assert_eq!(ed.into_history(), vec!["line1\nline2\nline3!".to_owned()]);
+}
+
+#[test]
+fn multiline_cursor_moves_across_lines_and_history() {
+    let mut ed = typed("ab\ncd");
+    assert_eq!(ed.cursor(), 5);
+    feed(&mut ed, b"\x1b[D");
+    feed(&mut ed, b"\x1b[D");
+    assert_eq!(ed.cursor(), 3, "left moves on the second line");
+    feed(&mut ed, b"\x1b[D");
+    assert_eq!(ed.cursor(), 2, "left crosses the newline");
+    feed(&mut ed, b"\x1b[C");
+    assert_eq!(ed.cursor(), 3);
+    feed(&mut ed, &[0x7f]);
+    assert_eq!(ed.text(), "abcd", "backspace joins lines");
+    let mut ed = typed("one\ntwo");
+    assert_eq!(feed(&mut ed, b"\r"), Feed::Submit);
+    let mut ed = LineEditor::new(ed.into_history());
+    feed(&mut ed, b"\x1b[A");
+    assert_eq!(
+        ed.text(),
+        "one\ntwo",
+        "history stores whole multiline entry"
+    );
+    assert_eq!(ed.cursor(), 7);
+}
+
+#[test]
+fn kitty_control_letters_and_backspace() {
+    let mut ed = typed("foo bar");
+    feed(&mut ed, b"\x1b[97;5u");
+    assert_eq!(ed.cursor(), 0, "ctrl-a");
+    feed(&mut ed, b"\x1b[101;5u");
+    assert_eq!(ed.cursor(), 7, "ctrl-e");
+    feed(&mut ed, b"\x1b[119;5u");
+    assert_eq!(ed.text(), "foo ", "ctrl-w");
+    feed(&mut ed, b"\x1b[107;5u");
+    assert_eq!(ed.text(), "foo ", "ctrl-k at end is a no-op");
+    feed(&mut ed, b"\x1b[97;5u");
+    feed(&mut ed, b"\x1b[107;5u");
+    assert_eq!(ed.text(), "", "ctrl-k kills right");
+    let mut ed = typed("abc");
+    feed(&mut ed, b"\x1b[117;5u");
+    assert_eq!(ed.text(), "", "ctrl-u kills left");
+    let mut ed = typed("ab");
+    feed(&mut ed, b"\x1b[127u");
+    assert_eq!(ed.text(), "a", "kitty backspace");
+    feed(&mut ed, b"\x1b[999;5u");
+    assert_eq!(ed.text(), "a", "unknown csi-u ignored");
 }
 
 #[test]

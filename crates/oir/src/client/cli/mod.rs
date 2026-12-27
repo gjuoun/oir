@@ -22,6 +22,7 @@ mod tests;
 mod tool_display;
 mod tty_read;
 mod turn;
+mod user_block;
 mod wrap;
 
 pub use args::{Cli, Effort, OutputFormat};

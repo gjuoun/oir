@@ -10,16 +10,22 @@ use super::prompt::PromptParts;
 use super::session::run_turn;
 use super::session_local::prompt_parts;
 use super::tty_read::{ReadOutcome, read_line_tty};
+use super::user_block::user_block;
 
 /// Runs the interactive loop: optional initial prompt, then prompt lines on
-/// stdin until exit or EOF (both exit 0), reusing one session throughout.
+/// stdin until exit, EOF, or a second Ctrl-C at an empty prompt (all exit 0),
+/// reusing one session throughout.
 pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
     let columns = columns_from(std::env::var("COLUMNS").ok().as_deref());
+    let ansi = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let mut current = cfg.clone();
+    let mut had_output = false;
     match prompt_parts(cli) {
         Ok(Some(parts)) => {
+            write_user_block(&parts.joined(), columns, ansi, had_output);
             let (_, session_id) = run_turn(&current, &parts, Some(columns));
             pin(&mut current, session_id);
+            had_output = true;
         }
         Ok(None) => {}
         Err(msg) => {
@@ -28,12 +34,7 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
         }
     }
     let mut history: Vec<String> = Vec::new();
-    loop {
-        let line = match read_prompt_line(&mut history) {
-            PromptLine::Line(line) => line,
-            PromptLine::Cancelled => continue,
-            PromptLine::Eof => break,
-        };
+    while let PromptLine::Line(line) = read_prompt_line(&mut history, ansi) {
         let text = line.trim();
         if text == "exit" {
             break;
@@ -45,10 +46,23 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
             prefix: String::new(),
             base: text.to_owned(),
         };
+        write_user_block(&parts.base, columns, ansi, had_output);
         let (_, session_id) = run_turn(&current, &parts, Some(columns));
         pin(&mut current, session_id);
+        had_output = true;
     }
     ExitCode::SUCCESS
+}
+
+/// Draws the submitted user-message block (ANSI only) and flushes stdout.
+fn write_user_block(text: &str, columns: usize, ansi: bool, blank_before: bool) {
+    let block = user_block(text, columns, ansi, blank_before);
+    if block.is_empty() {
+        return;
+    }
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(block.as_bytes());
+    let _ = out.flush();
 }
 
 enum PromptLine {
@@ -60,9 +74,9 @@ enum PromptLine {
 /// Reads one prompt line: the raw-mode editor on a TTY (word jumps and
 /// history), cooked read_line otherwise (pipes keep previous behaviour;
 /// a failed raw setup also falls back here).
-fn read_prompt_line(history: &mut Vec<String>) -> PromptLine {
+fn read_prompt_line(history: &mut Vec<String>, ansi: bool) -> PromptLine {
     if std::io::stdin().is_terminal()
-        && let Some(outcome) = read_line_tty("\u{203a} ", history)
+        && let Some(outcome) = read_line_tty("\u{203a} ", history, ansi)
     {
         return match outcome {
             ReadOutcome::Line(text) => PromptLine::Line(text),
