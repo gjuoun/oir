@@ -4,15 +4,31 @@
 //! completed line is rendered and emitted (per-line streaming, never a
 //! whole paragraph held back). Supported: `#`/`##`/`###` headings,
 //! `**bold**`, `*italic*`, inline code, fenced code blocks (verbatim
-//! inside), `-`/`*` and ordered lists, `>` quotes, `[text](url)` links.
+//! inside), `-`/`*` and ordered lists, `>` quotes, `[text](url)` links,
+//! and GFM pipe tables (buffered until the table ends or `flush()`).
 //! ANSI styling is applied only when `ansi` is set (stdout TTY and
 //! `NO_COLOR` unset, decided by the caller); otherwise plain text.
+
+mod table;
+
+#[derive(Default)]
+enum TableState {
+    #[default]
+    None,
+    Header(String),
+    Body {
+        header: Vec<String>,
+        aligns: Vec<table::Align>,
+        rows: Vec<Vec<String>>,
+    },
+}
 
 /// Stateful per-turn markdown line renderer.
 pub(crate) struct Markdown {
     ansi: bool,
     in_fence: bool,
     pending: String,
+    table: TableState,
 }
 
 impl Markdown {
@@ -21,6 +37,7 @@ impl Markdown {
             ansi,
             in_fence: false,
             pending: String::new(),
+            table: TableState::None,
         }
     }
 
@@ -31,22 +48,42 @@ impl Markdown {
         let mut out = String::new();
         while let Some(pos) = self.pending.find('\n') {
             let line: String = self.pending.drain(..=pos).collect();
-            if let Some(rendered) = self.render_line(line.trim_end_matches('\n')) {
-                out.push_str(&rendered);
-                out.push('\n');
-            }
+            self.push_line(line.trim_end_matches('\n'), &mut out);
         }
         out
     }
 
-    /// Renders the buffered partial line (no trailing newline); empty
-    /// when nothing is buffered.
+    /// Renders the buffered partial line and any pending table (no trailing
+    /// newline); empty when nothing is buffered.
     pub(crate) fn flush(&mut self) -> String {
-        if self.pending.is_empty() {
-            return String::new();
+        let mut out = String::new();
+        if !self.pending.is_empty() {
+            let line = std::mem::take(&mut self.pending);
+            self.push_line(&line, &mut out);
         }
-        let line = std::mem::take(&mut self.pending);
-        self.render_line(&line).unwrap_or_default()
+        match std::mem::take(&mut self.table) {
+            TableState::None => {}
+            TableState::Header(hdr) => {
+                out.push_str(&self.render_plain_line(&hdr));
+            }
+            TableState::Body {
+                header,
+                aligns,
+                rows,
+            } => {
+                out.push_str(&table::render(
+                    &header,
+                    &aligns,
+                    &rows,
+                    |s| self.inline(s),
+                    |c, s| self.style(c, s),
+                ));
+            }
+        }
+        if out.ends_with('\n') {
+            out.pop();
+        }
+        out
     }
 
     fn style(&self, code: u8, text: &str) -> String {
@@ -57,33 +94,87 @@ impl Markdown {
         }
     }
 
-    /// Renders one line; `None` for fence delimiters (printed as nothing,
-    /// not even a newline).
-    fn render_line(&mut self, line: &str) -> Option<String> {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            self.in_fence = !self.in_fence;
-            return None;
-        }
+    fn push_line(&mut self, line: &str, out: &mut String) {
         if self.in_fence {
-            return Some(self.style(36, line));
+            if line.trim_start().starts_with("```") {
+                self.in_fence = false;
+            } else {
+                out.push_str(&self.style(36, line));
+                out.push('\n');
+            }
+            return;
         }
+        match std::mem::take(&mut self.table) {
+            TableState::None => {
+                if line.trim_start().starts_with("```") {
+                    self.in_fence = true;
+                } else if !is_block_start(line) && table::is_row(line) {
+                    self.table = TableState::Header(line.to_owned());
+                } else {
+                    out.push_str(&self.render_plain_line(line));
+                    out.push('\n');
+                }
+            }
+            TableState::Header(hdr) => {
+                if let Some(aligns) = table::parse_delimiter(line) {
+                    let header = table::split_row(&hdr);
+                    if header.len() == aligns.len() {
+                        self.table = TableState::Body {
+                            header,
+                            aligns,
+                            rows: Vec::new(),
+                        };
+                        return;
+                    }
+                }
+                out.push_str(&self.render_plain_line(&hdr));
+                out.push('\n');
+                self.push_line(line, out);
+            }
+            TableState::Body {
+                header,
+                aligns,
+                mut rows,
+            } => {
+                if !is_block_start(line) && table::is_row(line) {
+                    rows.push(table::split_row(line));
+                    self.table = TableState::Body {
+                        header,
+                        aligns,
+                        rows,
+                    };
+                    return;
+                }
+                out.push_str(&table::render(
+                    &header,
+                    &aligns,
+                    &rows,
+                    |s| self.inline(s),
+                    |c, s| self.style(c, s),
+                ));
+                out.push('\n');
+                self.push_line(line, out);
+            }
+        }
+    }
+
+    fn render_plain_line(&self, line: &str) -> String {
         if let Some(heading) = heading_text(line) {
-            return Some(self.style(1, &self.inline(heading)));
+            return self.style(1, &self.inline(heading));
         }
         if let Some(rest) = line.strip_prefix("> ") {
-            return Some(format!("{} {}", self.style(2, "│"), self.inline(rest)));
+            return format!("{} {}", self.style(2, "│"), self.inline(rest));
         }
         if line == ">" {
-            return Some(self.style(2, "│"));
+            return self.style(2, "│");
         }
         if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
-            return Some(format!("• {}", self.inline(rest)));
+            return format!("• {}", self.inline(rest));
         }
         if let Some(rest) = ordered_item(line) {
-            return Some(format!("{rest}. {}", self.inline(rest_item(line, rest))));
+            return format!("{rest}. {}", self.inline(rest_item(line, rest)));
         }
-        Some(self.inline(line))
+        self.inline(line)
     }
 
     fn inline(&self, text: &str) -> String {
@@ -179,6 +270,16 @@ fn ordered_item(line: &str) -> Option<&str> {
     } else {
         None
     }
+}
+
+fn is_block_start(line: &str) -> bool {
+    line.trim_start().starts_with("```")
+        || heading_text(line).is_some()
+        || line.starts_with("> ")
+        || line == ">"
+        || line.starts_with("- ")
+        || line.starts_with("* ")
+        || ordered_item(line).is_some()
 }
 
 fn rest_item<'a>(line: &'a str, marker: &str) -> &'a str {
