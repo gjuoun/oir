@@ -259,7 +259,7 @@ async fn turn_agent_always_background_ack() {
         assert_eq!(spawn["preset"], "worker", "{tag}: {spawn}");
         assert_eq!(
             spawn["description"],
-            "Headless surface research specialist \u{2014} local search-then-read and external web retrieval; mode chosen per spawn by the skill path on the prompt first line (worker-finder / worker-extfinder), read by the worker as step 0",
+            "General-purpose worker with full tools and permissions \u{2014} completes a delegated task in an isolated context",
             "{tag}: spawn description is the preset description: {spawn}"
         );
         assert!(

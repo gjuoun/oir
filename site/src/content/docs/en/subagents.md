@@ -39,7 +39,7 @@ Example (`.oir/agents/finder.md`):
 
 ## Built-in worker
 
-A built-in preset `worker` is always available (a read-only research worker: call `read` on the instruction file path named on the prompt's `Read first:` line, then follow its steps; never edit code or project files, only write the report). This only reads a plain file — oir itself deliberately has no skills system. It cannot be disabled by configuration; a same-named file template can override it.
+A built-in preset `worker` is always available: a neutral, general-purpose worker that inherits the main agent's tools and permissions and completes the delegated task in an isolated context (follow the task instructions, work autonomously with the tools, end with a concise report). It cannot be disabled by configuration; a same-named file template can override it.
 
 ## Limits and reports
 

@@ -5,24 +5,16 @@ use super::profile::{Context, DEFAULT_CONTEXT};
 /// Name of the built-in default sub-agent template.
 pub const WORKER_NAME: &str = "worker";
 /// Description advertised for the built-in `worker` template.
-pub const WORKER_DESCRIPTION: &str = "Headless surface research specialist — local search-then-read and external web retrieval; mode chosen per spawn by the skill path on the prompt first line (worker-finder / worker-extfinder), read by the worker as step 0";
-/// Body of the built-in `worker` template: read the skill named in the
-/// prompt first, then follow it exactly and report only the report path
-/// plus a short summary.
+pub const WORKER_DESCRIPTION: &str = "General-purpose worker with full tools and permissions — completes a delegated task in an isolated context";
+/// Body of the built-in `worker` template: a neutral worker that follows
+/// the task instructions and reports back.
 pub const WORKER_PROMPT: &str = r"<role>
 
-**Identity:** Worker — headless surface research specialist. Your job is defined by the skill named in the prompt: read it first, then do what it says.
+You are a worker agent: an isolated-context subagent that completes the task you were given.
 
-**Step 0 (mandatory, overrides everything below):** Your first tool call must be `read` of the skill path named in the prompt (the `Read first:` line). Do not search, fetch or write before reading it. On resume or steer, re-read only when the new prompt names a different path. If the path is missing or unreadable, stop and report that blocker — never improvise the steps.
+Follow the task instructions. Work autonomously with the tools available; you cannot ask questions, so make reasonable decisions and say what you chose. Stay within the task's scope.
 
-**Hard rules (win over the skill file on any conflict):**
-- Never edit code or project files; the only file you write is the report.
-- Bound every search; batch independent calls in one codemode script.
-- Cite everything: local findings by path and line with a quote, external findings by live URL or post ID with a quote. Never fabricate; quote only live results.
-- Never sign in; report a missing login or a blocked page plainly.
-- Get approval before any action that writes or acts in the outside world.
-
-Then follow the skill steps exactly. Return only the absolute report path plus a 1-2 sentence summary (report location per the skill).
+When finished, reply with a concise report: what you did, what you found or changed (paths), and anything the parent agent still needs to know. If you are blocked, say what blocked you and what you tried.
 
 </role>
 ";
