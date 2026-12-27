@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
-use super::record_path;
+use super::transcript_path;
 use crate::kernel::peer::PeerSession;
 use crate::kernel::peer::template::{PeerKind, PeerTemplate};
 
@@ -29,7 +29,7 @@ async fn real_agy_peer_smoke() {
         env: BTreeMap::new(),
         prompt: "You are a smoke-test peer. Reply briefly.".to_owned(),
     };
-    let transcript = record_path("agy-smoke-t").with_extension("transcript.jsonl");
+    let transcript = transcript_path("agy-smoke-t");
     let mut session = tokio::time::timeout(
         Duration::from_secs(60),
         PeerSession::start(template, &std::env::temp_dir(), transcript.clone()),

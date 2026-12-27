@@ -48,6 +48,18 @@ pub(super) fn record_path(tag: &str) -> PathBuf {
     ))
 }
 
+/// Transcript path for tests: under `<temp_dir>/oir/` (a private per-user
+/// directory), the same parent layout `transcript_path_for` uses —
+/// `open_private` rejects a world-writable parent such as Linux's root-owned
+/// `/tmp`.
+pub(super) fn transcript_path(tag: &str) -> PathBuf {
+    let name = record_path(tag).file_name().map_or_else(
+        || format!("peer-{tag}-transcript.jsonl"),
+        |n| n.to_string_lossy().replace(".jsonl", ".transcript.jsonl"),
+    );
+    std::env::temp_dir().join("oir").join(name)
+}
+
 pub(super) fn env_with(key: &str, value: &std::path::Path) -> BTreeMap<String, String> {
     BTreeMap::from([(key.to_owned(), value.to_string_lossy().into_owned())])
 }

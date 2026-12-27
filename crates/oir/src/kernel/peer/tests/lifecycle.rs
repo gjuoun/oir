@@ -30,7 +30,7 @@ fn template(record: &std::path::Path, mode: &str) -> PeerTemplate {
 }
 
 fn transcript(tag: &str) -> std::path::PathBuf {
-    record_path(tag).with_extension("transcript.jsonl")
+    super::transcript_path(tag)
 }
 
 fn read_record(path: &std::path::Path) -> String {

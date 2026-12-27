@@ -156,7 +156,7 @@ async fn oir_peer_post_turn_cancel_overrides_completed() {
     let host = Arc::new(SelfCancelHost {
         requests: Mutex::new(Vec::new()),
     });
-    let path = record_path("post-cancel").with_extension("transcript.jsonl");
+    let path = super::transcript_path("post-cancel");
     let mut session = OirPeerSession::new(
         host.clone(),
         oir_template(),
