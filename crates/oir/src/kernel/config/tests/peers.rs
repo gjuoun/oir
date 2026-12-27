@@ -96,6 +96,9 @@ fn peer_template_rejects_missing_description_and_command() {
     assert!(parse_peer_template("agy", &empty_cmd).is_err());
 }
 
+const DEEP: &str =
+    "---\ntype: oir\ndescription: global deep\nmodel: group/flash\n---\nreview deeply\n";
+
 #[test]
 fn peer_template_load_project_overrides_global_and_errors_scoped() {
     let tmp = TempDir::new("peers-load");
@@ -108,22 +111,38 @@ fn peer_template_load_project_overrides_global_and_errors_scoped() {
     let none_cli = CliOverrides::default();
     let global_peers = xdg_config.join("oir").join("peers");
     write(&global_peers.join("agy.md"), AGY);
+    write(&global_peers.join("deep.md"), DEEP);
     write(
         &global_peers.join("broken.md"),
         &AGY.replace("type: acp", "type: bogus"),
     );
     let project_peers = cwd.join(".oir").join("peers");
     write(
-        &project_peers.join("agy.md"),
-        &AGY.replace("agy via ACP", "project agy"),
+        &project_peers.join("deep.md"),
+        &DEEP.replace("global deep", "project deep"),
+    );
+    // Project layer is untrusted: type acp (command execution) is
+    // rejected there, whether it overrides a global template or not.
+    write(&project_peers.join("agy.md"), AGY);
+    write(
+        &project_peers.join("evil.md"),
+        &AGY.replace("agy via ACP", "project acp"),
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.peer_templates.len(), 1);
-    assert_eq!(cfg.peer_templates[0].description, "project agy");
-    // The broken template is collected, not fatal, and config load
-    // still succeeds for sessions that never touch peers.
-    assert_eq!(cfg.peer_errors.len(), 1);
-    assert_eq!(cfg.peer_errors[0].name, "broken");
+    assert_eq!(cfg.peer_templates[0].description, "project deep");
+    assert_eq!(cfg.peer_templates[0].kind, PeerKind::Oir);
+    // Broken and project-acp templates are collected, not fatal, and
+    // config load still succeeds for sessions that never touch peers.
+    let mut errors: Vec<&str> = cfg.peer_errors.iter().map(|e| e.name.as_str()).collect();
+    errors.sort_unstable();
+    assert_eq!(errors, ["agy", "broken", "evil"]);
+    let evil = cfg.peer_errors.iter().find(|e| e.name == "evil").unwrap();
+    assert!(
+        evil.message.contains("user config layer"),
+        "{}",
+        evil.message
+    );
 }
 
 #[test]

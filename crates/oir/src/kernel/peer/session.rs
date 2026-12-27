@@ -5,7 +5,7 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -13,12 +13,16 @@ use tokio_util::sync::CancellationToken;
 use super::acp::AcpConn;
 use super::template::PeerTemplate;
 
+/// How long a cancelled turn waits for the harness to settle after
+/// session/cancel before the child is killed.
+const CANCEL_GRACE: Duration = Duration::from_secs(10);
+
 /// Outcome of one peer turn (one session/prompt round).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PeerTurnOutcome {
     /// completed | cancelled | error | <stopReason passthrough>
     pub status: String,
-    /// Last assistant text of the turn (agent_message_chunk concat).
+    /// Assistant text summary of the turn (agent_message_chunk concat).
     pub report: String,
     /// Normalized usage with external:true and the raw server usage.
     pub usage: Value,
@@ -83,12 +87,6 @@ impl PeerSession {
         self.conn.kill_child();
     }
 
-    /// Tokio child handle for registry-level kill.
-    #[must_use]
-    pub fn tokio_child_handle(&self) -> Arc<Mutex<tokio::process::Child>> {
-        self.conn.child_handle()
-    }
-
     /// Respawn a dead child and session/load the previous harness
     /// session, re-applying template settings afterwards. A load
     /// refusal is an error instructing the caller to start a new job.
@@ -133,19 +131,39 @@ impl PeerSession {
         cancel: &CancellationToken,
     ) -> Result<PeerTurnOutcome, String> {
         self.ensure_live().await?;
-        let texts = if self.greeted {
-            vec![task.to_owned()]
-        } else {
-            vec![self.template.prompt.clone(), task.to_owned()]
-        };
-        self.greeted = true;
+        let mut texts = Vec::new();
+        if !self.greeted && !self.template.prompt.trim().is_empty() {
+            texts.push(self.template.prompt.clone());
+        }
+        texts.push(task.to_owned());
         let fut = self.conn.prompt(&self.session_id, &texts);
         tokio::pin!(fut);
-        let (result, updates) = tokio::select! {
-            outcome = &mut fut => outcome?,
-            () = cancel.cancelled() => {
-                let _ = self.conn.cancel(&self.session_id).await;
-                fut.await?
+        let settled = tokio::select! {
+            outcome = &mut fut => Some(outcome),
+            () = cancel.cancelled() => None,
+        };
+        let (result, updates) = if let Some(outcome) = settled {
+            let pair = outcome?;
+            self.greeted = true;
+            pair
+        } else {
+            let _ = self.conn.cancel(&self.session_id).await;
+            if let Ok(outcome) = tokio::time::timeout(CANCEL_GRACE, &mut fut).await {
+                let pair = outcome?;
+                self.greeted = true;
+                pair
+            } else {
+                // Harness ignored session/cancel: kill it and settle
+                // the turn as cancelled so the slot frees.
+                self.conn.kill_child();
+                self.conn.drain_updates().await;
+                return Ok(PeerTurnOutcome {
+                    status: "cancelled".to_owned(),
+                    report: String::new(),
+                    usage: normalize_usage(&json!({}), &[]),
+                    stop_reason: "cancelled".to_owned(),
+                    transcript_path: self.transcript_path.clone(),
+                });
             }
         };
         append_transcript(&self.transcript_path, &updates);
@@ -215,14 +233,7 @@ fn append_transcript(path: &Path, updates: &[Value]) {
     if updates.is_empty() {
         return;
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    else {
+    let Some(mut file) = super::job::open_private_append(path) else {
         return;
     };
     for update in updates {
@@ -248,7 +259,7 @@ fn extract_report(updates: &[Value]) -> String {
 fn usage_field(usage: &Value, keys: &[&str]) -> i64 {
     keys.iter()
         .find_map(|k| usage.get(k).and_then(Value::as_i64))
-        .unwrap_or(0)
+        .map_or(0, |v| v.max(0))
 }
 
 /// Normalize server usage (result.usage, else the last usage_update)

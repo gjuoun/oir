@@ -15,6 +15,33 @@ fn steer_running_injects_and_take_drains() {
 }
 
 #[test]
+fn steer_if_running_is_atomic_and_leaves_no_slot() {
+    let sessions = Arc::new(Sessions::default());
+    assert!(!sessions.steer_if_running("s1", "idle".to_owned()));
+    // An idle steer must not create a slot that a later run would drain.
+    let lease = sessions.begin_run("s1").expect("begin");
+    assert!(sessions.steer_if_running("s1", "live".to_owned()));
+    assert_eq!(sessions.take_steer("s1"), vec!["live".to_owned()]);
+    drop(lease);
+    assert!(!sessions.is_running("s1"));
+    // An idle steer after the run must not leave a slot behind.
+    assert!(!sessions.steer_if_running("s1", "after".to_owned()));
+    assert_eq!(sessions.take_steer("s1"), Vec::<String>::new());
+}
+
+#[test]
+fn dropping_lease_clears_leftover_steer_and_queue() {
+    let sessions = Arc::new(Sessions::default());
+    let lease = sessions.begin_run("s1").expect("begin");
+    assert!(sessions.steer("s1", "late steer".to_owned()));
+    assert!(sessions.queue("s1", "late queue".to_owned()));
+    drop(lease);
+    assert!(!sessions.is_running("s1"));
+    let again = sessions.begin_run("s1").expect("re-begin");
+    assert!(sessions.next_or_finish("s1", again.id).is_none());
+}
+
+#[test]
 fn second_run_for_same_session_errors() {
     let sessions = Arc::new(Sessions::default());
     let _lease = sessions.begin_run("s1").expect("begin");

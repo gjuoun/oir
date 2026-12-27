@@ -79,7 +79,7 @@ fn peer_tools_declaration_gated_on_templates() {
 
 async fn wait_peer_reports(store: &Store, parent: &str, count: usize) -> Vec<Value> {
     for _ in 0..200 {
-        crate::kernel::peer::inject_completed_peer(store, parent);
+        let _ = crate::kernel::peer::inject_completed_peer(store, parent);
         let events = store.head_path(parent).expect("parent events");
         let reports: Vec<Value> = events
             .iter()
@@ -220,7 +220,7 @@ async fn peer_turn_end_waits_for_completion() {
         .await
         .expect("wait");
     assert!(ready, "turn-end wait must wake on peer completion");
-    assert!(crate::kernel::peer::inject_completed_peer(&store, &parent));
+    assert!(crate::kernel::peer::inject_completed_peer(&store, &parent).unwrap_or(false));
     let events = store.head_path(&parent).expect("parent events");
     assert!(
         events.iter().any(|e| e.kind == "peer_report"),

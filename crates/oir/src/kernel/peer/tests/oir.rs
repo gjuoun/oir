@@ -124,7 +124,7 @@ fn fixture(tag: &str, host: Option<Arc<dyn OirHost>>) -> (Store, String, PeerCtx
 
 async fn wait_injected(store: &Store, parent: &str) -> bool {
     for _ in 0..300 {
-        if inject_completed_peer(store, parent) {
+        if inject_completed_peer(store, parent).unwrap_or(false) {
             return true;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

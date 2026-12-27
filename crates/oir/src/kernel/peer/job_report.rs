@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use serde_json::json;
 
 use super::job::{CompletedPeer, KIND_REPORT, lock_registry};
-use crate::kernel::store::{AppendOptions, Store};
+use crate::kernel::store::{AppendOptions, Store, StoreError};
 
 /// Take finished peer turns for one parent session (step-boundary
 /// injection source).
@@ -29,10 +29,10 @@ pub fn take_completed(parent_sid: &str) -> Vec<CompletedPeer> {
 /// Append peer_report events for all completed turns of a parent
 /// session. Returns true when at least one was injected. Event rows
 /// carry zero tokens: peer usage lives in the payload as external.
-pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> bool {
+pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, StoreError> {
     let done = take_completed(parent_sid);
     if done.is_empty() {
-        return false;
+        return Ok(false);
     }
     let mut store = store.clone();
     for peer in done {
@@ -45,7 +45,7 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> bool {
             "usage": peer.usage,
             "external": true,
         });
-        let _ = store.append(
+        store.append(
             parent_sid,
             KIND_REPORT,
             &payload.to_string(),
@@ -53,9 +53,9 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> bool {
                 tainted: true,
                 ..AppendOptions::default()
             },
-        );
+        )?;
     }
-    true
+    Ok(true)
 }
 
 fn completion_notify() -> &'static tokio::sync::Notify {

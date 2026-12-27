@@ -6,12 +6,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job_ops::{PeerCtx, ack, kill, steer, str_field};
+use super::job_ops::{PeerCtx, ack, id_arg, kill, steer, text_arg};
 use super::job_session::{JobSession, OirHandle};
 use super::template::{PeerTemplate, lookup_peer};
 
@@ -33,7 +33,7 @@ pub struct CompletedPeer {
     pub peer: String,
     /// completed | cancelled | error | stopReason passthrough.
     pub status: String,
-    /// Final assistant text of the turn.
+    /// Assistant text summary of the turn.
     pub report: String,
     /// Transcript JSONL path.
     pub transcript_path: String,
@@ -50,7 +50,6 @@ pub(super) struct JobEntry {
     pub(super) running: bool,
     pub(super) cancel: Option<CancellationToken>,
     pub(super) queue: Vec<String>,
-    pub(super) child: Option<Arc<Mutex<tokio::process::Child>>>,
 }
 
 #[derive(Default)]
@@ -64,6 +63,15 @@ fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| Mutex::new(Registry::default()))
 }
 
+/// Push a completed turn, keeping the pending queue bounded (oldest
+/// dropped first when a parent never drains its reports).
+pub(super) fn push_completed(reg: &mut Registry, done: CompletedPeer) {
+    if reg.completed.len() >= 256 {
+        reg.completed.remove(0);
+    }
+    reg.completed.push(done);
+}
+
 pub(super) fn lock_registry() -> std::sync::MutexGuard<'static, Registry> {
     registry()
         .lock()
@@ -71,39 +79,81 @@ pub(super) fn lock_registry() -> std::sync::MutexGuard<'static, Registry> {
 }
 
 /// Transcript path for a job: temp_dir/oir/peer-<job>-transcript.jsonl
-/// (same root as subagent report files).
+/// (same root as subagent report files). The job id is reduced to safe
+/// path characters before use.
 #[must_use]
 pub fn transcript_path_for(job_id: &str) -> PathBuf {
+    let safe: String = job_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
     std::env::temp_dir()
         .join("oir")
-        .join(format!("peer-{job_id}-transcript.jsonl"))
+        .join(format!("peer-{safe}-transcript.jsonl"))
+}
+
+/// Open a private append-only transcript file (file 0600, dir 0700
+/// on Unix). None when the path cannot be created.
+pub(super) fn open_private_append(path: &std::path::Path) -> Option<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    opts.open(path).ok()
 }
 
 pub async fn call(ctx: &PeerCtx, name: &str, input: &Value) -> Result<String, String> {
     match name {
         super::PROMPT_NAME => prompt(ctx, input).await,
-        super::STEER_NAME => steer(input),
-        super::KILL_NAME => Ok(kill(input)),
+        super::STEER_NAME => steer(ctx, input),
+        super::KILL_NAME => kill(ctx, input),
         other => Err(format!("unknown peer tool {other:?}")),
     }
 }
 
 async fn prompt(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
-    let task = str_field(input, "task")
-        .ok_or_else(|| "peer_prompt requires a non-empty string task".to_owned())?;
-    if let Some(job_id) = str_field(input, "job_id") {
-        return continue_job(ctx, &job_id, task);
+    let task = text_arg(
+        input,
+        "task",
+        "peer_prompt requires a non-empty string task",
+    )?;
+    let job_id = id_arg(input, "job_id")?;
+    let peer = id_arg(input, "peer")?;
+    match (job_id, peer) {
+        (Some(_), Some(_)) => Err(
+            "peer_prompt takes either job_id (continue a job) or peer (start a new job), not both"
+                .to_owned(),
+        ),
+        (Some(job_id), None) => continue_job(ctx, &job_id, task),
+        (None, Some(peer)) => start_named(ctx, &peer, task).await,
+        (None, None) => {
+            Err("peer_prompt without job_id requires peer (a peer template name)".to_owned())
+        }
     }
-    let peer = str_field(input, "peer").ok_or_else(|| {
-        "peer_prompt without job_id requires peer (a peer template name)".to_owned()
-    })?;
+}
+
+async fn start_named(ctx: &PeerCtx, peer: &str, task: String) -> Result<String, String> {
     if let Some(err) = ctx.errors.iter().find(|e| e.name == peer) {
         return Err(format!(
             "peer template {peer:?} failed to parse: {} (fix the template file or choose another peer)",
             err.message
         ));
     }
-    let template = lookup_peer(&ctx.templates, &peer)
+    let template = lookup_peer(&ctx.templates, peer)
         .ok_or_else(|| {
             let known: Vec<&str> = ctx.templates.iter().map(|t| t.name.as_str()).collect();
             format!("unknown peer {peer:?} (available: {})", known.join(", "))
@@ -119,6 +169,9 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         let entry = reg.jobs.get_mut(job_id).ok_or_else(|| {
             format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
         })?;
+        if entry.parent_sid != ctx.parent_sid {
+            return Err(format!("peer job {job_id:?} belongs to another session"));
+        }
         if entry.running {
             return Err(format!(
                 "peer job {job_id} is running; use peer_steer with job_id {job_id} to steer it (peer_prompt continues a finished job)"
@@ -163,6 +216,10 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 ctx.max_parallel.max(1)
             ));
         }
+        if reg.jobs.len() >= 512 {
+            // Bound the registry: drop idle job entries at the cap.
+            reg.jobs.retain(|_, e| e.running);
+        }
         reg.jobs.insert(
             job_id.clone(),
             JobEntry {
@@ -173,17 +230,22 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 running: true,
                 cancel: Some(first_cancel.clone()),
                 queue: Vec::new(),
-                child: None,
             },
         );
     }
     match super::job_ops::start_session(ctx, &job_id, &template).await {
         Ok(session) => {
+            if first_cancel.is_cancelled() {
+                // peer_kill / shutdown landed while the session was
+                // starting: drop it (its Drop kills a child) and stop.
+                session.kill_child();
+                lock_registry().jobs.remove(&job_id);
+                return Err(format!("peer job {job_id} was cancelled while starting"));
+            }
             let peer = template.name.clone();
             {
                 let mut reg = lock_registry();
                 if let Some(entry) = reg.jobs.get_mut(&job_id) {
-                    entry.child = session.child_handle();
                     entry.oir = session.oir_handle();
                 }
             }

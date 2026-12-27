@@ -1,10 +1,11 @@
 //! Peer templates: strict markdown frontmatter + role-prompt body.
-//! Unknown keys (including misspellings) and unsupported `type` values
-//! are errors; loading collects per-file errors instead of failing
-//! the whole config load, so a bad peer template only affects the
-//! peer surface (listing shows it, tools exclude it).
+//! Unknown keys (including misspellings), malformed lines, duplicate
+//! keys and unsupported `type` values are errors; loading collects
+//! per-name errors instead of failing the whole config load, so a bad
+//! peer template only affects the peer surface (listing shows it,
+//! tools exclude it).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use super::template_parse::{parse_command, parse_env, unquote};
 use std::path::{Path, PathBuf};
@@ -74,9 +75,9 @@ pub struct PeerLoadError {
 /// Result of loading both peer template layers.
 #[derive(Debug, Default)]
 pub struct PeerLoad {
-    /// Valid templates (invalid names excluded; project wins).
+    /// Valid templates (project layer wins on same name).
     pub templates: Vec<PeerTemplate>,
-    /// Per-file parse errors, in load order.
+    /// Errors of names whose winning layer failed to parse.
     pub errors: Vec<PeerLoadError>,
 }
 
@@ -94,10 +95,12 @@ const ALLOWED_KEYS: [&str; 7] = [
 const OIR_KEYS: [&str; 4] = ["type", "description", "model", "effort"];
 
 /// Parse one peer template file: strict frontmatter between `---`
-/// lines plus the markdown body as the role prompt.
+/// lines plus the markdown body as the role prompt. Line offsets are
+/// byte-exact (split_inclusive), so CRLF files and a closing `---`
+/// without a trailing newline parse correctly.
 pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut lines = text.lines();
+    let mut lines = text.split_inclusive('\n');
     let first = lines.next().unwrap_or("");
     if first.trim() != "---" {
         return Err(format!(
@@ -106,15 +109,23 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
     }
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut body_start: Option<usize> = None;
-    let mut offset = first.len() + 1;
-    for line in &mut lines {
-        offset += line.len() + 1;
+    let mut offset = first.len();
+    for raw in lines {
+        offset += raw.len();
+        let line = raw.trim_end_matches('\n').trim_end_matches('\r');
         if line.trim() == "---" {
             body_start = Some(offset);
             break;
         }
-        let Some((key, value)) = line.split_once(':') else {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            return Err(format!(
+                "peer template {name:?} has an invalid frontmatter line {trimmed:?} \
+                 (expected key: value)"
+            ));
         };
         let key = key.trim().to_ascii_lowercase();
         if !ALLOWED_KEYS.contains(&key.as_str()) {
@@ -122,6 +133,11 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
                 "peer template {name:?} has unknown frontmatter key {key:?} \
                  (allowed: {})",
                 ALLOWED_KEYS.join(", ")
+            ));
+        }
+        if fields.contains_key(&key) {
+            return Err(format!(
+                "peer template {name:?} repeats frontmatter key {key:?}"
             ));
         }
         fields.insert(key, value.trim().to_owned());
@@ -193,11 +209,13 @@ fn nonempty(value: String) -> Option<String> {
     (!value.trim().is_empty()).then_some(value)
 }
 
-fn load_dir(load: &mut PeerLoad, dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+type LayerEntry = Result<PeerTemplate, PeerLoadError>;
+
+fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project: bool) {
+    let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let mut paths: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
     paths.sort();
     for path in paths {
         if path
@@ -209,45 +227,57 @@ fn load_dir(load: &mut PeerLoad, dir: &Path) {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match parse_peer_template(stem, &text) {
-                Ok(template) => {
-                    if let Some(existing) =
-                        load.templates.iter_mut().find(|t| t.name == template.name)
-                    {
-                        *existing = template;
-                    } else {
-                        load.templates.push(template);
-                    }
-                }
-                Err(message) => load.errors.push(PeerLoadError {
+        let entry = match std::fs::read_to_string(&path) {
+            Ok(text) => parse_peer_template(stem, &text)
+                .and_then(|t| check_layer(stem, t, project))
+                .map_err(|message| PeerLoadError {
                     name: stem.to_owned(),
                     path: path.clone(),
                     message,
                 }),
-            },
-            Err(e) => load.errors.push(PeerLoadError {
+            Err(e) => Err(PeerLoadError {
                 name: stem.to_owned(),
                 path: path.clone(),
                 message: format!("peer template {stem:?} cannot be read: {e}"),
             }),
-        }
+        };
+        entries.insert(stem.to_owned(), entry);
     }
 }
 
+/// Project layer (`<cwd>/.oir/peers`, untrusted) only allows `type:
+/// oir` templates: they are prompt-only, like project subagent
+/// templates. A `type: acp` template executes an arbitrary command
+/// with the daemon's environment, so it is rejected outside the user
+/// config layer (mirrors the `append_system_prompt` layer rule).
+fn check_layer(name: &str, template: PeerTemplate, project: bool) -> Result<PeerTemplate, String> {
+    if project && template.kind == PeerKind::Acp {
+        return Err(format!(
+            "peer template {name:?} has type acp: acp peers run external commands and are \
+             only allowed in the user config layer (project layer allows type oir only)"
+        ));
+    }
+    Ok(template)
+}
+
 /// Load peer templates: global peers dir first, then project
-/// `<cwd>/.oir/peers` (same-name project templates replace global
-/// ones). Parse failures are collected in `errors` and the affected
-/// names are excluded from `templates`.
+/// `<cwd>/.oir/peers`. A project-layer template replaces the global
+/// one of the same name whatever either layer's parse outcome (a bad
+/// project template shadows a good global one: fail-closed).
 #[must_use]
 pub fn load_peer_templates(global_peers_dir: Option<&Path>, project_peers_dir: &Path) -> PeerLoad {
-    let mut load = PeerLoad::default();
+    let mut entries: BTreeMap<String, LayerEntry> = BTreeMap::new();
     if let Some(dir) = global_peers_dir {
-        load_dir(&mut load, dir);
+        read_dir_into(dir, &mut entries, false);
     }
-    load_dir(&mut load, project_peers_dir);
-    let bad: HashSet<String> = load.errors.iter().map(|e| e.name.clone()).collect();
-    load.templates.retain(|t| !bad.contains(&t.name));
+    read_dir_into(project_peers_dir, &mut entries, true);
+    let mut load = PeerLoad::default();
+    for (_, entry) in entries {
+        match entry {
+            Ok(template) => load.templates.push(template),
+            Err(error) => load.errors.push(error),
+        }
+    }
     load
 }
 

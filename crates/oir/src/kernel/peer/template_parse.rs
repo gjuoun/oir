@@ -27,16 +27,27 @@ pub(super) fn unquote(value: &str) -> String {
     }
 }
 
-/// Split on commas that are outside single/double quotes.
+/// Split on commas that are outside quotes; backslash escapes inside
+/// double quotes do not close the quote. Empty trailing items are
+/// dropped, so a trailing comma is allowed; a bare empty item in the
+/// middle stays empty and is rejected by the callers.
 fn split_top_level(inner: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     for c in inner.chars() {
+        if escaped {
+            cur.push(c);
+            escaped = false;
+            continue;
+        }
         match quote {
             Some(q) => {
                 cur.push(c);
-                if c == q {
+                if c == '\\' && q == '"' {
+                    escaped = true;
+                } else if c == q {
                     quote = None;
                 }
             }
@@ -48,7 +59,7 @@ fn split_top_level(inner: &str) -> Vec<String> {
             None => cur.push(c),
         }
     }
-    if !cur.trim().is_empty() || !parts.is_empty() {
+    if !cur.trim().is_empty() {
         parts.push(cur);
     }
     parts
@@ -62,27 +73,38 @@ pub(super) fn parse_command(name: &str, raw: &str) -> Result<Vec<String>, String
         .ok_or_else(|| {
             format!("peer template {name:?}: command must be a flow list like [\"agy\", \"acp\"]")
         })?;
-    let argv: Vec<String> = split_top_level(inner)
-        .iter()
-        .map(|item| unquote(item))
-        .filter(|item| !item.is_empty())
-        .collect();
+    let mut argv: Vec<String> = Vec::new();
+    for item in split_top_level(inner) {
+        if item.trim().is_empty() {
+            return Err(format!(
+                "peer template {name:?}: command has an empty element"
+            ));
+        }
+        argv.push(unquote(&item));
+    }
     if argv.is_empty() {
         return Err(format!("peer template {name:?}: command must not be empty"));
+    }
+    if argv[0].is_empty() {
+        return Err(format!(
+            "peer template {name:?}: command must name a program"
+        ));
     }
     Ok(argv)
 }
 
 pub(super) fn parse_env(name: &str, raw: &str) -> Result<BTreeMap<String, String>, String> {
     let raw = raw.trim();
-    if raw.is_empty() || raw == "{}" {
+    if raw == "{}" {
         return Ok(BTreeMap::new());
     }
     let inner = raw
         .strip_prefix('{')
         .and_then(|s| s.strip_suffix('}'))
         .ok_or_else(|| {
-            format!("peer template {name:?}: env must be a flow map like {{KEY: \"value\"}}")
+            format!(
+                "peer template {name:?}: env must be a flow map like {{KEY: \"value\"}} or {{}}"
+            )
         })?;
     let mut env = BTreeMap::new();
     for pair in split_top_level(inner) {
@@ -94,18 +116,31 @@ pub(super) fn parse_env(name: &str, raw: &str) -> Result<BTreeMap<String, String
                 "peer template {name:?}: env entry {pair:?} is not KEY: VALUE"
             ));
         };
-        env.insert(unquote(key), unquote(value));
+        let key = unquote(key);
+        if key.trim().is_empty() {
+            return Err(format!(
+                "peer template {name:?}: env entry {pair:?} has an empty key"
+            ));
+        }
+        env.insert(key, unquote(value));
     }
     Ok(env)
 }
 
-/// Split at the first colon outside quotes.
+/// Split at the first colon outside quotes (escape-aware).
 fn split_key_value(pair: &str) -> Option<(&str, &str)> {
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     for (i, c) in pair.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
         match quote {
             Some(q) => {
-                if c == q {
+                if c == '\\' && q == '"' {
+                    escaped = true;
+                } else if c == q {
                     quote = None;
                 }
             }

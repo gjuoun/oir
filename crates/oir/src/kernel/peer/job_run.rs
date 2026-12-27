@@ -1,14 +1,56 @@
 //! Peer job turn loop: runs one background peer turn at a time and
 //! hands the session back to the registry when idle.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job::{CompletedPeer, lock_registry, transcript_path_for};
+use super::job::{CompletedPeer, lock_registry, push_completed, transcript_path_for};
 use super::job_ops::append_turn_record;
 use super::job_report::notify_completion;
 use super::job_session::JobSession;
 use crate::kernel::store::Store;
+
+fn zero_usage() -> Value {
+    json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true })
+}
+
+/// Settles the job as an error if the turn task panics or is aborted
+/// before its normal end, so a running slot can never leak silently.
+struct SettleGuard {
+    job_id: String,
+    peer: String,
+    parent_sid: String,
+    armed: bool,
+}
+
+impl Drop for SettleGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut reg = lock_registry();
+        push_completed(
+            &mut reg,
+            CompletedPeer {
+                parent_sid: self.parent_sid.clone(),
+                job_id: self.job_id.clone(),
+                peer: self.peer.clone(),
+                status: "error".to_owned(),
+                report: "peer turn task ended unexpectedly".to_owned(),
+                transcript_path: transcript_path_for(&self.job_id)
+                    .to_string_lossy()
+                    .into_owned(),
+                usage: zero_usage(),
+            },
+        );
+        notify_completion();
+        if let Some(entry) = reg.jobs.get_mut(&self.job_id) {
+            entry.cancel = None;
+            entry.queue.clear();
+            entry.running = false;
+        }
+    }
+}
 
 /// Spawn the detached turn loop for one peer job.
 pub(super) fn spawn_turn(
@@ -44,6 +86,12 @@ async fn run_turns(
     first_task: String,
     first_cancel: CancellationToken,
 ) {
+    let mut guard = SettleGuard {
+        job_id: job_id.clone(),
+        peer: peer.clone(),
+        parent_sid: parent_sid.clone(),
+        armed: true,
+    };
     let mut session_opt = Some(session);
     let mut first_cancel = Some(first_cancel);
     let mut task = first_task;
@@ -56,29 +104,27 @@ async fn run_turns(
             let mut reg = lock_registry();
             if let Some(entry) = reg.jobs.get_mut(&job_id) {
                 entry.cancel = Some(cancel.clone());
-                entry.child = session.child_handle();
             }
         }
         let outcome = session.prompt_task(&task, &cancel).await;
         let (status, report, usage) = match outcome {
             Ok(out) => (out.status, out.report, out.usage),
-            Err(e) => (
-                "error".to_owned(),
-                e,
-                json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
-            ),
+            Err(e) => ("error".to_owned(), e, zero_usage()),
         };
         append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
         let mut reg = lock_registry();
-        reg.completed.push(CompletedPeer {
-            parent_sid: parent_sid.clone(),
-            job_id: job_id.clone(),
-            peer: peer.clone(),
-            status,
-            report,
-            transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
-            usage,
-        });
+        push_completed(
+            &mut reg,
+            CompletedPeer {
+                parent_sid: parent_sid.clone(),
+                job_id: job_id.clone(),
+                peer: peer.clone(),
+                status,
+                report,
+                transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
+                usage,
+            },
+        );
         notify_completion();
         let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
             entry.cancel = None;
@@ -98,4 +144,5 @@ async fn run_turns(
             None => break,
         }
     }
+    guard.armed = false;
 }

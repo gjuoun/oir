@@ -101,6 +101,7 @@ impl Store {
             .query_row(
                 &format!(
                     "{SESSION_COLS} WHERE parent_session IS NULL AND cwd = ?1 \
+                     AND COALESCE(agent, '') NOT LIKE 'peer:%' \
                      ORDER BY created_ns DESC, id DESC LIMIT 1"
                 ),
                 params![cwd],

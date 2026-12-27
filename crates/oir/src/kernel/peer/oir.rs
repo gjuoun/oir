@@ -115,7 +115,6 @@ impl OirPeerSession {
         } else {
             first_prompt(&self.template.prompt, task)
         };
-        self.greeted = true;
         let request = OirTurnRequest {
             cwd: self.cwd.clone(),
             session_id: self.session_id.clone(),
@@ -124,6 +123,9 @@ impl OirPeerSession {
             prompt,
         };
         let outcome = self.host.run_turn(request, cancel.clone()).await?;
+        if outcome.status != "error" {
+            self.greeted = true;
+        }
         self.session_id.clone_from(&outcome.session_id);
         append_lines(&self.transcript_path, &outcome.transcript);
         Ok(PeerTurnOutcome {
@@ -150,14 +152,7 @@ fn append_lines(path: &Path, lines: &[String]) {
     if lines.is_empty() {
         return;
     }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    else {
+    let Some(mut file) = super::job::open_private_append(path) else {
         return;
     };
     for line in lines {

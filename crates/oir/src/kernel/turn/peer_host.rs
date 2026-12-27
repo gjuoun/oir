@@ -37,6 +37,9 @@ pub(super) async fn dispatch_peer(
     if !is_peer_tool(name) {
         return ToolOutput::err(format!("unknown peer tool {name}"));
     }
+    if !setup.allows_tool(name) {
+        return ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"));
+    }
     let ctx = peer_ctx(store, sid, cwd, setup);
     match crate::kernel::peer::call_tool(&ctx, name, input).await {
         Ok(ack) => ToolOutput::ok(ack),
@@ -57,13 +60,18 @@ pub(super) fn route(name: &str, input: &Value, peer: &AgentHook, agent: &AgentHo
 /// names are rejected here (the agent host owns them).
 pub(super) fn peer_hook(store: &Store, sid: &str, cwd: &Path, setup: &TurnSetup) -> AgentHook {
     let ctx = peer_ctx(store, sid, cwd, setup);
+    let allowed = setup.allowed_tools.clone();
     Rc::new(move |name: &str, input: &Value| {
         let name = name.to_owned();
         let input = input.clone();
         let ctx = ctx.clone();
+        let allowed = allowed.clone();
         Box::pin(async move {
             if !is_peer_tool(&name) {
                 return ToolOutput::err(format!("unknown peer tool {name}"));
+            }
+            if !crate::kernel::turn::setup::tool_allowed(allowed.as_deref(), &name) {
+                return ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"));
             }
             match crate::kernel::peer::call_tool(&ctx, &name, &input).await {
                 Ok(ack) => ToolOutput::ok(ack),

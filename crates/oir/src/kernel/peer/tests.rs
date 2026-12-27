@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 #[path = "tests/acp_probe.rs"]
 mod acp_probe;
+#[path = "tests/job_cross.rs"]
+mod job_cross;
 #[path = "tests/job.rs"]
 mod job_tests;
 #[path = "tests/lifecycle.rs"]
@@ -13,6 +15,8 @@ mod lifecycle;
 mod oir_tests;
 #[path = "tests/real_agy.rs"]
 mod real_agy;
+#[path = "tests/template.rs"]
+mod template;
 
 pub(super) fn fixture_command() -> Vec<String> {
     vec![

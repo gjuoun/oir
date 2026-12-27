@@ -1,0 +1,86 @@
+//! Peer template parser edge cases: byte-exact offsets (no trailing
+//! newline, CRLF), strict frontmatter rules, and layer precedence.
+
+use std::fs;
+
+use super::super::{load_peer_templates, parse_peer_template};
+
+fn tmpdir(tag: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir =
+        std::env::temp_dir().join(format!("oir-peer-tpl-{tag}-{}-{nanos}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+const BASE: &str = "---\ntype: oir\ndescription: d\n---\nrole body\n";
+
+#[test]
+fn template_closing_marker_without_trailing_newline_parses() {
+    let text = "---\ntype: oir\ndescription: hi\n---";
+    let t = parse_peer_template("p", text).expect("no trailing newline must parse");
+    assert_eq!(t.prompt, "");
+    let with_body = "---\ntype: oir\ndescription: hi\n---\nbody";
+    let t = parse_peer_template("p", with_body).expect("body without trailing newline");
+    assert_eq!(t.prompt, "body");
+}
+
+#[test]
+fn template_crlf_keeps_body_intact() {
+    let text = "---\r\ntype: acp\r\ncommand: [\"agy\", \"acp\"]\r\ndescription: 中文描述\r\n---\r\n角色：审阅者\r\n";
+    let t = parse_peer_template("p", text).expect("crlf must parse");
+    assert_eq!(t.description, "中文描述");
+    assert_eq!(t.prompt, "角色：审阅者");
+}
+
+#[test]
+fn template_command_escapes_and_empty_argv() {
+    let text = "---\ntype: acp\ncommand: [\"sh\", \"-c\", \"echo \\\"a,b\\\"\", \"\"]\ndescription: d\n---\n";
+    let t = parse_peer_template("p", text).expect("escaped comma");
+    assert_eq!(t.command, vec!["sh", "-c", "echo \"a,b\"", ""]);
+    let empty_prog = "---\ntype: acp\ncommand: [\"\"]\ndescription: d\n---\n";
+    assert!(
+        parse_peer_template("p", empty_prog)
+            .unwrap_err()
+            .contains("program")
+    );
+    let hole = "---\ntype: acp\ncommand: [\"agy\",, \"x\"]\ndescription: d\n---\n";
+    assert!(parse_peer_template("p", hole).is_err());
+}
+
+#[test]
+fn template_strict_frontmatter_rules() {
+    for bad in [
+        "---\ntype: oir\ndescription: d\nmodle foo\n---\n",
+        "---\ntype: oir\ntype: oir\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv:\n  A: b\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {: \"v\"}\n---\n",
+    ] {
+        let err = parse_peer_template("p", bad).expect_err("must be rejected");
+        assert!(!err.is_empty(), "{err}");
+    }
+    let ok = "---\n# comment\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {}\n---\n";
+    assert!(parse_peer_template("p", ok).is_ok());
+}
+
+#[test]
+fn load_layers_project_wins_and_fails_closed() {
+    let dir = tmpdir("layers");
+    let global = dir.join("global");
+    let project = dir.join("project");
+    let _ = fs::create_dir_all(&global);
+    let _ = fs::create_dir_all(&project);
+    let _ = fs::write(global.join("agy.md"), "---\ntype: bogus\n---\n");
+    let _ = fs::write(project.join("agy.md"), BASE);
+    let load = load_peer_templates(Some(&global), &project);
+    assert_eq!(load.templates.len(), 1, "{:?}", load.errors);
+    assert!(load.errors.is_empty(), "{:?}", load.errors);
+    let _ = fs::write(global.join("agy.md"), BASE);
+    let _ = fs::write(project.join("agy.md"), "---\ntype: bogus\n---\n");
+    let load = load_peer_templates(Some(&global), &project);
+    assert!(load.templates.is_empty(), "{:?}", load.templates);
+    assert_eq!(load.errors.len(), 1);
+    let _ = fs::remove_dir_all(&dir);
+}

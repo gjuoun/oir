@@ -6,7 +6,7 @@ use super::*;
 /// this session, resetting the process poll counter on each injection.
 /// Returns true when at least one completion was injected.
 pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, TurnError> {
-    let mut any = crate::kernel::peer::inject_completed_peer(store, sid);
+    let mut any = crate::kernel::peer::inject_completed_peer(store, sid)?;
     for job in crate::tools::shell::take_completed(Some(sid)) {
         let text = if job.status_label == "killed" {
             format!(
@@ -53,16 +53,17 @@ pub(super) async fn wait_peer_jobs(
     cancel: &CancellationToken,
 ) -> Result<bool, TurnError> {
     loop {
+        // Register for the wake-up before reading the state: a settle
+        // landing between the check and the await would otherwise be a
+        // lost wake-up (notify_waiters stores no permit).
+        let notified = crate::kernel::peer::completion_notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         if crate::kernel::peer::has_completed_for(sid) {
             return Ok(true);
         }
         if !crate::kernel::peer::has_running_for(sid) {
             return Ok(false);
-        }
-        let notified = crate::kernel::peer::completion_notified();
-        tokio::pin!(notified);
-        if notified.as_mut().enable() {
-            continue;
         }
         tokio::select! {
             () = &mut notified => {}

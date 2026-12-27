@@ -8,7 +8,7 @@ use super::template::PeerTemplate;
 /// peer_prompt description listing the available peer templates.
 #[must_use]
 pub fn prompt_description(templates: &[PeerTemplate]) -> String {
-    let mut desc = "Delegate a self-contained task to an external peer harness job (the peer runs its own loop, model, and tools in a separate process; configured by a peer template). Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments.".to_owned();
+    let mut desc = "Delegate a self-contained task to a peer job. The peer template picks the kind: type acp runs an external harness in its own process (its own loop, model, and tools, over ACP); type oir runs another oir session in the same daemon, optionally with a different model or effort. Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments.".to_owned();
     if templates.is_empty() {
         desc.push_str(" No peers are available.");
     } else {
@@ -44,7 +44,7 @@ pub fn prompt_schema(templates: &[PeerTemplate]) -> Value {
 /// peer_steer description.
 #[must_use]
 pub fn steer_description() -> &'static str {
-    "Steer a running peer job: the task is queued behind its current turn and delivered as the next prompt (ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
+    "Steer a running peer job. For type oir peers the task is injected into the running session and takes effect at its next step boundary (the ack has no fallback field). For type acp peers, and when the oir session is between turns, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
 }
 
 /// peer_steer input schema.
@@ -63,7 +63,7 @@ pub fn steer_schema() -> Value {
 /// peer_kill description.
 #[must_use]
 pub fn kill_description() -> &'static str {
-    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id)."
+    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id). Queued steer messages still run as the next turn after the cancelled one. A missing or unknown job_id is an error; an idle job answers with status idle."
 }
 
 /// peer_kill input schema.

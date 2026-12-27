@@ -1,6 +1,6 @@
 //! A peer job's session: an ACP harness session or an `oir` session.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
@@ -29,13 +29,6 @@ impl JobSession {
         match self {
             JobSession::Acp(session) => session.prompt_task(task, cancel).await,
             JobSession::Oir(session) => session.prompt_task(task, cancel).await,
-        }
-    }
-
-    pub(super) fn child_handle(&self) -> Option<Arc<Mutex<tokio::process::Child>>> {
-        match self {
-            JobSession::Acp(session) => Some(session.tokio_child_handle()),
-            JobSession::Oir(_) => None,
         }
     }
 

@@ -97,6 +97,14 @@ pub fn run() -> ExitCode {
 /// (name, type, command, description, model), then one ERROR row per
 /// template file that failed strict parsing. Invalid templates are
 /// listed explicitly here and excluded from the peer tools; they
+/// Replace control characters (newlines, ANSI escapes, ...) so a
+/// template field cannot forge extra listing lines.
+fn single_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 /// never fail the listing itself.
 pub(super) fn render_peers(cfg: &Config) -> String {
     let mut out = String::new();
@@ -111,17 +119,21 @@ pub(super) fn render_peers(cfg: &Config) -> String {
         };
         out.push_str(&format!(
             "{} {} {} {} {}\n",
-            t.name,
+            single_line(&t.name),
             t.kind.as_str(),
-            command,
-            t.description,
-            t.model.as_deref().unwrap_or("-")
+            single_line(&command),
+            single_line(&t.description),
+            single_line(t.model.as_deref().unwrap_or("-"))
         ));
     }
     let mut errors: Vec<&crate::kernel::peer::PeerLoadError> = cfg.peer_errors.iter().collect();
     errors.sort_by(|a, b| a.name.cmp(&b.name));
     for e in errors {
-        out.push_str(&format!("{} ERROR {}\n", e.name, e.message));
+        out.push_str(&format!(
+            "{} ERROR {}\n",
+            single_line(&e.name),
+            single_line(&e.message)
+        ));
     }
     if out.is_empty() {
         out.push_str("(no peers configured)\n");

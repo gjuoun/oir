@@ -73,12 +73,31 @@ impl Sessions {
         let mut map = self.lock();
         if let Some(slot) = map.get_mut(sid) {
             if slot.run.as_ref().is_some_and(|run| run.id == id) {
+                // The run owned by this lease is over: any pending
+                // steer/queue text belongs to it and is dropped, so a
+                // slot can never outlive its run.
                 slot.run = None;
+                slot.steer.clear();
+                slot.queue.clear();
             }
             if slot.run.is_none() && slot.steer.is_empty() && slot.queue.is_empty() {
                 map.remove(sid);
             }
         }
+    }
+
+    /// Atomically steer a running session; false (and no state change)
+    /// when no run is active. Closes the check-then-steer race.
+    pub(crate) fn steer_if_running(&self, sid: &str, text: String) -> bool {
+        let mut map = self.lock();
+        let Some(slot) = map.get_mut(sid) else {
+            return false;
+        };
+        if slot.run.is_none() {
+            return false;
+        }
+        slot.steer.push_back(text);
+        true
     }
 
     pub(crate) fn is_running(&self, sid: &str) -> bool {

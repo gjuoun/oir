@@ -1,5 +1,5 @@
 //! Peer job operations split from job.rs for the 300-line gate:
-//! steer/kill, session start, and shutdown cleanup.
+//! steer/kill, turn records, and shutdown cleanup.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,12 +8,10 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use super::job::{KIND_SPAWN, KIND_TURN, lock_registry, transcript_path_for};
+use super::job::{KIND_TURN, lock_registry, transcript_path_for};
 use super::job_session::JobSession;
-use super::oir::OirPeerSession;
-use super::session::PeerSession;
-use super::template::{PeerKind, PeerLoadError, PeerTemplate};
-use crate::kernel::store::{AppendOptions, SessionOptions, Store};
+use super::template::{PeerLoadError, PeerTemplate};
+use crate::kernel::store::{AppendOptions, Store};
 
 /// Everything a peer tool call needs from the calling turn.
 #[derive(Clone)]
@@ -34,12 +32,23 @@ pub struct PeerCtx {
     pub oir_host: Option<Arc<dyn super::oir::OirHost>>,
 }
 
-pub(super) fn str_field(input: &Value, key: &str) -> Option<String> {
-    input
-        .get(key)
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-        .filter(|s| !s.is_empty())
+/// Required non-blank string argument.
+pub(super) fn text_arg(input: &Value, key: &str, missing: &str) -> Result<String, String> {
+    match input.get(key).and_then(Value::as_str) {
+        Some(s) if !s.trim().is_empty() => Ok(s.to_owned()),
+        _ => Err(missing.to_owned()),
+    }
+}
+
+/// Optional id argument: absent/null is None, an empty string is an
+/// error (a present-but-empty id is a caller mistake, not "absent").
+pub(super) fn id_arg(input: &Value, key: &str) -> Result<Option<String>, String> {
+    match input.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(Some(s.clone())),
+        Some(Value::String(_)) => Err(format!("{key} must not be empty when present")),
+        Some(_) => Err(format!("{key} must be a string")),
+    }
 }
 
 pub(super) fn ack(job_id: &str, peer: &str, status: &str, extra: Value) -> String {
@@ -78,15 +87,16 @@ pub(super) fn append_turn_record(
     );
 }
 
-pub(super) fn steer(input: &Value) -> Result<String, String> {
-    let job_id =
-        str_field(input, "job_id").ok_or_else(|| "peer_steer requires job_id".to_owned())?;
-    let task = str_field(input, "task")
-        .ok_or_else(|| "peer_steer requires a non-empty string task".to_owned())?;
+pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
+    let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_steer requires job_id".to_owned())?;
+    let task = text_arg(input, "task", "peer_steer requires a non-empty string task")?;
     let mut reg = lock_registry();
     let entry = reg.jobs.get_mut(&job_id).ok_or_else(|| {
         format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
     })?;
+    if entry.parent_sid != ctx.parent_sid {
+        return Err(format!("peer job {job_id:?} belongs to another session"));
+    }
     if !entry.running {
         return Err(format!(
             "peer job {job_id} is not running; use peer_prompt with job_id {job_id} to continue it"
@@ -104,30 +114,30 @@ pub(super) fn steer(input: &Value) -> Result<String, String> {
     Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })))
 }
 
-pub(super) fn kill(input: &Value) -> String {
-    let Some(job_id) = str_field(input, "job_id") else {
-        return "peer_kill requires job_id".to_owned();
-    };
+pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
+    let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_kill requires job_id".to_owned())?;
     let mut reg = lock_registry();
     let Some(entry) = reg.jobs.get_mut(&job_id) else {
-        return format!(
+        return Err(format!(
             "unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name"
-        );
+        ));
     };
+    if entry.parent_sid != ctx.parent_sid {
+        return Err(format!("peer job {job_id:?} belongs to another session"));
+    }
+    let peer = entry.peer.clone();
     if entry.running {
         if let Some(token) = &entry.cancel {
             token.cancel();
         }
-        let peer = entry.peer.clone();
-        ack(&job_id, &peer, "cancelled", json!({}))
+        Ok(ack(&job_id, &peer, "cancelled", json!({})))
     } else {
-        let peer = entry.peer.clone();
-        ack(
+        Ok(ack(
             &job_id,
             &peer,
             "idle",
             json!({ "detail": "nothing to kill; continue with peer_prompt and job_id" }),
-        )
+        ))
     }
 }
 
@@ -139,37 +149,15 @@ pub fn kill_all_children() {
         if let Some(token) = &entry.cancel {
             token.cancel();
         }
-        if let Some(child) = &entry.child
-            && let Ok(mut handle) = child.lock()
-        {
-            let pid = handle.id();
-            let _ = handle.start_kill();
-            drop(handle);
-            if let Some(pid) = pid {
-                kill_process_group(pid);
-            }
-        }
+        // Drop queued fallback steers so a cancelled turn cannot start
+        // the next one (and respawn a child) during shutdown.
+        entry.queue.clear();
         if let Some(session) = &entry.session {
             session.kill_child();
         }
     }
-}
-
-/// SIGKILL a peer child's whole process group (children spawn as
-/// group leaders; see AcpConn::spawn). Best-effort.
-fn kill_process_group(pid: u32) {
-    #[cfg(unix)]
-    {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &format!("-{pid}")])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-    }
+    drop(reg);
+    super::acp_live::kill_all_live_children();
 }
 
 /// Test-only gate serializing tests that register real peer jobs
@@ -193,95 +181,5 @@ pub(super) async fn start_session(
     job_id: &str,
     template: &PeerTemplate,
 ) -> Result<JobSession, String> {
-    match template.kind {
-        PeerKind::Acp => start_session_recorded(ctx, job_id, template)
-            .await
-            .map(JobSession::Acp),
-        PeerKind::Oir => start_oir_session(ctx, job_id, template).map(JobSession::Oir),
-    }
-}
-
-pub(super) async fn start_session_recorded(
-    ctx: &PeerCtx,
-    job_id: &str,
-    template: &PeerTemplate,
-) -> Result<PeerSession, String> {
-    let mut store = ctx.store.clone();
-    store
-        .create_session(
-            &ctx.cwd.to_string_lossy(),
-            SessionOptions {
-                id: Some(job_id.to_owned()),
-                parent_session: ctx.parent_sid.clone(),
-                agent: format!("peer:{}", template.name),
-                title: format!("peer {}", template.name),
-                ..SessionOptions::default()
-            },
-        )
-        .map_err(|e| format!("create peer job session: {e}"))?;
-    let payload = json!({
-        "job_id": job_id,
-        "peer": template.name,
-        "type": template.kind.as_str(),
-        "command": template.command,
-        "model": template.model,
-        "description": template.description,
-    });
-    let _ = store.append(
-        job_id,
-        KIND_SPAWN,
-        &payload.to_string(),
-        AppendOptions::default(),
-    );
-    PeerSession::start(template.clone(), &ctx.cwd, transcript_path_for(job_id)).await
-}
-
-/// Create a `type: oir` peer's session record (a normal root session,
-/// listed by `oir session list`) and its session handle. The job id is
-/// the session id: the first turn runs on it, later turns continue it.
-pub(super) fn start_oir_session(
-    ctx: &PeerCtx,
-    job_id: &str,
-    template: &PeerTemplate,
-) -> Result<OirPeerSession, String> {
-    let host = ctx.oir_host.clone().ok_or_else(|| {
-        format!(
-            "peer {:?} has type oir but no oir peer host is available here \
-             (type oir peers only run inside the daemon)",
-            template.name
-        )
-    })?;
-    let mut store = ctx.store.clone();
-    store
-        .create_session(
-            &ctx.cwd.to_string_lossy(),
-            SessionOptions {
-                id: Some(job_id.to_owned()),
-                agent: format!("peer:{}", template.name),
-                title: format!("peer {}", template.name),
-                ..SessionOptions::default()
-            },
-        )
-        .map_err(|e| format!("create peer session: {e}"))?;
-    let payload = json!({
-        "job_id": job_id,
-        "peer": template.name,
-        "type": template.kind.as_str(),
-        "model": template.model,
-        "effort": template.effort,
-        "description": template.description,
-    });
-    let _ = store.append(
-        job_id,
-        KIND_SPAWN,
-        &payload.to_string(),
-        AppendOptions::default(),
-    );
-    Ok(OirPeerSession::new(
-        host,
-        template.clone(),
-        ctx.cwd.clone(),
-        job_id.to_owned(),
-        transcript_path_for(job_id),
-    ))
+    super::job_start::start_session(ctx, job_id, template).await
 }

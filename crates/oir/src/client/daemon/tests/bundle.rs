@@ -240,3 +240,6 @@ fn config_cache_rebuilds_on_peer_template_change() {
         .unwrap();
     assert_eq!(t.description, "strict reviewer");
 }
+
+#[path = "bundle_peers.rs"]
+mod bundle_peers;

@@ -111,25 +111,32 @@ fn parse_append_target(config_path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Metadata fingerprint of one sub-agent templates directory: every `*.md`
-/// entry's name, length and mtime, sorted. Missing dir hashes as empty.
+/// Metadata fingerprint of one templates directory (agents/ or peers/):
+/// every `*.md` entry's name, length and mtime, sorted (extension case
+/// matches the loader, symlinks are followed). Missing dir hashes as empty.
 pub(super) fn agents_dir_fp(dir: &Path) -> String {
     use std::time::UNIX_EPOCH;
     let mut entries: Vec<(String, u64, u128)> = Vec::new();
     if let Ok(read) = std::fs::read_dir(dir) {
         for entry in read.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            if !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
                 continue;
             }
-            if let Ok(m) = entry.metadata() {
+            if let Ok(m) = std::fs::metadata(&path) {
                 let ns = m
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_nanos());
                 entries.push((
-                    entry.file_name().to_string_lossy().into_owned(),
+                    path.file_name().map_or_else(
+                        || entry.file_name().to_string_lossy().into_owned(),
+                        |n| n.to_string_lossy().into_owned(),
+                    ),
                     m.len(),
                     ns,
                 ));

@@ -7,24 +7,39 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
 pub(super) type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>;
-type Updates = Arc<AsyncMutex<mpsc::UnboundedReceiver<Value>>>;
+pub(super) type Updates = Arc<AsyncMutex<mpsc::UnboundedReceiver<Value>>>;
 
-/// One spawned ACP harness process and its frame plumbing.
-#[derive(Clone)]
-pub struct AcpConn {
+/// Per-request timeout for handshake and config calls.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Inner {
     writer: Arc<AsyncMutex<ChildStdin>>,
     child: Arc<Mutex<Child>>,
     pending: Pending,
     updates: Updates,
     alive: Arc<AtomicBool>,
     next_id: Arc<AtomicI64>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        super::acp_live::kill_child_handle(&self.child);
+        super::acp_live::unregister_child(&self.child);
+    }
+}
+
+/// One spawned ACP harness process and its frame plumbing. Clones
+/// share the connection; dropping the last clone kills the child.
+#[derive(Clone)]
+pub struct AcpConn {
+    inner: Arc<Inner>,
 }
 
 impl AcpConn {
@@ -66,86 +81,81 @@ impl AcpConn {
             .take()
             .ok_or_else(|| "peer child stdout missing".to_owned())?;
         let writer = Arc::new(AsyncMutex::new(stdin));
+        let child = Arc::new(Mutex::new(child));
+        super::acp_live::register_child(&child);
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let alive = Arc::new(AtomicBool::new(true));
+        // Replies (permission answers / method errors) go through a
+        // dedicated writer task so the reader never blocks on stdin.
+        let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Value>();
+        let writer_task = Arc::clone(&writer);
+        tokio::spawn(async move {
+            while let Some(frame) = reply_rx.recv().await {
+                if super::acp_reader::write_frame_locked(&writer_task, &frame)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         let reader_pending = Arc::clone(&pending);
-        let reader_writer = Arc::clone(&writer);
         let reader_alive = Arc::clone(&alive);
         tokio::spawn(async move {
-            super::acp_reader::read_frames(stdout, reader_pending, reader_writer, tx, reader_alive)
+            super::acp_reader::read_frames(stdout, reader_pending, reply_tx, tx, reader_alive)
                 .await;
         });
         Ok(AcpConn {
-            writer,
-            child: Arc::new(Mutex::new(child)),
-            pending,
-            updates: Arc::new(AsyncMutex::new(rx)),
-            alive,
-            next_id: Arc::new(AtomicI64::new(1)),
+            inner: Arc::new(Inner {
+                writer,
+                child,
+                pending,
+                updates: Arc::new(AsyncMutex::new(rx)),
+                alive,
+                next_id: Arc::new(AtomicI64::new(1)),
+            }),
         })
     }
 
     /// True while the reader task has not hit EOF and the child runs.
     pub fn is_alive(&self) -> bool {
-        if !self.alive.load(Ordering::SeqCst) {
+        if !self.inner.alive.load(Ordering::SeqCst) {
             return false;
         }
-        match self.child.lock() {
+        match self.inner.child.lock() {
             Ok(mut child) => matches!(child.try_wait(), Ok(None)),
             Err(_) => false,
         }
     }
 
-    /// Child handle for registry-level kill (daemon shutdown).
-    pub fn child_handle(&self) -> Arc<Mutex<Child>> {
-        Arc::clone(&self.child)
-    }
-
-    /// Force-kill the child process.
+    /// Force-kill the child process (and its process group).
     pub fn kill_child(&self) {
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.start_kill();
-        }
+        super::acp_live::kill_child_handle(&self.inner.child);
     }
 
     async fn write_frame(&self, frame: Value) -> Result<(), String> {
-        let mut line =
-            serde_json::to_string(&frame).map_err(|e| format!("encode ACP frame: {e}"))?;
-        line.push('\n');
-        let mut stdin = self.writer.lock().await;
-        stdin
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|e| format!("write ACP frame: {e}"))?;
-        stdin
-            .flush()
-            .await
-            .map_err(|e| format!("flush ACP frame: {e}"))
+        super::acp_reader::write_frame_locked(&self.inner.writer, &frame).await
     }
 
     /// Send a JSON-RPC request and await its response (error frames
-    /// surface as Err with the server message).
+    /// surface as Err with the server message; handshake/config calls
+    /// time out instead of hanging forever).
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
-        self.pending
+        self.inner
+            .pending
             .lock()
             .map_err(|_| "peer pending lock poisoned".to_owned())?
             .insert(id, tx);
-        if let Err(e) = self
-            .write_frame(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await
-        {
-            self.pending
-                .lock()
-                .map_err(|_| "peer pending lock poisoned".to_owned())?
-                .remove(&id);
-            return Err(e);
-        }
-        match rx.await {
-            Ok(result) => result,
-            Err(_) => Err("peer connection closed awaiting response".to_owned()),
+        let _guard = super::acp_reader::PendingGuard::new(Arc::clone(&self.inner.pending), id);
+        self.write_frame(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await?;
+        match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("peer connection closed awaiting response".to_owned()),
+            Err(_) => Err(format!("peer request {method} timed out")),
         }
     }
 
@@ -185,22 +195,41 @@ impl AcpConn {
             .get("configOptions")
             .cloned()
             .unwrap_or_else(|| json!([]));
+        self.drain_updates().await;
         Ok((session_id, config_options))
     }
 
     /// session/load {sessionId, cwd}; Err when the harness refuses.
     pub async fn load_session(&self, session_id: &str, cwd: &Path) -> Result<Value, String> {
-        self.request(
-            "session/load",
-            json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": [] }),
-        )
-        .await
+        let result = self
+            .request(
+                "session/load",
+                json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": [] }),
+            )
+            .await?;
+        // session/load replays history as notifications; drop them so
+        // they cannot leak into the next prompt's report/usage.
+        self.drain_updates().await;
+        Ok(result)
     }
 
     /// session/cancel notification for the session's current turn.
     pub async fn cancel(&self, session_id: &str) -> Result<(), String> {
         self.notify("session/cancel", json!({ "sessionId": session_id }))
             .await
+    }
+
+    /// Discard queued notifications (between turns / after replay).
+    pub async fn drain_updates(&self) {
+        let mut guard = self.inner.updates.lock().await;
+        while guard.try_recv().is_ok() {}
+    }
+
+    async fn collect_updates(&self, out: &mut Vec<Value>) {
+        let mut guard = self.inner.updates.lock().await;
+        while let Ok(update) = guard.try_recv() {
+            out.push(update);
+        }
     }
 
     /// session/prompt with text messages; returns (result, updates
@@ -210,12 +239,14 @@ impl AcpConn {
         session_id: &str,
         texts: &[String],
     ) -> Result<(Value, Vec<Value>), String> {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = oneshot::channel();
-        self.pending
+        let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
+        let (tx, mut rx) = oneshot::channel();
+        self.inner
+            .pending
             .lock()
             .map_err(|_| "peer pending lock poisoned".to_owned())?
             .insert(id, tx);
+        let _guard = super::acp_reader::PendingGuard::new(Arc::clone(&self.inner.pending), id);
         let prompt: Vec<Value> = texts
             .iter()
             .map(|t| json!({ "type": "text", "text": t }))
@@ -224,38 +255,30 @@ impl AcpConn {
             "jsonrpc": "2.0", "id": id, "method": "session/prompt",
             "params": { "sessionId": session_id, "prompt": prompt }
         });
-        if let Err(e) = self.write_frame(frame).await {
-            self.pending
-                .lock()
-                .map_err(|_| "peer pending lock poisoned".to_owned())?
-                .remove(&id);
-            return Err(e);
-        }
+        self.write_frame(frame).await?;
         let mut updates = Vec::new();
-        let mut rx = rx;
         loop {
             tokio::select! {
                 resp = &mut rx => {
-                    let mut guard = self.updates.lock().await;
-                    while let Ok(update) = guard.try_recv() {
-                        updates.push(update);
-                    }
-                    return Ok((resp.map_err(|_| "peer connection closed during prompt".to_owned())??, updates));
+                    self.collect_updates(&mut updates).await;
+                    let result = resp
+                        .map_err(|_| "peer connection closed during prompt".to_owned())??;
+                    return Ok((result, updates));
                 }
-                next = next_update(&self.updates) => {
-                    match next {
-                        Some(update) => updates.push(update),
-                        None => {
-                            return Err("peer connection closed during prompt".to_owned());
-                        }
+                next = super::acp_reader::next_update(&self.inner.updates) => {
+                    if let Some(update) = next {
+                        updates.push(update);
+                    } else {
+                        // Reader hit EOF: a response that arrived just
+                        // before it may still sit on rx.
+                        self.collect_updates(&mut updates).await;
+                        return match rx.try_recv() {
+                            Ok(resp) => Ok((resp?, updates)),
+                            Err(_) => Err("peer connection closed during prompt".to_owned()),
+                        };
                     }
                 }
             }
         }
     }
-}
-
-async fn next_update(updates: &Updates) -> Option<Value> {
-    let mut guard = updates.lock().await;
-    guard.recv().await
 }
