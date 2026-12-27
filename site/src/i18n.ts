@@ -89,6 +89,11 @@ const zhHighlights: HomeHighlight[] = [
     ],
   },
   {
+    title: "子 agent",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` 按模板（preset）派后台子 agent：内置 `worker`，也可用 `agents/*.md` 自定义；并行受 `subagent_max_parallel` 限流，报告以 `agent_report` 回到父会话。",
+    links: [{ label: "子 agent", href: "/docs/subagents/" }],
+  },
+  {
     title: "事件溯源 store",
     body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件。",
     links: [{ label: "工作原理", href: "/docs/architecture/" }],
@@ -109,6 +114,11 @@ const enHighlights: HomeHighlight[] = [
       { label: "codemode", href: "/docs/codemode/" },
       { label: "MCP", href: "/docs/mcp/" },
     ],
+  },
+  {
+    title: "Subagents",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` start background subagents from a template (preset): built-in `worker`, or custom `agents/*.md`; parallelism is capped by `subagent_max_parallel` and reports come back as `agent_report`.",
+    links: [{ label: "Subagents", href: "/docs/subagents/" }],
   },
   {
     title: "Event-sourced store",
