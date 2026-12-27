@@ -100,12 +100,19 @@ const build = area("构建", {
 	}),
 	"check-sh": feature({
 		status: "done",
-		does: "本地门禁 scripts/check.sh：fmt / clippy / test / lite / features / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok；lite stage 跑 cargo check --no-default-features --all-targets",
+		does: "本地门禁 scripts/check.sh：fmt / clippy / test / unit / lite / features / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok；unit 只跑 lib 单元测试（cargo test -p oir --lib，CI 用），lite stage 跑 cargo check --no-default-features --all-targets",
 		entry: "scripts/check.sh",
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
 		fields: ["oi: docs/architecture.md"],
 		expect: "bash scripts/check.sh → 每 stage ok（ok test: <N> passed 的 N 随测试数增长）、ok lines300: <N> files, max 300 lines、末行 gate ok",
+	}),
+	ci: feature({
+		status: "done",
+		does: "GitHub Actions CI（ci.yml）：push main 与 PR 上跑 check.sh fmt clippy lite unit lines300 boundary——只跑 lib 单元测试与 guardrail，不跑 e2e/集成测试，也不跑需要同级 oi checkout 的 features stage",
+		entry: ".github/workflows/ci.yml",
+		ui: [".github/workflows/ci.yml", "scripts/check.sh"],
+		expect: "gh run list --workflow ci.yml → completed success",
 	}),
 	"ignored-tests": feature({
 		status: "partial",

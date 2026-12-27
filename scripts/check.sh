@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / lite / features / lines300 / boundary.
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / lines300 / boundary.
 #
 # Usage: bash scripts/check.sh [stage ...]
-#   stages: fmt clippy test lite features lines300 boundary   (default: all, in this order)
+#   stages: fmt clippy test unit lite features lines300 boundary   (default: all except unit, in this order)
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
+# unit: lib unit tests only (cargo test -p oir --lib); the CI subset — no
+#   integration/e2e targets.
 # lite: the --no-default-features build (architecture.md §1) must still compile
 #   (cargo check -p oir --no-default-features --all-targets).
 # lines300: every crates/**/*.rs file (including tests) must be <= 300 lines.
@@ -41,7 +43,7 @@ fi
 # Unknown stages fail the gate before anything runs.
 for s in "${STAGES[@]}"; do
   case "$s" in
-    fmt|clippy|test|lite|features|lines300|boundary) ;;
+    fmt|clippy|test|unit|lite|features|lines300|boundary) ;;
     *) echo "FAIL $s (unknown stage)"; exit 1 ;;
   esac
 done
@@ -77,6 +79,7 @@ run_stage() {
 if want fmt; then run_stage fmt cargo fmt --check; fi
 if want clippy; then run_stage clippy cargo clippy -p oir --all-targets -- -D warnings; fi
 if want test; then run_stage test cargo test -p oir; fi
+if want unit; then run_stage unit cargo test -p oir --lib; fi
 if want lite; then run_stage lite cargo check -p oir --no-default-features --all-targets; fi
 
 if want features; then

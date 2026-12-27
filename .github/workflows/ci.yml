@@ -1,0 +1,32 @@
+name: ci
+
+# Basic CI on pushes to main and pull requests: the repo guardrails from
+# scripts/check.sh (fmt, clippy, lite build, lines300, boundary) plus the
+# lib unit tests. Integration/e2e tests and the feature-map gate (which
+# needs the sibling oi checkout) stay local: run `bash scripts/check.sh`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # rustup installs the exact toolchain (and clippy/rustfmt) pinned in
+      # rust-toolchain.toml; no floating channel is used.
+      - name: Install pinned toolchain
+        run: rustup show
+
+      - name: Guardrails and unit tests
+        run: bash scripts/check.sh fmt clippy lite unit lines300 boundary
