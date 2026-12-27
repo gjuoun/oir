@@ -4,9 +4,8 @@
 // （--model / --help / --version）改绑定义处的真字面量。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
-import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl<OirFields>(STATUSES);
+const { area, feature } = makeDsl<OirFields>();
 
 const CLI = "crates/oir/src/client/cli/args.rs";
 const NO_FLAG = "oir <flag> → 报 unexpected argument（flag 不存在；手写解析器 OIR-90）";
@@ -53,6 +52,15 @@ export const flags = area("flags", {
 		ui: [CLI],
 		fields: ["oi: src/main.zig", "flag: --session"],
 		expect: "oir --session s_custom hi → 以指定 id 新建会话；oir --session s_custom again → 续用同一会话",
+	}),
+	interactive: feature({
+		status: "done",
+		does: "flag -i/--interactive：在同一个 session 上跑行式 REPL——打印 \u203a 提示符、逐行读入跑一个 turn、流式回复，工具调用按终端宽度（COLUMNS，默认 80）截断打印 ✓ <tool> {params}（超宽以 … 结尾）；裸 exit 或 EOF（Ctrl-D）退出 0；带 prompt 时先跑该 prompt 再进入循环",
+		entry: CLI,
+		ui: [CLI, "crates/oir/src/client/cli/interactive.rs", "crates/oir/src/client/cli/render.rs"],
+		api: "columns_from",
+		fields: ["oi: src/main.zig", "flag: --interactive"],
+		expect: "cargo test -p oir --test interactive_e2e → interactive_piped_reuses_session_and_exits 与 interactive_initial_prompt_then_loop_eof 绿；cargo test -p oir cli::interactive → columns_default_to_80_and_read_env 绿",
 	}),
 	continue: feature({
 		status: "gap",

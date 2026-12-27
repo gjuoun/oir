@@ -52,12 +52,14 @@
 
 | 模块 | 路径 | 职责与关键入口 |
 |---|---|---|
-| cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`render`/`run`/`serve`/`session`/`turn` 拆分。 |
-| args | `crates/oir/src/client/cli/args.rs` | 手写参数解析（无 clap，OIR-90/OIR-125）：位置 PROMPT（`-` 读 stdin）、`--prompt-file`、`-m/--model`、`-g/--global`、`--new`、`-s/--session <id>`（存在续用/不存在新建）、`--work-dir <path>`、`--output-format`、`--effort`、`--fast`，以及 `serve`/`session list|show|steer|queue|stop` 子命令、冲突校验与 `CliOverrides` 映射；`-p/--print`、`-c/--continue`、`--file`、`--no-save` 已移除。 |
+| cli | `crates/oir/src/client/cli/mod.rs` | CLI 入口，公开 `run` 与参数类型；模块内按 `args`/`prompt`/`render`/`run`/`serve`/`session`/`session_local`/`interactive`/`onboard`/`turn` 拆分。 |
+| args | `crates/oir/src/client/cli/args.rs` | 手写参数解析（无 clap，OIR-90/OIR-125）：位置 PROMPT（`-` 读 stdin）、`--prompt-file`、`-m/--model`、`-g/--global`、`--new`、`-s/--session <id>`（存在续用/不存在新建）、`--work-dir <path>`、`--output-format`、`--effort`、`--fast`、`-i/--interactive`，以及 `init`/`setup`/`serve`/`session list|show|steer|queue|stop` 子命令、冲突校验与 `CliOverrides` 映射；`-p/--print`、`-c/--continue`、`--file`、`--no-save` 及 `session new`/`session continue` 已移除。 |
 | prompt | `crates/oir/src/client/cli/prompt.rs` | prompt 文件/stdin（16 MiB 上限）与位置 `-` stdin；`--file` 附件已移除，`PromptParts` 保留空前缀以兼容协议。 |
-| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；分派 `serve` / `session` / 顶层 prompt；配置/参数错误退出码 2，运行错误退出码 1，取消（stop）退出码 130；交互模式尚未接线。 |
+| run | `crates/oir/src/client/cli/run.rs` | 解析参数、加载配置；分派 `serve` / `init` / `setup` / `session` / 顶层 prompt（`-i` 进交互循环）；配置/参数错误退出码 2，运行错误退出码 1，取消（stop）退出码 130；要跑 turn 但 providers/models 都为空时打印指引（`onboard::guidance`）并退出 2。 |
 | session | `crates/oir/src/client/cli/session.rs` | `session list/show/steer/queue/stop` 的 CLI 实现：经 daemon 控制请求（list/show/steer/queue/stop）与 prompt 运行渲染；会话解析在 `cli/turn.rs::ensure_session`（默认目录模式复用该目录最近会话；global session 固定 id `global`，用 `sessions.cwd` 跟踪上次 cwd，仅 global 模式在 cwd 变化时追加 `cwd changed` user message；`--new` 新开或清 head 重置；`--session <id>` 续用或按该 id 新建）。 |
 | serve | `crates/oir/src/client/cli/serve.rs` | `oir serve start|stop|restart|status`：不加载配置，直接按配置目录控制本地 daemon。 |
+| interactive | `crates/oir/src/client/cli/interactive.rs` | `-i/--interactive` 行式 REPL：打印 `› ` 提示符、逐行读入跑一个 turn、工具调用按终端宽度（`COLUMNS`，默认 80）截断打印 `✓ <tool> {params}`；裸 `exit` 或 EOF 退出 0；带 prompt 时先跑 prompt 再进循环。 |
+| onboard | `crates/oir/src/client/cli/onboard.rs` | onboarding（`onboard/` 子模块）：`oir init` 非交互写占位模板、`oir setup` 交互式添加 provider + models（自动拉模型列表选 ≥1、可重复保留已有配置）、首次无配置的 `guidance` 指引与 `needs_onboarding`/`will_run_turn` 判定。 |
 | turn | `crates/oir/src/client/cli/turn.rs` | CLI 到 Turn 的接线：本地打开 Store、恢复/创建 session、构造 `TurnParams`（max_tokens=64_000，无步数上限）；`turn_limits`/`turn_max_tokens` 供 daemon 复用。 |
 | daemon | `crates/oir/src/client/daemon` | 本地 Unix socket JSON-lines daemon：`proto.rs` 定义 `Request`（run/shutdown/steer/queue/stop/list/show）与 `Line`（事件/result/ack/sessions/session/error）；`connection.rs` 按连接分派；`session.rs` 保存 per-session running/steer/queue 状态，`session_control.rs` 处理 list/show/steer/queue/stop（空闲 steer/queue 启动 detached turn），`session_run.rs`/`session_turn.rs` 跑多轮 turn 循环并在队列清空后结束；`shared.rs` 缓存 config/bundle/MCP/store；`server.rs` 启动时用配置目录下的 `daemon.lock` 串行化 connect 检查与 bind，并发首调只起一个 daemon，stale socket 仅在锁内确认无 live daemon 后替换。 |
 
@@ -110,7 +112,7 @@
 
 `providers.<name>` 写 `api`（`openai-compatible` / `anthropic` / `responses` / `gemini`，必填）、`base_url`（必填）与 `api_key` 或 `api_key_env` 二选一（同时给出报错）；`models.<id>` 写 `provider`（必填，须指向已定义 provider）与可选 caps `reasoning` / `efforts` / `fast` / `fast_tier`。`mcp` 键的值就是 MCP server 列表（顶层 `servers` 或 `mcpServers`），`hooks` 与 `mcp` 跨层累加，`providers` / `models` 按 key 逐项合并。
 
-配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_tokens、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`（OIR-119：blocking bash 固定 30 s，长任务用 background）、`max_steps`（OIR-141：Turn 步数不设上限）与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save`、`-c` 与 `-s` 的旧语义已随 OIR-125 的 CLI 子命令化调整：默认目录模式复用该目录最近会话，`-g/--global` 用共享 global session（cwd 变化追加 `cwd changed` message），`--new` 换新/配 `-g` 重置，`--session <id>` 续用或按该 id 新建，`--work-dir <path>` 指定本轮 cwd。
+配置合并顺序为默认值 → 用户 `config.json` → 项目 `.oir/config.json` → CLI flags；模型与 base URL 没有环境变量覆盖入口。`config.json` 支持的主要键包括 model、providers、models、mcp、max_tokens、effort、fast、prompt_cache、subagents、subagent_max_parallel、subagent_max_depth、media_read（per-kind 专用模型 map，image 指向模型 id，缺省用会话模型）与 hooks（代码保留，已从文档移除；`permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除（OIR-90），出现即报配置错误；`db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`（OIR-119：blocking bash 固定 30 s，长任务用 background）、`max_steps`（OIR-141：Turn 步数不设上限）与顶层 `base_url` 已删除，config 出现即报配置错误）。`--no-save`、`-c` 与 `-s` 的旧语义已随 OIR-125 的 CLI 子命令化调整：默认目录模式复用该目录最近会话，`-g/--global` 用共享 global session（cwd 变化追加 `cwd changed` message），`--new` 换新/配 `-g` 重置，`--session <id>` 续用或按该 id 新建，`--work-dir <path>` 指定本轮 cwd。
 
 
 
@@ -137,4 +139,6 @@
 
 ## 8. hooks 与工具分发
 
-[showing lines 1-136 of 156; continue with offset=137]
+`crates/oir/src/kernel/dispatch/tool_use.rs` 的 `execute_tool_use` 按「工具解析 → before_tool hooks → `tools::execute` → after_tool hooks」执行内建工具（无权限 gate，OIR-90）：未知工具返回带可用工具列表的错误；before_tool hook 返回 `deny` 时不执行工具、直接回 `blocked by hook policy: …`，返回 `input` 时用改写后的输入执行；`process` 调用与取消 token 竞速；after_tool hook 可替换 `content` 或用 `append` 追加（payload 里的 content 经 `truncate_middle` 截到 64 KiB）。MCP 工具走 `crates/oir/src/kernel/dispatch/mcp.rs` 的 `execute_mcp_tool_use`。
+
+hooks 本身在 `crates/oir/src/kernel/hooks`：六个生命周期事件 session_start / user_prompt / before_tool / after_tool / stop / notification；每个 hook 收到事件 JSON payload（stdin）与 `OIR_HOOK_EVENT`/`OIR_SESSION_ID`/`OIR_TOOL_NAME`/`OIR_FILE`/`OIR_MESSAGE` 环境变量，回答 JSON 对象里的 `context`/`block`/`deny`/`input`/`content`/`append`/`continue` 字段；退出码 0 成功（非 JSON stdout 变成 session_start/user_prompt 的 context）、2 阻断（拒绝工具/阻断 prompt/stop 把 stderr 回给模型续跑）、其他只记 notice 并忽略；stop 的 `continue` 最多 8 次（`MAX_STOP_CONTINUES`）；插件 hook 只留 call-order seam（OIR-34）。hooks 代码与测试保留，但已从文档移除。

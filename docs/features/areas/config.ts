@@ -1,11 +1,10 @@
-// docs/features/areas/config.ts — 「配置键」23 行（源：docs/features/map.ts）。
+// docs/features/areas/config.ts — 「配置键」32 行（源：docs/features/map.ts）。
 // 键名字面量可作 api（不以 -- 开头，rg 在 crates/oir/src/kernel/config/ 命中）；done 行
 // 的口径是「config 已解析且消费端已接线」，gap 行记录已删键（出现即报配置错误）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
-import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl<OirFields>(STATUSES);
+const { area, feature } = makeDsl<OirFields>();
 
 const CFG = "crates/oir/src/kernel/config/mod.rs";
 const APPLY = "crates/oir/src/kernel/config/apply.rs";
@@ -172,7 +171,7 @@ export const config = area("配置键", {
 	}),
 	hooks: feature({
 		status: "done",
-		does: "配置键 hooks：生命周期 shell hook 定义——六事件解析与跨层累加；timeout_ms 1000..=1800000；所有已配置 hook 直接运行（含项目层），没有权限审批（OIR-90）",
+		does: "配置键 hooks：生命周期 shell hook 定义——六事件解析与跨层累加；timeout_ms 1000..=1800000；所有已配置 hook 直接运行（含项目层），没有权限审批（OIR-90）；hooks 代码与测试保留，但已从 oir 文档移除（site 文档不再写 hooks）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/config/hooks.rs"],
 		api: "pub hooks: Vec<HookSpec>",
@@ -182,7 +181,7 @@ export const config = area("配置键", {
 	}),
 	skills: feature({
 		status: "gap",
-		does: "配置键 skills（skill 发现设置）——OIR-90 删除 skills：config 出现该键直接报 removed 配置错误；SKILL.md 不再发现、注入或展开",
+		does: "配置键 skills（skill 发现设置）——OIR-90 删除 skills（故意不实现）：config 出现该键直接报 removed 配置错误；SKILL.md 不再发现、注入或展开",
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"skills"',
@@ -242,7 +241,7 @@ export const config = area("配置键", {
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/bundle.rs"],
 		api: "pub append_system_prompt: Option<String>",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "bash oir-test.sh append → test ok（root 请求 system 含 append、child 请求不含；缺省与现状字节一致）",
+		expect: "cargo test -p oir append → config_append_system_prompt_inline_and_file_variants 与 turn_root_system_prompt_gets_append_child_does_not / turn_root_system_prompt_section_stable_without_append 用例绿（root 请求 system 含 append、child 请求不含；缺省与现状字节一致）",
 		see: ["config-subagents"],
 	}),
 	"context-window": feature({

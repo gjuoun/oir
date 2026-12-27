@@ -1,12 +1,20 @@
-// docs/features/areas/session.ts — 「session」7 行（原 docs/feature-map.md 表）。
+// docs/features/areas/session.ts — 「session」11 行（原 docs/feature-map.md 表）。
 // key 由 area 前缀派生：session-<segment>。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
-import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl<OirFields>(STATUSES);
+const { area, feature } = makeDsl<OirFields>();
 
 export const session = area("session", {
+	mode: feature({
+		status: "done",
+		does: "session UX（CLI 会话解析）：默认目录模式——每目录一个 session，首次自动建、后来复用该目录最近会话（latest_session_for_cwd）；-g/--global 用共享 global session（固定 id global，cwd 变化追加 cwd changed user message 并更新 session cwd）；--new 新建（配 -g 重置 global）；--session <id> 存在续用、不存在按该 id 新建；--work-dir <path> 校验目录存在并作为本轮 cwd；session new / session continue 子命令已删除（报 unexpected argument）",
+		entry: "crates/oir/src/client/cli/turn.rs",
+		ui: ["crates/oir/src/client/cli/turn.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/kernel/store/sessions.rs"],
+		api: "cwd changed",
+		fields: ["oi: src/main.zig", "oi: src/Store.zig"],
+		expect: "cargo test -p oir --test session_control_e2e → e2e_directory_session_list_show_and_session_flag 绿；cargo test -p oir --test global_session → e2e_directory_global_session_flags_and_cwd_message 绿；oir session new → unexpected argument（session new/continue 已删）",
+	}),
 	store: feature({
 		status: "done",
 		does: "SQLite event tree：sessions/events/blobs/projects schema 与攒批 append（后台 flusher 按动态 timer min 2ms/max 50ms/cap 64 批量事务写，flush 强制落盘，读合并 pending overlay）；set_head 先 flush 再在分支上移动 head；并发 session 共享 db 时 busy_timeout=5000、cache_size=-8；v5 建 idx_sessions_cwd_created 索引供 latest_session_for_cwd 单行查询；短 session id（s_+6 base36 共 8 字符，root/child 共用生成器、查库查重重摇，list 按 created_ns DESC）",

@@ -1,9 +1,8 @@
-// docs/features/areas/ext.ts — 「扩展面」8 行（原 docs/feature-map.md 表）。
+// docs/features/areas/ext.ts — 「扩展面」9 行（原 docs/feature-map.md 表）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
-import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl<OirFields>(STATUSES);
+const { area, feature } = makeDsl<OirFields>();
 
 export const ext = area("扩展面", {
 	plugins: feature({
@@ -17,7 +16,7 @@ export const ext = area("扩展面", {
 	}),
 	hooks: feature({
 		status: "done",
-		does: "扩展面 hooks：session_start/user_prompt/before_tool/after_tool/stop/notification 的 shell runner——payload stdin + OIR_* env、exit 0/2/其他语义、字段合并、stop 最多 8 次 continue、notification turn_end；matcher 用 anchored 子集 |/\*，非法 pattern 退化精确匹配（与 oi regex 有差异）；插件 hook 仅留 call-order seam，待 OIR-34",
+		does: "扩展面 hooks：session_start/user_prompt/before_tool/after_tool/stop/notification 的 shell runner——payload stdin + OIR_* env、exit 0/2/其他语义、字段合并、stop 最多 8 次 continue、notification turn_end；matcher 用 anchored 子集 |/\*，非法 pattern 退化精确匹配（与 oi regex 有差异）；插件 hook 仅留 call-order seam，待 OIR-34；hooks 代码与测试保留，但已从 oir 文档移除（site 文档不再写 hooks）",
 		entry: "crates/oir/src/kernel/hooks/mod.rs",
 		ui: ["crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/hooks/types.rs", "crates/oir/src/kernel/turn/hooks_notice.rs"],
 		api: '"session_start"',
@@ -26,7 +25,7 @@ export const ext = area("扩展面", {
 	}),
 	skills: feature({
 		status: "gap",
-		does: "扩展面 skills（SKILL.md 发现、提示注入与 /<name> 展开）——OIR-90 删除：skills 模块与系统提示的 skills 段已移除，/name 作为普通 prompt 送模型",
+		does: "扩展面 skills（SKILL.md 发现、提示注入与 /<name> 展开）——OIR-90 删除（故意不实现）：skills 模块与系统提示的 skills 段已移除，/name 作为普通 prompt 送模型",
 		at: "crate::kernel::skills（已删除；OIR-90）",
 		entry: "crates/oir/src/kernel/turn/prompt_sections.rs",
 		fields: ["oi: src/skills.zig"],
@@ -35,11 +34,11 @@ export const ext = area("扩展面", {
 	}),
 	commands: feature({
 		status: "gap",
-		does: "扩展面自定义 slash commands（Markdown 模板与 $ARGUMENTS 展开）——OIR-90 删除：commands 模块已移除，slash 文本作为普通 prompt 原样送模型，不做展开或模型 pin",
+		does: "扩展面自定义 slash commands（Markdown 模板与 $ARGUMENTS 展开）——OIR-90 删除（故意不实现）：commands 模块已移除，slash 文本作为普通 prompt 原样送模型，不做展开或模型 pin",
 		at: "crate::kernel::commands（已删除；OIR-90）",
 		entry: "crates/oir/src/client/cli/mod.rs",
 		fields: ["oi: src/commands.zig"],
-		expect: "rg -n 'CommandSet|prepare_command_prompt' crates/oir/src → 零命中；-p \"/foo bar\" 原样到达模型",
+		expect: "rg -n 'CommandSet|prepare_command_prompt' crates/oir/src → 零命中；oir \"/foo bar\" 原样到达模型",
 	}),
 	prompts: feature({
 		status: "partial",
@@ -75,7 +74,7 @@ export const ext = area("扩展面", {
 		ui: ["crates/oir/Cargo.toml", "crates/oir/src/kernel/transport/http1/mod.rs", "crates/oir/src/kernel/mcp/rpc.rs", "crates/oir/src/kernel/mcp/transport.rs"],
 		api: 'tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]',
 		fields: ["crate: kernel::transport::post_stream"],
-		expect: "cargo check -p oir --no-default-features --features tls → exit 0；bash scripts/oir-test.sh --no-default-features lite_ → test ok: 2 passed",
+		expect: "cargo check -p oir --no-default-features --features tls → exit 0；cargo test -p oir --no-default-features lite_ → test ok: 2 passed（lite_tls_disabled_https_post_errors / lite_tls_disabled_mcp_http_errors）",
 	}),
 	"wire-api": feature({
 		status: "done",

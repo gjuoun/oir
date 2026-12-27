@@ -1,11 +1,10 @@
-// docs/features/areas/tools.ts — 「工具」行（原 docs/feature-map.md 表）。
-// M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash）+ process/agent_prompt/agent_steer/agent_kill/codemode；
+// docs/features/areas/tools.ts — 「工具」15 行（原 docs/feature-map.md 表）。
+// 工具面 read/media_read/write/edit/bash + process/codemode；agent_prompt/agent_steer/agent_kill 由 turn 循环分发（见 tools-agent）；
 // 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
-import { STATUSES } from "../status.ts";
 
-const { area, feature } = makeDsl<OirFields>(STATUSES);
+const { area, feature } = makeDsl<OirFields>();
 
 const FILES = "crates/oir/src/tools/files/mod.rs";
 const REGISTRY = "crates/oir/src/tools/mod.rs";

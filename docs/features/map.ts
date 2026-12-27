@@ -4,10 +4,13 @@
 // fails when the structure, a pointer, typecheck or the gate check is red.
 //
 // Conventions (replace the back-fill rules the legacy markdown table carried):
-//   - `status` comes from ./status.ts: done / partial / todo (not built) / gap (decided
-//     not to build, or known missing).
+//   - `status` vocabulary is repo-local (STATUSES/LABELS live in this file, per
+//     @gjuoun/domain-ts 0.3.0): done / partial / todo (not built) / gap (decided not
+//     to build, or known missing).
 //   - `does` is present-tense behaviour; `expect` is an observable assertion (a command
 //     and what it must print).
+//   - core fields (0.3.0) are `entry` / `dependsOn` / `expect`; `dependsOn` is an
+//     optional checkable edge between keys (a dangling reference fails check).
 //   - pointers: `entry` is required on every node (a file string, or { file, symbol })
 //     and is the file the SDK drift gate checks exists; `ui` is the secondary-file
 //     array (`string[]`); a real code literal → `api` (never start it with `--`: the
@@ -23,7 +26,6 @@
 //     is retired (H1-T9): `bash scripts/check.sh features` is the only feature-map gate.
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { ApiPointer } from "@gjuoun/domain-ts";
-import { STATUSES, type Status } from "./status.ts";
 import { cli } from "./areas/cli.ts";
 import { config } from "./areas/config.ts";
 import { ext } from "./areas/ext.ts";
@@ -32,7 +34,14 @@ import { sandbox } from "./areas/sandbox.ts";
 import { session } from "./areas/session.ts";
 import { tools } from "./areas/tools.ts";
 
-export { LABELS, STATUSES } from "./status.ts";
+export const STATUSES = ["done", "partial", "todo", "gap"] as const;
+export type Status = (typeof STATUSES)[number];
+export const LABELS: Record<Status, string> = {
+	done: "已实现",
+	partial: "部分实现",
+	todo: "未实现",
+	gap: "缺失",
+};
 
 export interface OirFields {
 	readonly status: Status;
@@ -44,7 +53,7 @@ export interface OirFields {
 	readonly ui?: readonly string[];
 }
 
-const { area, feature, defineMap } = makeDsl<OirFields>(STATUSES);
+const { area, feature, defineMap } = makeDsl<OirFields>();
 
 const build = area("构建", {
 	hello: feature({
@@ -65,12 +74,12 @@ const build = area("构建", {
 	}),
 	"release-profile": feature({
 		status: "done",
-		does: "release profile：opt-level z、lto fat、codegen-units 1、panic abort、strip；Linux 发布为 musl 静态（x86_64 + aarch64），CI 用 cargo-zigbuild 在 ubuntu-latest 交叉编译，macOS 原生 arm64，Windows x64 原生 MSVC（windows-latest、x86_64-pc-windows-msvc、oir-windows-x64.exe，普通 cargo 构建），资产名不变；build job 按基线 +5% 做产物大小门禁（Windows leg 暂无基线，跳过门禁）",
+		does: "release profile：opt-level z、lto fat、codegen-units 1、panic immediate-abort、strip；发布 3 个 target——Linux x64 musl（静态，cargo-zigbuild 在 ubuntu-latest 交叉编译）、macOS arm64（原生）、Windows x64 MSVC（windows-latest、x86_64-pc-windows-msvc、普通 cargo 构建，oir-windows-x64.exe），linux-arm64 已去掉，资产名不变；build job 三个 leg 都按各自基线 +5% 做产物大小门禁",
 		entry: "Cargo.toml",
 		ui: ["Cargo.toml", ".github/workflows/release.yml"],
 		api: 'opt-level = "z"',
 		fields: ["oi: docs/architecture.md"],
-		expect: 'rg -n \'lto = "fat"\' Cargo.toml → 1 行；rg -n "cargo zigbuild" .github/workflows/release.yml → 命中；rg -n "windows-latest" .github/workflows/release.yml → 命中（Windows leg）；cargo build --release 产物为 strip 后的单二进制',
+		expect: 'rg -n \'lto = "fat"\' Cargo.toml → 1 行；rg -n "cargo zigbuild" .github/workflows/release.yml → 命中；rg -n "windows-latest" .github/workflows/release.yml → 命中（Windows leg）；rg -n "aarch64" .github/workflows/release.yml → 零命中（linux-arm64 已去掉）；cargo build --release 产物为 strip 后的单二进制',
 	}),
 	toolchain: feature({
 		status: "done",
@@ -95,7 +104,7 @@ const build = area("构建", {
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
 		fields: ["oi: docs/architecture.md"],
-		expect: "bash scripts/check.sh → 每 stage ok、ok test: 265 passed、末行 gate ok",
+		expect: "bash scripts/check.sh → 每 stage ok、ok test: 521 passed、ok lines300: 341 files, max 300 lines、末行 gate ok",
 	}),
 });
 
