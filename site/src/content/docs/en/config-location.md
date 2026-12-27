@@ -14,7 +14,7 @@ oir keeps user config, the event store and daemon state isolated per config dire
 
 First available in order:
 
-1. `$OIR_CONFIG_DIR` (when non-empty; pointing at a missing directory is a config error naming `OIR_CONFIG_DIR`)
+1. `$OIR_CONFIG_DIR` (when non-empty; for normal commands, pointing at a missing directory is a config error naming `OIR_CONFIG_DIR`; `oir serve` skips `is_dir` and creates the directory on startup)
 2. `$XDG_CONFIG_HOME/oir` (when `$XDG_CONFIG_HOME` is non-empty)
 3. `$HOME/.config/oir` (when `$HOME` is non-empty)
 
@@ -24,8 +24,9 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 
 - `config.json`: user-layer config (trusted). It may contain `api_key`, so keep it owner-only readable (`chmod 600` recommended; not enforced). Config at an old location is not migrated automatically.
 - `oir.db`: SQLite event store. See [Sessions and event store](/docs/sessions/) for tables and migrations.
-- `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log. When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256). On Windows there is no socket file: the endpoint is the named pipe `\\.\pipe\oir-<hash>` (same hash), `oir serve status` prints the pipe name as `socket=`, and the name is released when the daemon exits. There is no Windows OS sandbox (same decision as macOS/Linux; see the sandbox notes).
+- `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log (if `daemon.log` exceeds 1 MiB at startup it is truncated to empty). When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256). On Windows there is no socket file: the endpoint is the named pipe `\\.\pipe\oir-<hash>` (same hash), `oir serve status` prints the pipe name as `socket=`, and the name is released when the daemon exits. There is no Windows OS sandbox (same decision as macOS/Linux; see the sandbox notes).
 - `daemon.lock`: daemon startup lock (flock, kept on disk). Concurrent first calls serialize their connect check and bind under this lock, so only one daemon binds the socket and the rest exit after finding the live daemon.
+- `agents/*.md`: global subagent template directory (loaded alongside project `<cwd>/.oir/agents/*.md`; same-named project templates override global ones and the built-in `worker`; both directories are fingerprinted in the daemon config cache key so template edits invalidate the cache; see [Subagents](/docs/subagents/)).
 - Global context file: in the config directory, the first readable regular UTF-8 file among `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD`; it comes before context files from cwd and its ancestors and together they render the root session's `<project_context>` (root session only).
 - The config directory is also the data directory: oversized tool output goes under `tool-output/<session>/`.
 
@@ -33,9 +34,10 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 
 A project can put a project-layer config (untrusted) at `<cwd>/.oir/config.json`, loaded after the user layer:
 
-- Ordinary keys override the user layer; `providers` and `models` merge entry by entry by name (same name overrides, other entries are kept); `mcp` and `hooks` accumulate across layers (user first, then project).
+- Ordinary keys override the user layer; `providers`, `models` and `media_read` merge key by key (same name overrides, other entries are kept); `mcp` and `hooks` accumulate across layers (user first, then project).
 - Any removed key is a config error naming the file and key; unknown top-level keys are ignored.
 - The project layer cannot set `append_system_prompt` or `append_system_prompt_file`; setting either is a config error saying only the user config layer is allowed.
+- A project may also place project-level subagent templates at `<cwd>/.oir/agents/*.md` (see [Subagents](/docs/subagents/)).
 - Each model's `provider` is checked only after all layers merge, so a project model may use a user provider and vice versa.
 
 ## JSON Schema

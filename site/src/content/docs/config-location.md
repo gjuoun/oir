@@ -14,7 +14,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 
 按顺序取第一个可用项：
 
-1. `$OIR_CONFIG_DIR`（非空时生效；设置为不存在的目录会直接报配置错误，并点名 `OIR_CONFIG_DIR`）
+1. `$OIR_CONFIG_DIR`（非空时生效；正常命令中设置为不存在的目录会直接报配置错误并点名 `OIR_CONFIG_DIR`；`oir serve` 不做 `is_dir` 校验，启动时会直接建目录）
 2. `$XDG_CONFIG_HOME/oir`（`$XDG_CONFIG_HOME` 非空时）
 3. `$HOME/.config/oir`（`$HOME` 非空时）
 
@@ -24,8 +24,9 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 
 - `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置的配置不会自动迁移。
 - `oir.db`：SQLite 事件库。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
-- `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。Windows 上没有 socket 文件：端点是命名管道 `\\.\pipe\oir-<hash>`（同一 hash），`oir serve status` 的 `socket=` 打印管道名，daemon 退出后管道名随进程释放。无 Windows OS sandbox（与 macOS/Linux 的决定一致，见 sandbox 说明）。
+- `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志（启动时若 `daemon.log` 超过 1 MiB 会先截断清空）。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。Windows 上没有 socket 文件：端点是命名管道 `\\.\pipe\oir-<hash>`（同一 hash），`oir serve status` 的 `socket=` 打印管道名，daemon 退出后管道名随进程释放。无 Windows OS sandbox（与 macOS/Linux 的决定一致，见 sandbox 说明）。
 - `daemon.lock`：daemon 启动锁（flock，常驻不删）。并发首调时各 daemon 进程在锁内依次做 connect 检查与 bind，只有一个能绑定 socket，其余发现已有 daemon 后直接退出。
+- `agents/*.md`：全局 subagent 模板目录（与项目层 `<cwd>/.oir/agents/*.md` 一并加载，同名时项目模板覆盖全局与内置 `worker`；两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存，见 [子 agent](/zh/docs/subagents/)）。
 - 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 root 会话的 `<project_context>`（仅 root 会话）。
 - 配置目录同时是数据目录：超长工具输出落在 `tool-output/<session>/`。
 
@@ -33,9 +34,10 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 
 每个项目可以在 `<cwd>/.oir/config.json` 放项目层配置（untrusted），在用户层之后加载：
 
-- 普通键覆盖用户层；`providers` 与 `models` 按名字逐项合并（同名覆盖、其他保留）；`mcp` 与 `hooks` 跨层累加（用户层在前、项目层在后）。
+- 普通键覆盖用户层；`providers`、`models` 与 `media_read` 按键逐项合并（同名覆盖、其他保留）；`mcp` 与 `hooks` 跨层累加（用户层在前、项目层在后）。
 - 已删除的键一律报配置错误并点名文件与键；未知顶层键忽略。
 - 项目层不能设置 `append_system_prompt` 或 `append_system_prompt_file`；设置任一个都会报配置错误，指出只允许用户配置层。
+- 项目层也可以在 `<cwd>/.oir/agents/*.md` 放项目级 subagent 模板（见 [子 agent](/zh/docs/subagents/)）。
 - 合并所有层后才检查每个模型的 `provider` 是否已定义，因此项目层可以引用用户层的 provider，反之亦然。
 
 ## JSON Schema

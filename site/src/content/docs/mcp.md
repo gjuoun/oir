@@ -23,10 +23,10 @@ server 定义来自配置的 `mcp` 键，两层累加（用户层在前，项目
 ## 工具
 
 - MCP server 的工具以 `mcp__<server>__<tool>` 命名暴露；调用直接分发（无权限 gate），且不经过内建的 `before_tool` / `after_tool` hooks。
-- 握手发送 protocolVersion `2025-11-25`，接受 server 返回 `2025-11-25` / `2025-06-18` / `2025-03-26`，否则报错；初始化后发 `notifications/initialized`，按 server 能力列出工具。初始化/列工具超时 30 s，工具调用超时 120 s。
-- JSON-RPC 错误以 `JSON-RPC error <code>: <message>` 形式返回；工具结果渲染 text blocks（或 structuredContent 的 JSON），`isError` 映射为工具错误标记。
+- 握手发送 protocolVersion `2025-11-25`，接受 server 返回 `2025-11-25` / `2025-06-18` / `2025-03-26` 或空/缺省字段，否则报错；初始化后发 `notifications/initialized`，按 server 能力列出工具。初始化、列工具与整个连接握手超时均为 10 s，工具调用超时 120 s。HTTP transport 依赖默认开启的 Cargo `tls` feature（关闭 `tls` 编译时，包括回环 `http://` 在内的 MCP 连接都会报错）。
+- JSON-RPC 错误以 `JSON-RPC error <code>: <message>` 形式返回；工具结果渲染 text blocks（或 structuredContent 的 JSON），`isError` 映射为工具错误标记；超长 MCP 工具结果同样按 `FILE_POLICY` 落盘（50,000 字节上限，头 12 KiB / 尾 4 KiB，见 [工具](/zh/docs/tools/)）。
 - MCP prompts 目前只有内部查询接口，尚未提供面向模型的工具（partial）。
-- 连接成功后在会话启动时固定工具目录快照；连接失败的 server 在 stderr 打一行 warning 并跳过。未连接的 server 不会贡献工具，未知 `mcp__` 名称返回带可用名称列表的错误。
+- 多个 server 并行连接并保持配置顺序；daemon 按 `(cwd, mcp_servers)` 缓存 `Supervisor`（上限 64），工具目录快照在同一缓存生命周期内跨会话复用。连接失败的 server 在 daemon 进程内打 warning（daemon 的 `stderr` 重定向到 `Stdio::null()`，不会显示在客户端终端），在缓存失效前也不会在后续会话重试；未知 `mcp__` 名称返回带可用名称列表的错误。
 
 ## 相关配置
 

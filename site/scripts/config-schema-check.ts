@@ -108,6 +108,8 @@ const negatives: [string, unknown][] = [
   ["removed key compact_threshold", { compact_threshold: 1000 }],
   ["removed key bash_timeout_ms", { bash_timeout_ms: 200 }],
   ["removed key max_steps", { max_steps: 200 }],
+  ["subagents false", { subagents: false }],
+  ["subagents off", { subagents: "off" }],
   ["model input audio", { models: { m: { provider: "p", input: ["audio"] } } }],
   ["model input empty", { models: { m: { provider: "p", input: [] } } }],
   ["model maxTokens zero", { models: { m: { provider: "p", maxTokens: 0 } } }],
@@ -236,7 +238,7 @@ const positives: [string, unknown][] = [
   ["minimal config", minimal],
   ["full-key config", full],
   ["config with unknown extra keys", extras],
-  ["fast boolean", { fast: true, subagents: false }],
+  ["fast boolean", { fast: true, subagents: true }],
   ["append_system_prompt_file", { append_system_prompt_file: "persona.md" }],
   [
     "model with pi-aligned fields",
