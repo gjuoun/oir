@@ -111,13 +111,19 @@ async fn serve_shutdown_sends_request_and_waits_gone() {
     cleanup(&paths);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn serve_wait_gone_times_out_while_socket_listens() {
     let paths = temp_paths("waitgone");
     let listener = UnixListener::bind(&paths.socket).unwrap();
+    // A waiting client connects and immediately drops its stream; the accept
+    // loop must survive any transient accept error, or the listener dies and
+    // wait_gone sees the socket as gone before its timeout.
     let accept = tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            drop(stream);
+        loop {
+            match listener.accept().await {
+                Ok((stream, _)) => drop(stream),
+                Err(_) => tokio::task::yield_now().await,
+            }
         }
     });
     let err = wait_gone(&paths)

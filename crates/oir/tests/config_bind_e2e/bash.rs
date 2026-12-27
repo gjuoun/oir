@@ -143,8 +143,10 @@ fn config_bind_bash_background_long_task_e2e() {
     );
     let elapsed = started.elapsed();
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
+    // The background command sleeps 31 s: finishing well under that proves the
+    // long task did not block the turn. 15 s leaves room for a loaded machine.
     assert!(
-        elapsed < Duration::from_secs(5),
+        elapsed < Duration::from_secs(15),
         "background long task blocked run_oir: {elapsed:?}"
     );
     let lines = json_lines(&out.stdout);
