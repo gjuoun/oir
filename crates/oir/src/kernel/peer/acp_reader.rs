@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -13,59 +14,116 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use super::acp::{Pending, Updates};
 
-/// Frames longer than this are dropped instead of buffered forever.
+/// Frames longer than this abort the connection instead of buffering
+/// forever; the reader never holds more than this many bytes.
 const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
-/// Pick the auto-allow option id: allow_always first, then any
-/// allow-kind option. None when the request offers no allow option.
+/// Bound on one stdin frame write (lock + write + flush).
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Caps on the update notifications kept for one prompt turn.
+const MAX_TURN_UPDATES: usize = 20_000;
+const MAX_TURN_BYTES: usize = 16 * 1024 * 1024;
+
+/// Push one update into a turn buffer within the count and byte caps.
+pub(super) fn push_update(updates: &mut Vec<Value>, bytes: &mut usize, update: Value) {
+    if updates.len() >= MAX_TURN_UPDATES {
+        return;
+    }
+    let n = update.to_string().len();
+    if *bytes + n > MAX_TURN_BYTES {
+        return;
+    }
+    *bytes += n;
+    updates.push(update);
+}
+
+/// Pick the auto-allow option id by `kind` only: allow_always first,
+/// then any allow-kind option. None when the request offers no allow
+/// option (the reply is then "cancelled", never a blind first pick).
 fn allow_option_id(params: &Value) -> Option<String> {
-    fn field<'a>(o: &'a Value, key: &str) -> Option<&'a str> {
-        o.get(key).and_then(Value::as_str)
+    fn id_of(o: &Value) -> Option<String> {
+        o.get("optionId")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+    }
+    fn kind_of(o: &Value) -> Option<&str> {
+        o.get("kind").and_then(Value::as_str)
     }
     let options = params.get("options")?.as_array()?;
-    let find = |want: &str| {
+    let always = options
+        .iter()
+        .find(|o| kind_of(o) == Some("allow_always"))
+        .and_then(id_of);
+    always.or_else(|| {
         options
             .iter()
-            .find(|o| field(o, "kind") == Some(want) || field(o, "optionId") == Some(want))
-            .and_then(|o| field(o, "optionId"))
-            .map(ToOwned::to_owned)
-    };
-    find("allow_always").or_else(|| {
-        options
-            .iter()
-            .find(|o| field(o, "kind").is_some_and(|k| k.starts_with("allow")))
-            .and_then(|o| field(o, "optionId"))
-            .map(ToOwned::to_owned)
+            .find(|o| kind_of(o).is_some_and(|k| k.starts_with("allow")))
+            .and_then(id_of)
     })
 }
 
 /// Frame reader: responses resolve pending requests; notifications go
 /// to the update channel; permission requests are answered by sending
 /// a reply frame to the writer task (never writing inline, so a full
-/// stdin pipe cannot stall stdout consumption).
+/// stdin pipe cannot stall stdout consumption). An oversized frame, an
+/// invalid JSON frame, or a writer that stopped consuming replies ends
+/// the connection with a clear error for every pending request.
 pub(super) async fn read_frames(
     stdout: ChildStdout,
     pending: Pending,
-    replies: mpsc::UnboundedSender<Value>,
-    tx: mpsc::UnboundedSender<Value>,
+    replies: mpsc::Sender<Value>,
+    tx: mpsc::Sender<Value>,
     alive: Arc<AtomicBool>,
 ) {
     let mut reader = BufReader::new(stdout);
     let mut buf: Vec<u8> = Vec::new();
-    loop {
+    let mut failure = "peer process exited".to_owned();
+    'frames: loop {
         buf.clear();
-        match reader.read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+        let mut oversized = false;
+        let mut eof = false;
+        loop {
+            let chunk = match reader.fill_buf().await {
+                Ok([]) => {
+                    eof = true;
+                    break;
+                }
+                Ok(chunk) => chunk,
+                Err(e) => {
+                    failure = format!("peer stdout read failed: {e}");
+                    eof = true;
+                    break;
+                }
+            };
+            let newline = chunk.iter().position(|b| *b == b'\n');
+            let take = newline.map_or(chunk.len(), |i| i + 1);
+            if !oversized {
+                if buf.len() + take > MAX_FRAME_BYTES {
+                    oversized = true;
+                    buf = Vec::new();
+                } else {
+                    buf.extend_from_slice(&chunk[..take]);
+                }
+            }
+            reader.consume(take);
+            if newline.is_some() {
+                break;
+            }
         }
-        if buf.len() > MAX_FRAME_BYTES {
-            continue;
+        if oversized {
+            failure = format!("peer frame exceeds {MAX_FRAME_BYTES} bytes");
+            break;
+        }
+        if buf.is_empty() {
+            break;
         }
         // Invalid UTF-8 bytes are replaced instead of ending the loop:
-        // one bad frame must not kill a live harness connection.
+        // one bad byte must not kill a live harness connection.
         let line = String::from_utf8_lossy(&buf);
         let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-            continue;
+            failure = "peer sent an invalid JSON frame".to_owned();
+            break;
         };
         let method = frame
             .get("method")
@@ -86,10 +144,15 @@ pub(super) async fn read_frames(
                         "error": { "code": -32601, "message": format!("unsupported client request {m}") }
                     })
                 };
-                let _ = replies.send(reply);
+                if replies.try_send(reply).is_err() {
+                    failure = "peer stopped reading stdin (reply queue full)".to_owned();
+                    break 'frames;
+                }
             }
             (Some(_), None) => {
-                let _ = tx.send(frame);
+                // Bounded notification queue: a harness flooding
+                // session/update cannot grow daemon memory without bound.
+                let _ = tx.try_send(frame);
             }
             (None, Some(req_id)) => {
                 let Some(req_id) = req_id.as_i64() else {
@@ -112,11 +175,14 @@ pub(super) async fn read_frames(
             }
             (None, None) => {}
         }
+        if eof {
+            break;
+        }
     }
     alive.store(false, Ordering::SeqCst);
     if let Ok(mut map) = pending.lock() {
         for (_, sender) in map.drain() {
-            let _ = sender.send(Err("peer process exited".to_owned()));
+            let _ = sender.send(Err(failure.clone()));
         }
     }
 }
@@ -148,15 +214,21 @@ pub(super) async fn write_frame_locked(
 ) -> Result<(), String> {
     let mut line = serde_json::to_string(frame).map_err(|e| format!("encode ACP frame: {e}"))?;
     line.push('\n');
-    let mut stdin = writer.lock().await;
-    stdin
-        .write_all(line.as_bytes())
-        .await
-        .map_err(|e| format!("write ACP frame: {e}"))?;
-    stdin
-        .flush()
-        .await
-        .map_err(|e| format!("flush ACP frame: {e}"))
+    let write = async {
+        let mut stdin = writer.lock().await;
+        stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| format!("write ACP frame: {e}"))?;
+        stdin
+            .flush()
+            .await
+            .map_err(|e| format!("flush ACP frame: {e}"))
+    };
+    match tokio::time::timeout(WRITE_TIMEOUT, write).await {
+        Ok(result) => result,
+        Err(_) => Err("timed out writing ACP frame".to_owned()),
+    }
 }
 
 pub(super) async fn next_update(updates: &Updates) -> Option<Value> {

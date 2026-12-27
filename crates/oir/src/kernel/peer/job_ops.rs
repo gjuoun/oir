@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::job::{KIND_TURN, lock_registry, transcript_path_for};
 use super::job_session::JobSession;
@@ -103,12 +104,30 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         ));
     }
     let peer = entry.peer.clone();
-    // oir peers steer natively (injected at the next step boundary);
-    // when the session is between turns the text queues behind it.
-    if let Some(oir) = entry.oir.clone()
-        && oir.host.steer(&oir.session_id, &task)?
-    {
-        return Ok(ack(&job_id, &peer, "running", json!({})));
+    // A turn already being cancelled cannot take a native steer (its
+    // run is over and finish_run clears slot state), so queue the text
+    // as the next fallback turn instead.
+    let cancelling = entry
+        .cancel
+        .as_ref()
+        .is_some_and(CancellationToken::is_cancelled);
+    let oir = if cancelling { None } else { entry.oir.clone() };
+    if let Some(oir) = oir {
+        // Call the host outside the registry lock: the host takes the
+        // sessions lock, and holding REGISTRY across it invites lock
+        // order cycles for future hosts.
+        drop(reg);
+        if oir.host.steer(&oir.session_id, &task)? {
+            return Ok(ack(&job_id, &peer, "running", json!({})));
+        }
+        reg = lock_registry();
+        let Some(entry) = reg.jobs.get_mut(&job_id) else {
+            return Err(format!(
+                "peer job {job_id} ended; start a new job with peer_prompt and a peer name"
+            ));
+        };
+        entry.queue.push(task);
+        return Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })));
     }
     entry.queue.push(task);
     Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })))
@@ -131,6 +150,13 @@ pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
             token.cancel();
         }
         Ok(ack(&job_id, &peer, "cancelled", json!({})))
+    } else if entry.session.is_none() && entry.oir.is_none() {
+        Ok(ack(
+            &job_id,
+            &peer,
+            "idle",
+            json!({ "detail": "this peer job has no live session; start a new job with peer_prompt and a peer name" }),
+        ))
     } else {
         Ok(ack(
             &job_id,
@@ -141,22 +167,28 @@ pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     }
 }
 
-/// Kill every registered peer child and cancel running turns.
-/// Called on daemon shutdown so no harness outlives the daemon.
+/// Kill every registered peer child and cancel running turns, and bump
+/// the shutdown generation so no stale job can start another turn or
+/// respawn a child afterwards. Called on daemon shutdown.
 pub fn kill_all_children() {
     let mut reg = lock_registry();
+    reg.generation += 1;
+    let mut idle_sessions = Vec::new();
     for entry in reg.jobs.values_mut() {
-        if let Some(token) = &entry.cancel {
+        if let Some(token) = entry.cancel.take() {
             token.cancel();
         }
         // Drop queued fallback steers so a cancelled turn cannot start
         // the next one (and respawn a child) during shutdown.
         entry.queue.clear();
-        if let Some(session) = &entry.session {
-            session.kill_child();
+        if let Some(session) = entry.session.take() {
+            idle_sessions.push(session);
         }
+        entry.running = false;
     }
     drop(reg);
+    // Dropping idle sessions kills their children outside the lock.
+    drop(idle_sessions);
     super::acp_live::kill_all_live_children();
 }
 

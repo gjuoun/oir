@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 #[path = "tests/acp_probe.rs"]
 mod acp_probe;
+#[path = "tests/hardening.rs"]
+mod hardening;
 #[path = "tests/job_cross.rs"]
 mod job_cross;
 #[path = "tests/job.rs"]
@@ -15,6 +17,8 @@ mod lifecycle;
 mod oir_tests;
 #[path = "tests/real_agy.rs"]
 mod real_agy;
+#[path = "tests/registry.rs"]
+mod registry;
 #[path = "tests/template.rs"]
 mod template;
 

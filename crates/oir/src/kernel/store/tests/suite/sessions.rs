@@ -113,6 +113,18 @@ mod suite {
                 },
             )
             .unwrap();
+        // A newer type: oir peer session (agent peer:<name>) must not
+        // become the directory's latest session for -c.
+        let _peer = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    id: Some("s_peer0".into()),
+                    agent: "peer:deep".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(
             store.latest_session_for_cwd("/tmp/a").unwrap().unwrap().id,
             newer
@@ -129,6 +141,7 @@ mod suite {
             .prepare(
                 "EXPLAIN QUERY PLAN SELECT id FROM sessions \
                  WHERE parent_session IS NULL AND cwd = ?1 \
+                 AND COALESCE(agent, '') NOT LIKE 'peer:%' \
                  ORDER BY created_ns DESC, id DESC LIMIT 1",
             )
             .unwrap();

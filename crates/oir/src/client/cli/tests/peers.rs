@@ -57,6 +57,40 @@ fn peers_cli_listing_rows_and_errors() {
 }
 
 #[test]
+fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
+    let mut cfg = cfg_for(
+        PathBuf::from("/tmp/peers-cli-oir.db"),
+        PathBuf::from("/tmp"),
+        None,
+        false,
+    );
+    cfg.peer_templates = Arc::new(vec![PeerTemplate {
+        name: "deep".to_owned(),
+        kind: PeerKind::Oir,
+        command: Vec::new(),
+        model: None,
+        effort: None,
+        mode: None,
+        description: "line1\nline2\u{2028}tail".to_owned(),
+        env: BTreeMap::new(),
+        prompt: String::new(),
+    }]);
+    let rendered = super::super::run::render_peers(&cfg);
+    assert_eq!(rendered.lines().count(), 1, "{rendered:?}");
+    let row = rendered.lines().next().unwrap_or("");
+    assert!(row.starts_with("deep oir - "), "{rendered:?}");
+    assert!(!rendered.contains('\u{2028}'), "{rendered:?}");
+    cfg.peer_errors = Arc::new(vec![PeerLoadError {
+        name: "bad\u{1b}name".to_owned(),
+        path: PathBuf::from("/tmp/peers/bad.md"),
+        message: "first\nsecond".to_owned(),
+    }]);
+    let rendered = super::super::run::render_peers(&cfg);
+    assert_eq!(rendered.lines().count(), 2, "{rendered:?}");
+    assert!(!rendered.contains('\u{1b}'), "{rendered:?}");
+}
+
+#[test]
 fn peers_cli_empty_listing() {
     let cfg = cfg_for(
         PathBuf::from("/tmp/peers-cli-empty.db"),

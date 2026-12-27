@@ -59,11 +59,10 @@ pub(super) async fn wait_peer_jobs(
         let notified = crate::kernel::peer::completion_notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        if crate::kernel::peer::has_completed_for(sid) {
-            return Ok(true);
-        }
-        if !crate::kernel::peer::has_running_for(sid) {
-            return Ok(false);
+        match crate::kernel::peer::peer_wait_state(sid) {
+            crate::kernel::peer::PeerWait::Ready => return Ok(true),
+            crate::kernel::peer::PeerWait::Idle => return Ok(false),
+            crate::kernel::peer::PeerWait::Running => {}
         }
         tokio::select! {
             () = &mut notified => {}

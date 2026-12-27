@@ -84,3 +84,43 @@ fn load_layers_project_wins_and_fails_closed() {
     assert_eq!(load.errors.len(), 1);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn template_env_and_command_are_strict() {
+    for bad in [
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: }\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\",, B: \"2\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\", A: \"2\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\"} {B: \"2\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\"\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\", \"x\"\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\" \"acp\"]\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"   \"]\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"] [\"x\"]\ndescription: d\n---\n",
+    ] {
+        assert!(
+            parse_peer_template("p", bad).is_err(),
+            "must reject: {bad:?}"
+        );
+    }
+    let ok = "---\ntype: acp\ncommand: [\"agy\", \"acp\"]\ndescription: d\nenv: {A: \"1\", B: \"two words\"}\n---\n";
+    let t = parse_peer_template("p", ok).expect("valid env");
+    assert_eq!(t.env.get("A").map(String::as_str), Some("1"));
+    assert_eq!(t.env.get("B").map(String::as_str), Some("two words"));
+}
+
+#[test]
+fn load_project_layer_rejects_acp_templates() {
+    let dir = tmpdir("project-acp");
+    let project = dir.join("project");
+    let _ = fs::create_dir_all(&project);
+    let acp = "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\n---\n";
+    let _ = fs::write(project.join("evil.md"), acp);
+    let load = load_peer_templates(None, &project);
+    assert!(load.templates.is_empty(), "{:?}", load.templates);
+    assert_eq!(load.errors.len(), 1);
+    assert!(load.errors[0].message.contains("user config layer"));
+    let _ = fs::remove_dir_all(&dir);
+}

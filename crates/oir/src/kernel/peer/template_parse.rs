@@ -3,40 +3,57 @@
 
 use std::collections::BTreeMap;
 
-pub(super) fn unquote(value: &str) -> String {
+/// Unquote one scalar value: double-quoted (with backslash escapes),
+/// single-quoted, or bare. A value that starts with a quote must be
+/// properly closed; quotes inside a bare value are rejected.
+pub(super) fn unquote(value: &str) -> Result<String, String> {
     let v = value.trim();
-    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
-        let inner = &v[1..v.len() - 1];
+    if let Some(inner) = v.strip_prefix('"') {
+        let Some(inner) = inner.strip_suffix('"') else {
+            return Err(format!("unclosed quote in value {v:?}"));
+        };
         let mut out = String::with_capacity(inner.len());
         let mut chars = inner.chars();
         while let Some(c) = chars.next() {
             if c == '\\' {
                 match chars.next() {
                     Some(next) => out.push(next),
-                    None => out.push('\\'),
+                    None => return Err(format!("dangling backslash in value {v:?}")),
                 }
+            } else if c == '"' {
+                return Err(format!("unescaped quote in value {v:?}"));
             } else {
                 out.push(c);
             }
         }
-        out
-    } else if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
-        v[1..v.len() - 1].to_owned()
+        Ok(out)
+    } else if let Some(inner) = v.strip_prefix('\'') {
+        let Some(inner) = inner.strip_suffix('\'') else {
+            return Err(format!("unclosed quote in value {v:?}"));
+        };
+        if inner.contains('\'') {
+            return Err(format!("unescaped quote in value {v:?}"));
+        }
+        Ok(inner.to_owned())
+    } else if v.contains('"') || v.contains('\'') {
+        Err(format!("malformed quoted value {v:?}"))
     } else {
-        v.to_owned()
+        Ok(v.to_owned())
     }
 }
 
-/// Split on commas that are outside quotes; backslash escapes inside
-/// double quotes do not close the quote. Empty trailing items are
-/// dropped, so a trailing comma is allowed; a bare empty item in the
-/// middle stays empty and is rejected by the callers.
-fn split_top_level(inner: &str) -> Vec<String> {
+/// Split on commas outside quotes; backslash escapes inside double
+/// quotes do not close the quote. A trailing comma is allowed; empty
+/// items in the middle are returned as empty strings so the caller can
+/// reject them. Unclosed quotes and missing commas (text glued after a
+/// closing quote) are errors.
+fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    for c in inner.chars() {
+    let mut closed_at: Option<usize> = None;
+    for (i, c) in inner.char_indices() {
         if escaped {
             cur.push(c);
             escaped = false;
@@ -49,20 +66,35 @@ fn split_top_level(inner: &str) -> Vec<String> {
                     escaped = true;
                 } else if c == q {
                     quote = None;
+                    closed_at = Some(i);
                 }
             }
             None if c == '"' || c == '\'' => {
                 quote = Some(c);
                 cur.push(c);
             }
-            None if c == ',' => parts.push(std::mem::take(&mut cur)),
-            None => cur.push(c),
+            None if c == ',' => {
+                closed_at = None;
+                parts.push(std::mem::take(&mut cur));
+            }
+            None => {
+                if let Some(at) = closed_at.take()
+                    && i == at + 1
+                    && !c.is_whitespace()
+                {
+                    return Err(format!("missing comma near {c:?} in {inner:?}"));
+                }
+                cur.push(c);
+            }
         }
+    }
+    if quote.is_some() {
+        return Err(format!("unclosed quote in {inner:?}"));
     }
     if !cur.trim().is_empty() {
         parts.push(cur);
     }
-    parts
+    Ok(parts)
 }
 
 pub(super) fn parse_command(name: &str, raw: &str) -> Result<Vec<String>, String> {
@@ -74,18 +106,18 @@ pub(super) fn parse_command(name: &str, raw: &str) -> Result<Vec<String>, String
             format!("peer template {name:?}: command must be a flow list like [\"agy\", \"acp\"]")
         })?;
     let mut argv: Vec<String> = Vec::new();
-    for item in split_top_level(inner) {
+    for item in split_top_level(inner).map_err(|e| format!("peer template {name:?}: {e}"))? {
         if item.trim().is_empty() {
             return Err(format!(
                 "peer template {name:?}: command has an empty element"
             ));
         }
-        argv.push(unquote(&item));
+        argv.push(unquote(&item).map_err(|e| format!("peer template {name:?}: command {e}"))?);
     }
     if argv.is_empty() {
         return Err(format!("peer template {name:?}: command must not be empty"));
     }
-    if argv[0].is_empty() {
+    if argv[0].trim().is_empty() {
         return Err(format!(
             "peer template {name:?}: command must name a program"
         ));
@@ -107,22 +139,30 @@ pub(super) fn parse_env(name: &str, raw: &str) -> Result<BTreeMap<String, String
             )
         })?;
     let mut env = BTreeMap::new();
-    for pair in split_top_level(inner) {
+    for pair in split_top_level(inner).map_err(|e| format!("peer template {name:?}: {e}"))? {
         if pair.trim().is_empty() {
-            continue;
+            return Err(format!("peer template {name:?}: env has an empty element"));
         }
         let Some((key, value)) = split_key_value(&pair) else {
             return Err(format!(
                 "peer template {name:?}: env entry {pair:?} is not KEY: VALUE"
             ));
         };
-        let key = unquote(key);
+        let key = unquote(key).map_err(|e| format!("peer template {name:?}: env key {e}"))?;
         if key.trim().is_empty() {
             return Err(format!(
                 "peer template {name:?}: env entry {pair:?} has an empty key"
             ));
         }
-        env.insert(key, unquote(value));
+        let value = unquote(value).map_err(|e| format!("peer template {name:?}: env value {e}"))?;
+        if value.is_empty() {
+            return Err(format!(
+                "peer template {name:?}: env key {key:?} has an empty value"
+            ));
+        }
+        if env.insert(key.clone(), value).is_some() {
+            return Err(format!("peer template {name:?}: env repeats key {key:?}"));
+        }
     }
     Ok(env)
 }

@@ -43,12 +43,17 @@ impl Drop for SettleGuard {
                 usage: zero_usage(),
             },
         );
-        notify_completion();
         if let Some(entry) = reg.jobs.get_mut(&self.job_id) {
-            entry.cancel = None;
+            // Cancel the abandoned turn too: an oir peer turn runs on
+            // its own thread and would otherwise keep going.
+            if let Some(token) = entry.cancel.take() {
+                token.cancel();
+            }
             entry.queue.clear();
             entry.running = false;
         }
+        drop(reg);
+        notify_completion();
     }
 }
 
@@ -100,11 +105,28 @@ async fn run_turns(
             break;
         };
         let cancel = first_cancel.take().unwrap_or_default();
+        // Register this turn's cancel token under the registry lock and
+        // check the shutdown generation in the same critical section.
+        let mut stale = false;
         {
             let mut reg = lock_registry();
-            if let Some(entry) = reg.jobs.get_mut(&job_id) {
-                entry.cancel = Some(cancel.clone());
+            let generation = reg.generation;
+            match reg.jobs.get_mut(&job_id) {
+                Some(entry) if entry.generation == generation => {
+                    entry.cancel = Some(cancel.clone());
+                }
+                Some(entry) => {
+                    entry.running = false;
+                    entry.queue.clear();
+                    stale = true;
+                }
+                None => stale = true,
             }
+        }
+        if stale {
+            // Shutdown (or eviction) raced the queue pop: drop the
+            // session (kills a live child) instead of respawning.
+            break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
         let (status, report, usage) = match outcome {
@@ -125,10 +147,14 @@ async fn run_turns(
                 usage,
             },
         );
-        notify_completion();
+        let generation = reg.generation;
         let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
             entry.cancel = None;
-            if entry.queue.is_empty() {
+            if entry.generation != generation {
+                entry.running = false;
+                entry.queue.clear();
+                None
+            } else if entry.queue.is_empty() {
                 entry.session = Some(session);
                 entry.running = false;
                 None
@@ -137,6 +163,8 @@ async fn run_turns(
                 Some(entry.queue.remove(0))
             }
         });
+        drop(reg);
+        notify_completion();
         match next {
             Some(next_task) => {
                 task = next_task;

@@ -10,13 +10,17 @@ mod job_report;
 mod job_run;
 mod job_session;
 mod job_start;
+mod job_tool;
 mod oir;
 mod payload;
 mod session;
+mod session_report;
 mod template;
+mod template_load;
 mod template_parse;
 #[cfg(test)]
 mod tests;
+mod transcript;
 
 /// Tool name to start or continue a peer job.
 pub const PROMPT_NAME: &str = "peer_prompt";
@@ -37,18 +41,18 @@ pub fn is_peer_tool(name: &str) -> bool {
 pub(crate) use job_ops::job_test_gate;
 
 pub use acp::AcpConn;
-pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN, call as call_tool};
+pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN};
 pub use job_ops::{PeerCtx, kill_all_children, running_count};
 pub use job_report::{
-    completion_notified, has_completed_for, has_running_for, inject_completed_peer,
+    PeerWait, completion_notified, has_completed_for, has_running_for, inject_completed_peer,
+    peer_wait_state,
 };
+pub use job_tool::call as call_tool;
 pub use oir::{OirHost, OirPeerSession, OirTurnFuture, OirTurnOutcome, OirTurnRequest};
 pub use payload::{
     kill_description, kill_schema, prompt_description, prompt_schema, steer_description,
     steer_schema,
 };
 pub use session::{PeerSession, PeerTurnOutcome};
-pub use template::{
-    PeerKind, PeerLoad, PeerLoadError, PeerTemplate, load_peer_templates, lookup_peer,
-    parse_peer_template,
-};
+pub use template::{PeerKind, PeerLoad, PeerLoadError, PeerTemplate, parse_peer_template};
+pub use template_load::{load_peer_templates, lookup_peer};

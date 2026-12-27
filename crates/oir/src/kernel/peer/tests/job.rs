@@ -79,7 +79,7 @@ async fn peer_job_validation_errors() {
     )
     .await
     .expect_err("broken peer must error");
-    assert!(err.contains("failed to parse"), "{err}");
+    assert!(err.contains("not usable"), "{err}");
     let err = crate::kernel::peer::call_tool(&ctx, "peer_prompt", &json!({ "task": "x" }))
         .await
         .expect_err("missing peer must error");

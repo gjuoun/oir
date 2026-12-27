@@ -2,7 +2,6 @@
 //! can kill every harness child, including ones spawned by respawn
 //! (which replaced an older registry handle).
 
-use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use tokio::process::Child;
@@ -30,28 +29,31 @@ pub(super) fn unregister_child(child: &Arc<Mutex<Child>>) {
     }
 }
 
-/// Kill one child: start_kill plus SIGKILL of its process group.
+/// Kill one child: SIGKILL its process group and the child itself while
+/// holding the child lock, so a concurrent `try_wait()` cannot reap the
+/// leader (and free its pid for reuse) before the group signal goes out.
 pub(super) fn kill_child_handle(child: &Arc<Mutex<Child>>) {
     if let Ok(mut handle) = child.lock() {
-        let pid = handle.id();
-        let _ = handle.start_kill();
-        drop(handle);
-        if let Some(pid) = pid {
+        if let Some(pid) = handle.id() {
             kill_process_group(pid);
         }
+        let _ = handle.start_kill();
     }
 }
 
 /// SIGKILL a peer child's whole process group (children spawn as group
 /// leaders; see AcpConn::spawn). Best-effort.
+#[allow(unsafe_code)]
 pub(super) fn kill_process_group(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = std::process::Command::new("kill")
-            .args(["-9", &format!("-{pid}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        if let Ok(pid) = i32::try_from(pid) {
+            // SAFETY: plain kill(-pgid, SIGKILL) on a pid this module
+            // spawned as a process-group leader (AcpConn::spawn).
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
     }
     #[cfg(not(unix))]
     {

@@ -116,6 +116,12 @@ impl Builder {
                     "transcript_path": v.get("transcript_path").cloned().unwrap_or(Value::Null),
                     "usage": v.get("usage").cloned().unwrap_or(Value::Null),
                 });
+                // Escape angle brackets so peer output cannot close the
+                // <peer-result> tag early.
+                let body = body
+                    .to_string()
+                    .replace('<', "\\u003c")
+                    .replace('>', "\\u003e");
                 let text = format!("<peer-result job-id=\"{job_id}\">\n{body}\n</peer-result>");
                 push_msg(
                     &mut self.msgs,

@@ -142,3 +142,66 @@ async fn oir_peer_turn_runs_with_model_override() {
     assert!(events.iter().any(|e| e.kind == "assistant"), "{events:?}");
     assert!(!host.steer("s_peer1", "late").expect("steer"));
 }
+#[test]
+#[allow(clippy::similar_names)]
+fn bundle_cache_distinguishes_cleared_peer_templates() {
+    let tree = TempTree::new("oir-peer-bundle", "key");
+    let cfg = serde_json::json!({
+        "model": "m/one",
+        "providers": {"p": {"api": "openai-compatible", "base_url": "http://127.0.0.1:1/v1", "api_key": "k"}},
+        "models": {"m/one": {"provider": "p"}}
+    });
+    std::fs::write(tree.cfg().join("config.json"), cfg.to_string()).expect("config");
+    let peers = tree.cfg().join("peers");
+    std::fs::create_dir_all(&peers).expect("peers dir");
+    std::fs::write(
+        peers.join("deep.md"),
+        "---\ntype: oir\ndescription: deep\n---\nrole\n",
+    )
+    .expect("peer template");
+    let env = BTreeMap::from([
+        (
+            "OIR_CONFIG_DIR".to_owned(),
+            tree.cfg().display().to_string(),
+        ),
+        ("HOME".to_owned(), tree.home().display().to_string()),
+    ]);
+    let shared = Shared::default();
+    let with_peers = shared
+        .config(tree.work(), &CliOverrides::default(), &env)
+        .expect("config");
+    assert_eq!(with_peers.peer_templates.len(), 1);
+    let mut cleared = (*with_peers).clone();
+    cleared.peer_templates = Arc::new(Vec::new());
+    cleared.peer_errors = Arc::new(Vec::new());
+    // Parent turn caches first: the peer session's bundle must still be
+    // distinct (no peer_* tools in its root system prompt).
+    let parent = shared.bundle(&with_peers, &env);
+    let parent_sys = parent.root_system.clone().unwrap_or_else(|| "".into());
+    assert!(parent_sys.contains("peer_prompt"), "parent has peer tools");
+    let peer = shared.bundle(&cleared, &env);
+    let peer_sys = peer.root_system.clone().unwrap_or_else(|| "".into());
+    assert!(
+        !peer_sys.contains("peer_prompt"),
+        "peer must not see peer tools"
+    );
+    // And the reverse order: a peer bundle built first must not pollute
+    // the parent session's cached bundle.
+    let shared2 = Shared::default();
+    let peer2 = shared2.bundle(&cleared, &env);
+    assert!(
+        !peer2
+            .root_system
+            .clone()
+            .unwrap_or_else(|| "".into())
+            .contains("peer_prompt")
+    );
+    let parent2 = shared2.bundle(&with_peers, &env);
+    assert!(
+        parent2
+            .root_system
+            .clone()
+            .unwrap_or_else(|| "".into())
+            .contains("peer_prompt")
+    );
+}

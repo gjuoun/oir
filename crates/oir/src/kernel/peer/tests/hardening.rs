@@ -1,0 +1,133 @@
+//! Hardening tests: cancel-grace deadlock, hostile ACP frames, and
+//! transcript file permissions/symlink refusal.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use tokio_util::sync::CancellationToken;
+
+use super::{fixture_command, record_path};
+use crate::kernel::peer::PeerSession;
+use crate::kernel::peer::template::{PeerKind, PeerTemplate};
+
+fn template(record: &std::path::Path, mode: &str) -> PeerTemplate {
+    let mut env: BTreeMap<String, String> = BTreeMap::new();
+    env.insert(
+        "FAKE_ACP_RECORD".to_owned(),
+        record.to_string_lossy().into_owned(),
+    );
+    env.insert("FAKE_ACP_MODE".to_owned(), mode.to_owned());
+    env.insert("FAKE_ACP_DELAY_MS".to_owned(), "60000".to_owned());
+    PeerTemplate {
+        name: "agy".to_owned(),
+        kind: PeerKind::Acp,
+        command: fixture_command(),
+        model: None,
+        effort: None,
+        mode: None,
+        description: "fake agy".to_owned(),
+        env,
+        prompt: "role prompt".to_owned(),
+    }
+}
+
+fn transcript(tag: &str) -> std::path::PathBuf {
+    record_path(tag).with_extension("transcript.jsonl")
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn peer_cancel_grace_kills_ignoring_harness_without_deadlock() {
+    let record = record_path("hard-cancel");
+    let mut session = PeerSession::start(
+        template(&record, "ignore_cancel"),
+        &std::env::temp_dir(),
+        transcript("hard-cancel-t"),
+    )
+    .await
+    .expect("start");
+    super::super::session::set_cancel_grace_ms(120);
+    let cancel = CancellationToken::new();
+    let killer = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        killer.cancel();
+    });
+    let out = tokio::time::timeout(Duration::from_secs(5), session.prompt_task("work", &cancel))
+        .await
+        .expect("cancel grace deadlocked")
+        .expect("prompt_task");
+    super::super::session::set_cancel_grace_ms(10_000);
+    assert_eq!(out.status, "cancelled");
+    let log = std::fs::read_to_string(&record).unwrap_or_default();
+    assert!(log.contains("session/cancel"), "{log}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn peer_bad_json_frame_fails_prompt() {
+    let record = record_path("hard-badjson");
+    let mut session = PeerSession::start(
+        template(&record, "bad_json"),
+        &std::env::temp_dir(),
+        transcript("hard-badjson-t"),
+    )
+    .await
+    .expect("start");
+    let err = session
+        .prompt_task("work", &CancellationToken::new())
+        .await
+        .expect_err("bad json frame must fail the request");
+    assert!(err.contains("invalid JSON"), "{err}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn peer_oversize_frame_fails_prompt() {
+    let record = record_path("hard-oversize");
+    let mut session = PeerSession::start(
+        template(&record, "oversize"),
+        &std::env::temp_dir(),
+        transcript("hard-oversize-t"),
+    )
+    .await
+    .expect("start");
+    let err = tokio::time::timeout(
+        Duration::from_secs(20),
+        session.prompt_task("work", &CancellationToken::new()),
+    )
+    .await
+    .expect("oversize frame must fail promptly")
+    .expect_err("oversize frame must fail the request");
+    assert!(err.contains("exceeds"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_open_is_private_and_rejects_symlinks() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::env::temp_dir().join(format!("oir-peer-tx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("peer-s_tx-transcript.jsonl");
+    let file = super::super::job::open_private_append(&path).expect("open");
+    drop(file);
+    assert_eq!(
+        std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // Loose permissions on an existing file are tightened on reopen.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let _ = super::super::job::open_private_append(&path).expect("reopen");
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // A symlink at the transcript path is refused (O_NOFOLLOW).
+    let link = dir.join("peer-link-transcript.jsonl");
+    let target = dir.join("target.txt");
+    std::fs::write(&target, "x").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(super::super::job::open_private_append(&link).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

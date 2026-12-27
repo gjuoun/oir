@@ -181,7 +181,17 @@ fn control_message(
         shared.sessions.queue(&info.id, text.to_owned())
     };
     if !running && let Ok(lease) = shared.sessions.begin_run(&info.id) {
-        spawn_detached(Arc::clone(cfg), Arc::clone(shared), info.id.clone(), lease);
+        // A type: oir peer session resumed through session steer/queue
+        // keeps its cleared peer surface (no recursive peers).
+        let run_cfg = if info.agent.starts_with("peer:") {
+            let mut c = (**cfg).clone();
+            c.peer_templates = Arc::new(Vec::new());
+            c.peer_errors = Arc::new(Vec::new());
+            Arc::new(c)
+        } else {
+            Arc::clone(cfg)
+        };
+        spawn_detached(run_cfg, Arc::clone(shared), info.id.clone(), lease);
     }
     Line::Ack {
         action: if steer { "steered" } else { "queued" }.to_owned(),

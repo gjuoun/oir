@@ -8,6 +8,18 @@ use serde_json::json;
 use super::job::{CompletedPeer, KIND_REPORT, lock_registry};
 use crate::kernel::store::{AppendOptions, Store, StoreError};
 
+/// What a waiting parent turn should do, sampled under one registry
+/// lock so a settle landing mid-check cannot be missed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerWait {
+    /// A completed report is ready to inject.
+    Ready,
+    /// At least one peer job is still running.
+    Running,
+    /// Nothing running and nothing to inject.
+    Idle,
+}
+
 /// Take finished peer turns for one parent session (step-boundary
 /// injection source).
 #[must_use]
@@ -29,31 +41,60 @@ pub fn take_completed(parent_sid: &str) -> Vec<CompletedPeer> {
 /// Append peer_report events for all completed turns of a parent
 /// session. Returns true when at least one was injected. Event rows
 /// carry zero tokens: peer usage lives in the payload as external.
+/// On a store error the failed report and everything after it go back
+/// to the front of the queue for a later retry.
 pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, StoreError> {
     let done = take_completed(parent_sid);
     if done.is_empty() {
         return Ok(false);
     }
     let mut store = store.clone();
-    for peer in done {
+    let mut iter = done.into_iter();
+    while let Some(peer) = iter.next() {
+        let CompletedPeer {
+            parent_sid,
+            job_id,
+            peer: name,
+            status,
+            report,
+            transcript_path,
+            usage,
+        } = peer;
         let payload = json!({
-            "job_id": peer.job_id,
-            "peer": peer.peer,
-            "status": peer.status,
-            "report": peer.report,
-            "transcript_path": peer.transcript_path,
-            "usage": peer.usage,
+            "job_id": job_id,
+            "peer": name,
+            "status": status,
+            "report": report,
+            "transcript_path": transcript_path,
+            "usage": usage,
             "external": true,
         });
-        store.append(
-            parent_sid,
+        let result = store.append(
+            &parent_sid,
             KIND_REPORT,
             &payload.to_string(),
             AppendOptions {
                 tainted: true,
                 ..AppendOptions::default()
             },
-        )?;
+        );
+        if let Err(e) = result {
+            let mut rest = vec![CompletedPeer {
+                parent_sid,
+                job_id,
+                peer: name,
+                status,
+                report,
+                transcript_path,
+                usage,
+            }];
+            rest.extend(iter);
+            let mut reg = lock_registry();
+            for done in rest.into_iter().rev() {
+                reg.completed.insert(0, done);
+            }
+            return Err(e);
+        }
     }
     Ok(true)
 }
@@ -71,6 +112,25 @@ pub(super) fn notify_completion() {
 /// Notified when any peer turn settles; call `enable` before awaiting.
 pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
     completion_notify().notified()
+}
+
+/// Sample both "has a completed report" and "has a running job" under
+/// one registry lock (a settle between two separate locks would look
+/// idle while a report is queued).
+#[must_use]
+pub fn peer_wait_state(parent_sid: &str) -> PeerWait {
+    let reg = lock_registry();
+    if reg.completed.iter().any(|c| c.parent_sid == parent_sid) {
+        return PeerWait::Ready;
+    }
+    if reg
+        .jobs
+        .values()
+        .any(|e| e.running && e.parent_sid == parent_sid)
+    {
+        return PeerWait::Running;
+    }
+    PeerWait::Idle
 }
 
 /// True when any peer job of `parent_sid` is still running.

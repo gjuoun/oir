@@ -110,6 +110,15 @@ impl OirPeerSession {
         task: &str,
         cancel: &CancellationToken,
     ) -> Result<PeerTurnOutcome, String> {
+        if cancel.is_cancelled() {
+            return Ok(PeerTurnOutcome {
+                status: "cancelled".to_owned(),
+                report: String::new(),
+                usage: serde_json::json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
+                stop_reason: "cancelled".to_owned(),
+                transcript_path: self.transcript_path.clone(),
+            });
+        }
         let prompt = if self.greeted {
             task.to_owned()
         } else {
@@ -123,7 +132,7 @@ impl OirPeerSession {
             prompt,
         };
         let outcome = self.host.run_turn(request, cancel.clone()).await?;
-        if outcome.status != "error" {
+        if outcome.status != "error" && outcome.status != "cancelled" {
             self.greeted = true;
         }
         self.session_id.clone_from(&outcome.session_id);

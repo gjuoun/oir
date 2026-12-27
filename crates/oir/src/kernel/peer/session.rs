@@ -3,19 +3,30 @@
 //! role injection, respawn + session/load continuation, transcript
 //! appends, and per-turn report/usage extraction.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::acp::AcpConn;
+use super::session_report::{append_transcript, apply_settings, extract_report, normalize_usage};
 use super::template::PeerTemplate;
 
-/// How long a cancelled turn waits for the harness to settle after
-/// session/cancel before the child is killed.
-const CANCEL_GRACE: Duration = Duration::from_secs(10);
+/// Default wait for the harness to settle after session/cancel before
+/// the child is killed (tests may shorten it via set_cancel_grace_ms).
+static CANCEL_GRACE_MS: AtomicU64 = AtomicU64::new(10_000);
+
+fn cancel_grace() -> Duration {
+    Duration::from_millis(CANCEL_GRACE_MS.load(Ordering::Relaxed))
+}
+
+/// Test hook: shorten the cancel grace window.
+#[cfg(test)]
+pub(crate) fn set_cancel_grace_ms(ms: u64) {
+    CANCEL_GRACE_MS.store(ms, Ordering::Relaxed);
+}
 
 /// Outcome of one peer turn (one session/prompt round).
 #[derive(Debug, Clone, PartialEq)]
@@ -130,40 +141,40 @@ impl PeerSession {
         task: &str,
         cancel: &CancellationToken,
     ) -> Result<PeerTurnOutcome, String> {
+        if cancel.is_cancelled() {
+            return Ok(cancelled_outcome(&self.transcript_path));
+        }
         self.ensure_live().await?;
+        if cancel.is_cancelled() {
+            return Ok(cancelled_outcome(&self.transcript_path));
+        }
         let mut texts = Vec::new();
         if !self.greeted && !self.template.prompt.trim().is_empty() {
             texts.push(self.template.prompt.clone());
         }
         texts.push(task.to_owned());
-        let fut = self.conn.prompt(&self.session_id, &texts);
-        tokio::pin!(fut);
+        let mut fut = Box::pin(self.conn.prompt(&self.session_id, &texts));
         let settled = tokio::select! {
             outcome = &mut fut => Some(outcome),
             () = cancel.cancelled() => None,
         };
         let (result, updates) = if let Some(outcome) = settled {
-            let pair = outcome?;
-            self.greeted = true;
-            pair
+            outcome?
         } else {
-            let _ = self.conn.cancel(&self.session_id).await;
-            if let Ok(outcome) = tokio::time::timeout(CANCEL_GRACE, &mut fut).await {
-                let pair = outcome?;
-                self.greeted = true;
-                pair
+            let grace = cancel_grace();
+            let deadline = tokio::time::Instant::now() + grace;
+            let _ = tokio::time::timeout(grace, self.conn.cancel(&self.session_id)).await;
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if let Ok(outcome) = tokio::time::timeout(remaining, &mut fut).await {
+                outcome?
             } else {
-                // Harness ignored session/cancel: kill it and settle
-                // the turn as cancelled so the slot frees.
+                // Release the prompt future before touching the update
+                // queue: a suspended prompt holds that queue's lock, so
+                // draining with it alive would deadlock this task.
+                drop(fut);
                 self.conn.kill_child();
                 self.conn.drain_updates().await;
-                return Ok(PeerTurnOutcome {
-                    status: "cancelled".to_owned(),
-                    report: String::new(),
-                    usage: normalize_usage(&json!({}), &[]),
-                    stop_reason: "cancelled".to_owned(),
-                    transcript_path: self.transcript_path.clone(),
-                });
+                return Ok(cancelled_outcome(&self.transcript_path));
             }
         };
         append_transcript(&self.transcript_path, &updates);
@@ -180,6 +191,9 @@ impl PeerSession {
         } else {
             stop_reason.clone()
         };
+        if status != "error" && status != "cancelled" {
+            self.greeted = true;
+        }
         Ok(PeerTurnOutcome {
             status,
             report,
@@ -190,98 +204,12 @@ impl PeerSession {
     }
 }
 
-/// Apply template model/effort/mode per the harness's advertised
-/// configOptions: present configIds go through set_config_option;
-/// a model without a model configId goes through set_model (agy);
-/// absent effort/mode configIds are not invented.
-async fn apply_settings(
-    conn: &AcpConn,
-    session_id: &str,
-    template: &PeerTemplate,
-    config_options: &Value,
-) -> Result<(), String> {
-    let present = |config_id: &str| {
-        config_options.as_array().is_some_and(|opts| {
-            opts.iter()
-                .any(|o| o.get("configId").and_then(Value::as_str) == Some(config_id))
-        })
-    };
-    for (config_id, value) in [
-        ("model", &template.model),
-        ("effort", &template.effort),
-        ("mode", &template.mode),
-    ] {
-        let Some(value) = value else { continue };
-        if present(config_id) {
-            conn.request(
-                "session/set_config_option",
-                json!({ "sessionId": session_id, "configId": config_id, "value": value }),
-            )
-            .await?;
-        } else if config_id == "model" {
-            conn.request(
-                "session/set_model",
-                json!({ "sessionId": session_id, "modelId": value }),
-            )
-            .await?;
-        }
+fn cancelled_outcome(path: &Path) -> PeerTurnOutcome {
+    PeerTurnOutcome {
+        status: "cancelled".to_owned(),
+        report: String::new(),
+        usage: normalize_usage(&json!({}), &[]),
+        stop_reason: "cancelled".to_owned(),
+        transcript_path: path.to_path_buf(),
     }
-    Ok(())
-}
-
-fn append_transcript(path: &Path, updates: &[Value]) {
-    if updates.is_empty() {
-        return;
-    }
-    let Some(mut file) = super::job::open_private_append(path) else {
-        return;
-    };
-    for update in updates {
-        if let Ok(line) = serde_json::to_string(update) {
-            let _ = writeln!(file, "{line}");
-        }
-    }
-}
-
-fn extract_report(updates: &[Value]) -> String {
-    let mut report = String::new();
-    for frame in updates {
-        let update = &frame["params"]["update"];
-        if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk")
-            && let Some(text) = update["content"]["text"].as_str()
-        {
-            report.push_str(text);
-        }
-    }
-    report
-}
-
-fn usage_field(usage: &Value, keys: &[&str]) -> i64 {
-    keys.iter()
-        .find_map(|k| usage.get(k).and_then(Value::as_i64))
-        .map_or(0, |v| v.max(0))
-}
-
-/// Normalize server usage (result.usage, else the last usage_update)
-/// into the external ledger shape carried in peer payloads.
-fn normalize_usage(result: &Value, updates: &[Value]) -> Value {
-    let from_update = updates.iter().rev().find_map(|frame| {
-        let update = &frame["params"]["update"];
-        (update.get("sessionUpdate").and_then(Value::as_str) == Some("usage_update"))
-            .then(|| update.get("usage").cloned())
-            .flatten()
-    });
-    let raw = result
-        .get("usage")
-        .cloned()
-        .or(from_update)
-        .unwrap_or_else(|| json!({}));
-    json!({
-        "input_tokens": usage_field(&raw, &["inputTokens", "input_tokens", "promptTokens", "prompt_tokens"]),
-        "output_tokens": usage_field(&raw, &["outputTokens", "output_tokens", "completionTokens", "completion_tokens"]),
-        "cache_read_tokens": usage_field(&raw, &["cacheReadTokens", "cache_read_tokens", "cacheReadInputTokens"]),
-        "cache_write_tokens": usage_field(&raw, &["cacheWriteTokens", "cache_write_tokens", "cacheCreationInputTokens"]),
-        "external": true,
-        "raw": raw,
-    })
 }

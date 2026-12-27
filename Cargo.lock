@@ -379,6 +379,7 @@ name = "oir"
 version = "0.0.3"
 dependencies = [
  "image",
+ "libc",
  "miniz_oxide 0.8.9",
  "rquickjs",
  "rusqlite",

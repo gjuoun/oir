@@ -126,7 +126,11 @@ pub(super) fn agents_dir_fp(dir: &Path) -> String {
             {
                 continue;
             }
-            if let Ok(m) = std::fs::metadata(&path) {
+            // A dangling symlink is still a template entry (it shadows
+            // a global template and loads as an error), so fall back to
+            // the link metadata to keep it in the fingerprint.
+            let meta = std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path));
+            if let Ok(m) = meta {
                 let ns = m
                     .modified()
                     .ok()

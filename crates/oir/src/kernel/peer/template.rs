@@ -6,9 +6,9 @@
 //! tools exclude it).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use super::template_parse::{parse_command, parse_env, unquote};
-use std::path::{Path, PathBuf};
 
 /// Peer kinds: an external harness over ACP, or another oir session in
 /// the same daemon.
@@ -145,14 +145,19 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
     let Some(start) = body_start else {
         return Err(format!("peer template {name:?} frontmatter is not closed"));
     };
-    let kind = match fields.get("type").map(|v| unquote(v)) {
-        Some(k) if k == "acp" => PeerKind::Acp,
-        Some(k) if k == "oir" => PeerKind::Oir,
-        Some(other) => {
-            return Err(format!(
-                "peer template {name:?} has unsupported type {other:?} \
-                 (supported: \"acp\", \"oir\")"
-            ));
+    let kind = match fields.get("type") {
+        Some(v) => {
+            let k = unquote(v).map_err(|e| format!("peer template {name:?}: type {e}"))?;
+            match k.as_str() {
+                "acp" => PeerKind::Acp,
+                "oir" => PeerKind::Oir,
+                other => {
+                    return Err(format!(
+                        "peer template {name:?} has unsupported type {other:?} \
+                         (supported: \"acp\", \"oir\")"
+                    ));
+                }
+            }
         }
         None => {
             return Err(format!(
@@ -172,17 +177,15 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
             }
         }
     }
-    let description = fields
-        .get("description")
-        .and_then(|v| nonempty(unquote(v)))
+    let description = opt_field(name, "description", &fields)?
         .ok_or_else(|| format!("peer template {name:?} is missing the required description"))?;
-    let model = fields.get("model").and_then(|v| nonempty(unquote(v)));
-    let effort = fields.get("effort").and_then(|v| nonempty(unquote(v)));
+    let model = opt_field(name, "model", &fields)?;
+    let effort = opt_field(name, "effort", &fields)?;
     let (command, mode, env) = if kind == PeerKind::Acp {
         let command = fields
             .get("command")
             .ok_or_else(|| format!("peer template {name:?} is missing the required command"))?;
-        let mode = fields.get("mode").and_then(|v| nonempty(unquote(v)));
+        let mode = opt_field(name, "mode", &fields)?;
         let env = fields
             .get("env")
             .map(|v| parse_env(name, v))
@@ -205,84 +208,14 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
     })
 }
 
-fn nonempty(value: String) -> Option<String> {
-    (!value.trim().is_empty()).then_some(value)
-}
-
-type LayerEntry = Result<PeerTemplate, PeerLoadError>;
-
-fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project: bool) {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return;
+fn opt_field(
+    name: &str,
+    key: &str,
+    fields: &BTreeMap<String, String>,
+) -> Result<Option<String>, String> {
+    let Some(raw) = fields.get(key) else {
+        return Ok(None);
     };
-    let mut paths: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        if path
-            .extension()
-            .is_none_or(|e| !e.eq_ignore_ascii_case("md"))
-        {
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let entry = match std::fs::read_to_string(&path) {
-            Ok(text) => parse_peer_template(stem, &text)
-                .and_then(|t| check_layer(stem, t, project))
-                .map_err(|message| PeerLoadError {
-                    name: stem.to_owned(),
-                    path: path.clone(),
-                    message,
-                }),
-            Err(e) => Err(PeerLoadError {
-                name: stem.to_owned(),
-                path: path.clone(),
-                message: format!("peer template {stem:?} cannot be read: {e}"),
-            }),
-        };
-        entries.insert(stem.to_owned(), entry);
-    }
-}
-
-/// Project layer (`<cwd>/.oir/peers`, untrusted) only allows `type:
-/// oir` templates: they are prompt-only, like project subagent
-/// templates. A `type: acp` template executes an arbitrary command
-/// with the daemon's environment, so it is rejected outside the user
-/// config layer (mirrors the `append_system_prompt` layer rule).
-fn check_layer(name: &str, template: PeerTemplate, project: bool) -> Result<PeerTemplate, String> {
-    if project && template.kind == PeerKind::Acp {
-        return Err(format!(
-            "peer template {name:?} has type acp: acp peers run external commands and are \
-             only allowed in the user config layer (project layer allows type oir only)"
-        ));
-    }
-    Ok(template)
-}
-
-/// Load peer templates: global peers dir first, then project
-/// `<cwd>/.oir/peers`. A project-layer template replaces the global
-/// one of the same name whatever either layer's parse outcome (a bad
-/// project template shadows a good global one: fail-closed).
-#[must_use]
-pub fn load_peer_templates(global_peers_dir: Option<&Path>, project_peers_dir: &Path) -> PeerLoad {
-    let mut entries: BTreeMap<String, LayerEntry> = BTreeMap::new();
-    if let Some(dir) = global_peers_dir {
-        read_dir_into(dir, &mut entries, false);
-    }
-    read_dir_into(project_peers_dir, &mut entries, true);
-    let mut load = PeerLoad::default();
-    for (_, entry) in entries {
-        match entry {
-            Ok(template) => load.templates.push(template),
-            Err(error) => load.errors.push(error),
-        }
-    }
-    load
-}
-
-/// Look a template up by exact name.
-#[must_use]
-pub fn lookup_peer<'a>(templates: &'a [PeerTemplate], name: &str) -> Option<&'a PeerTemplate> {
-    templates.iter().find(|t| t.name == name)
+    let value = unquote(raw).map_err(|e| format!("peer template {name:?}: {key} {e}"))?;
+    Ok((!value.trim().is_empty()).then_some(value))
 }

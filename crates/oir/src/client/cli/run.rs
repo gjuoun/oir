@@ -93,19 +93,30 @@ pub fn run() -> ExitCode {
 
 /// Resolves `--work-dir` (relative to the process cwd); errors on missing or
 /// non-directory paths so the run never silently falls back elsewhere.
-/// Render the oir peers listing: one row per valid template
-/// (name, type, command, description, model), then one ERROR row per
-/// template file that failed strict parsing. Invalid templates are
-/// listed explicitly here and excluded from the peer tools; they
-/// Replace control characters (newlines, ANSI escapes, ...) so a
-/// template field cannot forge extra listing lines.
+/// Replace control characters, Unicode line/paragraph separators and
+/// bidi overrides so a template field cannot forge extra listing lines.
 fn single_line(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if c.is_control()
+                || matches!(
+                    c,
+                    '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                )
+            {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
-/// never fail the listing itself.
+/// Render the oir peers listing: one row per valid template
+/// (name, type, command, description, model), then one ERROR row per
+/// template file that failed strict parsing. Invalid templates are
+/// listed explicitly here and excluded from the peer tools; listing
+/// never fails the listing itself.
 pub(super) fn render_peers(cfg: &Config) -> String {
     let mut out = String::new();
     let mut templates: Vec<&crate::kernel::peer::PeerTemplate> =

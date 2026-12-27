@@ -14,10 +14,14 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
 pub(super) type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>;
-pub(super) type Updates = Arc<AsyncMutex<mpsc::UnboundedReceiver<Value>>>;
+pub(super) type Updates = Arc<AsyncMutex<mpsc::Receiver<Value>>>;
 
 /// Per-request timeout for handshake and config calls.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Bounded queues: notifications buffered between turns, and pending
+/// replies queued for the writer task.
+const UPDATE_QUEUE: usize = 1024;
+const REPLY_QUEUE: usize = 64;
 
 struct Inner {
     writer: Arc<AsyncMutex<ChildStdin>>,
@@ -84,11 +88,11 @@ impl AcpConn {
         let child = Arc::new(Mutex::new(child));
         super::acp_live::register_child(&child);
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
-        let (tx, rx) = mpsc::unbounded_channel::<Value>();
+        let (tx, rx) = mpsc::channel::<Value>(UPDATE_QUEUE);
         let alive = Arc::new(AtomicBool::new(true));
         // Replies (permission answers / method errors) go through a
         // dedicated writer task so the reader never blocks on stdin.
-        let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<Value>();
+        let (reply_tx, mut reply_rx) = mpsc::channel::<Value>(REPLY_QUEUE);
         let writer_task = Arc::clone(&writer);
         tokio::spawn(async move {
             while let Some(frame) = reply_rx.recv().await {
@@ -150,11 +154,16 @@ impl AcpConn {
             .map_err(|_| "peer pending lock poisoned".to_owned())?
             .insert(id, tx);
         let _guard = super::acp_reader::PendingGuard::new(Arc::clone(&self.inner.pending), id);
-        self.write_frame(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await?;
-        match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err("peer connection closed awaiting response".to_owned()),
+        let frame = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let exchange = async {
+            self.write_frame(frame).await?;
+            match rx.await {
+                Ok(result) => result,
+                Err(_) => Err("peer connection closed awaiting response".to_owned()),
+            }
+        };
+        match tokio::time::timeout(REQUEST_TIMEOUT, exchange).await {
+            Ok(result) => result,
             Err(_) => Err(format!("peer request {method} timed out")),
         }
     }
@@ -257,6 +266,7 @@ impl AcpConn {
         });
         self.write_frame(frame).await?;
         let mut updates = Vec::new();
+        let mut bytes = 0usize;
         loop {
             tokio::select! {
                 resp = &mut rx => {
@@ -267,7 +277,7 @@ impl AcpConn {
                 }
                 next = super::acp_reader::next_update(&self.inner.updates) => {
                     if let Some(update) = next {
-                        updates.push(update);
+                        super::acp_reader::push_update(&mut updates, &mut bytes, update);
                     } else {
                         // Reader hit EOF: a response that arrived just
                         // before it may still sit on rx.

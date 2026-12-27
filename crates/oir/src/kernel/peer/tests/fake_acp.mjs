@@ -40,6 +40,14 @@ async function handlePrompt(id, params) {
     .filter((p) => p.type === "text")
     .map((p) => p.text);
   record({ prompt_texts: texts });
+  if (mode === "bad_json") {
+    process.stdout.write("this is not json\n");
+    return;
+  }
+  if (mode === "oversize") {
+    process.stdout.write("x".repeat(9 * 1024 * 1024) + "\n");
+    return;
+  }
   // One permission request per prompt; wait for the allow answer.
   const answer = new Promise((resolve) => {
     permResolve = resolve;
@@ -103,7 +111,7 @@ for await (const line of rl) {
     continue;
   }
   if (frame.method === "session/cancel") {
-    cancelled = true;
+    if (mode !== "ignore_cancel") cancelled = true;
     record({ method: "session/cancel", params: frame.params });
     continue;
   }

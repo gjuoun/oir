@@ -13,6 +13,7 @@ default = ["tls"]
 tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]
 
 [dependencies]
+libc = "0.2"
 miniz_oxide = "0.8"
 rquickjs = { version = "0.15.0", features = ["futures", "disable-assertions"] }
 rusqlite = { version = "0.44", features = ["bundled"] }

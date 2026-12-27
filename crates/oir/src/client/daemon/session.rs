@@ -93,7 +93,10 @@ impl Sessions {
         let Some(slot) = map.get_mut(sid) else {
             return false;
         };
-        if slot.run.is_none() {
+        // A run whose token is already cancelled will drop its slot
+        // state in finish_run: report false so the caller falls back to
+        // its own queue instead of losing the text.
+        if slot.run.as_ref().is_none_or(|run| run.token.is_cancelled()) {
             return false;
         }
         slot.steer.push_back(text);

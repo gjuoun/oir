@@ -40,6 +40,31 @@ fn config_cache_rebuilds_on_uppercase_md_peer_template_change() {
 
 #[cfg(unix)]
 #[test]
+fn config_cache_rebuilds_on_dangling_peer_symlink_change() {
+    let (cfg_dir, work, env) = fixture("peersdangle", "true");
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(cfg1.peer_templates.is_empty());
+    // A dangling symlink is a template entry (it loads as an error), so
+    // the fingerprint must change even though metadata() fails.
+    let project_peers = work.join(".oir").join("peers");
+    std::fs::create_dir_all(&project_peers).unwrap();
+    std::os::unix::fs::symlink(cfg_dir.join("missing.md"), project_peers.join("ghost.md")).unwrap();
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(
+        !Arc::ptr_eq(&cfg1, &cfg2),
+        "dangling symlink must rebuild the cached Config"
+    );
+    assert_eq!(cfg2.peer_errors.len(), 1);
+    assert_eq!(cfg2.peer_errors[0].name, "ghost");
+}
+
+#[cfg(unix)]
+#[test]
 fn config_cache_rebuilds_on_symlinked_peer_template_target_change() {
     let (cfg_dir, work, env) = fixture("peerslink", "true");
     let peers = cfg_dir.join("peers");

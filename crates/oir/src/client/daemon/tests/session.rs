@@ -42,6 +42,18 @@ fn dropping_lease_clears_leftover_steer_and_queue() {
 }
 
 #[test]
+fn steer_if_running_falls_back_when_run_is_cancelled() {
+    let sessions = Arc::new(Sessions::default());
+    let lease = sessions.begin_run("s1").expect("begin");
+    // stop() cancels the run token but the lease is still held: a steer
+    // now must report false so the caller queues it as a fallback turn.
+    sessions.stop("s1").expect("stop");
+    assert!(!sessions.steer_if_running("s1", "late".to_owned()));
+    assert_eq!(sessions.take_steer("s1"), Vec::<String>::new());
+    drop(lease);
+}
+
+#[test]
 fn second_run_for_same_session_errors() {
     let sessions = Arc::new(Sessions::default());
     let _lease = sessions.begin_run("s1").expect("begin");
