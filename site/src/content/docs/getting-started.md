@@ -44,6 +44,8 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 }
 ```
 
+首次运行、还没有任何 provider/model 配置时，跑带 prompt 的命令不会自动进入交互，而是报错并指引你先配置——两种路径任选：给「人」用的是交互式 `oir setup`（在终端里一步步选 API 类型、填 base_url、API key 或环境变量名、model id，写入配置目录的 `config.json`，文件权限 0600）；给 agent 与脚本用的是非交互的 `oir init`，它只把带占位符的模板写到同一路径并打印路径，你再按[配置文档](/zh/docs/configuration/)把 API key 和 model 填好。已有任何 provider 或 model 配置时，这两个命令都不会覆盖现有配置。
+
 ## 第一个 prompt
 
 headless 模式把 prompt 作为位置参数传入：

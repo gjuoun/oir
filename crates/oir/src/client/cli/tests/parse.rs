@@ -235,3 +235,28 @@ fn cli_session_subcommands_parse() {
     assert!(Cli::try_parse_from(["oir", "session"]).is_err());
     assert!(Cli::try_parse_from(["oir", "session", "bogus"]).is_err());
 }
+
+#[test]
+fn cli_init_parses_rejects_extras_and_conflicts() {
+    use super::super::args::help_text;
+    let cli = Cli::try_parse_from(["oir", "init"]).unwrap();
+    assert_eq!(cli.command, Some(Command::Init));
+    let cli = Cli::try_parse_from(["oir", "setup"]).unwrap();
+    assert_eq!(cli.command, Some(Command::Setup));
+    assert!(
+        Cli::try_parse_from(["oir", "setup", "extra"]).is_err(),
+        "setup takes no extra positionals"
+    );
+    assert!(
+        Cli::try_parse_from(["oir", "init", "extra"]).is_err(),
+        "init takes no extra positionals"
+    );
+    let cli = Cli::try_parse_from(["oir", "--prompt-file", "p.txt", "init"]).unwrap();
+    let err = validate_cli_conflicts(&cli).unwrap_err();
+    assert!(err.contains("cannot be used with --prompt-file"), "{err}");
+    assert!(
+        help_text().contains("oir init"),
+        "help lists init: {}",
+        help_text()
+    );
+}

@@ -6,6 +6,7 @@
 mod args;
 #[cfg(test)]
 mod events;
+mod onboard;
 mod prompt;
 mod render;
 mod run;

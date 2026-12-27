@@ -22,9 +22,14 @@ oir session steer <ID> <TEXT...>
 oir session queue <ID> <TEXT...>
 oir session stop <ID>
 oir serve <start|stop|restart|status>
+oir init
+oir setup
 ```
 
 PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
+
+- `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按[配置](/zh/docs/configuration/)填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
+- `oir setup`：在终端里交互式引导配置第一个 provider（API 类型、`base_url`、API key 或环境变量名、model id），写 `config.json`（0600，人用）；非终端运行时只打印指引并以退出码 2 结束，已有配置时不覆盖。
 
 ## Daemon 模式
 

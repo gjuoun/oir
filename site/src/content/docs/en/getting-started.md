@@ -44,6 +44,8 @@ Declare the provider, model and credentials in `config.json`; see [Config locati
 }
 ```
 
+On the first run, with no provider or model configured yet, a prompt command does not drop into interactive setup — it errors and points you at configuration instead. Either path works: humans run the interactive `oir setup` in a terminal (choose the API type, `base_url`, API key or env var name, and model id; it writes `config.json` in the config directory with mode 0600), while agents and scripts run the non-interactive `oir init`, which only writes a template with placeholder values to the same path and prints it — then fill in the API key and model per the [configuration docs](/docs/configuration/). With any provider or model already configured, neither command overwrites your config.
+
 ## First prompt
 
 Headless mode takes the prompt as a positional argument:

@@ -22,9 +22,14 @@ oir session steer <ID> <TEXT...>
 oir session queue <ID> <TEXT...>
 oir session stop <ID>
 oir serve <start|stop|restart|status>
+oir init
+oir setup
 ```
 
 PROMPT is positional (multiple positional tokens are joined with spaces); `-` reads stdin.
+
+- `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per [Configuration](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
+- `oir setup`: in a terminal, interactively guides you through configuring the first provider (API type, `base_url`, API key or env var name, model id) and writes `config.json` (0600, for humans); without a terminal it only prints guidance and exits 2, and it never overwrites existing configuration.
 
 ## Daemon mode
 
