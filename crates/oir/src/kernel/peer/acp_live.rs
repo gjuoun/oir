@@ -29,6 +29,61 @@ pub(super) fn unregister_child(child: &Arc<Mutex<Child>>) {
     }
 }
 
+/// True while the child has not exited. Unix probes with waitid(WNOWAIT)
+/// so the leader is never reaped here: its pid stays the process-group
+/// id for a later group SIGKILL.
+pub(super) fn child_running(child: &Arc<Mutex<Child>>) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(handle) = child.lock() else {
+            return false;
+        };
+        let Some(pid) = handle.id() else {
+            return false;
+        };
+        let Ok(pid) = i32::try_from(pid) else {
+            return false;
+        };
+        probe_exited(pid).is_some_and(|exited| !exited)
+    }
+    #[cfg(not(unix))]
+    {
+        let Ok(mut handle) = child.lock() else {
+            return false;
+        };
+        matches!(handle.try_wait(), Ok(None))
+    }
+}
+
+/// Some(true) = exited, Some(false) = still running, None = unknown.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn probe_exited(pid: i32) -> Option<bool> {
+    // SAFETY: siginfo_t is a plain C struct; zeroed is a valid value.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let Ok(id) = libc::id_t::try_from(pid) else {
+        return None;
+    };
+    // SAFETY: waitid with WNOWAIT only inspects the child's state and
+    // leaves it waitable; info is a zeroed siginfo_t owned by this frame.
+    let rc = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            id,
+            &raw mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    let si_pid = unsafe { info.si_pid() };
+    #[cfg(not(target_os = "linux"))]
+    let si_pid = info.si_pid;
+    Some(si_pid != 0)
+}
+
 /// Kill one child: SIGKILL its process group and the child itself while
 /// holding the child lock, so a concurrent `try_wait()` cannot reap the
 /// leader (and free its pid for reuse) before the group signal goes out.

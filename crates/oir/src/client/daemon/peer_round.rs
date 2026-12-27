@@ -44,6 +44,7 @@ impl Sink {
                         },
                     ));
                 }
+                self.error_line = None;
             }
             Line::Error { message, .. } => self.error_line = Some(message),
             _ => {}
@@ -57,11 +58,13 @@ impl Sink {
     pub(super) fn close_round(&mut self, cancelled: bool) {
         if let Some(prompt) = self.pending.take() {
             let error = self.error_line.take();
-            let is_error = !cancelled && error.is_some();
+            // No result line at all: an error unless this round was
+            // cancelled (then the round is cancelled, error or not).
+            let is_error = !cancelled;
             self.rounds.push((
                 prompt,
                 Captured {
-                    stop_reason: None,
+                    stop_reason: cancelled.then(|| "cancelled".to_owned()),
                     is_error,
                     error,
                     result: String::new(),
@@ -74,8 +77,11 @@ impl Sink {
                     cancelled,
                 },
             ));
-        } else if let Some((_, last)) = self.rounds.last_mut() {
-            last.cancelled = cancelled;
+        } else {
+            if let Some((_, last)) = self.rounds.last_mut() {
+                last.cancelled = cancelled;
+            }
+            self.error_line = None;
         }
     }
 }

@@ -95,8 +95,7 @@ pub(super) async fn read_frames(
                 Ok(chunk) => chunk,
                 Err(e) => {
                     failure = format!("peer stdout read failed: {e}");
-                    eof = true;
-                    break;
+                    break 'frames;
                 }
             };
             let newline = chunk.iter().position(|b| *b == b'\n');
@@ -128,6 +127,15 @@ pub(super) async fn read_frames(
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
         let id = frame.get("id").filter(|v| !v.is_null()).cloned();
+        // Bound the id we echo back: a huge string id would otherwise
+        // ride through the 64-slot reply queue at full size.
+        if let Some(id) = &id
+            && !id.is_number()
+            && id.as_str().is_none_or(|s| s.len() > 128)
+        {
+            failure = "peer sent an invalid request id".to_owned();
+            break 'frames;
+        }
         match (method, id) {
             (Some(m), Some(req_id)) => {
                 let reply = if m == "session/request_permission" {
@@ -160,10 +168,15 @@ pub(super) async fn read_frames(
                 // buffer, under a count cap and a byte budget.
                 if m == "session/update" {
                     let size = buf.len();
-                    if queued.load(Ordering::Relaxed) + size <= UPDATE_QUEUE_BYTES
-                        && tx.try_send((frame, size)).is_ok()
-                    {
-                        queued.fetch_add(size, Ordering::Relaxed);
+                    // Reserve the budget before sending so a consumer
+                    // cannot fetch_sub before this add (underflow).
+                    let reserved = queued
+                        .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                            cur.checked_add(size).filter(|&n| n <= UPDATE_QUEUE_BYTES)
+                        })
+                        .is_ok();
+                    if reserved && tx.try_send((frame, size)).is_err() {
+                        queued.fetch_sub(size, Ordering::Release);
                     }
                 }
             }

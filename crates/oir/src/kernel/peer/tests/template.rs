@@ -103,6 +103,9 @@ fn template_env_and_command_are_strict() {
         "---\ntype: acp\ncommand: [\"agy\"\"acp\"]\ndescription: d\n---\n",
         "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: 1} {B: 2}\n---\n",
         "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"   \"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {\"FOO\" \"BAR\": \"1\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\" : \"2\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {A: \"1\", \"A\": \"2\"}\n---\n",
     ] {
         assert!(
             parse_peer_template("p", bad).is_err(),
@@ -113,6 +116,20 @@ fn template_env_and_command_are_strict() {
     let t = parse_peer_template("p", ok).expect("valid env");
     assert_eq!(t.env.get("A").map(String::as_str), Some("1"));
     assert_eq!(t.env.get("B").map(String::as_str), Some("two words"));
+    for ok in [
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {\"FOO\": \"bar\"}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {'A': 'b'}\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {\"A:B\": \"1\"}\n---\n",
+    ] {
+        let t = parse_peer_template("p", ok).unwrap_or_else(|e| panic!("{e}: {ok:?}"));
+        assert!(!t.env.is_empty());
+    }
+    let quoted = parse_peer_template(
+        "p",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {\"A:B\": \"1\"}\n---\n",
+    )
+    .expect("quoted key");
+    assert_eq!(quoted.env.get("A:B").map(String::as_str), Some("1"));
 }
 
 #[test]
@@ -137,8 +154,9 @@ fn loader_rejects_duplicate_stems_in_one_dir() {
     let _ = fs::write(dir.join("foo.md"), ok);
     let _ = fs::write(dir.join("foo.MD"), ok);
     let both = fs::read_dir(&dir).is_ok_and(|r| r.count() == 2);
+    let proj = tmpdir("dup-proj");
     if both {
-        let load = load_peer_templates(Some(&dir), &tmpdir("dup-proj"));
+        let load = load_peer_templates(Some(&dir), &proj);
         assert_eq!(load.templates.len(), 0);
         assert!(
             load.errors
@@ -149,4 +167,5 @@ fn loader_rejects_duplicate_stems_in_one_dir() {
         );
     }
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&proj);
 }

@@ -62,7 +62,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"sub-peers": feature({
 		status: "done",
-		does: "子命令 peers：列出当前生效的全部 peer 模板（name type command description model；type: oir 的 command 列显示 -，无模型显示 -），以及解析失败的模板错误行（<name> ERROR <message>），无模板时打印 (no peers configured)；退出码恒为 0",
+		does: "子命令 peers：列出当前生效的全部 peer 模板（name type command description model；type: oir 的 command 列显示 -，无模型显示 -），以及解析失败的模板错误行（<name> ERROR <message>），无模板时打印 (no peers configured)；模板解析错误不影响退出码（仍为 0；配置目录加载失败才退出 2）",
 		entry: "crates/oir/src/client/cli/run.rs",
 		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/client/cli/args/help.rs"],
 		api: "Command::Peers",

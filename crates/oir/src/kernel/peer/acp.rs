@@ -78,10 +78,16 @@ impl AcpConn {
             .spawn()
             .map_err(|e| format!("spawn peer command {program:?}: {e}"))?;
         let Some(stdin) = child.stdin.take() else {
+            if let Some(pid) = child.id() {
+                super::acp_live::kill_process_group(pid);
+            }
             let _ = child.start_kill();
             return Err("peer child stdin missing".to_owned());
         };
         let Some(stdout) = child.stdout.take() else {
+            if let Some(pid) = child.id() {
+                super::acp_live::kill_process_group(pid);
+            }
             let _ = child.start_kill();
             return Err("peer child stdout missing".to_owned());
         };
@@ -143,14 +149,14 @@ impl AcpConn {
         if !self.inner.alive.load(Ordering::SeqCst) {
             return false;
         }
-        match self.inner.child.lock() {
-            Ok(mut child) => matches!(child.try_wait(), Ok(None)),
-            Err(_) => false,
-        }
+        super::acp_live::child_running(&self.inner.child)
     }
 
     /// Force-kill the child process (and its process group).
     pub fn kill_child(&self) {
+        // Mark dead first so an immediate respawn check cannot trust a
+        // child that has only just been signalled.
+        self.inner.alive.store(false, Ordering::SeqCst);
         super::acp_live::kill_child_handle(&self.inner.child);
     }
 

@@ -104,7 +104,7 @@ const build = area("构建", {
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
 		fields: ["oi: docs/architecture.md"],
-		expect: "bash scripts/check.sh → 每 stage ok、ok test: 640 passed、ok lines300: 400 files, max 300 lines、末行 gate ok",
+		expect: "bash scripts/check.sh → 每 stage ok、ok test: 642 passed、ok lines300: 401 files, max 300 lines、末行 gate ok",
 	}),
 });
 

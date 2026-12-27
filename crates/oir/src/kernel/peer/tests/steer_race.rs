@@ -8,14 +8,13 @@ use tokio_util::sync::CancellationToken;
 
 use super::record_path;
 use crate::kernel::peer::job_ops::PeerCtx;
-use crate::kernel::peer::kill_all_children;
 use crate::kernel::peer::oir::{
     OirHost, OirPeerSession, OirTurnFuture, OirTurnOutcome, OirTurnRequest,
 };
 use crate::kernel::peer::template::{PeerKind, PeerTemplate};
 use crate::kernel::store::{SessionOptions, Store};
 
-fn oir_template() -> PeerTemplate {
+pub(super) fn oir_template() -> PeerTemplate {
     PeerTemplate {
         name: "deep".to_owned(),
         kind: PeerKind::Oir,
@@ -29,7 +28,7 @@ fn oir_template() -> PeerTemplate {
     }
 }
 
-fn completed_outcome(request: &OirTurnRequest, status: &str) -> OirTurnOutcome {
+pub(super) fn completed_outcome(request: &OirTurnRequest, status: &str) -> OirTurnOutcome {
     OirTurnOutcome {
         session_id: request.session_id.clone(),
         status: status.to_owned(),
@@ -65,7 +64,9 @@ impl OirHost for KillingSteerHost {
     }
 
     fn steer(&self, _session_id: &str, _text: &str) -> Result<bool, String> {
-        kill_all_children();
+        // Simulate a shutdown bumping the generation mid-steer without
+        // killing other tests' live children (tests run in parallel).
+        crate::kernel::peer::job::lock_registry().generation += 1;
         Ok(false)
     }
 }

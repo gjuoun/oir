@@ -159,7 +159,16 @@ impl PeerSession {
             () = cancel.cancelled() => None,
         };
         let (result, updates) = if let Some(outcome) = settled {
-            outcome?
+            match outcome {
+                Ok(pair) => pair,
+                // The child died because of a cancel that won the race:
+                // still report cancelled, and make sure it is dead.
+                Err(_) if cancel.is_cancelled() => {
+                    self.conn.kill_child();
+                    return Ok(cancelled_outcome(&self.transcript_path));
+                }
+                Err(e) => return Err(e),
+            }
         } else {
             let grace = cancel_grace();
             let deadline = tokio::time::Instant::now() + grace;
@@ -171,6 +180,9 @@ impl PeerSession {
                     // The harness closed the connection instead of
                     // answering after session/cancel: still cancelled.
                     Err(_) if cancel.is_cancelled() => {
+                        // EOF is expected; a protocol error means the
+                        // reader aborted, so the child may still run.
+                        self.conn.kill_child();
                         return Ok(cancelled_outcome(&self.transcript_path));
                     }
                     Err(e) => return Err(e),

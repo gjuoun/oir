@@ -95,11 +95,17 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_steer requires job_id".to_owned())?;
     let task = text_arg(input, "task", "peer_steer requires a non-empty string task")?;
     let mut reg = lock_registry();
+    let generation = reg.generation;
     let entry = reg.jobs.get_mut(&job_id).ok_or_else(|| {
         format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
     })?;
     if entry.parent_sid != ctx.parent_sid {
         return Err(format!("peer job {job_id:?} belongs to another session"));
+    }
+    if entry.generation != generation {
+        return Err(format!(
+            "peer job {job_id} was stopped by shutdown; start a new job with peer_prompt and a peer name"
+        ));
     }
     if !entry.running {
         return Err(format!(
@@ -127,7 +133,7 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         // before queueing a fallback (the turn may have ended, or a
         // shutdown may have bumped the generation meanwhile).
         reg = lock_registry();
-        let generation = reg.generation;
+        let generation_now = reg.generation;
         let Some(entry) = reg.jobs.get_mut(&job_id) else {
             return Err(format!(
                 "peer job {job_id} ended; start a new job with peer_prompt and a peer name"
@@ -136,7 +142,7 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         if entry.parent_sid != ctx.parent_sid {
             return Err(format!("peer job {job_id:?} belongs to another session"));
         }
-        if entry.generation != generation {
+        if entry.generation != generation_now {
             return Err(format!(
                 "peer job {job_id} was stopped by shutdown; start a new job with peer_prompt and a peer name"
             ));

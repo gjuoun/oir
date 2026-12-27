@@ -269,6 +269,6 @@ async fn invoke_agent(host: &Host, tool_name: &str, input_json: &str) -> String 
     }
 }
 
-/// Exact message tools::execute("agent_prompt"|"agent_steer"|"agent_kill")
+/// Exact message tools::execute("agent_prompt"|"agent_steer"|"agent_kill"|"peer_prompt"|"peer_steer"|"peer_kill")
 /// returns for a direct call.
 pub(super) const AGENT_DIRECT_ERROR: &str = "the agent and peer tools run through the turn loop (they spawn a background job); they cannot run as a direct tool call";

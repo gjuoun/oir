@@ -66,7 +66,7 @@ pub(super) async fn run_oir_turn(
         .map_err(|e| format!("open store: {e:?}"))?;
     let lease = shared
         .sessions
-        .begin_run(&request.session_id)
+        .begin_run_with(&request.session_id, &cancel)
         .map_err(|e| format!("peer session {}: {e}", request.session_id))?;
     if cancel.is_cancelled() {
         drop(lease);
@@ -79,14 +79,6 @@ pub(super) async fn run_oir_turn(
             transcript: Vec::new(),
         });
     }
-    let watcher = {
-        let token = lease.token.clone();
-        let cancel = cancel.clone();
-        tokio::spawn(async move {
-            cancel.cancelled().await;
-            token.cancel();
-        })
-    };
     // One entry per turn round (prompt text + its result line), so a
     // tail steer adds a round instead of overwriting the first one.
     let mut sink = Sink {
@@ -125,7 +117,7 @@ pub(super) async fn run_oir_turn(
                     .unwrap_or_else(|| "peer session could not start a turn".to_owned()),
             ),
         };
-    watcher.abort();
+    let lease_cancelled = lease.token.is_cancelled();
     drop(lease);
     let rounds = &sink.rounds;
     let (status, stop_reason, report, usage) = if let Some((_, last)) = rounds.last() {
@@ -162,7 +154,7 @@ pub(super) async fn run_oir_turn(
             reports.join("\n\n")
         };
         (status, stop_reason, report, usage)
-    } else if cancel.is_cancelled() {
+    } else if cancel.is_cancelled() || lease_cancelled {
         (
             "cancelled".to_owned(),
             "cancelled".to_owned(),
@@ -182,12 +174,17 @@ pub(super) async fn run_oir_turn(
     let mut transcript = Vec::new();
     for (prompt, cap) in rounds {
         transcript.push(json!({ "type": "prompt", "text": prompt }).to_string());
+        let round_report = if cap.is_error {
+            cap.error.clone().unwrap_or_else(|| cap.result.clone())
+        } else {
+            cap.result.clone()
+        };
         transcript.push(
             json!({
                 "type": "result",
                 "status": round_status(cap),
                 "stop_reason": cap.stop_reason.clone().unwrap_or_default(),
-                "report": cap.result,
+                "report": round_report,
                 "usage": usage_json(&cap.usage),
             })
             .to_string(),

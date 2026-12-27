@@ -50,13 +50,24 @@ impl Sessions {
     }
 
     pub(crate) fn begin_run(self: &Arc<Self>, sid: &str) -> Result<RunLease, String> {
+        self.begin_run_with(sid, &CancellationToken::new())
+    }
+
+    /// Like `begin_run`, but the run token is a child of `parent` so
+    /// cancelling the parent is visible synchronously through
+    /// `lease.token.is_cancelled()` (no propagation task needed).
+    pub(crate) fn begin_run_with(
+        self: &Arc<Self>,
+        sid: &str,
+        parent: &CancellationToken,
+    ) -> Result<RunLease, String> {
         let mut map = self.lock();
         let slot = map.entry(sid.to_owned()).or_default();
         if slot.run.is_some() {
             return Err(format!("session {sid} is already running"));
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let token = CancellationToken::new();
+        let token = parent.child_token();
         slot.run = Some(RunState {
             id,
             token: token.clone(),

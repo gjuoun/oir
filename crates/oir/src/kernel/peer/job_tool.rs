@@ -65,6 +65,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         let generation = reg.generation;
         reg.seq += 1;
         let seq = reg.seq;
+        let running = reg.jobs.values().filter(|e| e.running).count();
         let entry = reg.jobs.get_mut(job_id).ok_or_else(|| {
             format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
         })?;
@@ -80,6 +81,12 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         if entry.running {
             return Err(format!(
                 "peer job {job_id} is running; use peer_steer with job_id {job_id} to steer it (peer_prompt continues a finished job)"
+            ));
+        }
+        if running >= ctx.max_parallel.max(1) as usize {
+            return Err(format!(
+                "peer limit reached ({running} running, max {}); wait for a peer job to finish or kill one with peer_kill",
+                ctx.max_parallel.max(1)
             ));
         }
         let session = entry

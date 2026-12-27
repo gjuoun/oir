@@ -9,6 +9,8 @@ mod acp_probe;
 mod hardening;
 #[path = "tests/job_cross.rs"]
 mod job_cross;
+#[path = "tests/job_limits.rs"]
+mod job_limits;
 #[path = "tests/job.rs"]
 mod job_tests;
 #[path = "tests/lifecycle.rs"]

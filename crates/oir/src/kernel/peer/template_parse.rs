@@ -46,13 +46,15 @@ pub(super) fn unquote(value: &str) -> Result<String, String> {
 /// quotes do not close the quote. A trailing comma is allowed; empty
 /// items in the middle are returned as empty strings so the caller can
 /// reject them. Unclosed quotes, text glued after a closing quote and
-/// unquoted flow brackets are errors.
-fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
+/// unquoted flow brackets are errors. In map mode (env), the first
+/// unquoted colon of an entry may follow a quoted key.
+fn split_top_level(inner: &str, is_map: bool) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
     let mut escaped = false;
     let mut after_quote = false;
+    let mut seen_colon = false;
     for c in inner.chars() {
         if escaped {
             cur.push(c);
@@ -72,7 +74,12 @@ fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
             None if after_quote => {
                 if c == ',' {
                     after_quote = false;
+                    seen_colon = false;
                     parts.push(std::mem::take(&mut cur));
+                } else if is_map && !seen_colon && c == ':' {
+                    seen_colon = true;
+                    after_quote = false;
+                    cur.push(c);
                 } else if !c.is_whitespace() {
                     return Err(format!("missing comma near {c:?} in {inner:?}"));
                 }
@@ -81,7 +88,14 @@ fn split_top_level(inner: &str) -> Result<Vec<String>, String> {
                 quote = Some(c);
                 cur.push(c);
             }
-            None if c == ',' => parts.push(std::mem::take(&mut cur)),
+            None if c == ',' => {
+                seen_colon = false;
+                parts.push(std::mem::take(&mut cur));
+            }
+            None if c == ':' => {
+                seen_colon = true;
+                cur.push(c);
+            }
             None if matches!(c, '[' | ']' | '{' | '}') => {
                 return Err(format!(
                     "unexpected {c:?} in a flow value (quote values that contain brackets) in {inner:?}"
@@ -108,7 +122,7 @@ pub(super) fn parse_command(name: &str, raw: &str) -> Result<Vec<String>, String
             format!("peer template {name:?}: command must be a flow list like [\"agy\", \"acp\"]")
         })?;
     let mut argv: Vec<String> = Vec::new();
-    for item in split_top_level(inner).map_err(|e| format!("peer template {name:?}: {e}"))? {
+    for item in split_top_level(inner, false).map_err(|e| format!("peer template {name:?}: {e}"))? {
         if item.trim().is_empty() {
             return Err(format!(
                 "peer template {name:?}: command has an empty element"
@@ -141,7 +155,7 @@ pub(super) fn parse_env(name: &str, raw: &str) -> Result<BTreeMap<String, String
             )
         })?;
     let mut env = BTreeMap::new();
-    for pair in split_top_level(inner).map_err(|e| format!("peer template {name:?}: {e}"))? {
+    for pair in split_top_level(inner, true).map_err(|e| format!("peer template {name:?}: {e}"))? {
         if pair.trim().is_empty() {
             return Err(format!("peer template {name:?}: env has an empty element"));
         }

@@ -123,6 +123,7 @@ async fn run_turns(
                 }
                 Some(entry) => {
                     entry.running = false;
+                    entry.cancel = None;
                     entry.queue.clear();
                     entry.oir = None;
                     stale = true;
@@ -136,7 +137,10 @@ async fn run_turns(
         };
         if stale {
             // Shutdown (or eviction) raced the queue pop: drop the
-            // session (kills a live child) instead of respawning.
+            // session (kills a live child) instead of respawning, and
+            // wake turn-end waiters now that running is cleared.
+            drop(session);
+            notify_completion();
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
@@ -168,6 +172,7 @@ async fn run_turns(
                 None
             } else if entry.queue.is_empty() {
                 entry.cancel = None;
+                entry.oir = None;
                 entry.session = Some(session);
                 entry.running = false;
                 None
