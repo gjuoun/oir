@@ -1,4 +1,4 @@
-// docs/features/areas/config.ts — 「配置键」32 行（源：docs/features/map.ts）。
+// docs/features/areas/config.ts — 「配置键」33 行（源：docs/features/map.ts）。
 // 键名字面量可作 api（不以 -- 开头，rg 在 crates/oir/src/kernel/config/ 命中）；done 行
 // 的口径是「config 已解析且消费端已接线」，gap 行记录已删键（出现即报配置错误）。
 import { makeDsl } from "@gjuoun/domain-ts";
@@ -224,6 +224,14 @@ export const config = area("配置键", {
 		api: "pub subagent_max_depth: u8",
 		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
+	}),
+	"peer-max-parallel": feature({
+		status: "done",
+		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 4，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新的 peer_prompt 立即报错不排队",
+		entry: CFG,
+		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup_peers.rs", "crates/oir/src/kernel/peer/job.rs"],
+		api: "pub peer_max_parallel: u32",
+		expect: "cargo test -p oir config::tests::peers → 默认 4、覆盖为 2、0 报错用例绿；cargo test -p oir peer_job → 满额立即报错不排队用例绿",
 	}),
 	"builtin-worker": feature({
 		status: "done",

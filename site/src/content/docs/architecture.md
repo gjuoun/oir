@@ -12,11 +12,11 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 三层职责
 
-| 层     | 职责                                                                                                                                                                                                                  |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                         |
-| kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode 与子 agent。                                                                                                                                                 |
-| tools  | 声明全部 10 个内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
+| 层     | 职责                                                                                                                                                                                                                                                                                                                                                             |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                                                                                                                                                                    |
+| kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode 与子 agent。                                                                                                                                                                                                                                                                                            |
+| tools  | 声明 10 个静态内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`；另有 3 个 `peer_*` 工具 `peer_prompt` / `peer_steer` / `peer_kill` 由 kernel 在存在有效 peer 模板且非 `type: oir` peer session 时动态声明），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
 
 三层只通过纯数据（工具调用请求、工具结果、工具描述）交互；kernel 与 tools 不依赖 client。
 
@@ -30,12 +30,12 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
 
 1. **写入用户事件**：传入 prompt 时在 head 追加 `user` 事件；fork 子 agent 可复用已种子化的历史。
 2. **步骤循环**（无步数上限）：
-   - 回收后台工作：从队列按 FIFO 取出最多 `subagent_max_parallel` 个排队中的后台子 agent **并发执行**，并注入已完成的 notify 后台 shell 任务 `<bash-result>`。
+   - 回收后台工作：从队列按 FIFO 取出最多 `subagent_max_parallel` 个排队中的后台子 agent **并发执行**，并通过 `inject_completed_peer` 注入已完成的 `<peer-result>`、再注入已完成的 notify 后台 shell 任务 `<bash-result>`。
    - 压缩与模型流：每轮复用增量 `MessageCache` 重建消息；估算 token，达到由模型 `contextWindow` 与生效输出上限推导的阈值且存在可裁剪边界时先做压缩；模型请求返回 `Err(overflow)` 时用精简式压缩重试，最多 2 次。
    - 把结果写成 `assistant` 事件并记录 usage（有文本或思考 delta 时附带 `ttft_ms` / `decode_ms` 计时）。
    - 模型因 `max_tokens` 截断时，未完成的工具调用写成“未执行”错误结果；连续 3 次截断即以 `max_tokens` 结束，否则注入续写提示进入下一步。
-   - 没有工具调用时依次检查：先应用到达的 `steer`（有则直接进入下一步）；然后 `drain_background`（从队列取出最多 `subagent_max_parallel` 个子 agent 并发执行，按完成顺序写入 `agent_report`）、再注入已完成的 notify 后台 shell 任务 `<bash-result job-id="…">`（只含退出码/状态与命令首行，不含输出尾部；有则继续下一步）、再等待运行中的 notify 后台 shell 任务完成（有完成结果则继续下一步）；否则发出 `TurnEnd` 并结束。
-   - 有工具调用时逐个执行并写入工具结果（按名分发：`agent_prompt` / `agent_steer` / `agent_kill` → `codemode` → `mcp__<server>__<tool>` → 内建工具）。直接 `agent_prompt` 与 codemode 内 `await tools.agent_prompt(...)` 都不在工具执行期跑子 agent：两者只把准备好的 `PreparedAgent` 入队并立即返回 ack（codemode 内由 `AgentSlots` 在准备阶段按 `subagent_max_parallel` 排队），真正执行发生在后续步骤边界或 Turn 结束的 `drain_background`（每批至多 `subagent_max_parallel` 个并发推进，`agent_steer` / `agent_kill` 转发指令或取消）。
+   - 没有工具调用时依次检查：先应用到达的 `steer`（有则直接进入下一步）；然后 `drain_background`（从队列取出最多 `subagent_max_parallel` 个子 agent 并发执行，按完成顺序写入 `agent_report`）、再注入已完成的 peer 报告（`inject_completed_peer`）与 notify 后台 shell 任务 `<bash-result job-id="…">`（只含退出码/状态与命令首行，不含输出尾部；有则继续下一步）、再等待运行中的 notify 后台 shell 任务完成（有完成结果则继续下一步）、再经 `wait_peer_jobs` 等待运行中的 peer job 完成（有完成报告则继续下一步）；否则发出 `TurnEnd` 并结束。
+   - 有工具调用时逐个执行并写入工具结果（按名分发：`agent_prompt` / `agent_steer` / `agent_kill` → `peer_prompt` / `peer_steer` / `peer_kill` → `codemode` → `mcp__<server>__<tool>` → 内建工具）。直接 `agent_prompt` 与 codemode 内 `await tools.agent_prompt(...)` 都不在工具执行期跑子 agent：两者只把准备好的 `PreparedAgent` 入队并立即返回 ack（codemode 内由 `AgentSlots` 在准备阶段按 `subagent_max_parallel` 排队），真正执行发生在后续步骤边界或 Turn 结束的 `drain_background`（每批至多 `subagent_max_parallel` 个并发推进，`agent_steer` / `agent_kill` 转发指令或取消）。`peer_prompt` 同样立即返回 ack、后台执行（独立槽位 `peer_max_parallel`，默认 4），完成后在后续步骤边界注入 `<peer-result>`。
    - 工具调用滑动窗口（每个 session 最近 10 次；内层 codemode 调用与外层 `codemode` 调用都计入，非 `process` 记为非 poll，`process` 的 `status` / `list` 记为 poll）中出现连续 3 个 poll 且本会话有 running 的 `notify: true` 后台任务时，在批次末尾触发后台任务轮询上限：等待 notify 任务完成并在下一步注入 `<bash-result>` 继续，若已无 running notify 任务则以 `poll_limit` 结束（同一批内第 4 个 `status`/`list` 直接返回错误）。
      取消信号会传播到所有子任务，并在步骤开始、等待或读取模型流以及工具执行前检查。
 
@@ -58,7 +58,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ### 会话与 Blob
 
-- 会话记录支持创建、读取、列出根会话（只列根会话，按 `created_ns` 新到旧）与设置标题。新会话（root 与子 agent 共用同一生成器）id 为 `s_` + 6 个 base36 随机字符（共 8 字符），生成时查库查重、冲突重摇；id 不再时间有序，排序看 `created_ns`。导入会话可保留指定的 `opts.id`。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。
+- 会话记录支持创建、读取、列出根会话（只列根会话，按 `created_ns` 新到旧）与设置标题。新会话（root 与子 agent 共用同一生成器）id 为 `s_` + 6 个 base36 随机字符（共 8 字符），生成时查库查重、冲突重摇；id 不再时间有序，排序看 `created_ns`。导入会话可保留指定的 `opts.id`。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。`type: oir` peer 会话是普通 root session（`id = job_id`，`agent` 列为 `peer:<模板名>`，`oir session list` 可见），但不会被 `oir -c` 当作该目录最近会话。
 - 内容 blob 以 SHA-256（小写十六进制）为 key 去重，并可按 hash 取回。
 
 ### 会话选择与控制

@@ -105,5 +105,5 @@ oir deliberately does not implement skills (`SKILL.md` discovery and system prom
 - Tool surface and background jobs: [Built-in tools](/docs/tools/) and [codemode sandbox](/docs/codemode/)
 - Parallel subagent orchestration: [Swarm](/docs/subagents/)
 - Config directory, schema, and keys: [Config location and schema](/docs/config-location/) and [Configuration guide](/docs/configuration/)
-- Calling an external coding harness as a colleague: [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)
+- Calling an external coding harness (`type: acp`) or another oir session in the same daemon (`type: oir`) as a colleague: [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)
 - Planned directions: [Roadmap](/docs/roadmap/)

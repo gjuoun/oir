@@ -23,6 +23,7 @@ oir session stop <ID>
 oir serve <start|stop|restart|status>
 oir init
 oir setup
+oir peers
 ```
 
 `PROMPT` is positional (multiple positional tokens are joined with spaces); `-` reads stdin.
@@ -71,7 +72,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 
 ## Peer subcommands
 
-- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` when there are none. See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
+- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` in the command column for `type: oir`, `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` when there are none; always exits 0. See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 
 ## Flags
 

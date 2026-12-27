@@ -8,9 +8,9 @@ section: peer
 
 # Peers
 
-A peer is a coding agent running outside oir (an external harness, or another oir session): it has its own loop, context, tools, and model. The main agent delegates to it like a colleague through three tools — `peer_prompt`, `peer_steer`, and `peer_kill` — called from a codemode script as `tools.peer_prompt({...})`.
+A peer is a coding agent with its own loop, context, tools, and model (an external harness, or another oir session in the same daemon). The main agent delegates to it like a colleague through three tools — `peer_prompt`, `peer_steer`, and `peer_kill` — called from a codemode script as `tools.peer_prompt({...})`.
 
-When no peer template is configured, none of the three tools appear on the tool surface.
+When no valid peer template is configured, or inside a `type: oir` peer session, none of the three tools appear on the tool surface (`type: oir` peers cannot spawn nested peers).
 
 ## Supported peer types
 
@@ -25,15 +25,16 @@ Template location, fields, and examples are in [Peer templates](/docs/peer-templ
 
 ## The three tools
 
-| Tool          | Fields                                                                  | What it does                                                                                                                                                                                                                           |
-| ------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `peer_prompt` | `task` (required), `job_id` (optional), `peer` (required for a new job) | Without `job_id`: start a new peer job. With `job_id`: continue a finished job in the same session (context kept)                                                                                                                      |
-| `peer_steer`  | `task`, `job_id` (both required)                                        | Send extra instructions to a running job: a `type: oir` peer takes them at the next step boundary of the current turn; a `type: acp` peer queues them as the next prompt after the current turn settles (ack carries `fallback: true`) |
-| `peer_kill`   | `job_id` (required)                                                     | Cancel the job current turn (the session is retained and can continue); a no-op for idle jobs                                                                                                                                          |
+| Tool          | Fields                                                                  | What it does                                                                                                                                                                                                                                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `peer_prompt` | `task` (required), `job_id` (optional), `peer` (required for a new job) | Without `job_id`, `peer` is required to start a new job. With `job_id`, continues the same session (context kept). Passing `job_id` and `peer` together, a whitespace-only `task`, or an empty-string `job_id` errors                                                                                                                                             |
+| `peer_steer`  | `task`, `job_id` (both required)                                        | Send extra instructions to a running job: a running `type: oir` peer injects them natively at the next step boundary (ack has **no** `fallback`; if the session is not running yet or between turns, it falls back to queueing with `fallback: true`). A `type: acp` peer always queues behind the current turn as the next prompt (ack carries `fallback: true`) |
+| `peer_kill`   | `job_id` (required)                                                     | Cancel the job's current turn (session kept, resumable with `peer_prompt` + `job_id`); idle jobs return an idempotent ack (`status: "idle"`). Missing or unknown `job_id` returns an error (`is_error`). Already-queued fallback steers still run as the next turn after kill                                                                                     |
 
 - New jobs always run in the background: the call returns a JSON ack (`job_id`, `peer`, `status: "running"`) immediately without blocking the current step.
-- On completion the result is injected into the parent session at the next step boundary as `<peer-result job-id="…">`, carrying `status`, the final assistant text as `report`, `transcript_path`, and `usage`.
-- `peer_prompt` with a `job_id` whose job is still running errors and directs you to `peer_steer`; `peer_steer` on an idle job errors and directs you to `peer_prompt`.
+- The first prompt carries the template body (role prompt): `type: acp` sends two text blocks in the first `session/prompt` (or only `task` if the body is empty); `type: oir` joins the body and `task` into one prompt (`role` + blank line + `task`); later turns send only `task`. See [Peer templates](/docs/peer-templates/).
+- On completion the result is injected into the parent session at the next step boundary as `<peer-result job-id="…">`, whose JSON carries `status`, `report`, `transcript_path`, and `usage`. `report` is the concatenated assistant text of the turn (`agent_message_chunk` concatenation, not guaranteed to be only the final segment).
+- `peer_prompt` with a `job_id` whose job is still running errors and directs you to `peer_steer`; `peer_steer` on a non-running job errors and directs you to `peer_prompt` (with `job_id`).
 - Model, effort, and mode live in the template only — the tools take no such arguments.
 
 ## Concurrency limit
@@ -42,7 +43,7 @@ The number of simultaneously running peer jobs is capped by the `peer_max_parall
 
 ## oir peers
 
-`oir peers` lists every effective peer template (name, type, command, description, model) plus an error row for each template file that failed to parse:
+`oir peers` lists every effective peer template (name, type, command, description, model; `-` in the command column for `type: oir`, `-` when no model) plus `<name> ERROR <message>` rows for template files that failed to parse; it always exits 0:
 
 ```console
 $ oir peers
@@ -51,12 +52,18 @@ agy acp agy acp --dangerously-skip-permissions agycode (helium low) gemini-heliu
 
 ## Records
 
-Every peer job gets its own session record in the store (template, per-turn status and report, transcript path, usage). A `type: oir` job is itself a normal oir session (the session id is the job id, visible in `oir session list`, with `agent` set to `peer:<template name>`) and records its events in that session as usual; a `type: acp` job session only records peer events. Process output is kept at `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`; peer token usage is ledgered separately (marked external) and never enters the parent context or cost totals. Idle peer sessions are not reaped; when the daemon exits, every peer child process is terminated.
+Every peer job gets its own session record in the store (template, per-turn status and report, transcript path, usage). A `type: oir` job is a normal root oir session (visible in `oir session list`, session id = `job_id`, `agent` column = `peer:<template name>`), but it is **never** picked by `oir -c` as the directory's latest session and declares no peer tools (cannot spawn nested peers); a `type: acp` job session only records peer events. Process output is kept at `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`; peer `usage` is ledgered separately (marked external) and is **not** added to the parent session's token or cost totals, though the `usage` JSON still appears in the `<peer-result>` text. Idle peer sessions are not reaped; when the daemon exits, every peer child process is terminated.
+
+## Trust and security
+
+- Project templates under `<cwd>/.oir/peers/*.md` allow `type: oir` only (prompt-only, same trust level as project subagent templates). `type: acp` runs external commands with the daemon environment and is only allowed in the user config dir `peers/`; a project-layer `type: acp` template is rejected as an ERROR. Same-named project `type: oir` templates still override global ones.
+- ACP child processes inherit the daemon's environment, then layer the template's `env` on top.
+- ACP permission requests are always auto-allowed — only point templates at harnesses and working directories you trust.
 
 ## Limitations
 
 - The first version of `type: oir` works only inside the same daemon: cwd is inherited from the parent session, and there is no remote host, other daemon, or attaching to an existing session; a parent turn running outside the daemon (no daemon) reports an error.
+- `type: oir` peers cannot open nested peers (peer tools are not declared inside them).
 - Transports beyond `type: acp` (such as shadow-agent) are out of scope for this version.
-- For `type: acp` peers, `peer_steer` queues behind the current turn instead of injecting mid-turn.
+- For `type: acp` peers, `peer_steer` queues behind the current turn instead of injecting mid-turn; `peer_kill` cancels only the current turn, so already-queued fallback steers still run as the next turn.
 - If a job child dies, the session is resumed with `session/load` when the harness supports it; otherwise the call errors and asks for a new job.
-- ACP permission requests are always auto-allowed — only point templates at harnesses and working directories you trust.

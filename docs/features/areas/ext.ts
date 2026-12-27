@@ -1,4 +1,4 @@
-// docs/features/areas/ext.ts — 「扩展面」9 行（原 docs/feature-map.md 表）。
+// docs/features/areas/ext.ts — 「扩展面」11 行（原 docs/feature-map.md 表）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
 
@@ -59,9 +59,25 @@ export const ext = area("扩展面", {
 	}),
 	"peer-acp": feature({
 		status: "done",
-		does: "扩展面 peer（ACP）：外部 harness 当同事调用——peer 模板（type 只认 acp，未知键/非 acp type 解析失败收集为 per-file 错误、列入 oir peers 错误行并排除出工具面、不致命）+ ACP stdio client（initialize/session/new/configOptions 驱动 set_model 或 set_config_option/session/prompt 收集 session/update/session/cancel，permission 一律 auto-allow），respawn 后 session/load 续用（不支持则报错提示新开）；transcript 存 temp_dir/oir/peer-<job>-transcript.jsonl，usage external 记账不进父上下文/费用合计，daemon 退出 kill 所有 child，idle 不回收",
+		does: "扩展面 peer（ACP）：两种 peer 模板（type: acp 外部 harness 与 type: oir 同 daemon 新 session）——strict frontmatter 解析（须以 --- 开头并闭合、正文为 role prompt、description 必填、未知 key/非空无冒号行/重复 key 报错、env 须为 flow map {KEY: \"value\"} 或 {} 且空值/块式报错、command 须为 flow list 且首元素非空、支持 \\\" 转义与 \"\" 空 argv 元素）；项目层 <cwd>/.oir/peers/*.md 覆盖同名全局模板（项目解析失败 fail-closed 报错不回退全局，全局失败但项目合法则以项目为准；项目层只允许 type: oir，type: acp 只在用户层配置目录允许、项目层出现报 ERROR）；解析错误收集为 per-file 错误、列入 oir peers ERROR 行并排除出工具面、不致命；ACP stdio client（initialize/session/new/configOptions 驱动 set_model 或 set_config_option/session/prompt 收集 session/update/session/cancel，permission 一律 auto-allow，子进程继承 daemon env 再叠加模板 env），首轮 session/prompt 发两个 text block（role prompt + task，正文为空只发 task）；report 为本轮 agent_message_chunk 拼接；respawn 后 session/load 续用（不支持则报错提示新开）；transcript 存 temp_dir/oir/peer-<job>-transcript.jsonl，usage external 记账不进父会话 token/费用合计（仍出现在 peer-result 文本），daemon 退出 kill 所有 child，idle 不回收；daemon 配置缓存指纹覆盖全局与项目 peers/*.md（扩展名大小写不敏感、跟随 symlink）",
 		entry: "crates/oir/src/kernel/peer/mod.rs",
-		expect: "cargo test -p oir peer_template → 严格解析/未知键拒绝/非 acp 拒绝/加载不致命用例绿；cargo test -p oir peer_lifecycle → set_model 与 set_config_option 应用、首轮双消息、respawn+load、load 拒绝用例绿",
+		ui: [
+			"crates/oir/src/kernel/peer/mod.rs",
+			"crates/oir/src/kernel/peer/template.rs",
+			"crates/oir/src/kernel/peer/template_parse.rs",
+			"crates/oir/src/kernel/peer/acp.rs",
+			"crates/oir/src/kernel/peer/session.rs",
+		],
+		api: "pub fn parse_peer_template",
+		expect: "cargo test -p oir peer_template → 严格解析/无冒号行/重复 key/flow map env/首元素非空/fail-closed 覆盖/加载不致命用例绿；cargo test -p oir peer_lifecycle → set_model 与 set_config_option 应用、首轮双 text block、respawn+load、load 拒绝用例绿",
+	}),
+	"peer-oir": feature({
+		status: "done",
+		does: "扩展面 peer（OIR）：type: oir 在同一 daemon 内启动普通 root oir session 当同事（只允许 type/description/model/effort，command/mode/env 报错）；model/effort 按模板覆盖，cwd 继承父会话，job id 即 session id（oir session list 可见，agent 列 peer:<模板名>，不会被 oir -c 当作该目录最近会话）；首轮将 role prompt 与 task 拼成单条 prompt（role + 空行 + task，正文为空只发 task），之后只发 task；peer_steer 运行中原生注入（下一步边界生效、ack 无 fallback，未在跑则回退排队并带 fallback:true）；内部不能再开 peer（不声明 peer 工具）",
+		entry: "crates/oir/src/kernel/peer/oir.rs",
+		ui: ["crates/oir/src/kernel/peer/oir.rs", "crates/oir/src/client/daemon/peer_host.rs"],
+		api: "pub struct OirPeerSession",
+		expect: "cargo test -p oir peer::tests::oir → 同 daemon session 创建（agent=peer:<name>、id=job_id）、首轮拼 role prompt、原生 steer 无 fallback、kill 取消用例绿",
 	}),
 	"mcp-server": feature({
 		status: "done",

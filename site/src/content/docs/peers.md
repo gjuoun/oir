@@ -8,9 +8,9 @@ section: peer
 
 # Peer 同事
 
-peer 是运行在 oir 之外的 coding agent（外部 harness，或另一个 oir session）：它有自己的循环、上下文、工具和模型。主 agent 通过 `peer_prompt` / `peer_steer` / `peer_kill` 三个工具像调用同事一样派活——在 codemode 脚本里用 `tools.peer_prompt({...})` 调用。
+peer 是具有独立循环、上下文、工具与模型的 coding agent（外部 harness，或同一个 daemon 里的另一个 oir session）。主 agent 通过 `peer_prompt` / `peer_steer` / `peer_kill` 三个工具像调用同事一样派活——在 codemode 脚本里用 `tools.peer_prompt({...})` 调用。
 
-没有配置任何 peer 模板时，这三个工具不会出现在工具面里。
+没有有效 peer 模板时，或当前运行在 `type: oir` peer session 内部时，这三个工具不会出现在工具面里（`type: oir` peer 不能再开 peer）。
 
 ## 支持的 peer 类型
 
@@ -25,15 +25,16 @@ peer 是运行在 oir 之外的 coding agent（外部 harness，或另一个 oir
 
 ## 三个工具
 
-| 工具          | 字段                                                   | 作用                                                                                                                                                   |
-| ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `peer_prompt` | `task`（必填）、`job_id`（可选）、`peer`（新开时必填） | 不带 `job_id` 新开一个 peer job；带 `job_id` 给已结束的 job 继续同一 session（上下文保留）                                                             |
-| `peer_steer`  | `task`、`job_id`（都必填）                             | 给运行中的 job 追加指令：`type: oir` peer 在当前 turn 的下一步边界注入；`type: acp` peer 排队到当前 turn 结束时作为下一轮发送，回执带 `fallback: true` |
-| `peer_kill`   | `job_id`（必填）                                       | 取消 job 的当前 turn（session 保留，仍可续跑）；对空闲 job 是幂等空操作                                                                                |
+| 工具          | 字段                                                   | 作用                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `peer_prompt` | `task`（必填）、`job_id`（可选）、`peer`（新开时必填） | 不带 `job_id` 必须传 `peer` 新开一个 peer job；带 `job_id` 续同一 session（上下文保留）。同时传 `job_id` 和 `peer`、纯空白 `task` 或空串 `job_id` 都会报错                                                                                |
+| `peer_steer`  | `task`、`job_id`（都必填）                             | 给运行中的 job 追加指令：`type: oir` 运行中原生注入（下一步边界生效，ack **不带** `fallback`）；若此刻未在跑（如启动中/轮间）则回退排队并带 `fallback: true`。`type: acp` 总是排队到当前 turn 结束作为下一轮发送，ack 带 `fallback: true` |
+| `peer_kill`   | `job_id`（必填）                                       | 取消 job 的当前 turn（session 保留，仍可用 `peer_prompt` + `job_id` 续跑）；idle job 返回幂等 ack（`status: "idle"`）。缺 `job_id` 或未知 `job_id` 返回错误（`is_error`）；已排队的 fallback steer 在 kill 之后仍会作为下一轮执行         |
 
 - 新开的 job 始终在后台运行：调用立即返回 JSON ack（带 `job_id`、`peer`、`status: "running"`），不阻塞当前步骤。
-- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，内容包含 `status`、最后的 assistant 文本 `report`、`transcript_path` 与 `usage`。
-- 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对空闲 job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`。
+- 首轮 prompt 会带上模板正文（role prompt）：`type: acp` 在首轮 `session/prompt` 里发两个 text block（正文为空则只发 `task` 一个 block）；`type: oir` 把正文与 `task` 拼成单条 prompt（`role` + 空行 + `task`）；后续轮次只发 `task`。详见 [Peer 模板](/zh/docs/peer-templates/)。
+- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`agent_message_chunk` 拼接，不保证只有最后一段）。
+- 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对非 running job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`（带 `job_id`）。
 - 模型、努力程度与模式只在模板里配置，工具参数里没有这些字段。
 
 ## 并发上限
@@ -42,7 +43,7 @@ peer 是运行在 oir 之外的 coding agent（外部 harness，或另一个 oir
 
 ## oir peers
 
-`oir peers` 列出当前生效的全部 peer 模板（名字、类型、命令、描述、模型），以及解析失败的模板文件错误行:
+`oir peers` 列出当前生效的全部 peer 模板（名字、类型、命令、描述、模型；`type: oir` 的 command 列显示 `-`，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；退出码恒为 0：
 
 ```console
 $ oir peers
@@ -51,12 +52,18 @@ agy acp agy acp --dangerously-skip-permissions agycode（helium low） gemini-he
 
 ## 记录
 
-每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身就是一个普通 oir session（session id 即 job id，`oir session list` 可见，`agent` 为 `peer:<模板名>`），它照常在自己的 session 里记事件；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 token 用量单独记账（标记为 external），不进主会话的上下文或费用合计。空闲的 peer session 不回收；daemon 退出时所有 peer 子进程都会被终止。
+每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身是一个普通 root oir session（`oir session list` 可见，session id 即 `job_id`，`agent` 列为 `peer:<模板名>`），但**不会**被 `oir -c` 当作该目录的最近会话，内部也不声明 peer 工具（不能再开 peer）；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 `usage` 单独记账（标记为 external），**不进**父会话的 token / 费用合计，但 `usage` JSON 会出现在 `<peer-result>` 文本里。空闲的 peer session 不回收；daemon 退出时所有 peer 子进程都会被终止。
+
+## 信任与安全
+
+- 项目层 `<cwd>/.oir/peers/*.md` 只允许 `type: oir`（纯 prompt，与项目层 subagent 模板同级）；`type: acp` 会执行外部命令并继承 daemon 环境，只允许放在用户层配置目录的 `peers/`，项目层出现会作为 ERROR 被拒绝。项目层同名 `type: oir` 模板仍会覆盖全局模板。
+- ACP 子进程继承 daemon 的环境变量，再叠加模板里的 `env`。
+- ACP 的 permission 请求一律自动允许——请只把模板指向你信任的 harness 与工作目录。
 
 ## 限制
 
 - `type: oir` 第一版只在同一个 daemon 内生效：cwd 继承父会话，不支持跨主机、另一个 daemon，也不支持挂到已有 session；父会话不在 daemon 里运行时（如无 daemon 的直跑）会报错。
+- `type: oir` peer 内部不能再开 peer（不声明 peer 工具）。
 - `type: acp` 之外的其他接入方式（如 shadow-agent）不在当前版本内。
-- `type: acp` 的 `peer_steer` 是排队语义（当前 turn 结束后再发送），不是在当前 turn 中途注入。
+- `type: acp` 的 `peer_steer` 是排队语义（当前 turn 结束后再发送），不是在当前 turn 中途注入；`peer_kill` 只取消当前 turn，已排队的 fallback steer 仍会在下一轮执行。
 - job 的子进程死亡后会尝试用 `session/load` 恢复同一 session；harness 不支持时报错并提示新开 job。
-- ACP 的 permission 请求一律自动允许——请只把模板指向你信任的 harness 与工作目录。

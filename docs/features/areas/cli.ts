@@ -1,4 +1,4 @@
-// docs/features/areas/cli.ts — 「CLI 命令」31 行（原 docs/feature-map.md 表）：
+// docs/features/areas/cli.ts — 「CLI 命令」32 行（原 docs/feature-map.md 表）：
 // daemon + 17 个子命令（cli-sub-*，含 init/setup）+ first-run 指引 + 12 个 slash 命令（cli-slash-*）。
 // oir 只有手写 flag 解析（无 clap，OIR-90）；done 的是 daemon / session / serve / init / setup，
 // 其余子命令与全部 slash 命令是 todo（未做）或 gap（M2 决定不做 dropped）。
@@ -59,6 +59,14 @@ export const cli = area("CLI 命令", {
 		api: "oir setup: writing",
 		fields: ["oi: src/config.zig", "oi: docs/getting-started.md"],
 		expect: "cargo test -p oir --test onboarding → non_tty_setup_prints_guidance_and_writes_nothing 绿；cargo test -p oir client::cli::onboard → 五问/模型选择/合并写盘用例绿",
+	}),
+	"sub-peers": feature({
+		status: "done",
+		does: "子命令 peers：列出当前生效的全部 peer 模板（name type command description model；type: oir 的 command 列显示 -，无模型显示 -），以及解析失败的模板错误行（<name> ERROR <message>），无模板时打印 (no peers configured)；退出码恒为 0",
+		entry: "crates/oir/src/client/cli/run.rs",
+		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/client/cli/args/help.rs"],
+		api: "Command::Peers",
+		expect: "cargo test -p oir client::cli::tests::peers → 解析/正常行/type oir command -/ERROR 行/空列表与退出码 0 用例绿",
 	}),
 	"first-run": feature({
 		status: "done",

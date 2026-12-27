@@ -8,22 +8,39 @@ section: peer
 
 # Peer templates
 
-Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.config/oir/peers/`; resolution rules in [Config location and schema](/docs/config-location/)), and project templates under `<cwd>/.oir/peers/*.md` override global ones with the same name.
+Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.config/oir/peers/`; resolution and cache-fingerprint rules in [Config location and schema](/docs/config-location/)), and project templates under `<cwd>/.oir/peers/*.md` override global ones with the same name (both directories enter the daemon config cache fingerprint; extension matching is case-insensitive and follows symlinks).
 
-Frontmatter is parsed strictly: an unknown field (including misspellings) or an unrecognized `type` fails that template file — it is excluded from the tool surface, `oir peers` lists it as an error row, and `peer_prompt` naming it reports the parse error, without affecting other templates or sessions.
+Overrides are **fail-closed**: if a project template fails to parse, that peer name errors instead of falling back to the global template; if the global template fails but the project template is valid, the project template wins.
 
-The body is sent only with the first prompt of a session (role prompt + task as two messages); later prompts send only the task.
+Frontmatter is parsed strictly. Any of the following fails that template file — it is excluded from the tool surface, `oir peers` prints a `<name> ERROR <message>` row (still exiting 0), and `peer_prompt` naming it reports the parse error, without affecting other templates or sessions:
+
+- Must start with `---` and close with `---`; the body becomes the role prompt.
+- Unknown keys (including misspellings), unrecognized `type`, or missing required `description`.
+- Non-empty lines without a colon, or duplicate keys.
+- For `type: acp`, `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`); empty values or block-style maps error.
+- For `type: acp`, `command` must be a flow list whose first element (the program name) is non-empty; double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element.
+- `type: oir` allows only `type`, `description`, `model`, and `effort`; `command`, `mode`, or `env` errors.
+
+First-turn prompt composition depends on the peer type; later turns always send only `task`:
+
+- `type: acp`: the first `session/prompt` carries two text blocks (role prompt body + `task`; only the `task` block when the body is empty).
+- `type: oir`: the first turn joins the role prompt and `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty).
 
 ## Fields
 
-| Field             | Meaning                                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`            | Peer type (required): `acp` (external harness) or `oir` (another oir session in the same daemon)                                                        |
-| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                                              |
-| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model                               |
-| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options; for `type: oir`, `effort` is the peer session's effort |
-| `command`         | Harness launch argv (required for `type: acp`, must not be empty; not allowed for `type: oir`)                                                          |
-| `env`             | Extra environment for the child process (map, optional, `type: acp`; not allowed for `type: oir`)                                                       |
+| Field             | Meaning                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`            | Peer type (required): `acp` (external harness) or `oir` (another oir session in the same daemon)                                                                     |
+| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                                                           |
+| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model                                            |
+| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options; for `type: oir`, `effort` is the peer session's effort              |
+| `command`         | Harness launch argv (flow list, required for `type: acp`, first element non-empty; supports `\"` escaping and `""` empty argv elements; not allowed for `type: oir`) |
+| `env`             | Extra environment for the child process (flow map such as `{KEY: "value"}` or `{}`, optional, `type: acp`; empty/block style errors; not allowed for `type: oir`)    |
+
+## Trust and security
+
+- Project templates under `<cwd>/.oir/peers/*.md` allow `type: oir` only (prompt-only). `type: acp` templates run external commands with the daemon environment and are only allowed in the user config dir `peers/`; a project-layer `type: acp` template is rejected as an ERROR. Same-named project `type: oir` templates still override global ones.
+- `type: acp` child processes inherit the daemon's environment, then layer the template's `env` on top.
 
 ## `type: acp`: external harnesses
 
@@ -60,7 +77,7 @@ You are an implementation engineer. Change the code directly and finish with a s
 
 ## `type: oir`: another oir session
 
-Starts a new oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id, and the body (role prompt) is sent together with the first task as the first turn's prompt; later turns send only the task. `model` and `effort` are optional (the default model applies when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows `-` in the command column for these templates.
+Starts a new normal root oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id (visible in `oir session list` with `agent` set to `peer:<template name>`, skipped by `oir -c`, and declaring no peer tools inside), and the body (role prompt) is joined with the first `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. `model` and `effort` are optional (the default model applies when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows `-` in the command column for these templates.
 
 ```markdown
 ---

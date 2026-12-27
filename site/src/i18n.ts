@@ -97,7 +97,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "Peer 同事",
-    body: "`peer_prompt` / `peer_steer` / `peer_kill` 把外部 coding-agent harness（ACP）当同事调用：模板定义角色与模型，后台跑，`<peer-result>` 报告回到父会话。",
+    body: "`peer_prompt` / `peer_steer` / `peer_kill` 把外部 coding-agent harness（`type: acp`）或同 daemon 的另一个 oir session（`type: oir`）当同事调用：模板定义角色与模型，后台跑，`<peer-result>` 报告回到父会话。",
     links: [
       { label: "Peer 同事", href: "/docs/peers/" },
       { label: "Peer 模板", href: "/docs/peer-templates/" },
@@ -128,7 +128,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Peers",
-    body: "`peer_prompt` / `peer_steer` / `peer_kill` call an external coding harness (ACP) as a colleague: templates set role and model, jobs run in the background, and `<peer-result>` reports return to the parent session.",
+    body: "`peer_prompt` / `peer_steer` / `peer_kill` call an external coding harness (`type: acp`) or another oir session in the same daemon (`type: oir`) as a colleague: templates set role and model, jobs run in the background, and `<peer-result>` reports return to the parent session.",
     links: [
       { label: "Peers", href: "/docs/peers/" },
       { label: "Peer templates", href: "/docs/peer-templates/" },

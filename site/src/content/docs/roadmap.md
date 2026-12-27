@@ -16,10 +16,10 @@ section: internals
 
 - **`type: shadow`**：经 shadow-agent 的 HTTP+SSE API 接入。
 - **远程与复用**：远程主机上的 oir（`host:`）、挂已有 session（`session:`）、另一个 daemon（`config_dir:`）。
-- **Swarm 调度**：多 peer 并行、任务分发与汇总。
+- **Swarm 调度**：更高层的多 peer 任务分发与汇总（目前已经支持按 `peer_max_parallel` 并发跑多个 peer job）。
 - **`oir acp` server**：让 oir 自己也是一个 ACP agent，外部 client 可以直接接入。
 - **权限与进度**：权限审批 UI，以及运行中的进度流（目前只有完成后的 report）。
-- **steer 原生化**：agy 的 native steer hook spool，替代当前的排队 fallback。
+- **steer 原生化**：为 `type: acp`（如 agy 的 native steer hook spool）提供中途注入，替代其当前的排队 fallback（`type: oir` 已支持原生 steer）。
 
 ## Swarm 蜂群演进
 
