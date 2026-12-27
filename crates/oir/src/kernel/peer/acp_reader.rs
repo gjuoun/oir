@@ -48,7 +48,7 @@ fn allow_option_id(params: &Value) -> Option<String> {
         // Bound the id we echo back into the reply queue.
         o.get("optionId")
             .and_then(Value::as_str)
-            .filter(|s| s.len() <= 256)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
             .map(ToOwned::to_owned)
     }
     fn kind_of(o: &Value) -> Option<&str> {

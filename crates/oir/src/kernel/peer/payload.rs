@@ -44,7 +44,7 @@ pub fn prompt_schema(templates: &[PeerTemplate]) -> Value {
 /// peer_steer description.
 #[must_use]
 pub fn steer_description() -> &'static str {
-    "Steer a running peer job. For type oir peers the task is injected into the running session and takes effect at its next step boundary (the ack has no fallback field). For type acp peers, and when the oir session is between turns, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
+    "Steer a running peer job. For type oir peers the task is injected into the running session and takes effect at its next step boundary (the ack has no fallback field). For type acp peers, and when the oir session is between turns or being cancelled, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
 }
 
 /// peer_steer input schema.

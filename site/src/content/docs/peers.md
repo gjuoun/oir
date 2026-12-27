@@ -28,12 +28,12 @@ peer 是具有独立循环、上下文、工具与模型的 coding agent（外�
 | 工具          | 字段                                                   | 作用                                                                                                                                                                                                                                                                                             |
 | ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `peer_prompt` | `task`（必填）、`job_id`（可选）、`peer`（新开时必填） | 不带 `job_id` 必须传 `peer` 新开一个 peer job；带 `job_id` 续同一 session（上下文保留）。同时传 `job_id` 和 `peer`、纯空白 `task` 或空串 `job_id` 都会报错                                                                                                                                       |
-| `peer_steer`  | `task`、`job_id`（都必填）                             | 给运行中的 job 追加指令：`type: oir` 运行中原生注入（下一步边界生效，ack **不带** `fallback`）；若此刻未在跑（如启动中/轮间）则回退排队并带 `fallback: true`。`type: acp` 总是排队到当前 turn 结束作为下一轮发送，ack 带 `fallback: true`；排队上限 64 条（超出报错）                            |
+| `peer_steer`  | `task`、`job_id`（都必填）                             | 给运行中的 job 追加指令：`type: oir` 运行中原生注入（下一步边界生效，ack **不带** `fallback`）；若此刻未在跑（如启动中/轮间/取消中）则回退排队并带 `fallback: true`。`type: acp` 总是排队到当前 turn 结束作为下一轮发送，ack 带 `fallback: true`；排队上限 64 条（超出报错）                     |
 | `peer_kill`   | `job_id`（必填）                                       | 取消 job 的当前 turn（session 保留，仍可用 `peer_prompt` + `job_id` 续跑）；idle job 返回幂等 ack（`status: "idle"`）。缺 `job_id` 或未知 `job_id` 返回错误（`is_error`）；已排队的 fallback steer 在 kill 之后仍会作为下一轮执行（启动阶段被取消的 job 例外，其已排队 steer 以 error 报告丢弃） |
 
 - 新开的 job 始终在后台运行：调用立即返回 JSON ack（带 `job_id`、`peer`、`status: "running"`），不阻塞当前步骤。
 - 首轮 prompt 会带上模板正文（role prompt）：`type: acp` 在首轮 `session/prompt` 里发两个 text block（正文为空则只发 `task` 一个 block）；`type: oir` 把正文与 `task` 拼成单条 prompt（`role` + 空行 + `task`；正文为空则只发 `task`）；后续轮次只发 `task`。详见 [Peer 模板](/zh/docs/peer-templates/)。
-- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`type: acp` 为 `agent_message_chunk` 拼接，`type: oir` 为各轮 result 汇总、错误轮取错误文本；不保证只有最后一段）。
+- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`type: acp` 为 `agent_message_chunk` 拼接；`type: oir` 非错误结束时拼接各轮非空 result、以错误结束时取最后错误轮的错误文本；不保证只有最后一段）。
 - 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对非 running job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`（带 `job_id`）。
 - 模型、努力程度与模式只在模板里配置，工具参数里没有这些字段。
 

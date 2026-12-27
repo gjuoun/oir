@@ -18,7 +18,7 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
     };
     let mut paths: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
     paths.sort();
-    let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut seen: BTreeMap<String, (String, PathBuf)> = BTreeMap::new();
     for path in paths {
         if path
             .extension()
@@ -38,19 +38,29 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
         // collide on case-insensitive filesystems, so reject them
         // everywhere for the same contract.
         let key = stem.to_ascii_lowercase();
-        if let Some(first) = seen.get(&key) {
-            entries.insert(
-                stem.to_owned(),
-                Err(err(format!(
-                    "peer template {stem:?} is defined twice in {}: {} and {}",
-                    dir.display(),
-                    first.display(),
-                    path.display()
-                ))),
+        if let Some((first_stem, first_path)) = seen.get(&key) {
+            let message = format!(
+                "peer template {stem:?} is defined twice in {}: {} and {}",
+                dir.display(),
+                first_path.display(),
+                path.display()
             );
+            // Reject both files: the first one was already inserted as a
+            // usable template and must be removed too.
+            if first_stem != stem {
+                entries.insert(
+                    first_stem.clone(),
+                    Err(PeerLoadError {
+                        name: first_stem.clone(),
+                        path: first_path.clone(),
+                        message: message.clone(),
+                    }),
+                );
+            }
+            entries.insert(stem.to_owned(), Err(err(message)));
             continue;
         }
-        seen.insert(key, path.clone());
+        seen.insert(key, (stem.to_owned(), path.clone()));
         let entry = match read_template(&path) {
             Ok(text) => parse_peer_template(stem, &text)
                 .and_then(|t| check_layer(stem, t, project))

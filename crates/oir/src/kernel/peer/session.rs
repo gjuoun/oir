@@ -102,6 +102,10 @@ impl PeerSession {
     /// session, re-applying template settings afterwards. A load
     /// refusal is an error instructing the caller to start a new job.
     pub async fn respawn(&mut self) -> Result<(), String> {
+        // The old child may still be alive (e.g. its reader died on a
+        // protocol error while the process kept running): kill it
+        // before spawning a replacement.
+        self.conn.kill_child();
         let conn = AcpConn::spawn(&self.template.command, &self.template.env, &self.cwd)?;
         conn.initialize().await?;
         let loaded = conn
@@ -177,7 +181,18 @@ impl PeerSession {
         } else {
             let grace = cancel_grace();
             let deadline = tokio::time::Instant::now() + grace;
-            let _ = tokio::time::timeout(grace, self.conn.cancel(&self.session_id)).await;
+            // A cancel write that times out may have left a half frame
+            // on stdin (the write future was dropped before write_frame
+            // could kill the child): force-kill instead of waiting.
+            if tokio::time::timeout(grace, self.conn.cancel(&self.session_id))
+                .await
+                .is_err()
+            {
+                drop(fut);
+                self.conn.kill_child();
+                self.conn.drain_updates().await;
+                return Ok(cancelled_outcome(&self.transcript_path));
+            }
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if let Ok(outcome) = tokio::time::timeout(remaining, &mut fut).await {
                 match outcome {
