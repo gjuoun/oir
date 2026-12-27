@@ -20,8 +20,8 @@ use crate::kernel::codemode::{AgentFuture, AgentHook};
 /// (shared by the direct agent branch and codemode inner agent calls).
 pub(super) fn background_ack(plan: &subagent::SpawnPlan) -> String {
     format!(
-        "Started background agent {} ({} \u{00b7} {}). Its report will arrive as a message when it finishes; continue with other work meanwhile. Prompt it with child {} (steers while running/queued, continues when finished); kill it with child {}.",
-        plan.child_id, plan.template.name, plan.request.description, plan.child_id, plan.child_id
+        "Started background agent ({} \u{00b7} {}); prompt it with child {} (steers while running/queued, continues when finished) or kill that child by the same id. Its report will arrive as a message when it finishes; continue with other work meanwhile.",
+        plan.template.name, plan.request.description, plan.child_id
     )
 }
 

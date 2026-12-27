@@ -17,7 +17,7 @@ section: capabilities
 - **prompt（带 child → steer / continue）**：child 运行中或排队中 → **steer**：task 作为指令在下一步边界注入（排队中的 child 以 steer 事件记在 child 会话上、启动时可见）；child 已结束 → **continue**：同一 child session 再跑一轮，context 保留（`subagent` / `context` 忽略）；child 不存在或不是本会话的 child → `error: unknown child "…"`。
 - **kill（带 child）**：终止 child 当前 turn，报告 `status` 为 `cancelled`（排队中的 child 被摘除并同样以 cancelled 报告）；已 idle 的 child 幂等返回 already idle；之后仍可再 prompt 续跑。未知 child 同样报 `error: unknown child "…"`。
 
-ack 文本与 `agent_spawn` / `agent_report` payload 都带 child 的 id（payload 字段 `child`，report payload 与既有 `agent_id` 同值），供后续 prompt / kill 调用引用。
+ack 文本与 `agent_spawn` / `agent_report` payload 都带 child 的 id（payload 字段 `child`，report payload 与既有 `agent_id` 同值），供后续 prompt / kill 调用引用。child id 与 root session id 同格式：`s_` + 6 个 base36 随机字符（共 8 字符，生成时查库查重）。
 
 ## 模板
 

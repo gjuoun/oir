@@ -2,21 +2,42 @@ use rusqlite::{OptionalExtension, params};
 
 use super::Store;
 use super::StoreError;
-use super::rows::{SESSION_COLS, new_id, non_empty, now_ns, read_session};
+use super::rows::{SESSION_COLS, new_session_id, non_empty, now_ns, read_session};
 use super::types::{SessionInfo, SessionOptions};
 
+/// PK-checks a fresh short id against the store, re-rolling on collision.
+fn fresh_session_id(conn: &rusqlite::Connection) -> Result<String, StoreError> {
+    loop {
+        let sid = new_session_id();
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+            params![sid],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Ok(sid);
+        }
+    }
+}
+
 impl Store {
+    /// A fresh short session id (`s_` + 6 base36) not present in the store.
+    pub(crate) fn new_session_id(&self) -> Result<String, StoreError> {
+        let state = self.lock_state();
+        fresh_session_id(&state.conn)
+    }
+
     /// Creates a session synchronously; opts.id keeps an imported session's identity.
     pub fn create_session(
         &mut self,
         cwd: &str,
         opts: SessionOptions,
     ) -> Result<String, StoreError> {
+        let mut state = self.lock_state();
         let sid = match opts.id {
             Some(id) => id,
-            None => new_id("s_"),
+            None => fresh_session_id(&state.conn)?,
         };
-        let mut state = self.lock_state();
         state.conn.execute(
             "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -57,7 +78,9 @@ impl Store {
             state
                 .conn
                 .query_row(
-                    &format!("{SESSION_COLS} WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1"),
+                    &format!(
+                        "{SESSION_COLS} WHERE id LIKE ?1 ORDER BY created_ns DESC, id DESC LIMIT 1"
+                    ),
                     params![prefix],
                     read_session,
                 )
@@ -95,7 +118,7 @@ impl Store {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let state = self.lock_state();
         let mut stmt = state.conn.prepare(&format!(
-            "{SESSION_COLS} WHERE parent_session IS NULL ORDER BY id DESC LIMIT ?1"
+            "{SESSION_COLS} WHERE parent_session IS NULL ORDER BY created_ns DESC, id DESC LIMIT ?1"
         ))?;
         let rows = stmt.query_map(params![limit], read_session)?;
         let mut out = Vec::new();

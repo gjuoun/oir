@@ -25,7 +25,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 会话与 Blob
 
-- 会话记录支持创建、读取、列出根会话（只列根会话）与设置标题。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。
+- 会话记录支持创建、读取、列出根会话（只列根会话，按 `created_ns` 新到旧）与设置标题。新会话（root 与子 agent 共用同一生成器）id 为 `s_` + 6 个 base36 随机字符（共 8 字符），生成时查库查重、冲突重摇；id 不再时间有序，排序看 `created_ns`。导入会话可保留指定的 `opts.id`。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。
 - 内容 blob 以 SHA-256（小写十六进制）为 key 去重，并可按 hash 取回。
 
 ## 会话选择与控制

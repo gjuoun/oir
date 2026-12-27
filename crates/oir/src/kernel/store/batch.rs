@@ -147,7 +147,7 @@ impl State {
         }
         let prefix = format!("{id}%");
         conn.prepare_cached(
-            "SELECT id, head FROM sessions WHERE id LIKE ?1 ORDER BY id DESC LIMIT 1",
+            "SELECT id, head FROM sessions WHERE id LIKE ?1 ORDER BY created_ns DESC, id DESC LIMIT 1",
         )?
         .query_row(params![prefix], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))

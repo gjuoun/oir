@@ -83,8 +83,21 @@ fn next_random() -> u32 {
     u32::from_le_bytes([le[4], le[5], le[6], le[7]])
 }
 
-/// Time-ordered id: `{prefix}{ts_ns:016x}{4 random bytes:08x}`.
+/// Time-ordered id: `{prefix}{ts_ns:016x}{4 random bytes:08x}` (events only).
 pub(super) fn new_id(prefix: &str) -> String {
     let ts = u64::try_from(now_ns()).unwrap_or(0);
     format!("{prefix}{ts:016x}{:08x}", next_random())
+}
+
+/// Short random session id: `s_` + 6 base36 chars (8 chars total).
+/// Not time-ordered; uniqueness is enforced by the caller against the store.
+pub(super) fn new_session_id() -> String {
+    const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut id = String::with_capacity(8);
+    id.push_str("s_");
+    for _ in 0..6 {
+        let idx = usize::try_from(next_random() % 36).unwrap_or(0);
+        id.push(char::from(ALPHABET[idx]));
+    }
+    id
 }

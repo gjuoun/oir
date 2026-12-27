@@ -11,7 +11,12 @@ mod suite {
             .create_session("/tmp/a", SessionOptions::default())
             .unwrap();
         assert!(s1.starts_with("s_"));
-        assert_eq!(s1.len(), 2 + 16 + 8);
+        assert_eq!(s1.len(), 8);
+        assert!(
+            s1[2..]
+                .chars()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+        );
         assert_ne!(s1, s2);
 
         let child = store
@@ -39,7 +44,7 @@ mod suite {
         assert!(store.get_session("").unwrap().is_none());
         assert!(store.get_session("no_such").unwrap().is_none());
 
-        // list_sessions omits sub-sessions and orders newest id first.
+        // list_sessions omits sub-sessions and orders newest created first.
         let listed = store.list_sessions(10).unwrap();
         let ids: Vec<&str> = listed.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec![s2.as_str(), s1.as_str()]);
@@ -151,5 +156,25 @@ mod suite {
             })
             .collect();
         assert_eq!(ids.len(), 500);
+    }
+
+    #[test]
+    fn store_get_session_prefix_prefers_newest_created() {
+        let mut store = Store::open(":memory:").unwrap();
+        for id in ["s_pref_a", "s_pref_b"] {
+            store
+                .create_session(
+                    "/tmp/p",
+                    SessionOptions {
+                        id: Some(id.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            store.get_session("s_pref_").unwrap().unwrap().id,
+            "s_pref_b"
+        );
     }
 }

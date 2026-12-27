@@ -1,6 +1,3 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde_json::Value;
 
 use super::error::SubagentError;
@@ -160,13 +157,4 @@ pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError>
 
 fn first_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
-}
-
-pub(super) fn new_child_id() -> String {
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("s_{nanos}_{seq}")
 }

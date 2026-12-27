@@ -26,6 +26,13 @@ mod suite {
             &default_templates(),
         )
         .unwrap();
+        assert_eq!(plan.child_id.len(), 8, "{}", plan.child_id);
+        assert!(plan.child_id.starts_with("s_"));
+        assert!(
+            plan.child_id[2..]
+                .chars()
+                .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+        );
         let child = store
             .get_session(&plan.child_id)
             .unwrap()

@@ -17,7 +17,7 @@ The `action` input is `prompt` (default) / `kill`. The parser also accepts `run`
 - **prompt (with child → steer / continue)**: while the child is running or queued, the text is **steered** in at the next step boundary (a queued child records it as a steer event on its session, seen when it starts); once the child has finished, the same child session is **continued** for another round with its context kept (`subagent` / `context` ignored). An unknown child, or one that is not this session's child, errors with `error: unknown child "…"`.
 - **kill (with child)**: terminates the child's running turn; the report `status` is `cancelled` (a queued child is dequeued and reported cancelled the same way). An already-idle child returns idempotently (already idle), and the child can be prompted again afterwards. An unknown child errors the same way.
 
-Acks and `agent_spawn` / `agent_report` payloads carry the child id (the payload field `child`; in reports the same value as the existing `agent_id`) for later prompt / kill calls.
+Acks and `agent_spawn` / `agent_report` payloads carry the child id (the payload field `child`; in reports the same value as the existing `agent_id`) for later prompt / kill calls. Child ids share the root session id format: `s_` + 6 base36 random chars (8 chars, collision-checked against the store at generation).
 
 ## Templates
 

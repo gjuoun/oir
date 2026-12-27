@@ -54,6 +54,11 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
     assert_eq!(report["agent_id"], child_id);
+    assert_eq!(
+        ack["content"].as_str().unwrap().matches(&child_id).count(),
+        1,
+        "background ack mentions the child id once: {ack}"
+    );
     assert_eq!(report["report"], "BG REPORT");
     assert_eq!(report["agent"], "general");
     assert!(!report["status"].as_str().unwrap().is_empty(), "{report}");

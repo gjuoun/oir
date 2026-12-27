@@ -10,7 +10,7 @@ use super::error::SubagentError;
 use super::limits::Limits;
 use super::payload::spawn_payload;
 use super::profile::{Context, NAME};
-use super::request::{AgentAction, AgentRequest, new_child_id, parse_agent_request};
+use super::request::{AgentAction, AgentRequest, parse_agent_request};
 use super::template::{Template, lookup_template, normalize_name, template_names};
 use super::{KIND_SPAWN, TOOL_NAME};
 
@@ -214,7 +214,7 @@ fn prepare_spawn_mode(
     };
     let effective_model = template.model.as_deref().unwrap_or(model);
     let name = template.name.clone();
-    let child_id = new_child_id();
+    let child_id = store.new_session_id()?;
     let spawn_id = if detached {
         String::new()
     } else {
