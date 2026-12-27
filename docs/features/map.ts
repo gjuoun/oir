@@ -58,11 +58,11 @@ const { area, feature, defineMap } = makeDsl<OirFields>();
 const build = area("构建", {
 	hello: feature({
 		status: "done",
-		does: "oir hello binary：main 只转进 client::cli::run，--version 打印 oir 0.0.3",
+		does: "oir hello binary：main 只转进 client::cli::run，--version 打印 oir 0.0.4",
 		entry: "crates/oir/src/main.rs",
 		api: "oir::client::cli::run",
 		fields: ["oi: docs/architecture.md"],
-		expect: "cargo run -p oir -- --version → oir 0.0.3",
+		expect: "cargo run -p oir -- --version → oir 0.0.4",
 	}),
 	workspace: feature({
 		status: "done",
