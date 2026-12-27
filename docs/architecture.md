@@ -90,7 +90,7 @@
 
 - **catalog / 模型解析**（`crates/oir/src/kernel/catalog/mod.rs`、`crates/oir/src/kernel/config/resolve.rs`）：模型只来自显式配置——`models.<id>` → `providers.<name>`（`api` 四选一、`base_url`、`api_key` 或 `api_key_env`）→ `ModelSpec` 加 per-model caps（`reasoning`/`efforts`/`fast`/`fast_tier`）。没有 id 前缀猜测表；未知 model 报错并列出已配置的 id。`api_key_env` 指向的环境变量在发请求时读取，未设置时报 `MissingCredential`。
 - **llm supervisor**（`crates/oir/src/kernel/llm/stream.rs`）：`stream_with` 接收 canonical `Request`，通过 `StreamOptions` 允许覆盖 spec、api key 与 retry policy；解析 spec 与凭据（`api_key_env` 的环境变量读取放在 blocking task），按 `WireApi` 构建请求，驱动 transport，把 SSE 事件交给对应 parser，转发 `StreamDelta`，最后发送 `Done`。每次尝试在发请求前记 `t_req`、收到首个 `Text`/`Thinking` delta 记 `t_first`、流结束记 `t_done`，把 `ttft_ms = t_first - t_req` 与 `decode_ms = t_done - t_first` 写回 `StreamResult`（重试只在无输出前发生，因此计时属于实际产出回答的那次请求）。`crates/oir/src/kernel/llm/retry.rs` 默认最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，`Retry-After` 封顶 300 s，且仅在尚未输出任何 delta 时重试；错误分类包含 retryable、overflow 与 cutoff（`crates/oir/src/kernel/llm/mod.rs`）。
-- **transport**（`crates/oir/src/kernel/transport/post.rs`、`http1/`、`sse.rs`）：自有 HTTP/1.1 流式 POST（https 套 rustls + webpki-roots）逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
+- **transport**（`crates/oir/src/kernel/transport/http1/`、`sse.rs`）：自有 HTTP/1.1 流式 POST（https 套 rustls + webpki-roots）逐块喂给 `SseParser`，支持取消、连接超时 30 s、请求与空闲超时 120 s；非 2xx 响应、超时与解析失败转为带 status/retryable 的错误。
 - **wire 四家**（`crates/oir/src/kernel/wire`）：
   - `crates/oir/src/kernel/wire/anthropic`：Anthropic Messages 请求构建与 SSE 解析，API version 常量 `2026-10-21`。
   - `crates/oir/src/kernel/wire/completions`：OpenAI-compatible chat completions 请求构建、消息转换、finish reason 映射与 SSE 解析。

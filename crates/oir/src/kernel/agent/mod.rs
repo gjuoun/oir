@@ -27,9 +27,9 @@ pub fn system_prompt() -> String {
 /// Map the built-in tool registry to model-facing tool definitions.
 /// Order is the specs() order and must not change mid-session.
 pub fn tool_defs() -> Vec<ToolDef> {
-    crate::tools::specs()
-        .into_iter()
-        .map(|s| ToolDef::new(s.name, s.description, s.schema))
+    crate::tools::spec_refs()
+        .iter()
+        .map(|s| ToolDef::new(s.name, s.description, s.schema.clone()))
         .collect()
 }
 

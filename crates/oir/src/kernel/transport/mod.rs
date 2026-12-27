@@ -5,7 +5,6 @@
 
 mod error;
 mod http1;
-mod post;
 mod sse;
 #[cfg(test)]
 mod tests;
@@ -13,7 +12,7 @@ mod tests;
 #[cfg(feature = "tls")]
 pub use error::parse_retry_after_ms;
 pub use error::{StreamRequest, TransportError};
+pub(crate) use http1::post_stream;
 #[cfg(feature = "tls")]
 pub(crate) use http1::{CollectError, Collected, post_buffered};
-pub use post::post_stream;
 pub use sse::{SseEvent, SseParser};

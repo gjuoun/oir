@@ -32,7 +32,7 @@ fn result_line(
     steps: usize,
     stats: &SessionStats,
     usage: &Usage,
-    spec: &ModelSpec,
+    spec_cost: &crate::kernel::catalog::Cost,
 ) -> Line {
     Line::Result {
         session_id: sid.to_owned(),
@@ -46,7 +46,7 @@ fn result_line(
         steps,
         stats: stats.clone(),
         usage: UsageLine::from(usage),
-        cost: CostLine::from(&cost::compute(usage, &spec.caps.cost)),
+        cost: CostLine::from(&cost::compute(usage, spec_cost)),
     }
 }
 
@@ -67,7 +67,8 @@ pub(super) struct TurnCtx<'a> {
     sid: &'a str,
     model: String,
     model_name: String,
-    spec: ModelSpec,
+    // No second ModelSpec copy: the stream opts already carry the one
+    // resolved spec (W-12); result lines read its cost from there.
     opts: StreamOptions,
     params: TurnParams,
     tool_ctx: ToolCtx,
@@ -146,7 +147,6 @@ pub(super) async fn prepare_turn<'a>(
         sid,
         model,
         model_name,
-        spec,
         opts,
         params,
         tool_ctx,
@@ -206,6 +206,11 @@ pub(super) async fn run_one_turn(
         )
         .await
     };
+    let spec_cost = ctx
+        .opts
+        .spec
+        .as_ref()
+        .map_or_else(crate::kernel::catalog::Cost::default, |s| s.caps.cost);
     if let Err(TurnError::Cancelled) = outcome {
         let _ = ctx.store.flush();
         let report = report_path(ctx.is_text, &accumulated);
@@ -222,7 +227,7 @@ pub(super) async fn run_one_turn(
             0,
             &stats,
             &Usage::default(),
-            &ctx.spec,
+            &spec_cost,
         ));
         return true;
     }
@@ -249,7 +254,7 @@ pub(super) async fn run_one_turn(
                     0,
                     &stats,
                     &Usage::default(),
-                    &ctx.spec,
+                    &spec_cost,
                 ));
             }
             runtime_error(emit, message);
@@ -269,7 +274,7 @@ pub(super) async fn run_one_turn(
                 outcome.steps,
                 &stats,
                 &outcome.usage,
-                &ctx.spec,
+                &spec_cost,
             ));
         }
     }

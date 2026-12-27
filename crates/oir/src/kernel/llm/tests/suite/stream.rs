@@ -4,9 +4,9 @@ mod suite {
 
     use tokio_util::sync::CancellationToken;
 
-    use super::super::{SSE_OK, http_response, mock_opts, start_mock};
+    use super::super::{SSE_OK, http_response, mock_opts, start_mock, start_mock_capturing};
     use crate::kernel::llm::stream::stream_inner;
-    use crate::kernel::llm::{LlmError, Request, StreamDelta, retry_delay_ms};
+    use crate::kernel::llm::{LlmError, Request, StreamDelta, retry_delay_ms, stream_with_owned};
 
     #[tokio::test]
     async fn llm_retries_before_output() {
@@ -50,6 +50,38 @@ mod suite {
             deltas.borrow().last(),
             Some(StreamDelta::Done { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn llm_owned_retry_restores_messages() {
+        let (base, count, bodies, server) = start_mock_capturing(|n| {
+            if n == 1 {
+                http_response("500 Internal Server Error", "", "oops")
+            } else {
+                http_response("200 OK", "content-type: text/event-stream\r\n", SSE_OK)
+            }
+        });
+        let cancel = CancellationToken::new();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            stream_with_owned(
+                Request::text("group/flash", "hi"),
+                |_| {},
+                &cancel,
+                &mock_opts(base),
+            ),
+        )
+        .await
+        .expect("no hang");
+        server.abort();
+        let result = result.expect("second attempt succeeds");
+        assert_eq!(count.load(Ordering::SeqCst), 2, "exactly two requests");
+        assert_eq!(result.text, "Hello world");
+        let bodies = bodies.lock().expect("bodies lock");
+        assert_eq!(bodies.len(), 2);
+        for body in bodies.iter() {
+            assert!(body.contains("hi"), "retry body keeps messages: {body}");
+        }
     }
 
     #[tokio::test]

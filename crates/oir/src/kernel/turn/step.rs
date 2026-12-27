@@ -26,7 +26,9 @@ pub(super) async fn run_step(
             && context::minimal_cut(&events, vis.start) > vis.start
         {
             let budget = context::keep_budget(threshold, estimate);
-            if let Some(usage) = compact(
+            // Boxed: compact's frame would otherwise inflate run_step's
+            // frame for the whole step (per-session RSS).
+            if let Some(usage) = Box::pin(compact(
                 store,
                 sid,
                 &params.model,
@@ -38,7 +40,7 @@ pub(super) async fn run_step(
                 tool_defs_arc(setup),
                 opts,
                 cancel,
-            )
+            ))
             .await?
             {
                 *total += usage;
@@ -59,8 +61,10 @@ pub(super) async fn run_step(
             tools: tool_defs_arc(setup),
             max_tokens: params.max_tokens,
         };
-        match stream_with(
-            &req,
+        // Owned: the messages tree is stripped for the model wait
+        // (per-session RSS); rebuilt only on the overflow path below.
+        match stream_with_owned(
+            req,
             |delta| {
                 if let StreamDelta::Text(t) = delta {
                     on_text(&t);
@@ -81,8 +85,24 @@ pub(super) async fn run_step(
             }
             Err(err) if err.overflow() && *overflows < 2 => {
                 *overflows += 1;
-                let cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
-                if let Some(usage) = compact(
+                // Rebuild the sizing input from the same head path
+                // (message-cache hit) so request_bytes runs exactly
+                // once, here only — never on the success path.
+                let events = store.head_path(sid)?;
+                let vis_now = context::visible(&events);
+                let messages = match vis_now.compaction {
+                    Some(ci) => context::replay_messages(&events, &events[ci].payload),
+                    None => msg_cache.build(&events),
+                };
+                let sizing = Request {
+                    model: params.model.clone(),
+                    system: Some(setup.system.clone()),
+                    messages,
+                    tools: tool_defs_arc(setup),
+                    max_tokens: params.max_tokens,
+                };
+                let cap = context::tokens_of_bytes(request_bytes(&sizing)) / 2;
+                if let Some(usage) = Box::pin(compact(
                     store,
                     sid,
                     &params.model,
@@ -94,7 +114,7 @@ pub(super) async fn run_step(
                     tool_defs_arc(setup),
                     opts,
                     cancel,
-                )
+                ))
                 .await?
                 {
                     *total += usage;

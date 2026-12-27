@@ -67,7 +67,7 @@ pub async fn execute_tool_use(
     hook_specs: &[HookSpec],
     cancel: &CancellationToken,
 ) -> ToolResultPayload {
-    let specs = tools::specs();
+    let specs = tools::spec_refs();
     let Some(_spec) = specs.iter().find(|s| s.name == name) else {
         let available: Vec<&str> = specs.iter().map(|s| s.name).collect();
         return ToolResultPayload::error(

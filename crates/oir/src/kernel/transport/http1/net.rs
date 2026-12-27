@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::kernel::transport::error::TransportError;
 
-pub(super) const READ_BUF: usize = 2048;
+pub(super) const READ_BUF: usize = 128;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_HEAD: usize = 64 * 1024;
@@ -99,7 +99,10 @@ pub(super) async fn connect(
     let host = url.host.clone();
     let port = url.port;
     let https = url.https;
-    let attempt = async move {
+    // Boxed: the attempt future is large (DNS + connect + TLS handshake
+    // states); boxing keeps it out of the enclosing post_stream frame,
+    // which stays alive for the whole response wait (per-session RSS).
+    let attempt = Box::pin(async move {
         let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
             Ok(ip) => vec![SocketAddr::new(ip, port)],
             Err(_) => tokio::net::lookup_host((host.as_str(), port))
@@ -129,7 +132,7 @@ pub(super) async fn connect(
             }
         }
         Err(last)
-    };
+    });
     tokio::select! {
         biased;
         () = cancel.cancelled() => Err(TransportError::cancelled()),

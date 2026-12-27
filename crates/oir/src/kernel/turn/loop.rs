@@ -206,7 +206,9 @@ pub(super) async fn loop_impl(
             notify_turn_end(store, sid, params, &hook_ctx, &setup, &stop_reason).await?;
             return Ok(outcome);
         }
-        run_tool_calls(
+        // Boxed: run_tool_calls' frame would otherwise inflate the
+        // loop frame that stays boxed for the whole turn.
+        Box::pin(run_tool_calls(
             store,
             sid,
             &result.tool_calls,
@@ -218,7 +220,7 @@ pub(super) async fn loop_impl(
             on_event,
             &mut pending_background,
             &slots,
-        )
+        ))
         .await?;
         if crate::tools::shell::has_running_notify(sid)
             && crate::tools::shell::poll_limit_hit(sid)

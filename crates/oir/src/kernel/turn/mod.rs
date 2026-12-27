@@ -25,7 +25,7 @@ use crate::kernel::context;
 use crate::kernel::dispatch;
 use crate::kernel::hooks::{self, HookEvent};
 use crate::kernel::llm::{
-    LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with,
+    LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with, stream_with_owned,
 };
 use crate::kernel::mcp::{self, Supervisor};
 use crate::kernel::store::{AppendOptions, Store};

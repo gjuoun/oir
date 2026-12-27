@@ -17,6 +17,7 @@ use crate::kernel::config::PromptCache;
 use crate::kernel::transport::TransportError;
 use crate::kernel::wire::WireError;
 
+mod attempt;
 mod error;
 mod retry;
 mod stream;
@@ -25,7 +26,7 @@ mod tests;
 mod types;
 
 pub use retry::{MAX_ATTEMPTS, RetryPolicy, retry_delay_ms};
-pub use stream::{StreamOptions, stream_with};
+pub use stream::{StreamOptions, stream_with, stream_with_owned};
 pub use types::{Request, StreamDelta, StreamResult, ToolCallAccum, ToolDef, Usage};
 
 #[derive(Debug, Clone)]

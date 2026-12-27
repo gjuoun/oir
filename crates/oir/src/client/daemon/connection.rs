@@ -127,7 +127,7 @@ pub(crate) async fn handle_connection<S>(
     // Small buffer (OIR-73, C-4): the request line is read once; a 1 KiB
     // BufReader per concurrent session costs measurable peak RSS, and the
     // line is read from the socket either way.
-    let mut reader = BufReader::with_capacity(256, read_half);
+    let mut reader = BufReader::with_capacity(64, read_half);
     let mut line = String::new();
     match reader.read_line(&mut line).await {
         Ok(0) | Err(_) => return,

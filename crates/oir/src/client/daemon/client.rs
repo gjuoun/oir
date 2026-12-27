@@ -159,7 +159,7 @@ pub(crate) async fn control_request(
     }
 }
 
-/// Waits for the old daemon to exit, polling adaptively (1–10 ms, 5 s cap).
+/// Waits for the old daemon to exit, polling adaptively (200µs–5ms, 5 s cap).
 async fn wait_old_exit(paths: &DaemonPaths) {
     let start = tokio::time::Instant::now();
     let mut poll = spawn::INITIAL_POLL_INTERVAL;

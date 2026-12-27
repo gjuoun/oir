@@ -7,12 +7,12 @@ use std::time::Duration;
 use super::paths::DaemonPaths;
 use super::transport::{self, ClientStream};
 
-pub(super) const INITIAL_POLL_INTERVAL: Duration = Duration::from_millis(1);
-const MAX_POLL_INTERVAL: Duration = Duration::from_millis(10);
+pub(super) const INITIAL_POLL_INTERVAL: Duration = Duration::from_micros(200);
+const MAX_POLL_INTERVAL: Duration = Duration::from_millis(5);
 pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Next adaptive poll delay: doubles from 1 ms up to the 10 ms cap.
+/// Next adaptive poll delay: doubles from 200 µs up to the 5 ms cap.
 pub(super) fn next_poll(current: Duration) -> Duration {
     (current * 2).min(MAX_POLL_INTERVAL)
 }
@@ -137,7 +137,7 @@ pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
     }
 }
 
-/// Polls until the daemon accepts a connection (adaptive 1–10 ms interval, 5 s cap).
+/// Polls until the daemon accepts a connection (adaptive 200µs–5ms interval, 5 s cap).
 pub(crate) async fn wait_ready(socket: &Path) -> Result<ClientStream, String> {
     let start = tokio::time::Instant::now();
     let mut poll = INITIAL_POLL_INTERVAL;

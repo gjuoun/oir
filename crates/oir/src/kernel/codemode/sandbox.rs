@@ -9,8 +9,9 @@
 //! sandbox when the pool is empty, as it always did for concurrent calls.
 
 use std::cell::RefCell;
+use std::sync::OnceLock;
 
-use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Ctx, Value};
+use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Ctx, Module, Value, WriteOptions};
 
 use super::bridge::{self, RunSlot};
 use super::support::{PRELUDE, caught_message};
@@ -55,6 +56,62 @@ pub(super) async fn release_runtime(rt: AsyncRuntime) {
     }
 }
 
+/// QuickJS bytecode for the prelude, compiled once per process (W-12):
+/// fresh contexts load it instead of re-parsing/re-compiling the source
+/// on every sandbox build. `None` (compile failed) falls back to source
+/// eval, so a bytecode problem can never break sandbox construction.
+static PRELUDE_BYTECODE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+
+fn prelude_bytecode() -> Option<&'static [u8]> {
+    PRELUDE_BYTECODE.get_or_init(compile_prelude).as_deref()
+}
+
+fn compile_prelude() -> Option<Vec<u8>> {
+    let rt = rquickjs::Runtime::new().ok()?;
+    let ctx = rquickjs::Context::full(&rt).ok()?;
+    ctx.with(|ctx| {
+        // Write before eval: JS_WriteObject rejects an already-evaluated
+        // module, and the declared module's bytecode is all we need.
+        let module = Module::declare(ctx.clone(), "prelude.js", PRELUDE).ok()?;
+        module.write(WriteOptions::default()).ok()
+    })
+}
+
+/// Evaluate the prelude in a fresh context: load the cached bytecode
+/// when available, else (or on any load/eval failure) eval the source.
+async fn eval_prelude(ctx: &Ctx<'_>) -> Result<(), String> {
+    if let Some(bytes) = prelude_bytecode()
+        && load_prelude(ctx, bytes).await.is_ok()
+    {
+        return Ok(());
+    }
+    ctx.eval::<Value, _>(PRELUDE)
+        .catch(ctx)
+        .map_err(caught_message)
+        .map_err(|e| format!("error: prelude: {e}"))
+        .map(|_| ())
+}
+
+#[allow(unsafe_code)]
+async fn load_prelude(ctx: &Ctx<'_>, bytes: &[u8]) -> Result<(), String> {
+    // SAFETY: `bytes` was produced by `Module::write` from PRELUDE by
+    // this process (same QuickJS build, native endianness) and stored
+    // immutable in a OnceLock, so JS_ReadObject receives valid bytecode
+    // for this QuickJS version. Any failure surfaces as Err and the
+    // caller falls back to source eval.
+    let module = unsafe { Module::load(ctx.clone(), bytes) }
+        .map_err(|e| format!("error: prelude bytecode: {e}"))?;
+    let (_module, promise) = module
+        .eval()
+        .map_err(|e| format!("error: prelude bytecode: {e}"))?;
+    promise
+        .into_future::<()>()
+        .await
+        .catch(ctx)
+        .map_err(caught_message)
+        .map_err(|e| format!("error: prelude: {e}"))
+}
+
 /// Build a fresh sandbox: runtime, context, host bridges and the prelude.
 pub(super) async fn build() -> Result<Sandbox, String> {
     let rt = take_runtime()?;
@@ -65,10 +122,7 @@ pub(super) async fn build() -> Result<Sandbox, String> {
     let built = ctx
         .async_with(async |ctx: Ctx<'_>| {
             bridge::register_all(&ctx, &slot).map_err(|msg| format!("error: {msg}"))?;
-            ctx.eval::<Value, _>(PRELUDE)
-                .catch(&ctx)
-                .map_err(caught_message)
-                .map_err(|e| format!("error: prelude: {e}"))?;
+            eval_prelude(&ctx).await?;
             Ok::<(), String>(())
         })
         .await;
@@ -118,4 +172,30 @@ pub(super) async fn job_message(ctx: &AsyncContext, job: &rquickjs::JobError) ->
         }
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prelude_bytecode_compiles_once_and_loads() {
+        let bytes = prelude_bytecode().expect("prelude bytecode compiles");
+        assert!(matches!(bytes, [_, ..]), "bytecode must not be empty");
+        let again = prelude_bytecode().expect("cached bytecode");
+        assert!(std::ptr::eq(bytes, again), "bytecode compiled once");
+        let rt = rquickjs::Runtime::new().expect("runtime");
+        let ctx = rquickjs::Context::full(&rt).expect("context");
+        ctx.with(|ctx| {
+            // SAFETY: bytes come from compile_prelude in this process.
+            #[allow(unsafe_code)]
+            let module =
+                unsafe { Module::load(ctx.clone(), bytes) }.expect("load prelude bytecode");
+            let (_module, _promise) = module.eval().expect("eval prelude module");
+            let log_type: String = ctx.eval("typeof globalThis.log").expect("typeof log");
+            assert_eq!(log_type, "function");
+            let tools_type: String = ctx.eval("typeof globalThis.tools").expect("typeof tools");
+            assert_eq!(tools_type, "object");
+        });
+    }
 }

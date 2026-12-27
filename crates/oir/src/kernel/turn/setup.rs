@@ -218,10 +218,10 @@ pub(crate) fn root_system_prompt(
 
 /// The codemode-only declared set: codemode is the only top-level tool.
 fn codemode_only_defs() -> Vec<ToolDef> {
-    crate::tools::specs()
-        .into_iter()
+    crate::tools::spec_refs()
+        .iter()
         .filter(|s| s.name == "codemode")
-        .map(|s| ToolDef::new(s.name, s.description, s.schema))
+        .map(|s| ToolDef::new(s.name, s.description, s.schema.clone()))
         .collect()
 }
 

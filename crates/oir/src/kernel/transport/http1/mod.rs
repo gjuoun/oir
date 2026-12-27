@@ -26,7 +26,7 @@ pub(crate) use collect::post as post_buffered;
 pub(crate) use collect::{CollectError, Collected};
 
 /// POST req over HTTP/1.1, feeding SSE events into on_event.
-pub(super) async fn post_stream(
+pub(crate) async fn post_stream(
     req: StreamRequest,
     cancel: &CancellationToken,
     mut on_event: impl FnMut(&super::SseEvent),
@@ -62,7 +62,9 @@ pub(super) async fn post_stream(
         return Err(err);
     }
     let mut parser = SseParser::new();
-    body::stream_body(
+    // Boxed: stream_body's frame stays alive for the whole response
+    // wait; boxing keeps it out of this frame (per-session RSS).
+    Box::pin(body::stream_body(
         sock.as_mut(),
         &mut rbuf,
         &resp,
@@ -70,7 +72,7 @@ pub(super) async fn post_stream(
         &mut parser,
         cancel,
         &mut on_event,
-    )
+    ))
     .await?;
     parser.finish(|ev| on_event(&ev));
     Ok(())
