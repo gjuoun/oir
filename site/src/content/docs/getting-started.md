@@ -73,7 +73,7 @@ cd ~/code/a && oir --session my-work   # 打开（或新建）id 为 my-work 的
 - `-c` / `--continue`：继续当前目录最近的 session（没有就新建）。
 - `-s` / `--session [<id>]`：带 id 时续用该 session（不存在就用该 id 新建），不带 id 时新建 session。
 - `--work-dir <path>`：指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它；目录不存在或不是目录会报错）。
-- 默认交互模式（无 `-p`）：`› ` 提示符循环、同一 session、`exit` / Ctrl-D 退出、工具调用打印截断到终端宽度的 `✓ <tool> {params}`，例如直接运行 `oir`。
+- 默认交互模式（无 `-p`）：`› ` 提示符循环、同一 session、`exit` / Ctrl-D 退出、多行输入（Ctrl+J / Shift+Enter）、Ctrl-C 取消 turn 或按两次退出、工具调用以整行宽灰底块显示（`✓ <tool> <参数>`，失败 `✗`），例如直接运行 `oir`。
 - `--model` / `--effort` 等 flag 在两种模式下都照常生效。
 - 会话控制子命令：`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 

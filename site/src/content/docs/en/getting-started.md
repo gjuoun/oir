@@ -73,7 +73,7 @@ cd ~/code/a && oir --session my-work    # open (or create) the session with id m
 - `-c` / `--continue`: continue the most recent session for the current directory (creating one when there is none).
 - `-s` / `--session [<id>]`: with an id, resume that session (create it with that id if absent); without an id, start a new session.
 - `--work-dir <path>`: working directory for this run (session cwd and prompt/tool cwd; errors if missing or not a directory).
-- Default interactive mode (no `-p`): `› ` prompt loop on one session, `exit` / Ctrl-D quits, tool calls print `✓ <tool> {params}` truncated to the terminal width, e.g. just run `oir`.
+- Default interactive mode (no `-p`): `› ` prompt loop on one session, `exit` / Ctrl-D quits, multiline input (Ctrl+J / Shift+Enter), Ctrl-C cancels a turn or press twice to exit, tool calls shown as full-width grey blocks (`✓ <tool> <args>`, failures `✗`), e.g. just run `oir`.
 - `--model` / `--effort` and other flags work in both modes.
 - Session control subcommands: `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 

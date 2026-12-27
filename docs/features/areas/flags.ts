@@ -55,9 +55,9 @@ export const flags = area("flags", {
 	}),
 	interactive: feature({
 		status: "done",
-		does: "默认交互模式（无 -p；-i/--interactive 已删除）：在同一个 session 上跑行式 REPL——打印 › 提示符、逐行读入跑一个 turn、流式回复，工具调用打印 ✓ &lt;tool&gt; {params} 并按终端宽度（COLUMNS，默认 80）折行不截断（codemode 内层调用逐个打印、外层只打 ✓ codemode），assistant 文本轻量 markdown 渲染（TTY 着色、NO_COLOR 纯文本），TTY 行编辑支持 Alt/Ctrl+←/→ 词跳转与会话内历史、管道保持逐行读取；裸 exit 或 EOF（Ctrl-D）退出 0；带 prompt 时先跑该 prompt 再进入循环",
+		does: "默认交互模式（无 -p；-i/--interactive 已删除）：在同一个 session 上跑 REPL——打印 › 提示符、读输入（TTY 多行：Enter 提交、Ctrl+J / Shift+Enter 换行；bracketed paste；Ctrl-C：清空输入 / 再按一次退出 / turn 中取消 turn）跑一个 turn、流式回复；user 消息为整行宽深蓝背景块，工具调用为整行宽灰底块（✓/✗ 着色、工具名加粗，按工具抽取主参数，codemode 内层调用逐行 ✓/✗、外层只打 ✓ codemode，失败后 ✗ &lt;tool&gt;: 首行错误），按 COLUMNS（默认 80）折行不截断；assistant 文本轻量 markdown 渲染含 GFM 管道表格（TTY 着色、NO_COLOR 纯文本）；TTY 行编辑支持 Alt/Ctrl+←/→ 词跳转与会话内历史、管道保持逐行读取；裸 exit 或 EOF（Ctrl-D）退出 0；带 prompt 时先跑该 prompt 再进入循环",
 		entry: CLI,
-		ui: [CLI, "crates/oir/src/client/cli/interactive.rs", "crates/oir/src/client/cli/render.rs", "crates/oir/src/client/cli/markdown.rs", "crates/oir/src/client/cli/wrap.rs", "crates/oir/src/client/cli/line_edit.rs", "crates/oir/src/client/cli/tty_read.rs"],
+		ui: [CLI, "crates/oir/src/client/cli/interactive.rs", "crates/oir/src/client/cli/render.rs", "crates/oir/src/client/cli/markdown.rs", "crates/oir/src/client/cli/markdown/table.rs", "crates/oir/src/client/cli/tool_display.rs", "crates/oir/src/client/cli/user_block.rs", "crates/oir/src/client/cli/session_format.rs", "crates/oir/src/client/cli/wrap.rs", "crates/oir/src/client/cli/line_edit.rs", "crates/oir/src/client/cli/tty_read.rs"],
 		api: "columns_from",
 		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir --test interactive_e2e → interactive_piped_reuses_session_and_exits 与 interactive_initial_prompt_then_loop_eof 绿；cargo test -p oir markdown → markdown 用例绿；cargo test -p oir inner_tool → 内层事件用例绿；cargo test -p oir line_edit → 按键解析用例绿；cargo test -p oir cli::interactive → columns_default_to_80_and_read_env 绿",

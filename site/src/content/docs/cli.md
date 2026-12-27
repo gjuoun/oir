@@ -70,7 +70,15 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
 ## 交互模式
 
-默认（不传 `-p`）在终端里循环：打印提示符 `› ` → 读一行 → 在同一个 session 上跑一个 turn → 流式打印 assistant 文本 → 等下一行。`exit` 或 EOF（Ctrl-D）退出，退出码 0。assistant 文本按行做轻量 markdown 渲染（标题、`**bold**`、`*italic*`、行内代码、代码围栏、列表、引用、`[text](url)` → `text (url)`），流式仍逐行输出；stdout 是 TTY 且未设置 `NO_COLOR` 时带 ANSI 着色，否则纯文本。每次 tool 调用在 stdout 打印 `✓ <tool> {params}`（如 `✓ read {"path":"src/main.rs"}`），按终端宽度折行（宽度取 `COLUMNS` 环境变量，拿不到或非法时用默认 80，不截断、续行缩进两格）；codemode 脚本内的每次内层 `tools.*` 调用（如 `tools.bash`）也逐个打印，外层 codemode 只打印 `✓ codemode`（不再打印整段脚本）。终端（TTY）下的行编辑：Alt+←/→ 与 Ctrl+←/→ 按词跳转，←/→ 移动，Home/End（或 Ctrl-A/E），Ctrl-U/K/W 删除，退格/Delete，↑/↓ 翻本会话历史；非 TTY（管道）保持逐行读取行为不变。
+默认（不传 `-p`）在终端里循环：打印提示符 `› ` → 读输入 → 在同一个 session 上跑一个 turn → 流式打印 assistant 文本 → 等下一次输入。`exit` 或 EOF（Ctrl-D）退出，退出码 0。
+
+输入（TTY）：Enter 提交，Ctrl+J 或 Shift+Enter 换行（多行输入）；Alt+←/→ 与 Ctrl+←/→ 按词跳转，←/→ 移动，Home/End（或 Ctrl-A/E），Ctrl-U/K/W 删除，退格/Delete，↑/↓ 翻本会话历史；粘贴保留换行。Ctrl-C：有输入时清空当前输入；空输入按一次提示「再按一次退出」，再按一次退出 0；turn 运行中按 Ctrl-C 取消当前 turn（以 `cancelled` 结束，回到提示符，session 不变）。非 TTY（管道）保持逐行读取。
+
+渲染（stdout 是 TTY 且未设置 `NO_COLOR` 时带 ANSI，否则纯文本）：
+
+- 提交的 user 消息：整行宽的深蓝色背景块（左右各留一格，按终端宽度折行）。
+- assistant 文本：按行轻量 markdown 渲染（标题、`**bold**`、`*italic*`、行内代码、代码围栏、列表、引用、`[text](url)` → `text (url)`），流式逐行输出；GFM 管道表格渲染成圆角边框表格（表头加粗、列对齐）。
+- 工具调用：每次调用一块整行宽的灰色背景块，`✓ <tool> <参数>`（失败为 `✗`，绿/红，工具名加粗），参数按工具抽取主参数（read：路径 + 行号窗口；write/edit：路径；bash：折叠成一行的命令；process：action + job_id；agent_prompt：task；agent_steer/agent_kill：task / job_id；其它与 MCP 工具：紧凑 JSON）；宽度取 `COLUMNS`（拿不到或非法时默认 80），折行不截断。codemode 脚本内的每次内层 `tools.*` 调用也逐行打印 ✓/✗，外层只显示 `✓ codemode`（不打印整段脚本）；外层工具失败时块后另起一行 `✗ <tool>: <首行错误>`。
 
 带 prompt（或 `--prompt-file`）时先跑这个 prompt 再进入循环；`-c`/`--continue`、`--session [<id>]`、`--work-dir`、`--model`、`--effort`、`--fast` 照常生效（首轮解析出的 session 在整个循环里复用）。非 text 输出格式需要 `-p`（未传 `-p` 时 json / stream-json 报错退出 2）；`-p`、`-c` 与 `--session` 不能与子命令一起用。
 
