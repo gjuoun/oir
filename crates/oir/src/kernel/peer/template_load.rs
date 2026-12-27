@@ -34,7 +34,11 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
             path: path.clone(),
             message,
         };
-        if let Some(first) = seen.get(stem) {
+        // Case-insensitive stem: Foo.md and foo.md in one directory
+        // collide on case-insensitive filesystems, so reject them
+        // everywhere for the same contract.
+        let key = stem.to_ascii_lowercase();
+        if let Some(first) = seen.get(&key) {
             entries.insert(
                 stem.to_owned(),
                 Err(err(format!(
@@ -46,7 +50,7 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
             );
             continue;
         }
-        seen.insert(stem.to_owned(), path.clone());
+        seen.insert(key, path.clone());
         let entry = match read_template(&path) {
             Ok(text) => parse_peer_template(stem, &text)
                 .and_then(|t| check_layer(stem, t, project))

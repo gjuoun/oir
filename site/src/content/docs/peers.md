@@ -33,13 +33,13 @@ peer 是具有独立循环、上下文、工具与模型的 coding agent（外�
 
 - 新开的 job 始终在后台运行：调用立即返回 JSON ack（带 `job_id`、`peer`、`status: "running"`），不阻塞当前步骤。
 - 首轮 prompt 会带上模板正文（role prompt）：`type: acp` 在首轮 `session/prompt` 里发两个 text block（正文为空则只发 `task` 一个 block）；`type: oir` 把正文与 `task` 拼成单条 prompt（`role` + 空行 + `task`；正文为空则只发 `task`）；后续轮次只发 `task`。详见 [Peer 模板](/zh/docs/peer-templates/)。
-- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`agent_message_chunk` 拼接，不保证只有最后一段）。
+- job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，JSON 内含 `status`、`report`、`transcript_path` 与 `usage`。`report` 是本轮 assistant 文本汇总（`type: acp` 为 `agent_message_chunk` 拼接，`type: oir` 为各轮 result 汇总、错误轮取错误文本；不保证只有最后一段）。
 - 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对非 running job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`（带 `job_id`）。
 - 模型、努力程度与模式只在模板里配置，工具参数里没有这些字段。
 
 ## 并发上限
 
-同时运行的 peer job 数上限由配置项 `peer_max_parallel` 控制（默认 4），与子 agent 的上限相互独立。达到上限时，新的 `peer_prompt` 立即报错，不排队。
+同时运行的 peer job 数上限由配置项 `peer_max_parallel` 控制（默认 4），与子 agent 的上限相互独立。达到上限时，新开或续跑的 `peer_prompt` 立即报错，不排队。
 
 ## oir peers
 

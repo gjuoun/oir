@@ -36,7 +36,11 @@ fn transcript(tag: &str) -> std::path::PathBuf {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
 async fn peer_cancel_grace_kills_ignoring_harness_without_deadlock() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let record = record_path("hard-cancel");
     let mut session = PeerSession::start(
         template(&record, "ignore_cancel"),
@@ -63,7 +67,11 @@ async fn peer_cancel_grace_kills_ignoring_harness_without_deadlock() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
 async fn peer_bad_json_frame_fails_prompt() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let record = record_path("hard-badjson");
     let mut session = PeerSession::start(
         template(&record, "bad_json"),
@@ -80,7 +88,11 @@ async fn peer_bad_json_frame_fails_prompt() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
 async fn peer_oversize_frame_fails_prompt() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let record = record_path("hard-oversize");
     let mut session = PeerSession::start(
         template(&record, "oversize"),
@@ -132,7 +144,11 @@ fn transcript_open_is_private_and_rejects_symlinks() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 #[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
 async fn peer_oversize_open_frame_aborts_without_newline() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let record = record_path("hard-oversize-open");
     let mut session = PeerSession::start(
         template(&record, "oversize_open"),

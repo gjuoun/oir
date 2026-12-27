@@ -45,24 +45,35 @@ pub(super) fn push_update(updates: &mut Vec<Value>, bytes: &mut usize, update: V
 /// option (the reply is then "cancelled", never a blind first pick).
 fn allow_option_id(params: &Value) -> Option<String> {
     fn id_of(o: &Value) -> Option<String> {
+        // Bound the id we echo back into the reply queue.
         o.get("optionId")
             .and_then(Value::as_str)
+            .filter(|s| s.len() <= 256)
             .map(ToOwned::to_owned)
     }
     fn kind_of(o: &Value) -> Option<&str> {
         o.get("kind").and_then(Value::as_str)
     }
     let options = params.get("options")?.as_array()?;
-    let always = options
-        .iter()
-        .find(|o| kind_of(o) == Some("allow_always"))
-        .and_then(id_of);
-    always.or_else(|| {
-        options
-            .iter()
-            .find(|o| kind_of(o).is_some_and(|k| k.starts_with("allow")))
-            .and_then(id_of)
-    })
+    let mut fallback = None;
+    for o in options {
+        let Some(kind) = kind_of(o) else {
+            continue;
+        };
+        if !kind.starts_with("allow") {
+            continue;
+        }
+        let Some(id) = id_of(o) else {
+            continue;
+        };
+        if kind == "allow_always" {
+            return Some(id);
+        }
+        if fallback.is_none() {
+            fallback = Some(id);
+        }
+    }
+    fallback
 }
 
 /// Frame reader: responses resolve pending requests; session/update

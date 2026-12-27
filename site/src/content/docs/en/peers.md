@@ -33,13 +33,13 @@ Template location, fields, and examples are in [Peer templates](/docs/peer-templ
 
 - New jobs always run in the background: the call returns a JSON ack (`job_id`, `peer`, `status: "running"`) immediately without blocking the current step.
 - The first prompt carries the template body (role prompt): `type: acp` sends two text blocks in the first `session/prompt` (or only `task` if the body is empty); `type: oir` joins the body and `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. See [Peer templates](/docs/peer-templates/).
-- On completion the result is injected into the parent session at the next step boundary as `<peer-result job-id="…">`, whose JSON carries `status`, `report`, `transcript_path`, and `usage`. `report` is the concatenated assistant text of the turn (`agent_message_chunk` concatenation, not guaranteed to be only the final segment).
+- On completion the result is injected into the parent session at the next step boundary as `<peer-result job-id="…">`, whose JSON carries `status`, `report`, `transcript_path`, and `usage`. `report` is the concatenated assistant text of the turn (for `type: acp` it concatenates `agent_message_chunk`; for `type: oir` it joins each round's result, taking the error text on failed rounds; not guaranteed to be only the final segment).
 - `peer_prompt` with a `job_id` whose job is still running errors and directs you to `peer_steer`; `peer_steer` on a non-running job errors and directs you to `peer_prompt` (with `job_id`).
 - Model, effort, and mode live in the template only — the tools take no such arguments.
 
 ## Concurrency limit
 
-The number of simultaneously running peer jobs is capped by the `peer_max_parallel` config key (default 4), independent of the subagent limit. At the cap, a new `peer_prompt` errors immediately instead of queueing.
+The number of simultaneously running peer jobs is capped by the `peer_max_parallel` config key (default 4), independent of the subagent limit. At the cap, a new or continuing `peer_prompt` errors immediately instead of queueing.
 
 ## oir peers
 

@@ -73,7 +73,11 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
             return Err(format!("peer job {job_id:?} belongs to another session"));
         }
         if entry.generation != generation {
-            reg.jobs.remove(job_id);
+            // Keep a still-running stale entry until its turn settles so
+            // slot counts and turn-end waits do not under-report.
+            if !entry.running {
+                reg.jobs.remove(job_id);
+            }
             return Err(format!(
                 "peer job {job_id} was stopped by shutdown; start a new job with peer_prompt and a peer name"
             ));
@@ -98,6 +102,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.queue.clear();
         entry.running = true;
         entry.cancel = Some(cancel.clone());
+        entry.oir = session.oir_handle();
         entry.touched = seq;
         (session, entry.peer.clone(), entry.parent_sid.clone())
     };
@@ -240,16 +245,19 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
             // Re-check after the store write: a shutdown or kill that
             // landed meanwhile must not report "running" or leave the
             // recorded session row behind as a live job.
-            let still_valid = !first_cancel.is_cancelled() && {
+            let still_valid = {
                 let mut reg = lock_registry();
                 let generation_now = reg.generation;
-                match reg.jobs.get_mut(&job_id) {
-                    Some(entry) if entry.generation == generation_now => {
-                        entry.oir = session.oir_handle();
-                        true
+                // Check the cancel token inside the lock so a peer_kill
+                // landing just before it is always observed.
+                !first_cancel.is_cancelled()
+                    && match reg.jobs.get_mut(&job_id) {
+                        Some(entry) if entry.generation == generation_now => {
+                            entry.oir = session.oir_handle();
+                            true
+                        }
+                        _ => false,
                     }
-                    _ => false,
-                }
             };
             if !still_valid {
                 session.kill_child();

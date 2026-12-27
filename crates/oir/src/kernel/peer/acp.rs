@@ -161,7 +161,13 @@ impl AcpConn {
     }
 
     pub(super) async fn write_frame(&self, frame: Value) -> Result<(), String> {
-        super::acp_reader::write_frame_locked(&self.inner.writer, &frame).await
+        let result = super::acp_reader::write_frame_locked(&self.inner.writer, &frame).await;
+        if result.is_err() {
+            // A timed-out or failed write may leave a half frame on
+            // stdin: kill the child so the next turn respawns cleanly.
+            self.kill_child();
+        }
+        result
     }
 
     /// Send a JSON-RPC request and await its response (error frames

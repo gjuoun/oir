@@ -227,7 +227,7 @@ export const config = area("配置键", {
 	}),
 	"peer-max-parallel": feature({
 		status: "done",
-		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 4，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新的 peer_prompt 立即报错不排队",
+		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 4，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新开或续跑的 peer_prompt 立即报错不排队",
 		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup_peers.rs", "crates/oir/src/kernel/peer/job.rs"],
 		api: "pub peer_max_parallel: u32",

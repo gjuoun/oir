@@ -66,13 +66,21 @@ fn probe_exited(pid: i32) -> Option<bool> {
     };
     // SAFETY: waitid with WNOWAIT only inspects the child's state and
     // leaves it waitable; info is a zeroed siginfo_t owned by this frame.
-    let rc = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            id,
-            &raw mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        )
+    let rc = loop {
+        // SAFETY: same call as above; retried only when interrupted by
+        // a signal before it could inspect the child.
+        let rc = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                id,
+                &raw mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        break rc;
     };
     if rc != 0 {
         return None;
@@ -102,6 +110,9 @@ pub(super) fn kill_child_handle(child: &Arc<Mutex<Child>>) {
 /// leaders; see AcpConn::spawn). Best-effort.
 #[allow(unsafe_code)]
 pub(super) fn kill_process_group(pid: u32) {
+    if pid == 0 {
+        return;
+    }
     #[cfg(unix)]
     {
         if let Ok(pid) = i32::try_from(pid) {

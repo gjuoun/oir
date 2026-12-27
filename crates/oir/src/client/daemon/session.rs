@@ -167,7 +167,11 @@ impl Sessions {
     pub(crate) fn next_or_finish(&self, sid: &str, id: u64) -> Option<String> {
         let mut map = self.lock();
         let slot = map.get_mut(sid)?;
-        if slot.run.as_ref().is_none_or(|run| run.id != id) {
+        if slot
+            .run
+            .as_ref()
+            .is_none_or(|run| run.id != id || run.token.is_cancelled())
+        {
             return None;
         }
         if let Some(text) = slot.queue.pop_front().or_else(|| slot.steer.pop_front()) {

@@ -17,7 +17,7 @@ frontmatter 是严格解析的，以下情况都会让该模板文件解析失�
 - 必须以 `---` 开头、以 `---` 闭合；正文作为角色 prompt。
 - 未知 key（包括拼写错误）、无法识别的 `type`、缺少必填的 `description`。
 - 非空且无冒号的行、重复的 key。
-- `type: acp` 的 `env` 必须写成 flow map（`env: {KEY: "value"}` 或 `env: {}`）；空值/空白值、重复 key、空 key、逗号空洞、块式写法都会报错。
+- `type: acp` 的 `env` 必须写成 flow map（`env: {KEY: "value"}` 或 `env: {}`），key 可加引号（如 `{"FOO": "bar"}`）；空值/空白值、重复 key、空 key、逗号空洞、块式写法都会报错。
 - `type: acp` 的 `command` 必须是 flow list，且第一个元素（程序名）非空；双引号字符串支持 `\"` 转义，允许 `""` 作为空 argv 元素；未加引号的值含 `[ ] { }`、引号后缺逗号都会报错。
 - 模板文件必须是普通文件（解析 symlink 后）且不超过 1 MiB；同一目录下仅大小写不同的同名文件（如 `foo.md` 与 `foo.MD`）会报错。
 - `type: oir` 只允许 `type` / `description` / `model` / `effort`；出现 `command` / `mode` / `env` 会报错。

@@ -80,6 +80,9 @@ impl Sink {
         } else {
             if let Some((_, last)) = self.rounds.last_mut() {
                 last.cancelled = cancelled;
+                if cancelled {
+                    last.stop_reason = Some("cancelled".to_owned());
+                }
             }
             self.error_line = None;
         }

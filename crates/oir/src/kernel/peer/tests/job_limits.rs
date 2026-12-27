@@ -171,3 +171,92 @@ async fn peer_steer_rejects_job_stopped_by_shutdown() {
     release.notify_waiters();
     wait_idle(&job).await;
 }
+struct SteerHost {
+    release: Arc<tokio::sync::Notify>,
+    started: Arc<tokio::sync::Notify>,
+    steered: std::sync::Mutex<Vec<(String, String)>>,
+}
+
+impl OirHost for SteerHost {
+    fn run_turn(&self, request: OirTurnRequest, _cancel: CancellationToken) -> OirTurnFuture {
+        let release = Arc::clone(&self.release);
+        let started = Arc::clone(&self.started);
+        Box::pin(async move {
+            started.notify_one();
+            release.notified().await;
+            Ok(completed_outcome(&request, "completed"))
+        })
+    }
+
+    fn steer(&self, session_id: &str, text: &str) -> Result<bool, String> {
+        self.steered
+            .lock()
+            .unwrap()
+            .push((session_id.to_owned(), text.to_owned()));
+        Ok(true)
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn continued_oir_job_keeps_native_steer() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let db = record_path("hold-db-continue");
+    let store = Store::open(&db).expect("store");
+    let mut store_mut = store.clone();
+    let parent = store_mut
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent");
+    let release = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::new(tokio::sync::Notify::new());
+    let host = Arc::new(SteerHost {
+        release: Arc::clone(&release),
+        started: Arc::clone(&started),
+        steered: std::sync::Mutex::new(Vec::new()),
+    });
+    let ctx = PeerCtx {
+        store,
+        parent_sid: parent,
+        cwd: std::env::temp_dir(),
+        templates: Arc::new(vec![oir_template()]),
+        errors: Arc::new(Vec::new()),
+        max_parallel: 4,
+        oir_host: Some(host.clone()),
+    };
+    let job = ack_job(
+        &crate::kernel::peer::call_tool(
+            &ctx,
+            "peer_prompt",
+            &json!({ "task": "first", "peer": "deep" }),
+        )
+        .await
+        .expect("first"),
+    );
+    started.notified().await;
+    release.notify_one();
+    wait_idle(&job).await;
+    // Continuing the idle job must restore the oir handle so a steer
+    // during the next turn injects natively (no fallback).
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "job_id": job, "task": "second" }),
+    )
+    .await
+    .expect("continue");
+    assert_eq!(ack_job(&ack), job);
+    started.notified().await;
+    let steer = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_steer",
+        &json!({ "job_id": job, "task": "narrow" }),
+    )
+    .await
+    .expect("steer");
+    assert!(!steer.contains("fallback"), "{steer}");
+    assert_eq!(host.steered.lock().unwrap().len(), 1);
+    release.notify_waiters();
+    wait_idle(&job).await;
+}

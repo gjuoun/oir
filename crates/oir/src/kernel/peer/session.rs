@@ -167,7 +167,12 @@ impl PeerSession {
                     self.conn.kill_child();
                     return Ok(cancelled_outcome(&self.transcript_path));
                 }
-                Err(e) => return Err(e),
+                Err(e) => {
+                    // Protocol errors (bad frame, killed reader) leave a
+                    // possibly live child: make sure it is gone.
+                    self.conn.kill_child();
+                    return Err(e);
+                }
             }
         } else {
             let grace = cancel_grace();
@@ -185,7 +190,10 @@ impl PeerSession {
                         self.conn.kill_child();
                         return Ok(cancelled_outcome(&self.transcript_path));
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        self.conn.kill_child();
+                        return Err(e);
+                    }
                 }
             } else {
                 // Release the prompt future before touching the update
@@ -199,12 +207,13 @@ impl PeerSession {
         };
         append_transcript(&self.transcript_path, &updates);
         let report = extract_report(&updates);
-        let stop_reason = result
+        let mut stop_reason = result
             .get("stopReason")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
         let status = if cancel.is_cancelled() || stop_reason == "cancelled" {
+            stop_reason = "cancelled".to_owned();
             "cancelled".to_owned()
         } else if stop_reason.is_empty() || stop_reason == "end_turn" {
             "completed".to_owned()

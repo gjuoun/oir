@@ -146,8 +146,12 @@ pub(super) async fn run_oir_turn(
             "cache_write_tokens": cache_write,
             "external": true,
         });
-        let stop_reason = last.stop_reason.clone().unwrap_or_default();
         let status = round_status(last);
+        let stop_reason = if status == "cancelled" {
+            "cancelled".to_owned()
+        } else {
+            last.stop_reason.clone().unwrap_or_default()
+        };
         let report = if status == "error" {
             error_msg.unwrap_or_else(|| reports.join("\n\n"))
         } else {

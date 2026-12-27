@@ -17,7 +17,7 @@ Frontmatter is parsed strictly. Any of the following fails that template file â€
 - Must start with `---` and close with `---`; the body becomes the role prompt.
 - Unknown keys (including misspellings), unrecognized `type`, or missing required `description`.
 - Non-empty lines without a colon, or duplicate keys.
-- For `type: acp`, `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`); empty or blank values, duplicate keys, empty keys, comma holes, or block-style maps error.
+- For `type: acp`, `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`), and keys may be quoted (e.g. `{"FOO": "bar"}`); empty or blank values, duplicate keys, empty keys, comma holes, or block-style maps error.
 - For `type: acp`, `command` must be a flow list whose first element (the program name) is non-empty; double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element; unquoted values containing `[ ] { }` and missing commas after a quoted value error.
 - A template file must be a regular file (after resolving symlinks) of at most 1 MiB; two files in one directory whose names differ only by case (`foo.md` and `foo.MD`) error.
 - `type: oir` allows only `type`, `description`, `model`, and `effort`; `command`, `mode`, or `env` errors.
