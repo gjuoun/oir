@@ -1,7 +1,7 @@
 ---
 
 title: Peer templates
-description: "Where peer templates live and their frontmatter fields, with type: acp (agy, opencode) and type: oir (first version, planned) examples."
+description: "Where peer templates live and their frontmatter fields, with type: acp (agy, opencode) and type: oir (another oir session in the same daemon) examples."
 order: 7
 section: peer
 ---
@@ -16,14 +16,14 @@ The body is sent only with the first prompt of a session (role prompt + task as 
 
 ## Fields
 
-| Field             | Meaning                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `type`            | Peer type (required): `acp` (supported) or `oir` (first version planned, not yet implemented)                             |
-| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                |
-| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model |
-| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options                           |
-| `command`         | Harness launch argv (required for `type: acp`, must not be empty)                                                         |
-| `env`             | Extra environment for the child process (map, optional, `type: acp`)                                                      |
+| Field             | Meaning                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`            | Peer type (required): `acp` (external harness) or `oir` (another oir session in the same daemon)                                                        |
+| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                                              |
+| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model                               |
+| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options; for `type: oir`, `effort` is the peer session's effort |
+| `command`         | Harness launch argv (required for `type: acp`, must not be empty; not allowed for `type: oir`)                                                          |
+| `env`             | Extra environment for the child process (map, optional, `type: acp`; not allowed for `type: oir`)                                                       |
 
 ## `type: acp`: external harnesses
 
@@ -58,11 +58,9 @@ description: opencode writes code and runs tests
 You are an implementation engineer. Change the code directly and finish with a short report.
 ```
 
-## `type: oir`: another oir session (first version, planned)
+## `type: oir`: another oir session
 
-**Planned, not yet implemented.** Only `type: acp` is implemented today; a template with `type: oir` fails parsing (`oir peers` shows an error row).
-
-The first version's design: start a new oir session in the same daemon with the template's `model` / `effort` as a peer, cwd inherited from the parent session, and the body prepended to the first prompt; there are no `command` / `mode` / `env` fields.
+Starts a new oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id, and the body (role prompt) is sent together with the first task as the first turn's prompt; later turns send only the task. `model` and `effort` are optional (the default model applies when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows `-` in the command column for these templates.
 
 ```markdown
 ---

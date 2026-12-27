@@ -12,9 +12,8 @@ section: internals
 
 ## Peer next steps
 
-`type: acp` ships today: call an external coding harness as a colleague over ACP (`peer_prompt` / `peer_steer` / `peer_kill` — see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)). Planned directions:
+`type: acp` and `type: oir` (first version) ship today: call an external coding harness as a colleague over ACP, or start a new oir session in the same daemon with a different model (`peer_prompt` / `peer_steer` / `peer_kill` — see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)). Planned directions:
 
-- **`type: oir` (first version)**: a new oir session in the same daemon, with a different model, as a peer.
 - **`type: shadow`**: through the shadow-agent HTTP+SSE API.
 - **Remote and reuse**: oir on a remote host (`host:`), attach to an existing session (`session:`), another daemon (`config_dir:`).
 - **Swarm orchestration**: multiple peers in parallel, task dispatch and aggregation.
