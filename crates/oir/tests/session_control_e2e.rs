@@ -1,4 +1,5 @@
-//! Real-binary e2e: `oir session ...` control commands — new/list/show/continue/queue/stop.
+//! Real-binary e2e: `oir session ...` control commands — list/show/queue/stop,
+//! per-directory default sessions and `--session <id>`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
@@ -11,6 +12,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::Command;
+
+#[path = "session_control_support/mod.rs"]
+mod support;
+use support::{http_response, reply_for};
 
 fn temp_root(tag: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -65,28 +70,6 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-fn http_response(body: &str) -> Vec<u8> {
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .into_bytes()
-}
-
-fn text_sse(text: &str) -> String {
-    let chunks = [
-        serde_json::json!({"choices":[{"delta":{"content":text},"finish_reason":null}],"usage":null}),
-        serde_json::json!({"choices":[{"delta":{},"finish_reason":"stop"}],"usage":null}),
-        serde_json::json!({"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2}}),
-    ];
-    let mut out = String::new();
-    for c in chunks {
-        out.push_str(&format!("data: {c}\n\n"));
-    }
-    out.push_str("data: [DONE]\n\n");
-    out
-}
-
 async fn start_mock(
     reply: fn(&str) -> String,
 ) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
@@ -108,80 +91,87 @@ async fn start_mock(
     });
     (format!("http://{addr}/v1"), bodies, task)
 }
-fn reply_for(body: &str) -> String {
-    if body.contains("again") {
-        text_sse("reply-two")
-    } else if body.contains("queued hi") {
-        text_sse("reply-queued")
-    } else {
-        text_sse("reply-one")
-    }
-}
+
 async fn stop_daemon(root: &Path) {
     let _ = run_oir(root, &["serve", "stop"]).await;
     let _ = std::fs::remove_file(oir::client::daemon::paths::socket_path(&root.join("cfg")));
     let _ = std::fs::remove_dir_all(root);
 }
 
+fn result_json(out: &std::process::Output) -> serde_json::Value {
+    let line = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(line.trim()).expect("result json")
+}
+
 #[tokio::test]
-async fn e2e_session_new_list_show_continue() {
+async fn e2e_directory_session_list_show_and_session_flag() {
     let root = temp_root("basic");
     let (base, bodies, server) = start_mock(reply_for).await;
     write_config(&root, &base);
 
-    let out = run_oir(&root, &["session", "new"]).await;
+    let out = run_oir(&root, &["hello", "--output-format", "json"]).await;
     assert!(out.status.success(), "{out:?}");
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    assert!(id.starts_with("s_"), "session id printed: {id}");
+    let value = result_json(&out);
+    assert_eq!(value["type"], "result");
+    assert_eq!(value["result"], "reply-one");
+    let sid = value["session_id"].as_str().unwrap().to_owned();
+    assert!(sid.starts_with("s_"), "directory session id printed: {sid}");
 
     let out = run_oir(&root, &["session", "list"]).await;
     assert!(out.status.success(), "{out:?}");
     let listed = String::from_utf8_lossy(&out.stdout);
-    assert!(listed.contains(&id), "{listed}");
+    assert!(listed.contains(&sid), "{listed}");
     assert!(listed.contains("idle"), "{listed}");
-
-    let out = run_oir(&root, &["session", "show", &id]).await;
-    assert!(out.status.success(), "{out:?}");
-    let shown = String::from_utf8_lossy(&out.stdout);
-    for key in ["id:", "title:", "cwd:", "created:", "events:", "state:"] {
-        assert!(shown.contains(key), "missing {key} in {shown}");
-    }
-    assert!(shown.contains("events: 0"), "{shown}");
-    assert!(shown.contains("state: idle"), "{shown}");
-
-    let out = run_oir(
-        &root,
-        &["session", "new", "hello", "--output-format", "json"],
-    )
-    .await;
-    assert!(out.status.success(), "{out:?}");
-    let line = String::from_utf8_lossy(&out.stdout);
-    let value: serde_json::Value = serde_json::from_str(line.trim()).expect("result json");
-    assert_eq!(value["type"], "result");
-    assert_eq!(value["result"], "reply-one");
-    let sid = value["session_id"].as_str().unwrap().to_owned();
-
-    let args = [
-        "session",
-        "continue",
-        sid.as_str(),
-        "again",
-        "--output-format",
-        "json",
-    ];
-    let out = run_oir(&root, &args).await;
-    assert!(out.status.success(), "{out:?}");
-    let line = String::from_utf8_lossy(&out.stdout);
-    let value: serde_json::Value = serde_json::from_str(line.trim()).expect("result json");
-    assert_eq!(value["session_id"], sid);
-    assert_eq!(value["result"], "reply-two");
-    assert_eq!(bodies.lock().unwrap().len(), 2);
 
     let out = run_oir(&root, &["session", "show", &sid]).await;
     assert!(out.status.success(), "{out:?}");
     let shown = String::from_utf8_lossy(&out.stdout);
-    assert!(shown.contains("events: 4"), "{shown}");
+    for key in ["id:", "title:", "cwd:", "events:", "state:"] {
+        assert!(shown.contains(key), "missing {key} in {shown}");
+    }
+    assert!(shown.contains("events: 2"), "{shown}");
+    assert!(shown.contains("state: idle"), "{shown}");
     assert!(shown.contains("stop_reason: end_turn"), "{shown}");
+
+    // Second default turn in the same directory reuses that session.
+    let out = run_oir(&root, &["again", "--output-format", "json"]).await;
+    assert!(out.status.success(), "{out:?}");
+    let value = result_json(&out);
+    assert_eq!(value["session_id"], sid);
+    assert_eq!(value["result"], "reply-two");
+
+    // --session <id> creates a session with that id, then resumes it.
+    let out = run_oir(
+        &root,
+        &[
+            "--session",
+            "s_custom",
+            "custom one",
+            "--output-format",
+            "json",
+        ],
+    )
+    .await;
+    assert!(out.status.success(), "{out:?}");
+    let value = result_json(&out);
+    assert_eq!(value["session_id"], "s_custom");
+    assert_eq!(value["result"], "reply-custom");
+    let out = run_oir(
+        &root,
+        &["--session", "s_custom", "again", "--output-format", "json"],
+    )
+    .await;
+    assert!(out.status.success(), "{out:?}");
+    let value = result_json(&out);
+    assert_eq!(value["session_id"], "s_custom");
+    assert_eq!(value["result"], "reply-two");
+    assert_eq!(bodies.lock().unwrap().len(), 4);
+
+    // Removed subcommands are usage errors now.
+    for args in [["session", "new"], ["session", "continue"]] {
+        let out = run_oir(&root, &args).await;
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+    }
 
     server.abort();
     stop_daemon(&root).await;
@@ -193,13 +183,15 @@ async fn e2e_queue_idle_starts_detached_turn() {
     let (base, bodies, server) = start_mock(reply_for).await;
     write_config(&root, &base);
 
-    let out = run_oir(&root, &["session", "new"]).await;
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    let out = run_oir(&root, &["session", "queue", &id, "queued hi"]).await;
+    let out = run_oir(&root, &["hi", "--output-format", "json"]).await;
+    assert!(out.status.success(), "{out:?}");
+    let sid = result_json(&out)["session_id"].as_str().unwrap().to_owned();
+
+    let out = run_oir(&root, &["session", "queue", &sid, "queued hi"]).await;
     assert!(out.status.success(), "{out:?}");
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("queued"), "{stdout}");
-    assert!(stdout.contains(&id), "{stdout}");
+    assert!(stdout.contains(&sid), "{stdout}");
 
     let start = tokio::time::Instant::now();
     loop {
@@ -219,9 +211,9 @@ async fn e2e_queue_idle_starts_detached_turn() {
     }
 
     loop {
-        let out = run_oir(&root, &["session", "show", &id]).await;
+        let out = run_oir(&root, &["session", "show", &sid]).await;
         let shown = String::from_utf8_lossy(&out.stdout);
-        if shown.contains("state: idle") && shown.contains("events: 2") {
+        if shown.contains("state: idle") && shown.contains("events: 4") {
             break;
         }
         assert!(
@@ -254,7 +246,7 @@ async fn e2e_stop_cancels_running_turn_exit_130() {
     write_config(&root, &format!("http://{addr}/v1"));
 
     let child = Command::new(env!("CARGO_BIN_EXE_oir"))
-        .args(["session", "new", "wait", "--output-format", "json"])
+        .args(["wait", "--output-format", "json"])
         .current_dir(root.join("work"))
         .env("OIR_CONFIG_DIR", root.join("cfg"))
         .env("HOME", &root)

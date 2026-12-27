@@ -2,9 +2,13 @@ use std::path::PathBuf;
 
 use crate::kernel::config::CliOverrides;
 
+mod help;
 mod types;
+mod validate;
 
+pub use help::help_text;
 pub use types::{Command, Effort, OutputFormat, ServeAction, SessionCommand};
+pub(super) use validate::validate_cli_conflicts;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
@@ -31,10 +35,6 @@ pub fn version_text() -> String {
     format!("oir {}", env!("CARGO_PKG_VERSION"))
 }
 
-pub fn help_text() -> String {
-    "oir \u{2014} a Rust-native coding agent runtime\n\nUsage: oir [OPTIONS] [PROMPT]\n       oir session <COMMAND>\n       oir serve <ACTION>\n       oir init\n       oir setup\n\nCommands:\n  init                         Generate a template config to fill in\n  setup                        Guided setup of the first provider and model\n  session new [PROMPT]             Create a session (runs PROMPT when given)\n  session continue [<ID>] [PROMPT] Resume a session or the latest in cwd\n  session list                     List sessions\n  session show <ID>                Show one session\n  session steer <ID> <TEXT...>     Inject into the running turn\n  session queue <ID> <TEXT...>     Run after the current turn ends\n  session stop <ID>                Cancel the running turn\n  serve <start|stop|restart|status> Control the local daemon\n\nOptions:\n  -m, --model <MODEL>           Model id (must name a configured model)\n  -s, --session <ID>            Session id for a new session\n      --prompt-file <PATH>      Read the prompt from a file (- reads stdin)\n      --output-format <FORMAT>  text, json, or stream-json\n      --effort <EFFORT>         low, medium, high, xhigh, or max\n      --fast                    Fast mode\n  -h, --help                    Print help\n  -v, --version                 Print version\n".to_owned()
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
@@ -42,6 +42,9 @@ pub struct Cli {
     pub prompt: Option<String>,
     pub model: Option<String>,
     pub session: Option<String>,
+    pub global: bool,
+    pub new_session: bool,
+    pub work_dir: Option<PathBuf>,
     pub prompt_file: Option<PathBuf>,
     pub output_format: Option<OutputFormat>,
     pub effort: Option<Effort>,
@@ -114,6 +117,11 @@ impl Cli {
             "version" => return Err(ParseError::Version),
             "model" => self.model = Some(take_inline(inline, argv, i, "--model")?),
             "session" => self.session = Some(take_inline(inline, argv, i, "--session")?),
+            "global" => self.global = true,
+            "new" => self.new_session = true,
+            "work-dir" => {
+                self.work_dir = Some(PathBuf::from(take_inline(inline, argv, i, "--work-dir")?));
+            }
             "prompt-file" => {
                 let path = PathBuf::from(take_inline(inline, argv, i, "--prompt-file")?);
                 self.prompt_file = Some(path);
@@ -148,6 +156,7 @@ impl Cli {
         match chars[pos] {
             'h' => return Err(ParseError::Help),
             'v' => return Err(ParseError::Version),
+            'g' => self.global = true,
             ch @ ('m' | 's') => {
                 let rest: String = chars[pos + 1..].iter().collect();
                 let value = if let Some(stripped) = rest.strip_prefix('=') {
@@ -211,25 +220,10 @@ impl Cli {
 
     fn apply_session(&mut self, args: &[String]) -> PResult<()> {
         let Some(action) = args.first() else {
-            return Err(missing(
-                "session command (new|continue|list|show|steer|queue|stop)",
-            ));
+            return Err(missing("session command (list|show|steer|queue|stop)"));
         };
         let rest = &args[1..];
         let cmd = match action.as_str() {
-            "new" => {
-                if !rest.is_empty() {
-                    self.prompt = Some(rest.join(" "));
-                }
-                SessionCommand::New
-            }
-            "continue" => {
-                let id = rest.first().cloned();
-                if rest.len() > 1 {
-                    self.prompt = Some(rest[1..].join(" "));
-                }
-                SessionCommand::Continue { id }
-            }
             "list" => {
                 if let Some(extra) = rest.first() {
                     return Err(unexpected(extra));
@@ -268,6 +262,8 @@ impl Cli {
             effort: self.effort.map(|e| e.as_str().to_string()),
             fast: self.fast,
             output_format: self.output_format.map(|f| f.as_str().to_string()),
+            global_mode: self.global,
+            new_session: self.new_session,
         }
     }
 }
@@ -281,19 +277,5 @@ fn take_inline(v: Option<String>, argv: &[String], i: &mut usize, flag: &str) ->
     match v {
         Some(value) => Ok(value),
         None => take_value(argv, i, flag),
-    }
-}
-
-pub(super) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
-    let serve_bad = matches!(cli.command, Some(Command::Serve { .. }))
-        && (cli.prompt.is_some() || cli.prompt_file.is_some());
-    let init_bad =
-        matches!(cli.command, Some(Command::Init | Command::Setup)) && cli.prompt_file.is_some();
-    let both_bad = cli.prompt.is_some() && cli.prompt_file.is_some();
-    match (serve_bad, init_bad, both_bad) {
-        (true, _, _) => Err("serve cannot be used with a prompt or --prompt-file".to_string()),
-        (_, true, _) => Err("init/setup cannot be used with --prompt-file".to_string()),
-        (_, _, true) => Err("cannot use both a prompt and --prompt-file".to_string()),
-        _ => Ok(()),
     }
 }

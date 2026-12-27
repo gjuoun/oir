@@ -44,7 +44,7 @@ Declare the provider, model and credentials in `config.json`; see [Config locati
 }
 ```
 
-On the first run, with no provider or model configured yet, a prompt command does not drop into interactive setup — it errors and points you at configuration instead. Either path works: humans run the interactive `oir setup` in a terminal (choose the API type, `base_url`, API key or env var name, and model id; it writes `config.json` in the config directory with mode 0600), while agents and scripts run the non-interactive `oir init`, which only writes a template with placeholder values to the same path and prints it — then fill in the API key and model per the [configuration docs](/docs/configuration/). With any provider or model already configured, neither command overwrites your config.
+On the first run, with no provider or model configured yet, a prompt command does not drop into interactive setup — it errors and points you at configuration instead. Either path works: humans run the repeatable interactive `oir setup` — each run asks for the API type, provider name (an existing name prompts you to rename it or type `overwrite`), `base_url`, and API key or env var name, then fetches that provider's model list and requires selecting at least one model (indices such as `1,3,5`; on a failed or empty fetch it falls back to comma-separated model ids), appending the provider and chosen models to `config.json` in the config directory (mode 0600) while keeping other providers, models and keys; agents and scripts run the non-interactive `oir init`, which only writes a template with placeholder values to the same path and prints it — with a provider or model already configured it changes nothing — then fill in the API key and model per the [configuration docs](/docs/configuration/).
 
 ## First prompt
 
@@ -60,7 +60,19 @@ Tool calls have no permission gate (OIR-90 removed the permission system): file 
 oir "turn TODO into notes.md"
 ```
 
-Session lifecycle and control use subcommands: `oir session new [PROMPT]`, `oir session continue [<id>] [PROMPT]`, `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
+The default is **directory mode**: one session per directory (auto-created on first use, then reused by later runs in that directory). `-g` / `--global` shares one global session across all directories and appends a `cwd changed: <old> → <new>` message when the directory differs from the previous turn (global mode only):
+
+```bash
+cd ~/code/a && oir -g "look here"
+cd ~/code/b && oir --global "which directory is this?"   # same global session, plus a cwd changed message
+cd ~/code/a && oir -g --new "start over"                  # reset the global session
+```
+
+- `--new`: start a fresh session (a new session for this directory, or resets the global session with `-g`).
+- `--session <id>`: use that session (resume if it exists, create it with that id if not).
+- `--work-dir <path>`: working directory for this run (session cwd and prompt/tool cwd; errors if missing or not a directory).
+- `--model` / `--effort` and other flags work in both modes.
+- Session control subcommands: `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 
 ## Deliberately left out: skills and commands
 

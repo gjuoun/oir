@@ -22,7 +22,7 @@ mod suite {
         }
     }
 
-    async fn read_http_request(stream: &mut tokio::net::TcpStream) {
+    async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {
         use tokio::io::AsyncReadExt;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -45,6 +45,7 @@ mod suite {
                 break;
             }
         }
+        String::from_utf8_lossy(&buf).into_owned()
     }
 
     #[tokio::test]
@@ -82,6 +83,47 @@ mod suite {
         server.await.expect("server task");
         result.expect("stream ok");
         assert_eq!(datas, vec!["hello".to_owned(), "world".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn http1_get_collects_body() {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            for (status, body) in [(200, "{\"data\":[]}"), (500, "boom")] {
+                let (mut sock, _) = listener.accept().await.expect("accept");
+                let req = read_http_request(&mut sock).await;
+                assert!(req.starts_with("GET /v1/models HTTP/1.1"), "{req}");
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                sock.write_all(resp.as_bytes()).await.expect("write");
+            }
+        });
+        let headers = vec![("authorization".to_owned(), "Bearer k".to_owned())];
+        let ok = crate::kernel::transport::get_buffered(
+            &format!("http://{addr}/v1/models"),
+            &headers,
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("get");
+        assert_eq!(ok.status, 200);
+        assert_eq!(String::from_utf8_lossy(&ok.body), "{\"data\":[]}");
+        let fail = crate::kernel::transport::get_buffered(
+            &format!("http://{addr}/v1/models"),
+            &headers,
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("get 500");
+        assert_eq!(fail.status, 500);
+        assert_eq!(String::from_utf8_lossy(&fail.body), "boom");
+        server.await.expect("server task");
     }
 
     #[tokio::test]

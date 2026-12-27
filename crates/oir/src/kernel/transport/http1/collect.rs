@@ -1,4 +1,4 @@
-//! Buffered POST request for non-streaming callers (MCP HTTP).
+//! Buffered request for non-streaming callers (MCP HTTP, model listing).
 
 use std::time::Duration;
 
@@ -25,6 +25,7 @@ impl Collected {
     }
 }
 
+#[derive(Debug)]
 pub(crate) enum CollectError {
     Timeout,
     ReadTimeout,
@@ -34,14 +35,34 @@ pub(crate) enum CollectError {
 
 /// POST and collect the whole response body. The request phase and the body
 /// read each get their own `timeout`.
+#[cfg(feature = "tls")]
 pub(crate) async fn post(
     url: &str,
     headers: &[(String, String)],
     body_bytes: &[u8],
     timeout: Duration,
 ) -> Result<Collected, CollectError> {
+    request("POST", url, headers, body_bytes, timeout).await
+}
+
+/// GET and collect the whole response body (model listing).
+pub(crate) async fn get(
+    url: &str,
+    headers: &[(String, String)],
+    timeout: Duration,
+) -> Result<Collected, CollectError> {
+    request("GET", url, headers, &[], timeout).await
+}
+
+async fn request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body_bytes: &[u8],
+    timeout: Duration,
+) -> Result<Collected, CollectError> {
     let parsed = net::parse_url(url).map_err(|e| CollectError::Failed(e.message))?;
-    let head_bytes = build_head(&parsed, headers, body_bytes.len());
+    let head_bytes = build_head(method, &parsed, headers, body_bytes.len());
     let cancel = CancellationToken::new();
     let send = async {
         let mut sock = net::connect(&parsed, &cancel).await?;

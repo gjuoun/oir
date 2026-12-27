@@ -44,7 +44,7 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 }
 ```
 
-首次运行、还没有任何 provider/model 配置时，跑带 prompt 的命令不会自动进入交互，而是报错并指引你先配置——两种路径任选：给「人」用的是交互式 `oir setup`（在终端里一步步选 API 类型、填 base_url、API key 或环境变量名、model id，写入配置目录的 `config.json`，文件权限 0600）；给 agent 与脚本用的是非交互的 `oir init`，它只把带占位符的模板写到同一路径并打印路径，你再按[配置文档](/zh/docs/configuration/)把 API key 和 model 填好。已有任何 provider 或 model 配置时，这两个命令都不会覆盖现有配置。
+首次运行、还没有任何 provider/model 配置时，跑带 prompt 的命令不会自动进入交互，而是报错并指引你先配置——两种路径任选：给「人」用的是可反复运行的交互式 `oir setup`：每次在终端里选 API 类型、provider 名字（与已有同名时提示改名或输入 `overwrite` 确认覆盖）、`base_url`、API key 或环境变量名，然后自动拉取该 provider 的模型列表并让你至少选一个（输入序号如 `1,3,5`；拉取失败或列表为空时退化为手动输入逗号分隔的 model id），把 provider 与选中的 model 追加写进配置目录的 `config.json`（0600），保留已有的其它 provider、model 与配置键；给 agent 与脚本用的是非交互的 `oir init`，它只把带占位符的模板写到同一路径并打印路径，已有 provider 或 model 配置时不覆盖，你再按[配置文档](/zh/docs/configuration/)把 API key 和 model 填好。
 
 ## 第一个 prompt
 
@@ -60,7 +60,19 @@ oir "总结这个仓库的布局"
 oir "把 TODO 整理成 notes.md"
 ```
 
-会话生命周期与控制用子命令：`oir session new [PROMPT]`、`oir session continue [<id>] [PROMPT]`、`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
+默认是**目录模式**：每个目录一个 session（首次自动创建，之后在该目录运行会接着用同一个 session，不再每次新建）；`-g` / `--global` 让所有目录共用同一个 global session，cwd 跟上一轮不同时会往会话里加一条 `cwd changed: <old> → <new>` 的 message（只有 global 模式有）：
+
+```bash
+cd ~/code/a && oir -g "看看这里"
+cd ~/code/b && oir --global "现在在哪个目录？"   # 同一个 global session，多一条 cwd changed 提示
+cd ~/code/a && oir -g --new "重新开始"            # 重置 global session
+```
+
+- `--new`：换新 session（目录模式下为该目录新开一个；配 `-g` 是重置 global session）。
+- `--session <id>`：指定 session（存在就续用，不存在就用这个 id 新建）。
+- `--work-dir <path>`：指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它；目录不存在或不是目录会报错）。
+- `--model` / `--effort` 等 flag 在两种模式下都照常生效。
+- 会话控制子命令：`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 
 ## 故意不做的：skills 与 commands
 

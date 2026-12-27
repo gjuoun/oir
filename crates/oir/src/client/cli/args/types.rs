@@ -59,8 +59,6 @@ pub enum Command {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionCommand {
-    New,
-    Continue { id: Option<String> },
     List,
     Show { id: String },
     Steer { id: String, text: String },

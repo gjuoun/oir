@@ -48,19 +48,19 @@ export const flags = area("flags", {
 	}),
 	session: feature({
 		status: "done",
-		does: "flag -s/--session：为新会话指定 id（已存在则报错）；恢复会话用 oir session continue",
+		does: "flag -g/--global：跨目录共用 global session（cwd 变化加 cwd changed message）；--new 换新/重置；-s/--session <id>：存在就续用，不存在就用该 id 新建；--work-dir <path> 指定本轮 cwd",
 		entry: CLI,
 		ui: [CLI],
 		fields: ["oi: src/main.zig", "flag: --session"],
-		expect: "oir --session s_custom hi → 以指定 id 新建会话",
+		expect: "oir --session s_custom hi → 以指定 id 新建会话；oir --session s_custom again → 续用同一会话",
 	}),
 	continue: feature({
 		status: "gap",
-		does: "flag -c/--continue 已移除（OIR-125）：继续会话改由 oir session continue [<id>] [PROMPT] 承担",
+		does: "flag -c/--continue 已移除（OIR-125）：默认目录模式复用该目录最近会话，指定会话用 --session <id>，换新用 --new",
 		entry: CLI,
 		ui: [CLI],
 		fields: ["oi: src/main.zig"],
-		expect: "oir -c → unexpected argument；oir session continue → 恢复同 cwd 最新会话",
+		expect: "oir -c → unexpected argument；oir --session <id> → 续用或新建指定会话",
 	}),
 	"no-save": feature({
 		status: "gap",

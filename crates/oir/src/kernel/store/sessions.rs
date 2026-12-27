@@ -94,13 +94,15 @@ impl Store {
 
     /// Newest root session for one cwd (created_ns then id descending),
     /// served by idx_sessions_cwd_created without loading the whole table.
+    /// The fixed-id global session is excluded: directory mode must not pick
+    /// it just because its cwd was last updated to this directory.
     pub fn latest_session_for_cwd(&self, cwd: &str) -> Result<Option<SessionInfo>, StoreError> {
         let state = self.lock_state();
         let row = state
             .conn
             .query_row(
                 &format!(
-                    "{SESSION_COLS} WHERE parent_session IS NULL AND cwd = ?1 \
+                    "{SESSION_COLS} WHERE parent_session IS NULL AND cwd = ?1 AND id != 'global' \
                      ORDER BY created_ns DESC, id DESC LIMIT 1"
                 ),
                 params![cwd],
@@ -139,5 +141,41 @@ impl Store {
             params![title, sid],
         )?;
         Ok(state.conn.changes() > 0)
+    }
+
+    /// Records the current working directory a session last ran in.
+    pub fn set_session_cwd(&mut self, sid: &str, cwd: &str) -> Result<(), StoreError> {
+        let state = self.lock_state();
+        state.conn.execute(
+            "UPDATE sessions SET cwd = ?1 WHERE id = ?2",
+            params![cwd, sid],
+        )?;
+        Ok(())
+    }
+
+    /// The one shared global session (fixed id `global`), created on first use.
+    pub fn global_session(&mut self, cwd: &str) -> Result<SessionInfo, StoreError> {
+        if let Some(info) = self.get_session("global")? {
+            return Ok(info);
+        }
+        self.create_session(
+            cwd,
+            SessionOptions {
+                id: Some("global".to_owned()),
+                ..Default::default()
+            },
+        )?;
+        self.get_session("global")?.ok_or(StoreError::NotFound)
+    }
+
+    /// Resets the global session: clears its head (fresh conversation), or
+    /// creates it when absent, and points its cwd at `cwd`.
+    pub fn reset_global_session(&mut self, cwd: &str) -> Result<SessionInfo, StoreError> {
+        if self.get_session("global")?.is_some() {
+            self.set_head("global", "")?;
+            self.set_session_cwd("global", cwd)?;
+            return self.get_session("global")?.ok_or(StoreError::NotFound);
+        }
+        self.global_session(cwd)
     }
 }

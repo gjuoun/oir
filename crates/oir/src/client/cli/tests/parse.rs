@@ -168,27 +168,14 @@ fn cli_serve_conflicts_with_prompt_file() {
 
 #[test]
 fn cli_session_subcommands_parse() {
-    let cli = Cli::try_parse_from(["oir", "session", "new", "hello", "world"]).unwrap();
-    assert_eq!(cli.command, Some(Command::Session(SessionCommand::New)));
-    assert_eq!(cli.prompt.as_deref(), Some("hello world"));
-
-    let cli = Cli::try_parse_from(["oir", "session", "new"]).unwrap();
-    assert_eq!(cli.command, Some(Command::Session(SessionCommand::New)));
-    assert!(cli.prompt.is_none());
-
-    let cli = Cli::try_parse_from(["oir", "session", "continue"]).unwrap();
-    assert_eq!(
-        cli.command,
-        Some(Command::Session(SessionCommand::Continue { id: None }))
+    assert!(
+        Cli::try_parse_from(["oir", "session", "new"]).is_err(),
+        "session new is removed"
     );
-    let cli = Cli::try_parse_from(["oir", "session", "continue", "s_1", "more"]).unwrap();
-    assert_eq!(
-        cli.command,
-        Some(Command::Session(SessionCommand::Continue {
-            id: Some("s_1".to_owned())
-        }))
+    assert!(
+        Cli::try_parse_from(["oir", "session", "continue", "s_1"]).is_err(),
+        "session continue is removed"
     );
-    assert_eq!(cli.prompt.as_deref(), Some("more"));
 
     assert_eq!(
         Cli::try_parse_from(["oir", "session", "list"])

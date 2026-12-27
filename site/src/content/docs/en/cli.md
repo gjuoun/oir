@@ -14,8 +14,6 @@ section: config
 
 ```
 oir [OPTIONS] [PROMPT]
-oir session new [PROMPT]
-oir session continue [<ID>] [PROMPT]
 oir session list
 oir session show <ID>
 oir session steer <ID> <TEXT...>
@@ -29,7 +27,9 @@ oir setup
 PROMPT is positional (multiple positional tokens are joined with spaces); `-` reads stdin.
 
 - `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per [Configuration](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
-- `oir setup`: in a terminal, interactively guides you through configuring the first provider (API type, `base_url`, API key or env var name, model id) and writes `config.json` (0600, for humans); without a terminal it only prints guidance and exits 2, and it never overwrites existing configuration.
+- `oir setup`: repeatable; in a terminal, interactively appends a provider (API type, provider name — an existing name prompts you to rename it or type `overwrite` — `base_url`, API key or env var name), then fetches that provider's model list and requires selecting at least one model (indices such as `1,3,5`; on a failed or empty fetch it falls back to comma-separated model ids), merging the provider and chosen models back into `config.json` (0600, for humans) while keeping other providers, models and keys; without a terminal it only prints guidance and exits 2.
+
+A default prompt run uses **directory mode**: one session per directory (auto-created on first use, reused on later runs in that directory). `-g` / `--global` uses one shared global session across directories; `--new` starts a fresh session (a new session for this directory, or resets the global session with `-g`); `--session <id>` uses that session (resume if it exists, create it with that id if not); `--work-dir <path>` sets the working directory for this run (session cwd and prompt/tool cwd).
 
 ## Daemon mode
 
@@ -42,8 +42,6 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 
 ## Session subcommands
 
-- `oir session new [PROMPT]`: creates a new session. With PROMPT it runs the first turn; without PROMPT it only creates the session and prints its plain-text id (ignoring `--output-format`).
-- `oir session continue [<ID>] [PROMPT]`: resumes the given session (positional `<ID>` overrides `-s`; a single positional arg matching no session or `-` is treated as the prompt), or the most recent session in the current directory when omitted (creating a new one if none exists); without PROMPT it prints the plain-text id (ignoring `--output-format`).
 - `oir session list`: one line per session (capped at 1,000 rows): id, state (`running` or `idle`), created/updated timestamps, and title (or cwd when untitled).
 - `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals (`cache_read` and `cache_write` are always `0` because persisted events omit cache tokens), cost (when available, excluding cache tokens) and stats (tool_calls/tool_errors, inner_tool_calls/inner_tool_errors, poll_calls, retries, steps, stop_reasons). Extra trailing positional args are ignored.
 - `oir session steer <ID> <TEXT...>`: injects a user message into a running turn at the next step boundary (after the current tool batch, before the next model call; multiple `<TEXT...>` tokens are joined with spaces, `-` reads stdin). On an idle session it behaves like `queue`.
@@ -57,14 +55,17 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 | Flag                           | Notes                                                                                                                                                                                              |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                                                          |
-| `-s, --session <ID>`           | For `oir` / `oir session new`, uses the given id for a new session (errors if it exists); for `oir session continue` without positional `<ID>`, resumes that existing session (errors if missing). |
+| `-g, --global`                 | Global mode: one shared global session across all directories; when the cwd differs from the previous turn, appends a `cwd changed: <old> → <new>` user message (global mode only). |
+| `--new`                        | Fresh session: a new session for this directory, or resets the global session with `-g`. Conflicts with `--session`. |
+| `-s, --session <ID>`           | Use this session: resume it if it exists, create it with this id if not. Conflicts with `--global` / `--new`. |
+| `--work-dir <PATH>`            | Working directory for this run (session cwd and prompt/tool cwd); missing or non-directory paths error with exit 2; prompt runs only. |
 | `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, rejects empty, whitespace-only and invalid UTF-8 inputs, and strips trailing line breaks.                                          |
 | `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`.                                                                                                                                                         |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                                                                     |
 | `--fast`                       | Fast mode.                                                                                                                                                                                         |
 | `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.2`).                                                                                                                                                               |
 
-`-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and session continuation is `oir session continue`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
+`-p/--print`, `-c/--continue`, `--file` and `--no-save` are removed (OIR-125): the prompt is positional and a specific session is picked with `--session <ID>`. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
 
 ## Output formats
 
@@ -81,6 +82,6 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 | 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, entering interactive mode with no prompt.                                                                                        |
 | 130       | The turn was cancelled by `oir session stop`.                                                                                                                                                                             |
 
-Interactive mode is not wired up yet: without a prompt (or `session new` / `session continue`) it prints `oir: interactive mode not wired yet (use a prompt or \`oir session new\`)` and exits with code 2.
+Interactive mode is not wired up yet: without a prompt it prints `oir: interactive mode not wired yet (use a prompt)` and exits with code 2.
 
 For config keys overridden by flags see [Configuration guide](/docs/configuration/).

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::client::cli::{PromptParts, ensure_session};
 use crate::kernel::config::Config;
-use crate::kernel::store::Store;
+use crate::kernel::store::{SessionOptions, Store};
 
 use super::proto::{ErrorKind, Line};
 use super::session::RunLease;
@@ -54,7 +54,8 @@ pub(crate) async fn run_session(
     let Some(mut store) = open_store(cfg, shared, emit) else {
         return;
     };
-    let sid = match ensure_session(&mut store, cfg) {
+    let directory_auto = cfg.session.is_none() && !cfg.global_mode && !cfg.new_session;
+    let mut sid = match ensure_session(&mut store, cfg) {
         Ok(sid) => sid,
         Err(msg) => {
             runtime_error(emit, msg);
@@ -63,6 +64,23 @@ pub(crate) async fn run_session(
     };
     let lease = match shared.sessions.begin_run(&sid) {
         Ok(lease) => lease,
+        Err(msg) if directory_auto && msg.contains("is already running") => {
+            let cwd_s = cfg.cwd.to_string_lossy().into_owned();
+            match store.create_session(&cwd_s, SessionOptions::default()) {
+                Ok(id) => sid = id,
+                Err(e) => {
+                    runtime_error(emit, format!("{e:?}"));
+                    return;
+                }
+            }
+            match shared.sessions.begin_run(&sid) {
+                Ok(lease) => lease,
+                Err(e) => {
+                    runtime_error(emit, e);
+                    return;
+                }
+            }
+        }
         Err(msg) => {
             runtime_error(emit, msg);
             return;

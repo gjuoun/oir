@@ -27,7 +27,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"sub-sessions": feature({
 		status: "done",
-		does: "子命令 session new/continue/list/show/steer/queue/stop：创建/恢复会话，列出与查看会话（show 含 stats 统计），向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）",
+		does: "子命令 session list/show/steer/queue/stop：列出与查看会话（show 含 stats 统计），向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）；默认目录模式每目录一个 session，-g/--global 共享 global session（cwd 变化加 cwd changed message），--new 换新/重置，--session <id> 指定会话，--work-dir <path> 指定本轮 cwd", 
 		at: "crate::client::cli::session",
 		entry: "crates/oir/src/client/cli/args.rs",
 		ui: [
@@ -38,9 +38,9 @@ export const cli = area("CLI 命令", {
 			"crates/oir/src/client/daemon/session_run.rs",
 			"crates/oir/src/client/daemon/session_turn.rs",
 		],
-		api: "session continue",
+		api: "session list",
 		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
-		expect: "oir session new → 打印 session id；oir session list → 每行 id/state/created/updated/title；oir session stop <id> → 取消当前 turn（退出码 130）",
+		expect: "oir session list → 每行 id/state/created/updated/title；oir --help → 列出 -g/--global、--new、--session <ID>、--work-dir <PATH>；oir session stop <id> → 取消当前 turn（退出码 130）",
 	}),
 	"sub-log": feature({
 		status: "gap",

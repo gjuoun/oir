@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use crate::kernel::config::Config;
 
+mod global;
 mod output;
 mod parse;
 mod wiring;
@@ -15,6 +16,8 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         continue_last: cont,
         max_tokens: 0,
         effort: "high".to_owned(),
+        global_mode: false,
+        new_session: false,
         fast: false,
         output_format: "text".to_owned(),
         providers: std::collections::BTreeMap::new(),

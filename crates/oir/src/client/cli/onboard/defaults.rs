@@ -6,26 +6,23 @@ use crate::kernel::catalog::{Credential, WireApi};
 
 pub(super) const SCHEMA_URL: &str = "https://oir.qqntt.com/schema/config.schema.json";
 
-pub(super) struct ApiKind {
-    pub(super) api: WireApi,
-    pub(super) provider: &'static str,
-    pub(super) base_url: &'static str,
-    pub(super) model: &'static str,
-    pub(super) env: &'static str,
+pub(crate) struct ApiKind {
+    pub(crate) api: WireApi,
+    pub(crate) provider: &'static str,
+    pub(crate) base_url: &'static str,
+    pub(crate) env: &'static str,
 }
 
 const fn kind(
     api: WireApi,
     provider: &'static str,
     base_url: &'static str,
-    model: &'static str,
     env: &'static str,
 ) -> ApiKind {
     ApiKind {
         api,
         provider,
         base_url,
-        model,
         env,
     }
 }
@@ -35,28 +32,24 @@ pub(super) const KINDS: [ApiKind; 4] = [
         WireApi::Completions,
         "openai",
         "https://api.openai.com/v1",
-        "gpt-5",
         "OPENAI_API_KEY",
     ),
     kind(
         WireApi::Anthropic,
         "anthropic",
         "https://api.anthropic.com/v1",
-        "claude-sonnet-4-5",
         "ANTHROPIC_API_KEY",
     ),
     kind(
         WireApi::Responses,
         "openai",
         "https://api.openai.com/v1",
-        "gpt-5",
         "OPENAI_API_KEY",
     ),
     kind(
         WireApi::Gemini,
         "gemini",
         "https://generativelanguage.googleapis.com/v1beta",
-        "gemini-2.5-pro",
         "GEMINI_API_KEY",
     ),
 ];
@@ -88,7 +81,7 @@ fn template_answers() -> super::Answers {
         provider: "openai".to_owned(),
         base_url: "https://api.openai.com/v1".to_owned(),
         credential: Credential::ApiKey("YOUR_API_KEY".to_owned()),
-        model: "gpt-5".to_owned(),
+        models: vec!["gpt-5".to_owned()],
     }
 }
 

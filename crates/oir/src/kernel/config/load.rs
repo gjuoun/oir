@@ -40,6 +40,8 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         continue_last: false,
         max_tokens: 0,
         effort: "high".to_owned(),
+        global_mode: false,
+        new_session: false,
         fast: false,
         output_format: "text".to_owned(),
         providers: BTreeMap::new(),
@@ -117,6 +119,12 @@ fn apply_cli(cfg: &mut Config, cli: &CliOverrides) {
     }
     if let Some(output_format) = &cli.output_format {
         cfg.output_format = output_format.clone();
+    }
+    if cli.global_mode {
+        cfg.global_mode = true;
+    }
+    if cli.new_session {
+        cfg.new_session = true;
     }
 }
 

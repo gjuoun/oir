@@ -7,7 +7,6 @@
 //! rustls (ring provider, embedded webpki roots) when the `tls` feature is on.
 
 mod body;
-#[cfg(feature = "tls")]
 mod collect;
 mod net;
 #[cfg(feature = "tls")]
@@ -20,9 +19,9 @@ use super::error::TransportError;
 use super::sse::SseParser;
 use net::{read_head, write_all};
 
+pub(crate) use collect::get as get_buffered;
 #[cfg(feature = "tls")]
 pub(crate) use collect::post as post_buffered;
-#[cfg(feature = "tls")]
 pub(crate) use collect::{CollectError, Collected};
 
 /// POST req over HTTP/1.1, feeding SSE events into on_event.
@@ -43,7 +42,7 @@ pub(crate) async fn post_stream(
             false,
         ));
     }
-    let head = build_head(&parsed, &headers, body.len());
+    let head = build_head("POST", &parsed, &headers, body.len());
     drop(headers);
     let mut sock = net::connect(&parsed, cancel).await?;
     let mut rbuf = vec![0u8; net::READ_BUF];
@@ -78,13 +77,22 @@ pub(crate) async fn post_stream(
     Ok(())
 }
 
-fn build_head(parsed: &net::Url, headers: &[(String, String)], body_len: usize) -> String {
+fn build_head(
+    method: &str,
+    parsed: &net::Url,
+    headers: &[(String, String)],
+    body_len: usize,
+) -> String {
     let mut head = format!(
-        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: oir/{}\r\nContent-Length: {body_len}\r\nConnection: close\r\n",
+        "{method} {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: oir/{}\r\n",
         parsed.path,
         parsed.authority,
         env!("CARGO_PKG_VERSION")
     );
+    if method != "GET" || body_len > 0 {
+        head.push_str(&format!("Content-Length: {body_len}\r\n"));
+    }
+    head.push_str("Connection: close\r\n");
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("host")
             || name.eq_ignore_ascii_case("content-length")

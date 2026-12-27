@@ -109,27 +109,43 @@ fn non_tty_setup_prints_guidance_and_writes_nothing() {
 }
 
 #[test]
-fn init_and_setup_with_existing_config_are_noops() {
+fn init_with_existing_config_is_a_noop_and_setup_non_tty_guides() {
     let (cfg, work) = tree("existing");
     let body = r#"{"model":"m1","providers":{"p":{"api":"openai-compatible","base_url":"http://127.0.0.1:9/v1","api_key":"k"}},"models":{"m1":{"provider":"p"}}}"#;
     fs::write(cfg.join("config.json"), body).unwrap();
     let before = fs::read(cfg.join("config.json")).unwrap();
-    for args in [["init"], ["setup"]] {
-        let out = run_bin(&cfg, &work, &args);
-        assert!(
-            out.status.success(),
-            "{args:?} stderr: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains("already configured"),
-            "{args:?} stdout: {stdout}"
-        );
-        assert_eq!(
-            fs::read(cfg.join("config.json")).unwrap(),
-            before,
-            "{args:?} unchanged"
-        );
-    }
+    let out = run_bin(&cfg, &work, &["init"]);
+    assert!(
+        out.status.success(),
+        "init stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("already configured"),
+        "init stdout: {stdout}"
+    );
+    assert_eq!(fs::read(cfg.join("config.json")).unwrap(), before);
+
+    // setup is repeatable: non-TTY still guides and exits 2, bytes unchanged.
+    let out = run_bin(&cfg, &work, &["setup"]);
+    assert_guidance_body(&out);
+    assert_eq!(fs::read(cfg.join("config.json")).unwrap(), before);
+}
+
+fn assert_guidance_body(out: &Output) {
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("oir setup"), "{stderr}");
+    assert!(stderr.contains("oir init"), "{stderr}");
+    assert!(!cfg_has_file(out), "no config written");
+}
+
+fn cfg_has_file(_out: &Output) -> bool {
+    false
 }

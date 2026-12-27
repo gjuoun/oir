@@ -1,8 +1,10 @@
 //! Shared CLI turn helpers (session resolution, limits, model options).
 
+use crate::kernel::agent;
 use crate::kernel::config::Config;
-use crate::kernel::store::{SessionOptions, Store};
+use crate::kernel::store::{AppendOptions, SessionOptions, Store};
 use crate::kernel::subagent;
+use crate::kernel::types::kind;
 
 #[cfg(test)]
 pub(crate) use super::events::{ResultMeta, result_json_line, stream_event_line};
@@ -23,22 +25,60 @@ pub(crate) fn turn_max_tokens(cfg: &Config, caps: &crate::kernel::catalog::Model
     }
 }
 
-/// Resolve the target session (answers Q3, oi semantics): a pinned
-/// --session id must exist (else "no session <id>"); --continue picks
-/// the newest session for this cwd, or creates one when none exist;
-/// otherwise a fresh session is created.
+/// Resolve the target session:
+/// - `--session <id>`: resume it, or create it with that id when absent;
+/// - `-g/--global`: the one shared `global` session (`--new` resets it);
+///   when the session's last cwd differs from the current cwd, append a
+///   `cwd changed` user message and update the session cwd (idempotent);
+/// - directory mode (default): `--new` creates a fresh session for this cwd;
+///   otherwise reuse the newest session for this cwd, creating one if none.
 pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, String> {
     let cwd_s = cfg.cwd.to_string_lossy().into_owned();
     if let Some(id) = &cfg.session {
-        return match store.get_session(id).map_err(|e| format!("{e:?}"))? {
-            Some(info) => Ok(info.id),
-            None => Err(format!("no session {id}")),
-        };
+        if let Some(info) = store.get_session(id).map_err(|e| format!("{e:?}"))? {
+            return Ok(info.id);
+        }
+        return store
+            .create_session(
+                &cwd_s,
+                SessionOptions {
+                    id: Some(id.clone()),
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| format!("{e:?}"));
     }
-    if cfg.continue_last
-        && let Some(info) = store
-            .latest_session_for_cwd(&cwd_s)
-            .map_err(|e| format!("{e:?}"))?
+    if cfg.global_mode {
+        if cfg.new_session {
+            let info = store
+                .reset_global_session(&cwd_s)
+                .map_err(|e| format!("{e:?}"))?;
+            return Ok(info.id);
+        }
+        let info = store.global_session(&cwd_s).map_err(|e| format!("{e:?}"))?;
+        if info.cwd != cwd_s {
+            let msg = format!(
+                "cwd changed: {} → {cwd_s} (the current working directory is now {cwd_s})",
+                info.cwd
+            );
+            let payload = agent::user_payload(&msg);
+            store
+                .append(&info.id, kind::USER, &payload, AppendOptions::default())
+                .map_err(|e| format!("{e:?}"))?;
+            store
+                .set_session_cwd(&info.id, &cwd_s)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        return Ok(info.id);
+    }
+    if cfg.new_session {
+        return store
+            .create_session(&cwd_s, SessionOptions::default())
+            .map_err(|e| format!("{e:?}"));
+    }
+    if let Some(info) = store
+        .latest_session_for_cwd(&cwd_s)
+        .map_err(|e| format!("{e:?}"))?
     {
         return Ok(info.id);
     }

@@ -37,6 +37,7 @@ impl PromptCache {
 }
 
 /// Resolved runtime configuration.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Working directory the session runs in.
@@ -51,6 +52,10 @@ pub struct Config {
     pub continue_last: bool,
     pub max_tokens: u32,
     pub effort: String,
+    /// `-g/--global`: share one global session across directories.
+    pub global_mode: bool,
+    /// `--new`: fresh directory session, or reset the global session with -g.
+    pub new_session: bool,
     pub fast: bool,
     pub output_format: String,
     /// Configured providers (providers key), merged key-by-key across layers.
@@ -110,6 +115,7 @@ impl Subagents {
 }
 
 /// CLI flags that override configuration.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CliOverrides {
     pub model: Option<String>,
@@ -118,6 +124,8 @@ pub struct CliOverrides {
     pub effort: Option<String>,
     pub fast: bool,
     pub output_format: Option<String>,
+    pub global_mode: bool,
+    pub new_session: bool,
 }
 
 /// Configuration loading error. File-related errors carry the offending path.

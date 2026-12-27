@@ -5,9 +5,7 @@ use std::process::ExitCode;
 
 use crate::kernel::config::{self, CliOverrides, Config};
 
-use super::args::{
-    Cli, Command, ParseError, SessionCommand, help_text, validate_cli_conflicts, version_text,
-};
+use super::args::{Cli, Command, ParseError, help_text, validate_cli_conflicts, version_text};
 use super::onboard;
 use super::serve;
 use super::session;
@@ -46,12 +44,19 @@ pub fn run() -> ExitCode {
         return serve::run_serve(*action);
     }
 
-    let cwd = match std::env::current_dir() {
+    let base = match std::env::current_dir() {
         Ok(cwd) => cwd,
         Err(err) => {
             eprintln!("oir: failed to determine current directory: {err}");
             return ExitCode::from(2);
         }
+    };
+    let cwd = match &cli.work_dir {
+        Some(raw) => match resolve_work_dir(&base, raw) {
+            Ok(dir) => dir,
+            Err(code) => return code,
+        },
+        None => base,
     };
 
     if matches!(cli.command, Some(Command::Init)) {
@@ -61,15 +66,7 @@ pub fn run() -> ExitCode {
         return run_setup(&cwd);
     }
 
-    let mut overrides = cli.overrides();
-    if let Some(Command::Session(SessionCommand::Continue { id })) = &cli.command {
-        if let Some(id) = id {
-            overrides.session = Some(id.clone());
-            overrides.continue_last = false;
-        } else if overrides.session.is_none() {
-            overrides.continue_last = true;
-        }
-    }
+    let overrides = cli.overrides();
     let cfg = match config::load(&cwd, &overrides) {
         Ok(cfg) => cfg,
         Err(err) => {
@@ -82,9 +79,33 @@ pub fn run() -> ExitCode {
     }
 
     match &cli.command {
-        Some(Command::Session(cmd)) => session::run_session_command(cmd, &cli, &cfg),
+        Some(Command::Session(cmd)) => session::run_session_command(cmd, &cfg),
         Some(Command::Serve { .. } | Command::Init | Command::Setup) => ExitCode::from(2),
         None => session::run_top(&cli, &cfg),
+    }
+}
+
+/// Resolves `--work-dir` (relative to the process cwd); errors on missing or
+/// non-directory paths so the run never silently falls back elsewhere.
+pub(super) fn resolve_work_dir(base: &Path, raw: &Path) -> Result<std::path::PathBuf, ExitCode> {
+    let path = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        base.join(raw)
+    };
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(path),
+        Ok(_) => {
+            eprintln!("oir: --work-dir {}: not a directory", raw.display());
+            Err(ExitCode::from(2))
+        }
+        Err(_) => {
+            eprintln!(
+                "oir: --work-dir {}: directory does not exist",
+                raw.display()
+            );
+            Err(ExitCode::from(2))
+        }
     }
 }
 
@@ -155,12 +176,8 @@ fn run_setup(cwd: &Path) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let cfg = match load_for_setup(cwd, &path) {
-        Ok(cfg) => cfg,
-        Err(code) => return code,
-    };
-    if !onboard::needs_onboarding(&cfg) {
-        return already_configured(&path);
+    if let Err(code) = load_for_setup(cwd, &path) {
+        return code;
     }
     if !std::io::stdin().is_terminal() {
         eprint!("{}", onboard::guidance(&path));

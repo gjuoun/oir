@@ -1,5 +1,5 @@
 mod suite {
-    use crate::kernel::store::{SessionOptions, Store};
+    use crate::kernel::store::{AppendOptions, SessionOptions, Store};
 
     #[test]
     fn store_sessions_create_get_list_title() {
@@ -156,6 +156,37 @@ mod suite {
             })
             .collect();
         assert_eq!(ids.len(), 500);
+    }
+
+    #[test]
+    fn store_global_session_reuses_resets_and_skips_dir_lookup() {
+        let mut store = Store::open(":memory:").unwrap();
+        let g = store.global_session("/tmp/g1").unwrap();
+        assert_eq!(g.id, "global");
+        assert_eq!(g.cwd, "/tmp/g1");
+        assert_eq!(store.global_session("/tmp/other").unwrap().id, "global");
+        assert_eq!(store.get_session("global").unwrap().unwrap().cwd, "/tmp/g1");
+        // Directory lookup never returns the global session.
+        assert!(store.latest_session_for_cwd("/tmp/g1").unwrap().is_none());
+
+        // Appending an event then resetting clears the head and updates cwd.
+        store
+            .append(
+                "global",
+                "user",
+                r#"{"text":"hi"}"#,
+                AppendOptions::default(),
+            )
+            .unwrap();
+        store.flush().unwrap();
+        let reset = store.reset_global_session("/tmp/g2").unwrap();
+        assert_eq!(reset.id, "global");
+        assert_eq!(reset.head, "");
+        assert_eq!(reset.cwd, "/tmp/g2");
+        assert_eq!(store.head_path("global").unwrap(), Vec::new());
+
+        store.set_session_cwd("global", "/tmp/g3").unwrap();
+        assert_eq!(store.get_session("global").unwrap().unwrap().cwd, "/tmp/g3");
     }
 
     #[test]

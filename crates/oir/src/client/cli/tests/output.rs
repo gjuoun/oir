@@ -1,14 +1,10 @@
 use serde_json::{Value, json};
 
-use super::super::turn::{
-    ResultMeta, ensure_session, result_json_line, stream_event_line, turn_limits,
-};
-use super::cfg_for;
+use super::super::turn::{ResultMeta, result_json_line, stream_event_line, turn_limits};
 use crate::kernel::config::{self, CliOverrides};
 use crate::kernel::cost::{self, CostBreakdown};
 use crate::kernel::llm::Usage;
 use crate::kernel::stats::SessionStats;
-use crate::kernel::store::{SessionOptions, Store};
 use crate::kernel::subagent;
 use crate::kernel::turn::TurnEvent;
 
@@ -174,59 +170,4 @@ fn cli_turn_limits_from_config() {
     assert_eq!(limits.max_parallel, 2);
     assert_eq!(limits.max_depth, 0);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn cli_session_new_reuses_and_continues() {
-    let dir = std::env::temp_dir().join(format!("oir-cli-session-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create temp dir");
-    let db = dir.join("oir.db");
-    let cwd = dir.clone();
-    let mut store = Store::open(&db).expect("open store");
-
-    // Fresh run creates a session for this cwd.
-    let cfg = cfg_for(db.clone(), cwd.clone(), None, false);
-    let sid1 = ensure_session(&mut store, &cfg).expect("create session");
-    assert_ne!(sid1, "");
-    assert_eq!(
-        store.get_session(&sid1).expect("get").expect("info").cwd,
-        cwd.to_string_lossy()
-    );
-
-    // Pinned id reuses the existing session.
-    let cfg = cfg_for(db.clone(), cwd.clone(), Some(sid1.clone()), false);
-    assert_eq!(ensure_session(&mut store, &cfg).expect("reuse"), sid1);
-
-    // Unknown pinned id errors (answers Q3), never creates.
-    let cfg = cfg_for(
-        db.clone(),
-        cwd.clone(),
-        Some("nope-unknown".to_owned()),
-        false,
-    );
-    let err = ensure_session(&mut store, &cfg).unwrap_err();
-    assert_eq!(err, "no session nope-unknown");
-
-    // --continue picks the newest session for THIS cwd, skipping others.
-    let sid2 = store
-        .create_session(&cwd.to_string_lossy(), SessionOptions::default())
-        .expect("second session");
-    let other_cwd = dir.join("elsewhere");
-    let _other = store
-        .create_session(&other_cwd.to_string_lossy(), SessionOptions::default())
-        .expect("other-cwd session");
-    let cfg = cfg_for(db.clone(), cwd.clone(), None, true);
-    assert_eq!(
-        ensure_session(&mut store, &cfg).expect("continue"),
-        sid2,
-        "continue must pick newest same-cwd session"
-    );
-
-    // --continue with no same-cwd session creates a fresh one.
-    let fresh_db = dir.join("fresh.db");
-    let mut fresh = Store::open(&fresh_db).expect("open fresh store");
-    let cfg = cfg_for(fresh_db, dir.join("brand-new"), None, true);
-    let created = ensure_session(&mut fresh, &cfg).expect("continue creates");
-    assert_ne!(created, "");
 }

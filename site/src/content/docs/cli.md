@@ -14,8 +14,6 @@ section: config
 
 ```
 oir [OPTIONS] [PROMPT]
-oir session new [PROMPT]
-oir session continue [<ID>] [PROMPT]
 oir session list
 oir session show <ID>
 oir session steer <ID> <TEXT...>
@@ -29,7 +27,9 @@ oir setup
 PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
 - `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按[配置](/zh/docs/configuration/)填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
-- `oir setup`：在终端里交互式引导配置第一个 provider（API 类型、`base_url`、API key 或环境变量名、model id），写 `config.json`（0600，人用）；非终端运行时只打印指引并以退出码 2 结束，已有配置时不覆盖。
+- `oir setup`：可反复运行，在终端里交互式追加配置 provider：选 API 类型、provider 名字（与已有同名时提示改名或输入 `overwrite` 确认覆盖）、`base_url`、API key 或环境变量名，然后自动拉取该 provider 的模型列表并让你至少选一个（输入序号如 `1,3,5`；拉取失败或列表为空时退化为手动输入逗号分隔的 model id），把 provider 与选中的 model 合并写回 `config.json`（0600，人用），保留已有的其它 provider、model 与配置键；非终端运行时只打印指引并以退出码 2 结束。
+
+默认 prompt 走**目录模式**：每个目录一个 session（首次自动创建，之后在该目录复用最近的会话）；`-g` / `--global` 使用跨目录共享的 global session；`--new` 换新 session（目录模式下为该目录新开一个，配 `-g` 是重置 global session）；`--session <id>` 指定会话（存在就续用，不存在就用该 id 新建）；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。
 
 ## Daemon 模式
 
@@ -42,8 +42,6 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
 ## Session 子命令
 
-- `oir session new [PROMPT]`：新建会话；带 PROMPT 时运行第一轮，不带时只创建并打印纯文本 session id（忽略 `--output-format`）。
-- `oir session continue [<ID>] [PROMPT]`：恢复给定会话（位置 `<ID>` 优先于 `-s`；只传一个位置参数且匹配不到会话或为 `-` 时把它当 prompt）；省略 id 时恢复当前目录最近的会话（无会话则新建）；不带 PROMPT 时打印纯文本 id（忽略 `--output-format`）。
 - `oir session list`：每行一个会话（最多 1,000 条）：id、状态（`running` / `idle`）、created/updated 时间与标题（无标题时显示 cwd）。
 - `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总（落库不含缓存 token，`cache_read` / `cache_write` 恒为 0）、cost（可用时，不含缓存）与 stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。忽略多余尾部位置参数。
 - `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话空闲时行为同 `queue`。
@@ -57,14 +55,17 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 | Flag                           | 说明                                                                                                                                     |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                                    |
-| `-s, --session <ID>`           | `oir` / `oir session new` 用于指定新会话 id（已存在则报错）；`oir session continue` 未传位置 `<ID>` 时用于恢复已有会话（不存在则报错）。 |
+| `-g, --global`                 | Global 模式：所有目录共用同一个 global session；cwd 与上一轮不同时往会话里追加一条 `cwd changed: <old> → <new>` 的 user message（只有 global 模式有）。 |
+| `--new`                        | 换新 session：目录模式下为该目录新开一个；配 `-g` 时重置 global session。与 `--session` 冲突。 |
+| `-s, --session <ID>`           | 指定会话：存在就续用，不存在就用这个 id 新建。与 `--global` / `--new` 冲突。 |
+| `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
 | `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                           |
 | `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`。                                                                                                 |
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                                  |
 | `--fast`                       | fast 模式。                                                                                                                              |
 | `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.2`）。                                                                                                         |
 
-`-p/--print`、`-c/--continue`、`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数，继续会话用 `oir session continue`。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yes` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
+`-p/--print`、`-c/--continue`、`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数，指定会话用 `--session <ID>`。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yes` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
 
 ## 输出格式
 
@@ -81,6 +82,6 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 | 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、无 prompt 进入交互模式。                                                                                                           |
 | 130    | turn 被 `oir session stop` 取消。                                                                                                                                                          |
 
-交互模式尚未接线：不传 prompt（也不用 `session new` / `session continue`）时打印 `oir: interactive mode not wired yet (use a prompt or \`oir session new\`)` 并以退出码 2 结束。
+交互模式尚未接线：不传 prompt 时打印 `oir: interactive mode not wired yet (use a prompt)` 并以退出码 2 结束。
 
 flag 覆盖的配置键见 [配置指南](/zh/docs/configuration/)。

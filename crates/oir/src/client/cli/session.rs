@@ -9,15 +9,13 @@ use crate::client::daemon::paths::DaemonPaths;
 use crate::client::daemon::proto::{Line, Request};
 use crate::kernel::config::{CliOverrides, Config};
 
-use super::args::{Cli, SessionCommand};
+use super::args::SessionCommand;
 use super::prompt::{PromptParts, read_prompt_file};
 use super::render::Renderer;
-use super::session_local::{create_new_session, prompt_parts, session_lookup};
+use super::session_local::prompt_parts;
 
-pub(super) fn run_session_command(cmd: &SessionCommand, cli: &Cli, cfg: &Config) -> ExitCode {
+pub(super) fn run_session_command(cmd: &SessionCommand, cfg: &Config) -> ExitCode {
     match cmd {
-        SessionCommand::New => run_new(cli, cfg),
-        SessionCommand::Continue { id } => run_continue(id.as_deref(), cli, cfg),
         SessionCommand::List => control(cfg, &Request::List),
         SessionCommand::Show { id } => control(
             cfg,
@@ -73,11 +71,11 @@ fn resolve_text(text: &str) -> Option<String> {
 }
 
 /// Top-level positional prompt (also supports --prompt-file).
-pub(super) fn run_top(cli: &Cli, cfg: &Config) -> ExitCode {
-    let prompt = match prompt_parts(cli, None) {
+pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> ExitCode {
+    let prompt = match prompt_parts(cli) {
         Ok(Some(parts)) => parts,
         Ok(None) => {
-            eprintln!("oir: interactive mode not wired yet (use a prompt or `oir session new`)");
+            eprintln!("oir: interactive mode not wired yet (use a prompt)");
             return ExitCode::from(2);
         }
         Err(msg) => {
@@ -85,102 +83,7 @@ pub(super) fn run_top(cli: &Cli, cfg: &Config) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if cfg.session.is_some()
-        && let Err(msg) = create_new_session(cfg)
-    {
-        eprintln!("oir: {msg}");
-        return ExitCode::from(1);
-    }
     run_prompt(cfg, &prompt)
-}
-
-fn run_new(cli: &Cli, cfg: &Config) -> ExitCode {
-    let prompt = match prompt_parts(cli, None) {
-        Ok(prompt) => prompt,
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Some(parts) = prompt {
-        if cfg.session.is_some()
-            && let Err(msg) = create_new_session(cfg)
-        {
-            eprintln!("oir: {msg}");
-            return ExitCode::from(1);
-        }
-        return run_prompt(cfg, &parts);
-    }
-    match create_new_session(cfg) {
-        Ok(sid) => {
-            println!("{sid}");
-            ExitCode::SUCCESS
-        }
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            ExitCode::from(1)
-        }
-    }
-}
-
-fn run_continue(id: Option<&str>, cli: &Cli, cfg: &Config) -> ExitCode {
-    let mut cfg = cfg.clone();
-    let mut prompt_override: Option<String> = None;
-    if let Some(raw) = id {
-        let has_prompt = cli.prompt.is_some() || cli.prompt_file.is_some();
-        if raw == "-" && !has_prompt {
-            cfg.session = None;
-            cfg.continue_last = true;
-            prompt_override = Some("-".to_owned());
-        } else if !has_prompt {
-            match session_lookup(&cfg, raw) {
-                Ok(Some(info)) => {
-                    cfg.session = Some(info.id);
-                    cfg.continue_last = false;
-                }
-                Ok(None) => {
-                    cfg.session = None;
-                    cfg.continue_last = true;
-                    prompt_override = Some(raw.to_owned());
-                }
-                Err(msg) => {
-                    eprintln!("oir: {msg}");
-                    return ExitCode::from(1);
-                }
-            }
-        } else {
-            cfg.session = Some(raw.to_owned());
-            cfg.continue_last = false;
-        }
-    }
-    let prompt = match prompt_parts(cli, prompt_override) {
-        Ok(prompt) => prompt,
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    if let Some(parts) = prompt {
-        return run_prompt(&cfg, &parts);
-    }
-    let mut store = match super::session_local::open_local_store(&cfg) {
-        Ok(store) => store,
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            return ExitCode::from(1);
-        }
-    };
-    match super::turn::ensure_session(&mut store, &cfg) {
-        Ok(sid) => {
-            let _ = store.flush();
-            println!("{sid}");
-            ExitCode::SUCCESS
-        }
-        Err(msg) => {
-            eprintln!("oir: {msg}");
-            ExitCode::from(1)
-        }
-    }
 }
 
 /// Sends a Run request to the per-config-dir daemon and renders its lines.
@@ -192,6 +95,8 @@ fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
         effort: Some(cfg.effort.clone()),
         fast: cfg.fast,
         output_format: Some(cfg.output_format.clone()),
+        global_mode: cfg.global_mode,
+        new_session: cfg.new_session,
     };
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
