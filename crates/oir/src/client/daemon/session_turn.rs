@@ -184,6 +184,7 @@ pub(super) async fn run_one_turn(
             let forward = match &event {
                 TurnEvent::TextDelta(_) => ctx.is_text || ctx.is_stream,
                 TurnEvent::ToolCall { .. } => ctx.is_stream || ctx.cfg.interactive,
+                TurnEvent::InnerToolCall { .. } => ctx.cfg.interactive,
                 _ => ctx.is_stream,
             };
             if forward {

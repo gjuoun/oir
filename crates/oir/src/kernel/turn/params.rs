@@ -55,6 +55,11 @@ pub enum TurnEvent {
         name: String,
         input: Value,
     },
+    /// One codemode inner tool call (streaming-only, never stored).
+    InnerToolCall {
+        name: String,
+        input: Value,
+    },
     ToolResult {
         id: String,
         name: String,

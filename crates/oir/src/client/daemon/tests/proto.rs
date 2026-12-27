@@ -7,6 +7,7 @@ use super::{
     decode_line, decode_request, encode_line, encode_request,
 };
 use crate::kernel::stats::SessionStats;
+use crate::kernel::turn::TurnEvent;
 
 fn roundtrip_line(line: &Line) -> Line {
     let encoded = encode_line(line).expect("encode line");
@@ -42,6 +43,26 @@ fn proto_request_roundtrip() {
 }
 
 #[test]
+fn proto_from_event_inner_tool_call() {
+    let line = Line::from_event(
+        "s1",
+        &TurnEvent::InnerToolCall {
+            name: "read".to_owned(),
+            input: json!({"path": "a.txt"}),
+        },
+    );
+    assert_eq!(
+        line,
+        Line::InnerToolCall {
+            session_id: "s1".to_owned(),
+            name: "read".to_owned(),
+            input: json!({"path": "a.txt"}),
+        }
+    );
+    assert_eq!(roundtrip_line(&line), line);
+}
+
+#[test]
 fn proto_each_line_roundtrips() {
     let usage = UsageLine {
         input_tokens: 3,
@@ -66,6 +87,11 @@ fn proto_each_line_roundtrips() {
             id: "c1".to_owned(),
             name: "read".to_owned(),
             input: json!({"path": "a.txt"}),
+        },
+        Line::InnerToolCall {
+            session_id: "s1".to_owned(),
+            name: "bash".to_owned(),
+            input: json!({"command": "echo hi"}),
         },
         Line::ToolResult {
             session_id: "s1".to_owned(),
@@ -107,7 +133,7 @@ fn proto_each_line_roundtrips() {
         assert_eq!(&roundtrip_line(line), line);
     }
     let result_json: serde_json::Value =
-        serde_json::from_str(&encode_line(&lines[4]).expect("encode result")).expect("json");
+        serde_json::from_str(&encode_line(&lines[5]).expect("encode result")).expect("json");
     assert_eq!(result_json["type"], "result");
     assert_eq!(result_json["cost"]["cacheRead"], 0.0);
     assert_eq!(

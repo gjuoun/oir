@@ -7,6 +7,8 @@ mod args;
 #[cfg(test)]
 mod events;
 mod interactive;
+mod line_edit;
+mod markdown;
 mod onboard;
 mod prompt;
 mod render;
@@ -16,7 +18,9 @@ mod session;
 mod session_local;
 #[cfg(test)]
 mod tests;
+mod tty_read;
 mod turn;
+mod wrap;
 
 pub use args::{Cli, Effort, OutputFormat};
 pub use run::run;

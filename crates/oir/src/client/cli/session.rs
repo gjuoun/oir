@@ -131,7 +131,9 @@ pub(super) fn run_turn(
         let mut err = std::io::stderr().lock();
         let mut renderer = Renderer::new(&cfg.output_format, &mut out, &mut err);
         if let Some(columns) = interactive {
-            renderer = renderer.interactive(columns);
+            use std::io::IsTerminal;
+            let ansi = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+            renderer = renderer.interactive(columns, ansi);
         }
         let mut session_id: Option<String> = None;
         let result = rt.block_on(async {

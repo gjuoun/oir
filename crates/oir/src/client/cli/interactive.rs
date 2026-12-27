@@ -1,6 +1,6 @@
 //! -i/--interactive: line-based REPL loop over one daemon session.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
 use crate::kernel::config::Config;
@@ -9,6 +9,7 @@ use super::args::Cli;
 use super::prompt::PromptParts;
 use super::session::run_turn;
 use super::session_local::prompt_parts;
+use super::tty_read::{ReadOutcome, read_line_tty};
 
 /// Runs the interactive loop: optional initial prompt, then prompt lines on
 /// stdin until exit or EOF (both exit 0), reusing one session throughout.
@@ -26,20 +27,13 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    let mut history: Vec<String> = Vec::new();
     loop {
-        {
-            let mut out = std::io::stdout().lock();
-            let _ = write!(out, "\u{203a} ");
-            let _ = out.flush();
-        }
-        let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
-            Ok(0) | Err(_) => {
-                let _ = writeln!(std::io::stdout());
-                break;
-            }
-            Ok(_) => {}
-        }
+        let line = match read_prompt_line(&mut history) {
+            PromptLine::Line(line) => line,
+            PromptLine::Cancelled => continue,
+            PromptLine::Eof => break,
+        };
         let text = line.trim();
         if text == "exit" {
             break;
@@ -55,6 +49,40 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
         pin(&mut current, session_id);
     }
     ExitCode::SUCCESS
+}
+
+enum PromptLine {
+    Line(String),
+    Cancelled,
+    Eof,
+}
+
+/// Reads one prompt line: the raw-mode editor on a TTY (word jumps and
+/// history), cooked read_line otherwise (pipes keep previous behaviour;
+/// a failed raw setup also falls back here).
+fn read_prompt_line(history: &mut Vec<String>) -> PromptLine {
+    if std::io::stdin().is_terminal()
+        && let Some(outcome) = read_line_tty("\u{203a} ", history)
+    {
+        return match outcome {
+            ReadOutcome::Line(text) => PromptLine::Line(text),
+            ReadOutcome::Cancelled => PromptLine::Cancelled,
+            ReadOutcome::Eof => PromptLine::Eof,
+        };
+    }
+    {
+        let mut out = std::io::stdout().lock();
+        let _ = write!(out, "\u{203a} ");
+        let _ = out.flush();
+    }
+    let mut line = String::new();
+    match std::io::stdin().lock().read_line(&mut line) {
+        Ok(0) | Err(_) => {
+            let _ = writeln!(std::io::stdout());
+            PromptLine::Eof
+        }
+        Ok(_) => PromptLine::Line(line),
+    }
 }
 
 /// Terminal width from COLUMNS, defaulting to 80 when unset or invalid.

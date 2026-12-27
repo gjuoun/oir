@@ -189,7 +189,7 @@ fn render_interactive(format: &str, lines: &[Line], columns: usize) -> (String, 
     let mut err: Vec<u8> = Vec::new();
     let exit;
     {
-        let mut r = Renderer::new(format, &mut out, &mut err).interactive(columns);
+        let mut r = Renderer::new(format, &mut out, &mut err).interactive(columns, false);
         for line in lines {
             r.line(line).expect("render line");
         }
@@ -212,7 +212,7 @@ fn tool_call(name: &str, input: serde_json::Value) -> Line {
 }
 
 #[test]
-fn interactive_tool_line_truncated_to_columns() {
+fn interactive_tool_line_wraps_to_columns() {
     let long = tool_call(
         "read",
         serde_json::json!({"path": "very/long/path/that/overflows/terminal/width/file.txt"}),
@@ -222,12 +222,29 @@ fn interactive_tool_line_truncated_to_columns() {
     assert_eq!(exit, 0);
     let first = out.lines().next().expect("tool line");
     assert!(first.starts_with("\u{2713} read {"), "{out}");
-    assert_eq!(first.chars().count(), 36, "{first}");
-    assert!(first.ends_with('\u{2026}'), "{first}");
-    assert_eq!(
-        out.lines().count(),
-        1,
-        "one tool line, no blank line: {out:?}"
+    assert!(first.chars().count() <= 36, "{first}");
+    assert!(!out.contains('\u{2026}'), "nothing truncated away: {out}");
+    for line in out.lines() {
+        assert!(line.chars().count() <= 36, "{line}");
+    }
+    let joined: String = out
+        .lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 0 {
+                l.to_owned()
+            } else {
+                l[2..].to_owned()
+            }
+        })
+        .collect();
+    assert!(
+        joined.contains("very/long/path/that/overflows/terminal/width/file.txt"),
+        "full params survive wrapping: {joined}"
+    );
+    assert!(
+        out.lines().count() > 1,
+        "wrapped over multiple lines: {out:?}"
     );
 }
 

@@ -8,6 +8,10 @@ use super::turn_subagent::PreparedAgent;
 use super::*;
 use crate::kernel::stats::InnerStats;
 
+pub(super) use super::compact_bytes::request_bytes;
+#[cfg(test)]
+pub(super) use super::compact_bytes::request_bytes_calls;
+
 pub(super) fn overflow_error(err: &LlmError) -> TurnError {
     let message = format!(
         "{err} (the conversation still does not fit after compacting: rewind, or start a new session)"
@@ -33,48 +37,6 @@ pub(super) fn append_retries(store: &mut Store, sid: &str, retries: u32) -> Resu
         AppendOptions::default(),
     )?;
     Ok(())
-}
-
-/// Approximate serialized size of a JSON value without allocating the
-/// serialized string (OIR-73: request_bytes runs per step; escaping is
-/// ignored, this only feeds the overflow-cap heuristic).
-fn value_bytes(v: &Value) -> usize {
-    match v {
-        Value::Null => 4,
-        Value::Bool(b) => usize::from(*b) + 4,
-        Value::Number(n) => n.to_string().len(),
-        Value::String(s) => s.len() + 2,
-        Value::Array(a) => 2 + a.len() + a.iter().map(value_bytes).sum::<usize>(),
-        Value::Object(o) => {
-            2 + o.len()
-                + o.iter()
-                    .map(|(k, val)| k.len() + 3 + value_bytes(val))
-                    .sum::<usize>()
-        }
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Counts `request_bytes` calls on the current thread (perf proof, C-1).
-    static REQUEST_BYTES_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Test-only: `request_bytes` calls on this thread so far.
-#[cfg(test)]
-pub(super) fn request_bytes_calls() -> usize {
-    REQUEST_BYTES_CALLS.with(std::cell::Cell::get)
-}
-
-pub(super) fn request_bytes(req: &Request) -> usize {
-    #[cfg(test)]
-    REQUEST_BYTES_CALLS.with(|c| c.set(c.get() + 1));
-    let mut n =
-        req.model.len() + req.system.as_ref().map_or(0, |s| s.len()) + value_bytes(&req.messages);
-    for tool in req.tools.iter() {
-        n += tool.name.len() + tool.description.len() + value_bytes(&tool.input_schema);
-    }
-    n
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -157,6 +119,7 @@ pub(super) async fn codemode_result(
     pending_background: &mut Vec<PreparedAgent>,
     slots: &AgentSlots,
     limits: &codemode::Limits,
+    on_event: &mut dyn FnMut(TurnEvent),
 ) -> dispatch::ToolResultPayload {
     let error = |content: String| dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),
@@ -181,7 +144,19 @@ pub(super) async fn codemode_result(
     let opts_owned = opts.clone();
     let params_owned = params.clone();
     let hook_stats = Rc::clone(&inner_stats);
+    // Inner calls are collected by the hooks (owned, 'static-safe: the
+    // codemode hook types cannot capture the borrowed on_event) and
+    // emitted as InnerToolCall events once the script finishes, still
+    // before the outer ToolResult event. Streaming-only, never stored.
+    let inner_events: Rc<RefCell<Vec<(String, Value)>>> = Rc::new(RefCell::new(Vec::new()));
+    let emit_events = setup.emit_events;
+    let tool_events = Rc::clone(&inner_events);
     let call_tool: codemode::ToolHook = Rc::new(move |name: &str, input: &Value| {
+        if emit_events {
+            tool_events
+                .borrow_mut()
+                .push((name.to_owned(), input.clone()));
+        }
         let tool_ctx = ctx_owned.clone();
         let hooks = hooks_owned.clone();
         let cancel = cancel_owned.clone();
@@ -242,7 +217,13 @@ pub(super) async fn codemode_result(
     let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, cancel, slots);
     let host_hook = host.hook();
     let agent_stats = Rc::clone(&inner_stats);
+    let agent_events = Rc::clone(&inner_events);
     let agent_hook: codemode::AgentHook = Rc::new(move |name: &str, input: &Value| {
+        if emit_events {
+            agent_events
+                .borrow_mut()
+                .push((name.to_owned(), input.clone()));
+        }
         agent_stats.borrow_mut().record_call(name, input);
         let future = host_hook(name, input);
         let done_stats = Rc::clone(&agent_stats);
@@ -266,6 +247,11 @@ pub(super) async fn codemode_result(
         agent_hook,
     )
     .await;
+    if emit_events {
+        for (name, input) in inner_events.borrow_mut().drain(..) {
+            on_event(TurnEvent::InnerToolCall { name, input });
+        }
+    }
     // The outer codemode result is a tool output too: a script that logs
     // several large reads must spill like any other tool over MAX_OUTPUT
     // instead of dumping the whole log into the next request uncached.

@@ -125,6 +125,7 @@ pub(super) async fn run_tool_calls(
                             pending_background,
                             slots,
                             &codemode::Limits::default(),
+                            on_event,
                         )
                         .await
                         .to_payload_json()

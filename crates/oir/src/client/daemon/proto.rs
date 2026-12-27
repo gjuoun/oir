@@ -127,6 +127,11 @@ pub enum Line {
         name: String,
         input: Value,
     },
+    InnerToolCall {
+        session_id: String,
+        name: String,
+        input: Value,
+    },
     ToolResult {
         session_id: String,
         id: String,
@@ -192,6 +197,11 @@ impl Line {
             TurnEvent::ToolCall { id, name, input } => Line::ToolCall {
                 session_id: session_id.to_owned(),
                 id: id.clone(),
+                name: name.clone(),
+                input: input.clone(),
+            },
+            TurnEvent::InnerToolCall { name, input } => Line::InnerToolCall {
+                session_id: session_id.to_owned(),
                 name: name.clone(),
                 input: input.clone(),
             },

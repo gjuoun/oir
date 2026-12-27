@@ -138,3 +138,77 @@ async fn turn_background_bash_completion_notifies_next_step() {
         "expected CONTEXT completion notice in events"
     );
 }
+
+#[tokio::test]
+async fn turn_codemode_emits_inner_tool_call_event_unstored() {
+    let mut fx = fixture("events-inner");
+    std::fs::write(fx.dir.join("seed.txt"), "hello events seed\n").expect("seed file");
+    let args = r#"{"code":"return await tools.read({ path: \"seed.txt\" });"}"#;
+    let first = tool_call_sse("call_ev2", "codemode", args);
+    let (base, _bodies, server) = start_mock(move |n| {
+        if n == 1 {
+            http_response("200 OK", "content-type: text/event-stream\r\n", &first)
+        } else {
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &text_sse("done inner"),
+            )
+        }
+    });
+    let cancel = CancellationToken::new();
+    let events: std::rc::Rc<std::cell::RefCell<Vec<TurnEvent>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ev_sink = events.clone();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events(
+            &mut fx.store,
+            &fx.sid,
+            "read seed.txt via codemode",
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            &mut |_t: &str| {},
+            &mut move |ev: TurnEvent| ev_sink.borrow_mut().push(ev),
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let events = events.borrow();
+    let outer = events
+        .iter()
+        .position(|e| matches!(e, TurnEvent::ToolCall { name, .. } if name == "codemode"))
+        .expect("outer codemode ToolCall");
+    let inner = events
+        .iter()
+        .position(|e| matches!(e, TurnEvent::InnerToolCall { name, .. } if name == "read"))
+        .expect("inner read event");
+    let result = events
+        .iter()
+        .position(|e| matches!(e, TurnEvent::ToolResult { .. }))
+        .expect("tool result");
+    assert!(
+        outer < inner && inner < result,
+        "order outer<inner<result: {events:?}"
+    );
+    match &events[inner] {
+        TurnEvent::InnerToolCall { name, input } => {
+            assert_eq!(name, "read");
+            assert_eq!(input["path"], "seed.txt");
+        }
+        other => panic!("expected InnerToolCall, got {other:?}"),
+    }
+    drop(events);
+    assert_eq!(
+        kinds(&fx.store, &fx.sid),
+        ["user", "assistant", "tool_result", "assistant"],
+        "inner call is streaming-only, never stored"
+    );
+}

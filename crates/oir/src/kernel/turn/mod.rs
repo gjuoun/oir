@@ -39,6 +39,7 @@ mod agent_slots;
 mod background;
 mod codemode_prompt;
 mod compact;
+mod compact_bytes;
 mod entry;
 mod hooks_notice;
 mod media_read;

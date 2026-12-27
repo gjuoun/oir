@@ -55,6 +55,7 @@ where
         &mut pending,
         &slots,
         &limits,
+        &mut |_event| {},
     )
     .await;
     let elapsed = started.elapsed();
