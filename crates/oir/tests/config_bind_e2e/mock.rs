@@ -87,7 +87,7 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
         .or_insert_with(|| serde_json::json!("group/flash"));
     obj.entry("providers".to_string()).or_insert_with(|| {
         serde_json::json!({
-            "magpie": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
+            "acme": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
             "openai": {"api": "responses", "base_url": base_url, "api_key": "test-key"},
             "anthropic": {"api": "anthropic", "base_url": base_url, "api_key": "test-key"},
             "gemini": {"api": "gemini", "base_url": base_url, "api_key": "test-key"}
@@ -96,7 +96,7 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
     // Default providers always point at the server for this run (a test
     // may reuse one tree across two mock servers).
     if let Some(providers) = obj.get_mut("providers").and_then(|v| v.as_object_mut()) {
-        for name in ["magpie", "openai", "anthropic", "gemini"] {
+        for name in ["acme", "openai", "anthropic", "gemini"] {
             if let Some(entry) = providers.get_mut(name).and_then(|v| v.as_object_mut()) {
                 entry.insert("base_url".to_string(), serde_json::json!(base_url));
             }
@@ -106,9 +106,9 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
         serde_json::json!({
             // group/flash accepts image input so media_read can answer
             // through the session model in the e2e fixtures.
-            "group/flash": {"provider": "magpie", "input": ["text", "image"]},
-            "textonly": {"provider": "magpie"},
-            "group/pinned": {"provider": "magpie"},
+            "group/flash": {"provider": "acme", "input": ["text", "image"]},
+            "textonly": {"provider": "acme"},
+            "group/pinned": {"provider": "acme"},
             "gpt-5": {"provider": "openai", "fast": "service_tier"},
             "claude-sonnet-4-5": {"provider": "anthropic", "fast": "speed"},
             "gemini-2.5-pro": {"provider": "gemini"},

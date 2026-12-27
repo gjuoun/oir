@@ -1,13 +1,13 @@
 use crate::kernel::llm::{Request, StreamDelta, ToolDef, stream_with};
 
 mod suite {
-    /// Live magpie streaming check. Ignored by default; rerun with:
-    /// cargo test -p oir live_magpie_stream -- --ignored --nocapture
-    /// Requires MAGPIE_API_KEY in the environment and network reachability
-    /// to the magpie gateway. Never prints the credential.
+    /// Live acme streaming check. Ignored by default; rerun with:
+    /// cargo test -p oir live_acme_stream -- --ignored --nocapture
+    /// Requires ACME_API_KEY in the environment and network reachability
+    /// to the acme gateway. Never prints the credential.
     #[tokio::test]
-    #[ignore = "live magpie gateway; requires MAGPIE_API_KEY and network"]
-    async fn live_magpie_stream() {
+    #[ignore = "live acme gateway; requires ACME_API_KEY and network"]
+    async fn live_acme_stream() {
         use std::cell::RefCell;
         use tokio_util::sync::CancellationToken;
 
@@ -40,9 +40,9 @@ mod suite {
                     spec: Some(crate::kernel::catalog::ModelSpec {
                         id: "group/flash".to_owned(),
                         wire: crate::kernel::catalog::WireApi::Completions,
-                        base_url: "http://qinglong:3425/v1".to_owned(),
+                        base_url: "http://gateway:3425/v1".to_owned(),
                         credential: crate::kernel::catalog::Credential::ApiKeyEnv(
-                            "MAGPIE_API_KEY".to_owned(),
+                            "ACME_API_KEY".to_owned(),
                         ),
                         caps: crate::kernel::catalog::ModelCaps {
                             reasoning: true,
@@ -79,7 +79,7 @@ mod suite {
         );
         assert!(!result.usage.is_zero(), "usage is zero: {:?}", result.usage);
         println!(
-            "live_magpie_stream text={text_chars} thinking_chars={thinking_chars} tool_call={} args={} usage={}/{}",
+            "live_acme_stream text={text_chars} thinking_chars={thinking_chars} tool_call={} args={} usage={}/{}",
             call.name, call.arguments, result.usage.input_tokens, result.usage.output_tokens
         );
     }

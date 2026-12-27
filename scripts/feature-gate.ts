@@ -11,7 +11,7 @@
 //   b. every `api` and every `fields: ["flag: --x"]` must be found by rg OUTSIDE
 //      docs/, node_modules/ and target/ — "the literal is still in the code";
 //   c. every `fields: ["oi: src/x.zig"]` must exist in the oi checkout (OI_SRC, default
-//      ../oi beside the repo) — the check the retired notebook-side featuremap gate
+//      ../oi beside the repo) — the check the retired internal featuremap gate
 //      (the m0 arch check's `--stage featuremap`) used to do;
 //   d. node total >= min-total, every required area present, no empty area.
 //

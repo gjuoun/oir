@@ -7,14 +7,14 @@ use crate::kernel::config;
 #[test]
 fn cli_parses_positional_prompt_and_flags() {
     let cli =
-        Cli::try_parse_from(["oir", "hello", "-m", "magpie", "-s", "sess-1", "--fast"]).unwrap();
+        Cli::try_parse_from(["oir", "hello", "-m", "acme", "-s", "sess-1", "--fast"]).unwrap();
     assert_eq!(cli.prompt.as_deref(), Some("hello"));
-    assert_eq!(cli.model.as_deref(), Some("magpie"));
+    assert_eq!(cli.model.as_deref(), Some("acme"));
     assert_eq!(cli.session.as_deref(), Some("sess-1"));
     assert!(cli.fast);
     assert_eq!(cli.command, None);
     let overrides = cli.overrides();
-    assert_eq!(overrides.model.as_deref(), Some("magpie"));
+    assert_eq!(overrides.model.as_deref(), Some("acme"));
     assert_eq!(overrides.session.as_deref(), Some("sess-1"));
     assert!(!overrides.continue_last);
 

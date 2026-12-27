@@ -19,7 +19,7 @@
 //   - keys derive from nesting: area key + segment, e.g. `flags-print`, `cli-slash-help`.
 //   - the `build` area lives here (it describes the repo's own skeleton, this file
 //     included); every other area is under ./areas/ and composed below.
-//   - the old notebook-side featuremap gate (the m0 arch check's `--stage featuremap`)
+//   - the old internal featuremap gate (the m0 arch check's `--stage featuremap`)
 //     is retired (H1-T9): `bash scripts/check.sh features` is the only feature-map gate.
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { ApiPointer } from "@gjuoun/domain-ts";

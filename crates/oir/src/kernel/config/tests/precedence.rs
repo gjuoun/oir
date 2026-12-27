@@ -48,8 +48,8 @@ fn config_precedence() {
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "model": "user-model",
-                "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
-                "models": {"user-model": {"provider": "magpie"}},
+                "providers": {"acme": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
+                "models": {"user-model": {"provider": "acme"}},
                 "session": "user-session",
                 "unknown_key": 123
             }"#,
@@ -75,8 +75,8 @@ fn config_precedence() {
         &xdg_config.join("oir").join("config.json"),
         r#"{
                 "model": "user-model",
-                "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
-                "models": {"user-model": {"provider": "magpie"}},
+                "providers": {"acme": {"api": "openai-compatible", "base_url": "https://user.example/v1", "api_key": "k"}},
+                "models": {"user-model": {"provider": "acme"}},
                 "session": "user-session"
             }"#,
     );
@@ -87,7 +87,7 @@ fn config_precedence() {
         &cwd.join(".oir").join("config.json"),
         r#"{
                 "model": "project-model",
-                "models": {"project-model": {"provider": "magpie"}}
+                "models": {"project-model": {"provider": "acme"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();

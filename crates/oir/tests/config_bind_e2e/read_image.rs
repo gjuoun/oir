@@ -211,12 +211,12 @@ fn config_bind_media_read_e2e_configured_model_and_text_only_error() {
         "model": "group/flash",
         "media_read": {"image": "vision"},
         "providers": {
-            "magpie": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
+            "acme": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
         },
         "models": {
-            "group/flash": {"provider": "magpie", "input": ["text", "image"]},
-            "vision": {"provider": "magpie", "input": ["text", "image"]},
-            "textonly": {"provider": "magpie"}
+            "group/flash": {"provider": "acme", "input": ["text", "image"]},
+            "vision": {"provider": "acme", "input": ["text", "image"]},
+            "textonly": {"provider": "acme"}
         }
     });
     tree.write("cfg/config.json", &cfg.to_string());
@@ -239,10 +239,10 @@ fn config_bind_media_read_e2e_configured_model_and_text_only_error() {
         &json!({
             "model": "textonly",
             "providers": {
-                "magpie": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
+                "acme": {"api": "openai-compatible", "base_url": "http://placeholder", "api_key": "k"}
             },
             "models": {
-                "textonly": {"provider": "magpie"}
+                "textonly": {"provider": "acme"}
             }
         })
         .to_string(),

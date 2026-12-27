@@ -43,8 +43,8 @@ impl Tree {
         let base = format!("http://127.0.0.1:{port}/v1");
         let cfg = serde_json::json!({
             "model": "group/flash",
-            "providers": {"magpie": {"api": "openai-compatible", "base_url": base, "api_key": "test-key"}},
-            "models": {"group/flash": {"provider": "magpie"}}
+            "providers": {"acme": {"api": "openai-compatible", "base_url": base, "api_key": "test-key"}},
+            "models": {"group/flash": {"provider": "acme"}}
         });
         fs::write(self.cfg().join("config.json"), cfg.to_string()).unwrap();
     }

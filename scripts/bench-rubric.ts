@@ -15,11 +15,11 @@
 //
 // Usage: bun run scripts/bench-rubric.ts [options]
 //   --round N          bench round (default 27)
-//   --bench DIR        bench root (default ~/.notebook/.../2026-12-25/bench)
+//   --bench DIR        bench root (default $BENCH_DIR or ./bench)
 //   --runs DIR         runs dir with {task}-{agent}.{out,status} (default <bench>/runs<N>)
 //   --ws-template TPL  workspace path template; {task} and {agent} are substituted
-//                      (default <layerfs workspaces>/p2<N>{task}-{agent})
-//   --gate-dir DIR     saved gate logs {task}-{agent}.log (default /tmp/jun/p2-gate-<N>)
+//                      (default <ws-root>/p2<N>{task}-{agent}; ws-root default $WS_ROOT or ./workspaces)
+//   --gate-dir DIR     saved gate logs {task}-{agent}.log (default /tmp/bench-gate-<N>)
 //   --tasks LIST       comma list (default 79,82,85,86)
 //   --agents LIST      comma list (default oir,pi)
 //   --json PATH        write the full result JSON
@@ -27,10 +27,8 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const HOME = process.env.HOME ?? "";
-const DEFAULT_BENCH =
-	`${HOME}/.notebook/project/gjuoun/oir/plan/2026-12-25/bench`;
-const DEFAULT_WS_ROOT = `${HOME}/.layerfs/home/sandbox/host/workspaces`;
+const DEFAULT_BENCH = process.env.BENCH_DIR ?? "./bench";
+const DEFAULT_WS_ROOT = process.env.WS_ROOT ?? "./workspaces";
 
 const SKIP_DIRS = new Set(["node_modules", "target", ".git", "dist", ".next", ".turbo"]);
 const TEXT_EXT = new Set([".rs", ".toml", ".json", ".ts", ".md", ".sh"]);
@@ -63,7 +61,7 @@ function parseArgs(argv: string[]): Opts {
 		bench,
 		runs: flag(argv, "--runs", `${bench}/runs${round}`),
 		wsTemplate: flag(argv, "--ws-template", `${wsRoot}/p2${round}{task}-{agent}`),
-		gateDir: flag(argv, "--gate-dir", `/tmp/jun/p2-gate-${round}`),
+		gateDir: flag(argv, "--gate-dir", `/tmp/bench-gate-${round}`),
 		tasks: flag(argv, "--tasks", "79,82,85,86").split(",").filter(Boolean),
 		agents: flag(argv, "--agents", "oir,pi").split(",").filter(Boolean),
 		json: argv.includes("--json") ? flag(argv, "--json", "") : null,

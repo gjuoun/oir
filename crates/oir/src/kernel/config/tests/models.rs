@@ -19,7 +19,7 @@ fn load_with_config(body: &str) -> Result<super::super::Config, String> {
     load_with(&cwd, &CliOverrides::default(), &env).map_err(|e| e.to_string())
 }
 
-const PROVIDER: &str = r#""providers": {"magpie": {"api": "openai-compatible", "base_url": "http://x/v1", "api_key": "k"}}"#;
+const PROVIDER: &str = r#""providers": {"acme": {"api": "openai-compatible", "base_url": "http://x/v1", "api_key": "k"}}"#;
 
 #[test]
 fn config_model_fields_parse_and_defaults() {
@@ -27,9 +27,9 @@ fn config_model_fields_parse_and_defaults() {
         r#"{{
   {PROVIDER},
   "models": {{
-    "plain": {{"provider": "magpie", "unknown_model_key": 1}},
+    "plain": {{"provider": "acme", "unknown_model_key": 1}},
     "full": {{
-      "provider": "magpie",
+      "provider": "acme",
       "name": "Flash",
       "reasoning": true,
       "efforts": ["low", "high"],
@@ -160,8 +160,7 @@ fn config_model_fields_invalid() {
         ),
     ];
     for (field, needle) in cases {
-        let body =
-            format!(r#"{{{PROVIDER}, "models": {{"m": {{"provider": "magpie", {field}}}}}}}"#);
+        let body = format!(r#"{{{PROVIDER}, "models": {{"m": {{"provider": "acme", {field}}}}}}}"#);
         let err = load_with_config(&body).expect_err(field);
         assert!(err.contains(needle), "field {field}: {err}");
         assert!(

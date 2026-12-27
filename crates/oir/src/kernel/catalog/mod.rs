@@ -13,7 +13,7 @@ pub use caps::*;
 /// Wire API a model speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WireApi {
-    /// OpenAI-compatible chat completions (magpie gateway).
+    /// OpenAI-compatible chat completions (acme gateway).
     Completions,
     /// Anthropic Messages.
     Anthropic,

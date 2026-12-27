@@ -71,10 +71,10 @@ mod suite {
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
-        let magpie = ModelSpec {
+        let acme = ModelSpec {
             id: "group/flash".to_owned(),
             wire: WireApi::Completions,
-            base_url: "http://qinglong:3425/v1".to_owned(),
+            base_url: "http://gateway:3425/v1".to_owned(),
             credential: Credential::ApiKey("k".to_owned()),
             caps: ModelCaps {
                 reasoning: true,
@@ -98,7 +98,7 @@ mod suite {
             serde_json::from_slice::<serde_json::Value>(&built.body).expect("JSON body")
         };
 
-        let mut tiered = magpie.clone();
+        let mut tiered = acme.clone();
         tiered.caps = ModelCaps {
             reasoning: true,
             efforts: vec![],
@@ -127,23 +127,23 @@ mod suite {
         assert_eq!(body["prompt_cache_key"], serde_json::json!("sess-1"));
         assert!(body.get("prompt_cache_retention").is_none());
 
-        // Off suppresses both cache fields; magpie caps send no service_tier.
+        // Off suppresses both cache fields; acme caps send no service_tier.
         let off = WireOptions {
             fast: true,
             prompt_cache: PromptCache::Off,
             ..opts.clone()
         };
-        let body = body_of(&magpie, &off);
+        let body = body_of(&acme, &off);
         assert!(body.get("prompt_cache_key").is_none());
         assert!(body.get("prompt_cache_retention").is_none());
         assert!(
             body.get("service_tier").is_none(),
-            "magpie must not send service_tier: {body}"
+            "acme must not send service_tier: {body}"
         );
         assert_eq!(body["reasoning_effort"], serde_json::json!("low"));
 
         // Conservative caps emit no reasoning/fast fields.
-        let mut muted = magpie;
+        let mut muted = acme;
         muted.caps = ModelCaps::default();
         let body = body_of(&muted, &opts);
         assert!(body.get("reasoning_effort").is_none());
@@ -223,7 +223,7 @@ mod suite {
         let spec = ModelSpec {
             id: "group/flash".to_owned(),
             wire: WireApi::Completions,
-            base_url: "http://qinglong:3425/v1".to_owned(),
+            base_url: "http://gateway:3425/v1".to_owned(),
             credential: Credential::ApiKey("k".to_owned()),
             caps: ModelCaps {
                 reasoning: true,
@@ -249,7 +249,7 @@ mod suite {
         };
         let built =
             super::build_request(&spec, "k", &req, &WireOptions::default()).expect("builds");
-        assert_eq!(built.url, "http://qinglong:3425/v1/chat/completions");
+        assert_eq!(built.url, "http://gateway:3425/v1/chat/completions");
         assert!(
             built
                 .headers

@@ -28,7 +28,7 @@ fn config(model: &str, enabled: bool) -> String {
     json!({
         "model": model,
         "models": {
-            "group/flash": {"provider": "magpie", "compat": compat.clone()},
+            "group/flash": {"provider": "acme", "compat": compat.clone()},
             "gpt-5": {"provider": "openai", "compat": compat.clone()},
             "claude-sonnet-4-5": {"provider": "anthropic", "compat": compat.clone()},
             "gemini-2.5-pro": {"provider": "gemini", "compat": compat}

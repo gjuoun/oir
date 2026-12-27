@@ -1,5 +1,5 @@
 //! Verbatim agent-engine `read.tool.ts` fixtures: the same inputs and
-//! outputs as `/tmp/jun/oir110/ref_window_48976.ts` (exact copies of
+//! outputs as `./ref_window_48976.ts` (exact copies of
 //! `normalizeWindow`, `toNumberedWindow`, `formatSuccess`,
 //! `responseTruncationMarker`).
 
@@ -153,7 +153,7 @@ async fn tools_read_refuses_nul_bytes() {
 async fn tools_read_truncates_response_at_50k_chars() {
     // Fixture copied from agent-engine's toNumberedWindow with
     // MAX_RESPONSE_CHARS = MAX_OUTPUT - 1024 = 48_976
-    // (/tmp/jun/oir110/ref_window_48976.ts): 1000 lines of "line NNNN " + 50 y's.
+    // (./ref_window_48976.ts): 1000 lines of "line NNNN " + 50 y's.
     let tmp = TempDir::new("read-response-cap");
     let mut big = String::new();
     for i in 1..=1000 {

@@ -168,13 +168,13 @@ async fn turn_codemode_output_over_cap_spills() {
     );
 }
 
-/// Live magpie gateway check for the codemode tool. Ignored by default;
-/// rerun with: cargo test -p oir live_magpie_codemode -- --ignored --nocapture
-/// Requires a configured magpie provider (config.json) and network
-/// reachability to the magpie gateway. Never prints the credential.
+/// Live acme gateway check for the codemode tool. Ignored by default;
+/// rerun with: cargo test -p oir live_acme_codemode -- --ignored --nocapture
+/// Requires a configured acme provider (config.json) and network
+/// reachability to the acme gateway. Never prints the credential.
 #[tokio::test]
-#[ignore = "live magpie gateway; requires configured magpie provider and network"]
-async fn live_magpie_codemode() {
+#[ignore = "live acme gateway; requires configured acme provider and network"]
+async fn live_acme_codemode() {
     let mut fx = fixture("live-codemode");
     std::fs::write(fx.dir.join("seed.txt"), "hello from live codemode\n").expect("seed file");
     let cancel = CancellationToken::new();
@@ -221,5 +221,5 @@ async fn live_magpie_codemode() {
         content.contains("hello from live codemode"),
         "codemode result content: {content}"
     );
-    println!("live_magpie_codemode PASS content_contains=hello_from_live_codemode");
+    println!("live_acme_codemode PASS content_contains=hello_from_live_codemode");
 }

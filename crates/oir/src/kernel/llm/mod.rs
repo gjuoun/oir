@@ -7,8 +7,8 @@
 //! parser deltas, emits a final Done delta, and retries at most 8 times
 //! on retryable errors only before any output delta.
 //!
-//! Rerun the live magpie test with:
-//! cargo test -p oir live_magpie_stream -- --ignored --nocapture
+//! Rerun the live acme test with:
+//! cargo test -p oir live_acme_stream -- --ignored --nocapture
 
 use std::time::Duration;
 

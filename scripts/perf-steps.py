@@ -9,7 +9,7 @@ self-instrumented ttft_ms / decode_ms fields (OIR-135), also reports TTFT and
 decode distributions plus tok/s = output_tokens / decode_s.
 
 Usage:
-  python3 scripts/perf-steps.py /tmp/jun/p2/oir-config/oir.db \
+  python3 scripts/perf-steps.py ./oir.db \
       --match p22779-oir,p22782-oir,p22785-oir,p22786-oir
   python3 scripts/perf-steps.py oir.db            # every session with events
 """
@@ -139,7 +139,7 @@ def analyze(con, label, sid):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("db", nargs="?", default="/tmp/jun/p2/oir-config/oir.db")
+    ap.add_argument("db", nargs="?", default="./oir.db")
     ap.add_argument("--match", default="", help="comma-separated cwd substrings (latest session each)")
     ap.add_argument("--top", type=int, default=5, help="slowest foreground tools to print")
     args = ap.parse_args()

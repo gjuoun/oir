@@ -83,8 +83,8 @@ fn config_media_read_resolve_maps_to_specs() {
     write(
         &user,
         r#"{
-            "providers": {"magpie": {"api": "openai-compatible", "base_url": "https://x.test/v1", "api_key": "k"}},
-            "models": {"vision": {"provider": "magpie", "input": ["text", "image"]}},
+            "providers": {"acme": {"api": "openai-compatible", "base_url": "https://x.test/v1", "api_key": "k"}},
+            "models": {"vision": {"provider": "acme", "input": ["text", "image"]}},
             "media_read": {"image": "vision"}
         }"#,
     );

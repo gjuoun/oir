@@ -18,7 +18,7 @@
 #                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
 #     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts
 #   `bun run features` renders the map to stdout on demand (no file).
-#   The old notebook-side featuremap gate (the m0 arch check's `--stage featuremap`)
+#   The old internal featuremap gate (the m0 arch check's `--stage featuremap`)
 #   is retired (H1-T9): this stage is the repo's only feature-map gate, and the repo
 #   no longer references that script.
 # Cargo.toml opts into the unstable `panic-immediate-abort` profile key

@@ -222,7 +222,7 @@ fn opts_for(base: String) -> StreamOptions {
             id: "group/flash".to_owned(),
             wire: WireApi::Completions,
             base_url: base,
-            credential: Credential::ApiKey("magpie".to_owned()),
+            credential: Credential::ApiKey("acme".to_owned()),
             caps: ModelCaps::default(),
         }),
         api_key: Some("test-key".to_owned()),

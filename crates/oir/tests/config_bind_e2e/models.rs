@@ -23,14 +23,14 @@ fn write_config(tree: &TempTree, base_url: &str, model: &str, credential_api: &s
     let cfg = json!({
         "model": model,
         "providers": {
-            "magpie": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
+            "acme": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
             "openai": {"api": "responses", "base_url": base_url, "api_key": "test-key"},
             "anthropic": {"api": "anthropic", "base_url": base_url, "api_key": "test-key"},
             "gemini": {"api": "gemini", "base_url": base_url, "api_key": "test-key"},
             "envprov": {"api": credential_api, "base_url": base_url, "api_key_env": "OIR65_E2E_KEY"}
         },
         "models": {
-            "group/flash": {"provider": "magpie"},
+            "group/flash": {"provider": "acme"},
             "gpt-5": {"provider": "openai", "fast": "service_tier"},
             "claude-sonnet-4-5": {"provider": "anthropic", "fast": "speed"},
             "gemini-2.5-pro": {"provider": "gemini"},

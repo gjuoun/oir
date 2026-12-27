@@ -234,13 +234,9 @@ mod tests {
         assert_eq!(claude.caps.efforts, [] as [String; 0]);
         assert_eq!(claude.caps.fast, FastMode::Speed);
 
-        let magpie = with_caps("group/flash", caps(FastMode::None, &[]));
-        assert!(magpie.caps.reasoning);
-        assert_eq!(
-            magpie.caps.fast,
-            FastMode::None,
-            "magpie must not send fast"
-        );
+        let acme = with_caps("group/flash", caps(FastMode::None, &[]));
+        assert!(acme.caps.reasoning);
+        assert_eq!(acme.caps.fast, FastMode::None, "acme must not send fast");
 
         let gpt = with_caps("gpt-5", caps(FastMode::ServiceTier, &[]));
         assert!(gpt.caps.reasoning);

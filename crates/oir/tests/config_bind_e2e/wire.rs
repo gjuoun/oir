@@ -30,7 +30,7 @@ fn config_bind_wire_e2e() {
     let tree = TempTree::new("wire-e2e");
     let args = ["hi", "--output-format", "json"];
 
-    // Completions (magpie): effort, prompt_cache 1h, max_tokens.
+    // Completions (acme): effort, prompt_cache 1h, max_tokens.
     tree.write(
         "cfg/config.json",
         r#"{"model":"group/flash","effort":"low","fast":true,"prompt_cache":"1h","max_tokens":99}"#,
@@ -50,7 +50,7 @@ fn config_bind_wire_e2e() {
     assert_eq!(body["max_tokens"], json!(99), "{body}");
     assert!(
         body.get("service_tier").is_none(),
-        "magpie fast=None must not send service_tier: {body}"
+        "acme fast=None must not send service_tier: {body}"
     );
 
     // 5m: the cache key is sent without the retention field.

@@ -20,13 +20,13 @@ fn load_with_config(body: &str) -> Result<super::super::Config, String> {
 const GOOD: &str = r#"{
   "model": "group/flash",
   "providers": {
-    "magpie": {"api": "openai-compatible", "base_url": "http://qinglong:3425/v1", "api_key": "sk-test"},
+    "acme": {"api": "openai-compatible", "base_url": "http://gateway:3425/v1", "api_key": "sk-test"},
     "anthropic": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "api_key_env": "ANTHROPIC_API_KEY"},
     "openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "sk-o"},
     "gemini": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "sk-g"}
   },
   "models": {
-    "group/flash": {"provider": "magpie", "reasoning": true},
+    "group/flash": {"provider": "acme", "reasoning": true},
     "gpt-5": {"provider": "openai", "fast": "service_tier"},
     "gemini-3.1-pro": {"provider": "gemini", "efforts": ["low", "medium", "high"]}
   }
@@ -38,7 +38,7 @@ fn providers_parse_and_resolve_all_four_wires() {
     assert_eq!(cfg.providers.len(), 4);
     let flash = cfg.resolve_model("group/flash").unwrap();
     assert_eq!(flash.wire, WireApi::Completions);
-    assert_eq!(flash.base_url, "http://qinglong:3425/v1");
+    assert_eq!(flash.base_url, "http://gateway:3425/v1");
     assert_eq!(flash.credential, Credential::ApiKey("sk-test".to_owned()));
     assert!(flash.caps.reasoning);
     assert_eq!(flash.caps.fast, FastMode::None);
@@ -106,7 +106,7 @@ fn providers_reject_bad_api_missing_base_and_both_credentials() {
 #[test]
 fn models_require_known_provider_and_resolve_lists_known() {
     let err = load_with_config(
-        r#"{"providers":{"magpie":{"api":"openai-compatible","base_url":"http://x","api_key":"k"}},"models":{"m1":{"provider":"nope"}}}"#,
+        r#"{"providers":{"acme":{"api":"openai-compatible","base_url":"http://x","api_key":"k"}},"models":{"m1":{"provider":"nope"}}}"#,
     )
     .unwrap_err();
     assert!(err.contains("m1"), "{err}");
@@ -138,7 +138,7 @@ fn providers_models_merge_key_by_key_across_layers() {
     let env = env_with(&home, &xdg_config, &xdg_data);
     super::write(
         &xdg_config.join("oir").join("config.json"),
-        r#"{"providers":{"magpie":{"api":"openai-compatible","base_url":"http://user/v1","api_key":"k1"}},"models":{"group/flash":{"provider":"magpie"}}}"#,
+        r#"{"providers":{"acme":{"api":"openai-compatible","base_url":"http://user/v1","api_key":"k1"}},"models":{"group/flash":{"provider":"acme"}}}"#,
     );
     super::write(
         &cwd.join(".oir").join("config.json"),
@@ -146,7 +146,7 @@ fn providers_models_merge_key_by_key_across_layers() {
     );
     let cfg = load_with(&cwd, &CliOverrides::default(), &env).unwrap();
     assert!(
-        cfg.providers.contains_key("magpie"),
+        cfg.providers.contains_key("acme"),
         "{:?}",
         cfg.providers.keys().collect::<Vec<_>>()
     );
