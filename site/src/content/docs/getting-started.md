@@ -22,9 +22,9 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 
 | 平台        | v0.0.3 体积（约） |
 | ----------- | ----------------- |
-| macOS arm64 | 2.7 MB            |
-| Linux x64   | 3.9 MB            |
-| Windows x64 | 3.5 MB            |
+| macOS arm64 | 2.8 MB            |
+| Linux x64   | 4.1 MB            |
+| Windows x64 | 3.6 MB            |
 
 安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.3`。
 

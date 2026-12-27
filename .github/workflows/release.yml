@@ -27,13 +27,13 @@ jobs:
       matrix:
         include:
           # max_size = measured baseline + 5% (bytes):
-          #   oir-linux-x64 7,448,400 -> 7,820,820
-          #   oir-darwin-arm64 5,141,280 -> 5,398,344
-          #   oir-windows-x64.exe 3,447,296 -> 3,619,661
-          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 7820820, cross: true }
-          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 5398344 }
+          #   oir-linux-x64 4,068,056 -> 4,271,459
+          #   oir-darwin-arm64 2,834,336 -> 2,976,053
+          #   oir-windows-x64.exe 3,636,224 -> 3,818,035
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 4271459, cross: true }
+          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 2976053 }
           # Windows: native MSVC build on windows-latest (no zigbuild).
-          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-windows-x64.exe, max_size: 3619661 }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-windows-x64.exe, max_size: 3818035 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
