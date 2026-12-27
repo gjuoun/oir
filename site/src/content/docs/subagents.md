@@ -68,6 +68,6 @@ tools: [read, bash]
 - `subagent_max_depth`：默认 **1**；子 agent 不能再派子 agent，因此实际只有 `0`（禁止新起）与 `≥ 1`（允许根会话派生一层）的区别。
 - 每个 job 正常结束时，最终报告写到系统临时目录的 `oir/agent-<8hex>-report.md`，父会话消息头里带 `report: <路径>`；根会话在 `--output-format json` / `stream-json` 结果的 `report_path` 里也给出该路径。
 
-## 与 Peer / 用完即丢的关系
+## 与 Peer 的关系
 
-本页描述的是当前版本已实现的单运行时 Swarm 蜂群。把外部 coding-agent harness 当持久协作者调用的 **Peer** 与**用完即丢**均为计划中能力（尚未实现），见 [路线图](/zh/docs/roadmap/)。
+本页描述的是单运行时内的 Swarm 蜂群（`agent_*` 工具）。把外部 coding-agent harness 或另一个 oir session 当持久同事调用的 **Peer** 是另一条能力线（`peer_*` 工具），见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。

@@ -105,4 +105,5 @@ oir 故意不做 skills（`SKILL.md` 发现与 system prompt 注入）和 comman
 - 工具面与后台任务见 [内建工具](/zh/docs/tools/) 与 [codemode 沙箱](/zh/docs/codemode/)
 - 并行子 agent 编排见 [Swarm 蜂群](/zh/docs/subagents/)
 - 配置目录、Schema 与配置键见 [配置目录与 Schema](/zh/docs/config-location/) 与 [配置指南](/zh/docs/configuration/)
-- 计划中方向（用完即丢、Peer）见 [路线图](/zh/docs/roadmap/)
+- 把外部 coding-agent harness 当同事调用见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)
+- 计划中方向见 [路线图](/zh/docs/roadmap/)

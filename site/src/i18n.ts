@@ -12,7 +12,7 @@ export const languages: Record<Lang, LanguageMeta> = {
 };
 
 /** Stable keys shared by frontmatter, the zod enum, and sidebar ordering. */
-export const sectionKeys = ["start", "capabilities", "config", "internals"] as const;
+export const sectionKeys = ["start", "capabilities", "peer", "config", "internals"] as const;
 export type SectionKey = (typeof sectionKeys)[number];
 
 export interface NavItem {
@@ -96,9 +96,12 @@ const zhHighlights: HomeHighlight[] = [
     links: [{ label: "Swarm 蜂群", href: "/docs/subagents/" }],
   },
   {
-    title: "路线图（计划中）",
-    body: "尚未实现，仅供方向参考：用完即丢（计划中）与 Peer（把外部 coding-agent harness 当持久协作者调用，计划中）。",
-    links: [{ label: "路线图", href: "/docs/roadmap/" }],
+    title: "Peer 同事",
+    body: "`peer_prompt` / `peer_steer` / `peer_kill` 把外部 coding-agent harness（ACP）当同事调用：模板定义角色与模型，后台跑，`<peer-result>` 报告回到父会话。",
+    links: [
+      { label: "Peer 同事", href: "/docs/peers/" },
+      { label: "Peer 模板", href: "/docs/peer-templates/" },
+    ],
   },
 ];
 
@@ -124,16 +127,20 @@ const enHighlights: HomeHighlight[] = [
     links: [{ label: "Swarm", href: "/docs/subagents/" }],
   },
   {
-    title: "Roadmap (Planned)",
-    body: "Not yet implemented: throwaway runs (Planned) and Peer — calling external coding-agent harnesses as persistent collaborators (Planned).",
-    links: [{ label: "Roadmap", href: "/docs/roadmap/" }],
+    title: "Peers",
+    body: "`peer_prompt` / `peer_steer` / `peer_kill` call an external coding harness (ACP) as a colleague: templates set role and model, jobs run in the background, and `<peer-result>` reports return to the parent session.",
+    links: [
+      { label: "Peers", href: "/docs/peers/" },
+      { label: "Peer templates", href: "/docs/peer-templates/" },
+    ],
   },
 ];
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
     tagline: "轻量、为 print mode 而生的 coding agent",
-    description: "oir 官方文档站：轻量 Rust 单二进制、print mode、Swarm 蜂群、配置、原理与路线图。",
+    description:
+      "oir 官方文档站：轻量 Rust 单二进制、print mode、Swarm 蜂群、Peer 同事、配置、原理与路线图。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     switchTheme: "切换明暗主题",
@@ -141,6 +148,7 @@ export const ui: Record<Lang, UiCopy> = {
     sections: {
       start: "开始",
       capabilities: "能力",
+      peer: "Peer",
       config: "配置",
       internals: "原理",
     },
@@ -178,15 +186,15 @@ export const ui: Record<Lang, UiCopy> = {
     },
     docsIndex: {
       title: "文档",
-      description: "oir 文档索引：开始、能力、配置与原理四章（含路线图）。",
+      description: "oir 文档索引：开始、能力、Peer、配置与原理五章（含路线图）。",
       intro:
-        "oir 文档按四章组织：开始\u00a0→\u00a0能力\u00a0→\u00a0配置\u00a0→\u00a0原理（含路线图）。",
+        "oir 文档按五章组织：开始\u00a0→\u00a0能力\u00a0→\u00a0Peer\u00a0→\u00a0配置\u00a0→\u00a0原理（含路线图）。",
     },
   },
   en: {
     tagline: "A lightweight coding agent built for print mode.",
     description:
-      "The official oir documentation site: lightweight Rust binary, print mode, Swarm, configuration, internals, and roadmap.",
+      "The official oir documentation site: lightweight Rust binary, print mode, Swarm, Peer, configuration, internals, and roadmap.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     switchTheme: "Toggle color theme",
@@ -194,6 +202,7 @@ export const ui: Record<Lang, UiCopy> = {
     sections: {
       start: "Start",
       capabilities: "Capabilities",
+      peer: "Peer",
       config: "Configuration",
       internals: "Internals",
     },
@@ -232,9 +241,9 @@ export const ui: Record<Lang, UiCopy> = {
     docsIndex: {
       title: "Docs",
       description:
-        "oir docs index: four chapters — Start, Capabilities, Configuration, and Internals (including Roadmap).",
+        "oir docs index: five chapters — Start, Capabilities, Peer, Configuration, and Internals (including Roadmap).",
       intro:
-        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration\u00a0→\u00a0Internals (including Roadmap).",
+        "The oir docs are organized into five chapters: Start\u00a0→\u00a0Capabilities\u00a0→\u00a0Peer\u00a0→\u00a0Configuration\u00a0→\u00a0Internals (including Roadmap).",
     },
   },
 };

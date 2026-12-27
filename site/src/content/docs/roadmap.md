@@ -1,31 +1,27 @@
 ---
 
 title: 路线图
-description: 计划中的能力方向：用完即丢、Peer 与 Swarm 蜂群演进（尚未实现）。
-order: 12
+description: 计划中的能力方向：Peer 的下一步与 Swarm 蜂群演进（尚未实现）。
+order: 13
 section: internals
 ---
 
 # 路线图
 
-> **状态说明**：本页列出的所有条目均为 **计划中（Planned）**，**尚未实现**，目前没有对应的 CLI flag、配置键或工具接口。当前版本已可用能力见 [快速开始](/zh/docs/getting-started/)、[CLI 参考](/zh/docs/cli/) 与 [Swarm 蜂群](/zh/docs/subagents/)。
+> **状态说明**：本页列出的条目均为 **计划中（Planned）**，**尚未实现**，目前没有对应的 CLI flag、配置键或工具接口。当前版本已可用的能力见 [快速开始](/zh/docs/getting-started/)、[CLI 参考](/zh/docs/cli/)、[Swarm 蜂群](/zh/docs/subagents/) 与 [Peer 同事](/zh/docs/peers/)。
 
-## 状态总览
+## Peer 下一步
 
-| 方向       | 状态   | 说明                                              |
-| ---------- | ------ | ------------------------------------------------- |
-| 用完即丢   | 计划中 | 一次性、无残留的任务运行方向（尚未实现）          |
-| Peer       | 计划中 | 把外部 coding-agent harness 当持久协作者调用      |
-| Swarm 蜂群 | 已实现 | 单运行时后台子 agent 蜂群（持续演进方向另行规划） |
+`type: acp` 已经上线：把外部 coding-agent harness 经 ACP 当同事调用（`peer_prompt` / `peer_steer` / `peer_kill`，见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)）。计划中的方向：
 
-## 用完即丢（计划中）
-
-**计划中，尚未实现。** 面向不留持久会话状态的一次性任务执行方向；具体命令行参数、存储策略与行为细节尚未确定，这里不做展开。
-
-## Peer（计划中）
-
-**计划中，尚未实现。** 把外部 coding-agent harness 当作持久协作者来调用：让 oir 不仅能在自身运行时里调度子 agent，也能跨 harness 协作。具体协议、接口与配置尚未定稿。
+- **`type: oir`（第一版）**：同一个 daemon、不同模型的新 session 当 peer。
+- **`type: shadow`**：经 shadow-agent 的 HTTP+SSE API 接入。
+- **远程与复用**：远程主机上的 oir（`host:`）、挂已有 session（`session:`）、另一个 daemon（`config_dir:`）。
+- **Swarm 调度**：多 peer 并行、任务分发与汇总。
+- **`oir acp` server**：让 oir 自己也是一个 ACP agent，外部 client 可以直接接入。
+- **权限与进度**：权限审批 UI，以及运行中的进度流（目前只有完成后的 report）。
+- **steer 原生化**：agy 的 native steer hook spool，替代当前的排队 fallback。
 
 ## Swarm 蜂群演进
 
-当前版本已实现单运行时内的 [Swarm 蜂群](/zh/docs/subagents/)（`agent_prompt` / `agent_steer` / `agent_kill`、内置 `worker` 与 `agents/*.md` preset、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20` 以及报告回传父会话）。后续 Swarm 演进会围绕多协作方的编排方向继续推进，但跨 harness 的 **Peer** 与**用完即丢**在落地前都属于计划中范围。
+当前版本已实现单运行时内的 [Swarm 蜂群](/zh/docs/subagents/)（`agent_prompt` / `agent_steer` / `agent_kill`、内置 `worker` 与 `agents/*.md` preset、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20` 以及报告回传父会话）。后续 Swarm 演进会围绕多协作方的编排方向继续推进。

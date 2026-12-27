@@ -2,7 +2,7 @@
 
 title: CLI 参考
 description: print mode（-p）、全部 flags、子命令、输出格式、退出码与交互模式。
-order: 10
+order: 11
 section: config
 ---
 
@@ -68,6 +68,10 @@ echo "修复编译错误" | oir -p --prompt-file -
 - `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；会话仍可继续。忽略多余尾部位置参数。
 
 `session list` / `show` / `steer` / `queue` / `stop` 也支持 `--output-format json|stream-json`，输出 `sessions` / `session` / `ack` JSON 行。
+
+## Peer 子命令
+
+- `oir peers`：列出当前生效的全部 peer 模板，每行一个（名字、类型、命令、描述、模型，空格分隔，无模型显示 `-`），以及解析失败的模板错误行（`<name> ERROR <message>`）；没有模板时输出 `(no peers configured)`。见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 
 ## Flags
 

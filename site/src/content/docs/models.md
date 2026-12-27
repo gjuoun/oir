@@ -2,7 +2,7 @@
 
 title: 模型与 Provider
 description: 显式 provider 与 model 配置、四个 api 值、凭据、模型能力字段、effort/fast/prompt_cache 与重试策略。
-order: 7
+order: 8
 section: config
 ---
 

@@ -2,7 +2,7 @@
 
 title: 工作原理
 description: 三层职责、默认 daemon 模式、Turn 生命周期、会话事件存储与会话控制，以及上下文压缩。
-order: 11
+order: 12
 section: internals
 ---
 
@@ -99,7 +99,8 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 ## 扩展面与路线图
 
 - **Swarm 蜂群** 见 [Swarm 蜂群](/zh/docs/subagents/)。
+- **Peer 同事** 见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
-- **计划中方向**（用完即丢、Peer）见 [路线图](/zh/docs/roadmap/)。
+- **计划中方向** 见 [路线图](/zh/docs/roadmap/)。
 
 **skills** 与 **commands**（自定义 slash commands）故意不做，因为 oir 围绕轻量与 print mode 设计，不需要它们；不是待办（见 [快速开始](/zh/docs/getting-started/)）。

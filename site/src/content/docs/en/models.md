@@ -2,7 +2,7 @@
 
 title: Models and providers
 description: Explicit provider and model config, the four api values, credentials, model capability fields, effort/fast/prompt_cache and retry policy.
-order: 7
+order: 8
 section: config
 ---
 

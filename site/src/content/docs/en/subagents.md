@@ -68,6 +68,6 @@ A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` +
 - `subagent_max_depth`: defaults to **1**; subagents cannot spawn further subagents, so only `0` (disables spawning) vs `≥ 1` (one level from root) differs.
 - When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message header carries `report: <path>`; the root session also exposes it as `report_path` in `--output-format json` / `stream-json` results.
 
-## Relationship to Peer and throwaway runs
+## Relationship to Peer
 
-This page covers the single-runtime Swarm shipped today. **Peer** (calling external coding-agent harnesses as persistent collaborators) and **throwaway runs** are planned directions (not yet implemented) — see the [Roadmap](/docs/roadmap/).
+This page covers the single-runtime Swarm (`agent_*` tools). **Peer** — calling an external coding harness or another oir session as a persistent colleague — is a separate capability line (`peer_*` tools); see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).

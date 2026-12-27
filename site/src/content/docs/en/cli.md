@@ -2,7 +2,7 @@
 
 title: CLI reference
 description: Print mode (-p), all flags, subcommands, output formats, exit codes, and interactive mode.
-order: 10
+order: 11
 section: config
 ---
 
@@ -68,6 +68,10 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 - `oir session stop <ID>`: cancels the running turn and clears pending `steer`/`queue` (exits 0 itself, or 1 if idle; the cancelled Run process ends with `stop_reason: cancelled` and exit 130); the session stays resumable. Extra trailing positional args are ignored.
 
 `session list` / `show` / `steer` / `queue` / `stop` also honor `--output-format json|stream-json`, emitting `sessions` / `session` / `ack` JSON lines.
+
+## Peer subcommands
+
+- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` when there are none. See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 
 ## Flags
 

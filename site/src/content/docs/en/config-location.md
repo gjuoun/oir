@@ -2,7 +2,7 @@
 
 title: Config location and schema
 description: Config directory resolution, files in the directory, the project layer and the config.json JSON Schema.
-order: 8
+order: 9
 section: config
 ---
 
@@ -27,6 +27,7 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 - `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid, and log (if `daemon.log` exceeds 1 MiB at startup it is truncated to empty). When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256). On Windows there is no socket file: the endpoint is the named pipe `\\.\pipe\oir-<hash>` (same hash), `oir serve status` prints the pipe name as `socket=`, and the name is released when the daemon exits. No OS-level sandbox is enabled on macOS, Linux, or Windows.
 - `daemon.lock`: daemon startup lock (flock, kept on disk). Concurrent first calls serialize their connect check and bind under this lock, so only one daemon binds the socket and the rest exit after finding the live daemon.
 - `agents/*.md`: global subagent template directory (loaded alongside project `<cwd>/.oir/agents/*.md`; same-named project templates override global ones and the built-in `worker`; both directories are fingerprinted in the daemon config cache key so template edits invalidate the cache; see [Swarm](/docs/subagents/)).
+- `peers/*.md`: global peer template directory (loaded alongside project `<cwd>/.oir/peers/*.md`; same-named project templates override global ones; see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)).
 - Global context file: in the config directory, the first readable regular UTF-8 file among `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD`; it comes before context files from cwd and its ancestors and together they render `<project_context>`.
 - The config directory is also the data directory: oversized tool output goes under `tool-output/<session>/`.
 
@@ -37,7 +38,7 @@ A project can put a project-layer config (untrusted) at `<cwd>/.oir/config.json`
 - Ordinary keys override the user layer; `providers`, `models` and `media_read` merge key by key (same name overrides, other entries are kept); `mcp` accumulates across layers (user first, then project).
 - Any removed key is a config error naming the file and key; unknown top-level keys are ignored.
 - The project layer cannot set `append_system_prompt` or `append_system_prompt_file`; setting either is a config error saying only the user config layer is allowed.
-- A project may also place project-level subagent templates at `<cwd>/.oir/agents/*.md` (see [Swarm](/docs/subagents/)).
+- A project may also place project-level subagent templates at `<cwd>/.oir/agents/*.md` (see [Swarm](/docs/subagents/)) and project-level peer templates at `<cwd>/.oir/peers/*.md` (see [Peer templates](/docs/peer-templates/)).
 - Each model's `provider` is checked only after all layers merge, so a project model may use a user provider and vice versa.
 
 ## JSON Schema

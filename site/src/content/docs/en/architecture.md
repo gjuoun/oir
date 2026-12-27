@@ -2,7 +2,7 @@
 
 title: How it works
 description: The three layers, default daemon mode, Turn lifecycle, session event store and session control, and context compaction.
-order: 11
+order: 12
 section: internals
 ---
 
@@ -99,7 +99,8 @@ Tool calls have no permission gate: parsed calls execute directly. System prompt
 ## Extension surfaces and roadmap
 
 - **Swarm** is in [Swarm](/docs/subagents/).
+- **Peers** are in [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 - **MCP** is in [MCP](/docs/mcp/).
-- **Planned directions** (throwaway runs, Peer) are in the [Roadmap](/docs/roadmap/).
+- **Planned directions** are in the [Roadmap](/docs/roadmap/).
 
 **skills** and **commands** (custom slash commands) are deliberately not implemented because oir is built around being lightweight and print-mode-first; neither is a TODO (see [Quick start](/docs/getting-started/)).

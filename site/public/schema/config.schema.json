@@ -284,6 +284,12 @@
       "maximum": 255,
       "description": "Maximum subagent nesting depth."
     },
+    "peer_max_parallel": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "description": "Maximum parallel peer jobs."
+    },
     "media_read": {
       "type": "object",
       "description": "Per-kind dedicated models for the media_read tool (OIR-108): kind -> model id. Today only image; unset kinds fall back to the session model.",

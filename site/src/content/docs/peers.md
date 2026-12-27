@@ -1,54 +1,35 @@
 ---
 
 title: Peer 同事
-description: 用 peer 模板把外部 coding harness（ACP）当同事调用：peer_prompt / peer_steer / peer_kill、后台 peer job 与 peer-result 报告、并发上限。
+description: 把外部 coding harness（ACP）或另一个 oir session 当同事调用：peer_prompt / peer_steer / peer_kill、后台 peer job 与 peer-result 报告、并发上限。
 order: 6
-section: capabilities
+section: peer
 ---
 
 # Peer 同事
 
-peer 是运行在 oir 之外的 coding agent harness（当前只支持 ACP 接入）：它有自己的循环、上下文、工具和模型。主 agent 通过 `peer_prompt` / `peer_steer` / `peer_kill` 三个工具像调用同事一样派活——在 codemode 脚本里用 `tools.peer_prompt({...})` 调用。
+peer 是运行在 oir 之外的 coding agent（外部 harness，或另一个 oir session）：它有自己的循环、上下文、工具和模型。主 agent 通过 `peer_prompt` / `peer_steer` / `peer_kill` 三个工具像调用同事一样派活——在 codemode 脚本里用 `tools.peer_prompt({...})` 调用。
 
 没有配置任何 peer 模板时，这三个工具不会出现在工具面里。
 
-## peer 模板
+## 支持的 peer 类型
 
-每个 peer 由一个 markdown 模板定义：文件名去掉 `.md` 就是 peer 名，正文是这个 peer 的角色 prompt。模板放在全局配置目录的 `peers/` 下（即 `~/.config/oir/peers/`，也可用 `OIR_CONFIG_DIR` / XDG 配置目录解析），项目层的 `<cwd>/.oir/peers/*.md` 覆盖同名全局模板。
+模板的 `type` 字段决定 peer 的种类：
 
-```markdown
----
-type: acp
-command: ["agy", "acp", "--dangerously-skip-permissions"]
-model: gemini-helium-low
-description: agycode（helium low）
-env: {}
----
-你是一个实现工程师。收到 task 后直接完成，最后交一份简短报告。
-```
+| 类型        | 是什么                                            | 状态                     |
+| ----------- | ------------------------------------------------- | ------------------------ |
+| `type: acp` | 外部 coding harness，经 ACP（stdio JSON-RPC）接入 | 已支持                   |
+| `type: oir` | 同一个 daemon 里、不同模型的新 oir session        | 第一版计划中（尚未实现） |
 
-frontmatter 字段：
-
-| 字段 | 说明 |
-| --- | --- |
-| `type` | 接入方式，目前只支持 `acp`，其它值报错 |
-| `command` | harness 启动命令（argv 列表，必填且不能为空） |
-| `model` | 模型 id（可选），连接时按 harness 支持的方式应用 |
-| `effort` / `mode` | 努力程度 / 会话模式（可选），仅当 harness 暴露对应配置项时应用 |
-| `description` | 一行描述（必填），出现在 `oir peers` 列表与工具说明里 |
-| `env` | 给子进程追加的环境变量（map，可选） |
-
-未知字段（包括拼写错误）会让这个模板文件解析失败：它会被排除出工具面，`oir peers` 把它列为错误行，`peer_prompt` 点名它时会报出解析错误——但不会影响其它会话。
-
-正文只在第一次调用时与 task 一起发送（角色 prompt + task 两条消息），之后只发送 task。
+模板的位置、字段与示例见 [Peer 模板](/zh/docs/peer-templates/)。
 
 ## 三个工具
 
-| 工具 | 字段 | 作用 |
-| --- | --- | --- |
+| 工具          | 字段                                                   | 作用                                                                                       |
+| ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | `peer_prompt` | `task`（必填）、`job_id`（可选）、`peer`（新开时必填） | 不带 `job_id` 新开一个 peer job；带 `job_id` 给已结束的 job 继续同一 session（上下文保留） |
-| `peer_steer` | `task`、`job_id`（都必填） | 给运行中的 job 追加指令：排队到当前 turn 结束时作为下一轮发送，回执带 `fallback: true` |
-| `peer_kill` | `job_id`（必填） | 取消 job 的当前 turn（session 保留，仍可续跑）；对空闲 job 是幂等空操作 |
+| `peer_steer`  | `task`、`job_id`（都必填）                             | 给运行中的 job 追加指令：排队到当前 turn 结束时作为下一轮发送，回执带 `fallback: true`     |
+| `peer_kill`   | `job_id`（必填）                                       | 取消 job 的当前 turn（session 保留，仍可续跑）；对空闲 job 是幂等空操作                    |
 
 - 新开的 job 始终在后台运行：调用立即返回 JSON ack（带 `job_id`、`peer`、`status: "running"`），不阻塞当前步骤。
 - job 完成时，结果以 `<peer-result job-id="…">` 在下一个 step 边界注入父会话，内容包含 `status`、最后的 assistant 文本 `report`、`transcript_path` 与 `usage`。
@@ -74,7 +55,7 @@ agy acp agy acp --dangerously-skip-permissions agycode（helium low） gemini-he
 
 ## 限制
 
-- 只支持 `type: acp` 的 harness（以 stdio JSON-RPC 对话）；其它接入方式不在当前版本内。
+- 当前只实现 `type: acp` 的 harness（以 stdio JSON-RPC 对话）；`type: oir` 第一版还在计划中，其它接入方式不在当前版本内。
 - `peer_steer` 是排队语义（当前 turn 结束后再发送），不是在当前 turn 中途注入。
 - job 的子进程死亡后会尝试用 `session/load` 恢复同一 session；harness 不支持时报错并提示新开 job。
 - ACP 的 permission 请求一律自动允许——请只把模板指向你信任的 harness 与工作目录。
