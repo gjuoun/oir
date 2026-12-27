@@ -47,7 +47,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 ```json
 {
   "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash"
+  "model": "gpt-5"
 }
 ```
 

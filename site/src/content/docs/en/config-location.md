@@ -47,7 +47,7 @@ The JSON Schema for `config.json` is hosted at <https://oir.qqntt.com/schema/con
 ```json
 {
   "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash"
+  "model": "gpt-5"
 }
 ```
 

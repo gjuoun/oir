@@ -17,11 +17,11 @@ All model and endpoint config lives in one `config.json` (see [Config location a
 ```json
 {
   "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash",
+  "model": "gpt-5",
   "providers": {
-    "magpie": {
+    "openai": {
       "api": "openai-compatible",
-      "base_url": "http://qinglong:3425/v1",
+      "base_url": "https://api.openai.com/v1",
       "api_key": "sk-…"
     },
     "anthropic": {
@@ -31,9 +31,9 @@ All model and endpoint config lives in one `config.json` (see [Config location a
     }
   },
   "models": {
-    "group/flash": {
-      "provider": "magpie",
-      "name": "Flash",
+    "gpt-5": {
+      "provider": "openai",
+      "name": "GPT-5",
       "reasoning": true,
       "efforts": ["low", "high"],
       "contextWindow": 200000,
@@ -48,7 +48,7 @@ All model and endpoint config lives in one `config.json` (see [Config location a
         "supportsUsageInStreaming": false
       }
     },
-    "deepseek/deepseek-v4.1-flash-fast": { "provider": "magpie" }
+    "claude-sonnet-4-5": { "provider": "anthropic" }
   }
 }
 ```

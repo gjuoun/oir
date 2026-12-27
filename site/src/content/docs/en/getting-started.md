@@ -29,16 +29,16 @@ Declare the provider, model and credentials in `config.json`; see [Config locati
 ```json
 {
   "$schema": "https://oir.qqntt.com/schema/config.schema.json",
-  "model": "group/flash",
+  "model": "gpt-5",
   "providers": {
-    "magpie": {
+    "openai": {
       "api": "openai-compatible",
-      "base_url": "http://qinglong:3425/v1",
-      "api_key_env": "MAGPIE_API_KEY"
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "OPENAI_API_KEY"
     }
   },
   "models": {
-    "group/flash": { "provider": "magpie", "reasoning": true }
+    "gpt-5": { "provider": "openai", "reasoning": true }
   },
   "mcp": { "mcpServers": {} }
 }
