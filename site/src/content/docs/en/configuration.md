@@ -2,7 +2,7 @@
 
 title: Configuration guide
 description: config.json merge precedence, main config keys and appending to the system prompt.
-order: 12
+order: 9
 section: config
 ---
 

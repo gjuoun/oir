@@ -2,7 +2,7 @@
 
 title: 配置指南
 description: config.json 的合并优先级、主要配置键与追加 system prompt。
-order: 12
+order: 9
 section: config
 ---
 

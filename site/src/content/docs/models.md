@@ -2,8 +2,8 @@
 
 title: 模型与 Provider
 description: 显式 provider 与 model 配置、四个 api 值、凭据、模型能力字段、effort/fast/prompt_cache 与重试策略。
-order: 4
-section: runtime
+order: 7
+section: config
 ---
 
 # 模型与 Provider
@@ -64,7 +64,7 @@ section: runtime
 | 字段               | 默认       | 运行时效果                                                                                                                                                                                                                                                                                        |
 | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`             | 模型 id    | 显示名；`--output-format json` 与 `stream-json` 的 result 同时带 `model`（模型 id）与 `model_name`（未配置时回退模型 id）。                                                                                                                                                                       |
-| `contextWindow`    | `128000`   | 上下文窗口（tokens，配置必须为正整数）。与生效输出上限一起推导压缩阈值（OIR-79），公式与样例见 [会话与事件存储](/zh/docs/sessions/)；内部窗口为 0 时不压缩。                                                                                                                                      |
+| `contextWindow`    | `128000`   | 上下文窗口（tokens，配置必须为正整数）。与生效输出上限一起推导压缩阈值（OIR-79），公式与样例见 [工作原理](/zh/docs/architecture/)；内部窗口为 0 时不压缩。                                                                                                                                        |
 | `maxTokens`        | `16384`    | 该模型的输出上限（tokens，正整数）。全局 `max_tokens` 为 `0`（未设）时使用它；显式 `max_tokens` 仍优先。                                                                                                                                                                                          |
 | `input`            | `["text"]` | 模型输入能力，取值 `text` / `image`（解析时去重，拒绝未知值或空数组）。`media_read` 用它做图片门（可由 `media_read.image` 指定专用模型，否则用会话模型）：所选模型 `input` 不含 `image` 时报 `model <id> does not accept image input`；`read` 不直接发图片，读图片文件会报错并指向 `media_read`。 |
 | `cost`             | 全 `0`     | 每百万 token 的美元单价：`input` / `output` / `cacheRead` / `cacheWrite`；按 usage 分项计价并写入 `json`/`stream-json` result 的 `cost`。                                                                                                                                                         |

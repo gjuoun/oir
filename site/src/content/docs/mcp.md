@@ -2,7 +2,7 @@
 
 title: MCP
 description: streamable HTTP transport、config.json 的 mcp 键配置、mcp__ 工具命名与 prompts。
-order: 8
+order: 5
 section: capabilities
 ---
 

@@ -2,7 +2,7 @@
 
 title: Hooks
 description: 六个生命周期事件、shell hooks、hooks 配置、环境变量与 block/context 语义。
-order: 10
+order: 6
 section: capabilities
 ---
 

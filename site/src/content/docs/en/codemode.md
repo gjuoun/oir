@@ -2,7 +2,7 @@
 
 title: codemode sandbox
 description: The standalone JavaScript sandbox, 64 MiB heap, no wall-clock limit, and tools calls.
-order: 6
+order: 3
 section: capabilities
 ---
 

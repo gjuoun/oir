@@ -2,7 +2,7 @@
 
 title: CLI 参考
 description: 全部 flags、子命令、输出格式与退出码。
-order: 13
+order: 10
 section: config
 ---
 

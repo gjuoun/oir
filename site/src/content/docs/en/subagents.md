@@ -2,7 +2,7 @@
 
 title: Subagents
 description: The agent_prompt/agent_steer/agent_kill tools, templates (built-in worker + agents/*.md), new/steer/continue/kill, fresh/fork, background, and parallelism/depth limits.
-order: 7
+order: 4
 section: capabilities
 ---
 
@@ -54,4 +54,4 @@ Example (`.oir/agents/finder.md`):
 - `subagents`: `on` (default) / `explicit` (case-sensitive), also accepting boolean `true`=`on`; `false` or `"off"` is a config error (`subagents cannot be disabled: the worker subagent is always available`); `explicit` adds no hard restriction, but appends `" Only use this tool when the user explicitly asks for subagents or delegation."` to `agent_prompt`'s description.
 - The built-in `worker` template is always present and cannot be disabled; a same-named file template overrides it.
 - `subagent_max_parallel` defaults to 20 (direct kernel `Limits::default()` is 6) and `subagent_max_depth` to 1; depth is counted from root 0, and because subagents are hardcoded non-spawning, only `0` (disables new spawns) vs `≥ 1` (allows root spawns) changes behavior (`continue` with `job_id`, `agent_steer` and `agent_kill` allocate no new session and ignore depth).
-- Job sessions link to the main agent's session through `parent_session`, `spawn_event` and the `agent` column (`sessions` table column and `SessionInfo` field are `agent`, while event payloads use `preset`; both store the template name); a direct `agent_prompt` call records `agent_spawn` / `agent_report` events, while inner codemode script calls omit the outer `agent_spawn` (still writing `agent_report`; see [Sessions and event store](/docs/sessions/)).
+- Job sessions link to the main agent's session through `parent_session`, `spawn_event` and the `agent` column (`sessions` table column and `SessionInfo` field are `agent`, while event payloads use `preset`; both store the template name); a direct `agent_prompt` call records `agent_spawn` / `agent_report` events, while inner codemode script calls omit the outer `agent_spawn` (still writing `agent_report`; see [How it works](/docs/architecture/)).

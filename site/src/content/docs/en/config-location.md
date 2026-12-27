@@ -2,7 +2,7 @@
 
 title: Config location and schema
 description: Config directory resolution, files in the directory, the project layer and the config.json JSON Schema.
-order: 11
+order: 8
 section: config
 ---
 
@@ -23,7 +23,7 @@ When all three are unavailable, the user layer is not loaded, the event store fa
 ## Files in the config directory
 
 - `config.json`: user-layer config (trusted). It may contain `api_key`, so keep it owner-only readable (`chmod 600` recommended; not enforced). Config at an old location is not migrated automatically.
-- `oir.db`: SQLite event store. See [Sessions and event store](/docs/sessions/) for tables and migrations.
+- `oir.db`: SQLite event store. See [How it works](/docs/architecture/) for tables and migrations.
 - `daemon.sock` / `daemon.pid` / `daemon.log`: local daemon Unix domain socket, pid and log (if `daemon.log` exceeds 1 MiB at startup it is truncated to empty). When the socket candidate path exceeds 100 bytes it falls back to `/tmp/oir-<hash>.sock` (12 hex chars from the first 6 bytes of the config directory SHA-256). On Windows there is no socket file: the endpoint is the named pipe `\\.\pipe\oir-<hash>` (same hash), `oir serve status` prints the pipe name as `socket=`, and the name is released when the daemon exits. There is no Windows OS sandbox (same decision as macOS/Linux; see the sandbox notes).
 - `daemon.lock`: daemon startup lock (flock, kept on disk). Concurrent first calls serialize their connect check and bind under this lock, so only one daemon binds the socket and the rest exit after finding the live daemon.
 - `agents/*.md`: global subagent template directory (loaded alongside project `<cwd>/.oir/agents/*.md`; same-named project templates override global ones and the built-in `worker`; both directories are fingerprinted in the daemon config cache key so template edits invalidate the cache; see [Subagents](/docs/subagents/)).

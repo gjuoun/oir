@@ -2,7 +2,7 @@
 
 title: CLI reference
 description: All flags, subcommands, output formats and exit codes.
-order: 13
+order: 10
 section: config
 ---
 

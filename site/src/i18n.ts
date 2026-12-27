@@ -12,7 +12,7 @@ export const languages: Record<Lang, LanguageMeta> = {
 };
 
 /** Stable keys shared by frontmatter, the zod enum, and sidebar ordering. */
-export const sectionKeys = ["start", "runtime", "capabilities", "config"] as const;
+export const sectionKeys = ["start", "capabilities", "config", "internals"] as const;
 export type SectionKey = (typeof sectionKeys)[number];
 
 export interface NavItem {
@@ -96,7 +96,7 @@ const zhHighlights: HomeHighlight[] = [
   {
     title: "事件溯源 store",
     body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件。",
-    links: [{ label: "会话与事件存储", href: "/docs/sessions/" }],
+    links: [{ label: "工作原理", href: "/docs/architecture/" }],
   },
 ];
 
@@ -123,23 +123,23 @@ const enHighlights: HomeHighlight[] = [
   {
     title: "Event-sourced store",
     body: "A SQLite event tree keeps every Turn; branching only moves the head and never deletes events.",
-    links: [{ label: "Sessions and event store", href: "/docs/sessions/" }],
+    links: [{ label: "How it works", href: "/docs/architecture/" }],
   },
 ];
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
     tagline: "好用易用的 print mode coding agent",
-    description: "oir 官方文档站：快速开始、运行时、能力与配置。",
+    description: "oir 官方文档站：快速开始、能力、配置与原理。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     switchTheme: "切换明暗主题",
     skipToContent: "跳到正文",
     sections: {
       start: "开始",
-      runtime: "运行时",
       capabilities: "能力",
       config: "配置",
+      internals: "原理",
     },
     docsTitle: "文档",
     breadcrumbAria: "面包屑",
@@ -171,23 +171,23 @@ export const ui: Record<Lang, UiCopy> = {
     },
     docsIndex: {
       title: "文档",
-      description: "oir 文档索引：开始、运行时、能力与配置四章。",
-      intro: "oir 文档按四章组织：开始\u00a0→\u00a0运行时\u00a0→\u00a0能力\u00a0→\u00a0配置。",
+      description: "oir 文档索引：开始、能力、配置与原理四章。",
+      intro: "oir 文档按四章组织：开始\u00a0→\u00a0能力\u00a0→\u00a0配置\u00a0→\u00a0原理。",
     },
   },
   en: {
     tagline: "An easy-to-use coding agent for the print mode.",
     description:
-      "The official oir documentation site: quick start, runtime, capabilities, and configuration.",
+      "The official oir documentation site: quick start, capabilities, configuration, and internals.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     switchTheme: "Toggle color theme",
     skipToContent: "Skip to content",
     sections: {
       start: "Start",
-      runtime: "Runtime",
       capabilities: "Capabilities",
       config: "Configuration",
+      internals: "Internals",
     },
     docsTitle: "Docs",
     breadcrumbAria: "Breadcrumb",
@@ -220,9 +220,9 @@ export const ui: Record<Lang, UiCopy> = {
     docsIndex: {
       title: "Docs",
       description:
-        "oir docs index: four chapters — Start, Runtime, Capabilities, and Configuration.",
+        "oir docs index: four chapters — Start, Capabilities, Configuration, and Internals.",
       intro:
-        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Runtime\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration.",
+        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration\u00a0→\u00a0Internals.",
     },
   },
 };

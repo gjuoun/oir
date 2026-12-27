@@ -2,7 +2,7 @@
 
 title: 子 agent
 description: agent_prompt/agent_steer/agent_kill 三个工具、模板（内置 worker + agents/*.md）、新起/steer/续跑/kill、fresh/fork、background 与并行/深度限制。
-order: 7
+order: 4
 section: capabilities
 ---
 
@@ -54,4 +54,4 @@ subagent job 的类型由 **preset**（模板）决定，是带 frontmatter 的 
 - `subagents`：`on`（默认）/ `explicit`（大小写敏感），也接受布尔值 `true`=`on`；`false` 或 `"off"` 报配置错误（`subagents cannot be disabled: the worker subagent is always available`）；`explicit` 不加硬限制，但会在 `agent_prompt` 描述末尾追加 `" Only use this tool when the user explicitly asks for subagents or delegation."`。
 - 内置 `worker` 模板始终存在，不可关闭；同名文件模板可覆盖它。
 - `subagent_max_parallel` 默认 20（直接调用内核默认值 `Limits::default()` 为 6），`subagent_max_depth` 默认 1；深度从根 0 起算，因 subagent 固定不可再派生，实际只有 `0`（禁用新起）与 `≥ 1`（允许根派生）两档效果（带 `job_id` 的续跑、`agent_steer` 与 `agent_kill` 不分配新会话，不受深度限制）。
-- job 会话以 `parent_session`、`spawn_event` 与 `agent` 列关联父 Turn（`sessions` 表列名与 `SessionInfo` 字段均为 `agent`，事件 payload 中键名为 `preset`，两者值均为模板名）；直接 `agent_prompt` 调用记录 `agent_spawn` / `agent_report` 事件，codemode 脚本内层调用不写外层 `agent_spawn`（仍写 `agent_report`，见 [会话与事件存储](/zh/docs/sessions/)）。
+- job 会话以 `parent_session`、`spawn_event` 与 `agent` 列关联父 Turn（`sessions` 表列名与 `SessionInfo` 字段均为 `agent`，事件 payload 中键名为 `preset`，两者值均为模板名）；直接 `agent_prompt` 调用记录 `agent_spawn` / `agent_report` 事件，codemode 脚本内层调用不写外层 `agent_spawn`（仍写 `agent_report`，见 [工作原理](/zh/docs/architecture/)）。

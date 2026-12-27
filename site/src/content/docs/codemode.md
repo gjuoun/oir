@@ -2,7 +2,7 @@
 
 title: codemode 沙箱
 description: 独立 JavaScript 沙箱、64 MiB 堆、无墙钟上限与 tools 调用。
-order: 6
+order: 3
 section: capabilities
 ---
 

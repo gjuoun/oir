@@ -2,7 +2,7 @@
 
 title: 配置目录与 Schema
 description: 配置目录解析、目录里的文件、项目层配置与 config.json 的 JSON Schema。
-order: 11
+order: 8
 section: config
 ---
 
@@ -23,7 +23,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 ## 配置目录里的文件
 
 - `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置的配置不会自动迁移。
-- `oir.db`：SQLite 事件库。表结构与迁移见 [会话与事件存储](/zh/docs/sessions/)。
+- `oir.db`：SQLite 事件库。表结构与迁移见 [工作原理](/zh/docs/architecture/)。
 - `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志（启动时若 `daemon.log` 超过 1 MiB 会先截断清空）。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。Windows 上没有 socket 文件：端点是命名管道 `\\.\pipe\oir-<hash>`（同一 hash），`oir serve status` 的 `socket=` 打印管道名，daemon 退出后管道名随进程释放。无 Windows OS sandbox（与 macOS/Linux 的决定一致，见 sandbox 说明）。
 - `daemon.lock`：daemon 启动锁（flock，常驻不删）。并发首调时各 daemon 进程在锁内依次做 connect 检查与 bind，只有一个能绑定 socket，其余发现已有 daemon 后直接退出。
 - `agents/*.md`：全局 subagent 模板目录（与项目层 `<cwd>/.oir/agents/*.md` 一并加载，同名时项目模板覆盖全局与内置 `worker`；两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存，见 [子 agent](/zh/docs/subagents/)）。

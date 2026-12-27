@@ -2,7 +2,7 @@
 
 title: Hooks
 description: The six lifecycle events, shell hooks, hooks config, environment variables, and block/context semantics.
-order: 10
+order: 6
 section: capabilities
 ---
 

@@ -2,7 +2,7 @@
 
 title: MCP
 description: streamable HTTP transport, config.json mcp-key config, mcp__ tool naming and prompts.
-order: 8
+order: 5
 section: capabilities
 ---
 
