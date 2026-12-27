@@ -51,6 +51,9 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         subagent_max_parallel: 20,
         subagent_max_depth: 1,
         subagent_templates: Arc::new(crate::kernel::subagent::default_templates()),
+        peer_templates: Arc::new(Vec::new()),
+        peer_errors: Arc::new(Vec::new()),
+        peer_max_parallel: 4,
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
@@ -89,6 +92,20 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
             .as_deref(),
         &cwd.join(".oir").join("agents"),
     ));
+
+    // Peer templates: <config dir>/peers/*.md (config_dir_from drops
+    // the config_home tail via user_config_dir, mirroring agents)
+    // plus <cwd>/.oir/peers/*.md. Parse errors are collected onto
+    // cfg.peer_errors, never fatal to the load.
+    let peers = crate::kernel::peer::load_peer_templates(
+        user_config_dir
+            .as_deref()
+            .map(|d| d.join("peers"))
+            .as_deref(),
+        &cwd.join(".oir").join("peers"),
+    );
+    cfg.peer_templates = Arc::new(peers.templates);
+    cfg.peer_errors = Arc::new(peers.errors);
 
     Ok(cfg)
 }

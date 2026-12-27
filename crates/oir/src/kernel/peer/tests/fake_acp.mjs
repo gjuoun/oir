@@ -1,0 +1,149 @@
+// Fake ACP server fixture: records frames, issues one permission
+// request per prompt, emits interleaved session/update notifications,
+// and answers session/prompt with {stopReason, usage}.
+// Env: FAKE_ACP_RECORD (append JSONL), FAKE_ACP_PIDFILE,
+// FAKE_ACP_MODE (set_model | config_options | load_refuse),
+// FAKE_ACP_DELAY_MS, FAKE_ACP_STOP.
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const recordPath = process.env.FAKE_ACP_RECORD || "";
+const mode = process.env.FAKE_ACP_MODE || "set_model";
+const delayMs = Number(process.env.FAKE_ACP_DELAY_MS || 0);
+const stopReason = process.env.FAKE_ACP_STOP || "end_turn";
+let cancelled = false;
+let permResolve = null;
+
+function record(obj) {
+  if (recordPath) appendFileSync(recordPath, JSON.stringify(obj) + "\n");
+}
+if (process.env.FAKE_ACP_PIDFILE) {
+  writeFileSync(process.env.FAKE_ACP_PIDFILE, String(process.pid));
+}
+function send(obj) {
+  process.stdout.write(JSON.stringify(obj) + "\n");
+}
+function respond(id, result) {
+  send({ jsonrpc: "2.0", id, result });
+}
+function respondError(id, code, message) {
+  send({ jsonrpc: "2.0", id, error: { code, message } });
+}
+function update(params) {
+  send({ jsonrpc: "2.0", method: "session/update", params });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function handlePrompt(id, params) {
+  cancelled = false;
+  const texts = (params.prompt || [])
+    .filter((p) => p.type === "text")
+    .map((p) => p.text);
+  record({ prompt_texts: texts });
+  // One permission request per prompt; wait for the allow answer.
+  const answer = new Promise((resolve) => {
+    permResolve = resolve;
+  });
+  send({
+    jsonrpc: "2.0",
+    id: 9001,
+    method: "session/request_permission",
+    params: {
+      sessionId: params.sessionId,
+      options: [
+        { optionId: "allow_always", kind: "allow_always", name: "Allow always" },
+        { optionId: "reject", kind: "reject", name: "Reject" },
+      ],
+    },
+  });
+  await answer;
+  update({
+    sessionId: params.sessionId,
+    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "FAKE-REPORT:" } },
+  });
+  let waited = 0;
+  while (waited < delayMs && !cancelled) {
+    await sleep(10);
+    waited += 10;
+  }
+  if (cancelled) {
+    respond(id, { stopReason: "cancelled", usage: { inputTokens: 11, outputTokens: 7 } });
+    return;
+  }
+  const last = texts[texts.length - 1] || "";
+  update({
+    sessionId: params.sessionId,
+    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: last } },
+  });
+  update({
+    sessionId: params.sessionId,
+    update: {
+      sessionUpdate: "usage_update",
+      usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 3, cacheWriteTokens: 0 },
+    },
+  });
+  respond(id, {
+    stopReason,
+    usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 3, cacheWriteTokens: 0 },
+  });
+}
+
+const rl = createInterface({ input: process.stdin });
+for await (const line of rl) {
+  if (!line.trim()) continue;
+  let frame;
+  try {
+    frame = JSON.parse(line);
+  } catch {
+    continue;
+  }
+  if (frame.id === 9001 && frame.result) {
+    record({ permission_response: frame.result });
+    if (permResolve) permResolve(frame.result);
+    continue;
+  }
+  if (frame.method === "session/cancel") {
+    cancelled = true;
+    record({ method: "session/cancel", params: frame.params });
+    continue;
+  }
+  if (frame.id == null || !frame.method) continue;
+  record({ method: frame.method, id: frame.id, params: frame.params });
+  const id = frame.id;
+  const params = frame.params || {};
+  switch (frame.method) {
+    case "initialize":
+      respond(id, { protocolVersion: 1, agentInfo: { name: "fake-acp", version: "0" } });
+      break;
+    case "session/new": {
+      const configOptions =
+        mode === "config_options"
+          ? [
+              { configId: "model", type: "select", options: [{ value: "fake-model" }] },
+              { configId: "effort", type: "select", options: [{ value: "low" }] },
+              { configId: "mode", type: "select", options: [{ value: "build" }] },
+            ]
+          : [];
+      respond(id, { sessionId: "fake-acp-1", configOptions });
+      break;
+    }
+    case "session/set_model":
+      respond(id, {});
+      break;
+    case "session/set_config_option":
+      respond(id, {});
+      break;
+    case "session/load":
+      if (mode === "load_refuse") {
+        respondError(id, -32601, "session/load unsupported");
+      } else {
+        respond(id, { sessionId: params.sessionId || "fake-acp-1", configOptions: [] });
+      }
+      break;
+    case "session/prompt":
+      void handlePrompt(id, params);
+      break;
+    default:
+      respondError(id, -32601, "unknown method " + frame.method);
+  }
+}

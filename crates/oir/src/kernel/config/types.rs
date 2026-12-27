@@ -7,6 +7,7 @@ use super::providers::{ModelConfig, ProviderConfig};
 
 use crate::kernel::hooks::HookSpec;
 use crate::kernel::mcp::McpServerConfig;
+use crate::kernel::peer::{PeerLoadError, PeerTemplate};
 use crate::kernel::subagent::Template;
 
 /// Prompt-cache retention (oi PromptCache).
@@ -75,6 +76,17 @@ pub struct Config {
     /// subagents cannot be disabled) plus `<config dir>/agents/*.md`
     /// and `<cwd>/.oir/agents/*.md` (project wins on a name clash).
     pub subagent_templates: Arc<Vec<Template>>,
+    /// Loaded peer templates (valid only; see `peer_errors`):
+    /// `<config dir>/peers/*.md` plus `<cwd>/.oir/peers/*.md`
+    /// (project wins). Empty = peer tools are not declared.
+    pub peer_templates: Arc<Vec<PeerTemplate>>,
+    /// Peer template files that failed strict parsing, collected at
+    /// load time: listed by `oir peers`, excluded from the tools,
+    /// and reported when named in `peer_prompt`. Never fatal.
+    pub peer_errors: Arc<Vec<PeerLoadError>>,
+    /// Max peers running at once (`peer_max_parallel`, default 4).
+    /// Independent of `subagent_max_parallel`.
+    pub peer_max_parallel: u32,
     /// MCP servers from the config.json mcp key (user layer, then project).
     pub mcp_servers: Vec<McpServerConfig>,
     /// Shell lifecycle hooks (`hooks` key), accumulated across layers.

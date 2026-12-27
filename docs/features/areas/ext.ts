@@ -57,6 +57,12 @@ export const ext = area("扩展面", {
 		fields: ["oi: src/subagent.zig"],
 		expect: "cargo test -p oir subagent → worker 默认模板/模板解析/prompt/steer/kill 三工具用例绿",
 	}),
+	"peer-acp": feature({
+		status: "done",
+		does: "扩展面 peer（ACP）：外部 harness 当同事调用——peer 模板（type 只认 acp，未知键/非 acp type 解析失败收集为 per-file 错误、列入 oir peers 错误行并排除出工具面、不致命）+ ACP stdio client（initialize/session/new/configOptions 驱动 set_model 或 set_config_option/session/prompt 收集 session/update/session/cancel，permission 一律 auto-allow），respawn 后 session/load 续用（不支持则报错提示新开）；transcript 存 temp_dir/oir/peer-<job>-transcript.jsonl，usage external 记账不进父上下文/费用合计，daemon 退出 kill 所有 child，idle 不回收",
+		entry: "crates/oir/src/kernel/peer/mod.rs",
+		expect: "cargo test -p oir peer_template → 严格解析/未知键拒绝/非 acp 拒绝/加载不致命用例绿；cargo test -p oir peer_lifecycle → set_model 与 set_config_option 应用、首轮双消息、respawn+load、load 拒绝用例绿",
+	}),
 	"mcp-server": feature({
 		status: "done",
 		does: "扩展面 MCP server：config.json 的 mcp 键（user 层 + 项目层累加）；streamable HTTP（stdio 已删除，OIR-90）、initialize/tools/list/tools/call、目录为启动快照；OAuth 2.1、oir mcp 子命令与 SQLite 目录缓存留 follow-up",

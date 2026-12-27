@@ -39,6 +39,9 @@ impl Bundle {
                 append_system_prompt.as_ref(),
                 &cfg.cwd,
                 &cfg.subagent_templates,
+                &cfg.peer_templates,
+                &cfg.peer_errors,
+                cfg.peer_max_parallel,
             )
         });
         Arc::new(Bundle {

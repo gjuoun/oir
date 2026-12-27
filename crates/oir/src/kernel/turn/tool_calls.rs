@@ -110,6 +110,18 @@ pub(super) async fn run_tool_calls(
                         },
                     }
                 }
+                Some(input) if crate::kernel::peer::is_peer_tool(&call.name) => {
+                    let out = super::peer_host::dispatch_peer(
+                        store,
+                        sid,
+                        &tool_ctx.cwd,
+                        setup,
+                        &call.name,
+                        &input,
+                    )
+                    .await;
+                    agent_payload(&call.id, &call.name, out.content, out.is_error)
+                }
                 Some(input) => {
                     if call.name == "codemode" {
                         codemode_result(

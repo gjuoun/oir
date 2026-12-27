@@ -201,6 +201,13 @@ impl Cli {
                 });
                 Ok(())
             }
+            "peers" => {
+                if pos.len() > 1 {
+                    return Err(unexpected(&pos[1]));
+                }
+                self.command = Some(Command::Peers);
+                Ok(())
+            }
             "serve" => {
                 if pos.len() < 2 {
                     return Err(missing("serve action (start|stop|restart|status)"));

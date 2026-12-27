@@ -6,7 +6,7 @@ use super::*;
 /// this session, resetting the process poll counter on each injection.
 /// Returns true when at least one completion was injected.
 pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, TurnError> {
-    let mut any = false;
+    let mut any = crate::kernel::peer::inject_completed_peer(store, sid);
     for job in crate::tools::shell::take_completed(Some(sid)) {
         let text = if job.status_label == "killed" {
             format!(

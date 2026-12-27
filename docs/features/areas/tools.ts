@@ -121,6 +121,13 @@ export const tools = area("工具", {
 		fields: ["oi: src/subagent.zig"],
 		expect: "cargo test -p oir subagent → 模板 prompt/continue/steer/kill/深度拒绝/始终后台 ack 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
+	peer: feature({
+		status: "done",
+		does: "工具 peer_prompt/peer_steer/peer_kill：外部 peer job 三工具（仅当 peer 模板存在时声明，无模板不声明）——peer_prompt 不带 job_id 新开（必须给 peer 模板名）/带 job_id 续同一 session（运行中报错提示 peer_steer），model/effort/mode 只在模板；始终后台：立即 ack JSON {job_id, peer, status}，完成在 step 边界注入 peer_report（渲染为 peer-result，带 status/report/transcript_path/usage，tainted、行 tokens 0，usage external）；peer_steer 运行中排队到当前 turn 结束回执 fallback:true，idle 报错提示 peer_prompt；peer_kill 取消当前 turn 保留 session，idle 幂等；独立槽位 peer_max_parallel（默认 4）满额立即报错不排队，与 subagent_max_parallel 无关",
+		entry: "crates/oir/src/kernel/peer/mod.rs",
+		ui: ["crates/oir/src/kernel/turn/peer_host.rs", "crates/oir/src/kernel/peer/job.rs"],
+		expect: "cargo test -p oir peer_tools → 声明门控/prompt 校验矩阵/steer fallback/kill 取消/续跑用例绿；cargo test -p oir peer_job → ack/注入/槽位上限/kill-all 用例绿",
+	}),
 	"tool-search": feature({
 		status: "gap",
 		does: "工具 tool_search（发现延迟加载的 plugin/MCP/web 工具）——M2 决定不做（dropped）：延迟加载工具面不做",

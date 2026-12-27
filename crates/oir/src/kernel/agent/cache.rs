@@ -105,6 +105,24 @@ impl Builder {
                 }
                 push_msg(&mut self.msgs, "assistant", content.clone());
             }
+            "peer_report" => {
+                let Some(v) = parse(&ev.payload) else {
+                    return;
+                };
+                let job_id = v.get("job_id").and_then(Value::as_str).unwrap_or("");
+                let body = json!({
+                    "status": v.get("status").cloned().unwrap_or(Value::Null),
+                    "report": v.get("report").cloned().unwrap_or(Value::Null),
+                    "transcript_path": v.get("transcript_path").cloned().unwrap_or(Value::Null),
+                    "usage": v.get("usage").cloned().unwrap_or(Value::Null),
+                });
+                let text = format!("<peer-result job-id=\"{job_id}\">\n{body}\n</peer-result>");
+                push_msg(
+                    &mut self.msgs,
+                    "user",
+                    vec![json!({ "type": "text", "text": text })],
+                );
+            }
             "agent_report" => {
                 let Some(v) = parse(&ev.payload) else {
                     return;

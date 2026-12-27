@@ -74,19 +74,56 @@ pub fn run() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if matches!(cli.command, Some(Command::Peers)) {
+        print!("{}", render_peers(&cfg));
+        return ExitCode::SUCCESS;
+    }
     if let Err(code) = ensure_configured(&cli, &cfg) {
         return code;
     }
 
     match &cli.command {
         Some(Command::Session(cmd)) => session::run_session_command(cmd, &cfg),
-        Some(Command::Serve { .. } | Command::Init | Command::Setup) => ExitCode::from(2),
+        Some(Command::Serve { .. } | Command::Init | Command::Setup | Command::Peers) => {
+            ExitCode::from(2)
+        }
         None => session::run_top(&cli, &cfg),
     }
 }
 
 /// Resolves `--work-dir` (relative to the process cwd); errors on missing or
 /// non-directory paths so the run never silently falls back elsewhere.
+/// Render the oir peers listing: one row per valid template
+/// (name, type, command, description, model), then one ERROR row per
+/// template file that failed strict parsing. Invalid templates are
+/// listed explicitly here and excluded from the peer tools; they
+/// never fail the listing itself.
+pub(super) fn render_peers(cfg: &Config) -> String {
+    let mut out = String::new();
+    let mut templates: Vec<&crate::kernel::peer::PeerTemplate> =
+        cfg.peer_templates.iter().collect();
+    templates.sort_by(|a, b| a.name.cmp(&b.name));
+    for t in templates {
+        out.push_str(&format!(
+            "{} {} {} {} {}\n",
+            t.name,
+            t.kind.as_str(),
+            t.command.join(" "),
+            t.description,
+            t.model.as_deref().unwrap_or("-")
+        ));
+    }
+    let mut errors: Vec<&crate::kernel::peer::PeerLoadError> = cfg.peer_errors.iter().collect();
+    errors.sort_by(|a, b| a.name.cmp(&b.name));
+    for e in errors {
+        out.push_str(&format!("{} ERROR {}\n", e.name, e.message));
+    }
+    if out.is_empty() {
+        out.push_str("(no peers configured)\n");
+    }
+    out
+}
+
 pub(super) fn resolve_work_dir(base: &Path, raw: &Path) -> Result<std::path::PathBuf, ExitCode> {
     let path = if raw.is_absolute() {
         raw.to_path_buf()

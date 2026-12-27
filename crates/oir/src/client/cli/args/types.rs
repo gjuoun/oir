@@ -55,6 +55,8 @@ pub enum Command {
     Serve { action: ServeAction },
     /// Session lifecycle and control subcommands.
     Session(SessionCommand),
+    /// List configured peer templates (`oir peers`).
+    Peers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

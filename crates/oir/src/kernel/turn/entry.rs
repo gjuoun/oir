@@ -102,6 +102,9 @@ pub async fn run_turn_with_events(
         subagents,
         None,
         Arc::new(subagent::default_templates()),
+        Arc::new(Vec::new()),
+        Arc::new(Vec::new()),
+        4,
         on_text,
         on_event,
     )
@@ -123,6 +126,9 @@ pub async fn run_turn_with_events_mcp(
     subagents: Subagents,
     mcp: Option<Arc<Supervisor>>,
     templates: Arc<Vec<subagent::Template>>,
+    peer_templates: Arc<Vec<crate::kernel::peer::PeerTemplate>>,
+    peer_errors: Arc<Vec<crate::kernel::peer::PeerLoadError>>,
+    peer_max_parallel: u32,
     on_text: &mut dyn FnMut(&str),
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
@@ -142,6 +148,7 @@ pub async fn run_turn_with_events_mcp(
     // carries its config's registry, so it is left untouched).
     let rebuild = has_mcp || params.system_prebuilt.is_none();
     setup.set_templates(templates, rebuild);
+    setup.set_peers(peer_templates, peer_errors, peer_max_parallel, rebuild);
     loop_boxed(
         store,
         sid,

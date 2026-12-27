@@ -10,6 +10,7 @@ mod m2_keys;
 mod max_steps;
 mod media_read;
 mod models;
+mod peers;
 mod precedence;
 mod providers;
 mod subagents;

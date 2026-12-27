@@ -7,6 +7,7 @@ mod line_edit;
 mod markdown;
 mod output;
 mod parse;
+mod peers;
 mod render;
 mod render_blocks;
 mod render_box;
@@ -35,6 +36,9 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         subagent_max_parallel: 20,
         subagent_max_depth: 1,
         subagent_templates: std::sync::Arc::new(vec![crate::kernel::subagent::Template::worker()]),
+        peer_templates: std::sync::Arc::new(Vec::new()),
+        peer_errors: std::sync::Arc::new(Vec::new()),
+        peer_max_parallel: 4,
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,

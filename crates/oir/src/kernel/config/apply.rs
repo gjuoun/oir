@@ -179,6 +179,9 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("subagent_max_parallel") {
         cfg.subagent_max_parallel = u32_value(path, "subagent_max_parallel", value, 1)?;
     }
+    if let Some(value) = obj.get("peer_max_parallel") {
+        cfg.peer_max_parallel = u32_value(path, "peer_max_parallel", value, 1)?;
+    }
     if let Some(value) = obj.get("subagent_max_depth") {
         cfg.subagent_max_depth = u8_value(path, "subagent_max_depth", value)?;
     }

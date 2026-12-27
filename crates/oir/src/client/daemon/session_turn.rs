@@ -203,6 +203,9 @@ pub(super) async fn run_one_turn(
             ctx.cfg.subagents,
             ctx.mcp.clone(),
             ctx.cfg.subagent_templates.clone(),
+            ctx.cfg.peer_templates.clone(),
+            ctx.cfg.peer_errors.clone(),
+            ctx.cfg.peer_max_parallel,
             &mut on_text,
             &mut on_event,
         )

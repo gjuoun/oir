@@ -27,6 +27,7 @@ mod codemode_timeout;
 #[cfg(feature = "tls")]
 mod mcp;
 mod media_read;
+mod peer_tools;
 
 mod compact_prefix;
 mod compaction;

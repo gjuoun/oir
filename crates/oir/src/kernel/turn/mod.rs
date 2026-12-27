@@ -45,10 +45,12 @@ mod hooks_notice;
 mod media_read;
 mod output_cut;
 mod params;
+mod peer_host;
 mod pre_hooks;
 mod project_context;
 mod prompt_sections;
 mod setup;
+mod setup_peers;
 mod steer;
 mod step;
 mod stop_hooks;
@@ -66,7 +68,8 @@ pub(crate) use prompt_sections::context_fingerprint;
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;
 pub use setup::user_event_payload;
-pub(crate) use setup::{TurnSetup, root_system_prompt, tool_defs_arc};
+pub(crate) use setup::{TurnSetup, tool_defs_arc};
+pub(crate) use setup_peers::root_system_prompt;
 pub use steer::{ChildRegistry, RunningChild, SteerQueue, VecSteer, new_child_registry};
 
 use turn_loop::loop_impl;

@@ -65,7 +65,7 @@ pub(super) const PRELUDE: &str = r#"(function () {
   globalThis.tools = new Proxy(Object.create(null), {
     get: (_, name) => {
       if (typeof name !== "string" || name === "then") return undefined;
-      return (name === "agent_prompt" || name === "agent_steer" || name === "agent_kill" || name === "agent") ? (input) => invokeAgent(name, input) : (input) => invoke(name, input);
+      return (name === "agent_prompt" || name === "agent_steer" || name === "agent_kill" || name === "agent" || name === "peer_prompt" || name === "peer_steer" || name === "peer_kill") ? (input) => invokeAgent(name, input) : (input) => invoke(name, input);
     },
   });
 })();

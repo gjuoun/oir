@@ -227,6 +227,7 @@ pub(super) async fn codemode_result(
     });
     let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, cancel, slots);
     let host_hook = host.hook();
+    let peer_hook = super::peer_host::peer_hook(store, sid, &tool_ctx.cwd, setup);
     let agent_stats = Rc::clone(&inner_stats);
     let agent_events = Rc::clone(&inner_events);
     let agent_hook: codemode::AgentHook = Rc::new(move |name: &str, input: &Value| {
@@ -238,7 +239,7 @@ pub(super) async fn codemode_result(
             None
         };
         agent_stats.borrow_mut().record_call(name, input);
-        let future = host_hook(name, input);
+        let future = super::peer_host::route(name, input, &peer_hook, &host_hook);
         let done_stats = Rc::clone(&agent_stats);
         let done_events = Rc::clone(&agent_events);
         Box::pin(async move {

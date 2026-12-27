@@ -156,7 +156,10 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
     if name == "then" {
         return error_envelope("tools.then is not a tool");
     }
-    if name == "agent" || crate::kernel::subagent::is_agent_tool(name) {
+    if name == "agent"
+        || crate::kernel::subagent::is_agent_tool(name)
+        || crate::kernel::peer::is_peer_tool(name)
+    {
         return error_envelope(AGENT_DIRECT_ERROR);
     }
     if expired(host) {

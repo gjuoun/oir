@@ -27,6 +27,12 @@ pub(crate) struct TurnSetup {
     pub allowed_tools: Option<Arc<[String]>>,
     /// Available sub-agent templates; empty hides the three agent tools.
     pub templates: Arc<Vec<subagent::Template>>,
+    /// Available peer templates; empty hides the three peer tools.
+    pub peer_templates: Arc<Vec<crate::kernel::peer::PeerTemplate>>,
+    /// Peer template parse errors (scoped to the peer surface).
+    pub peer_errors: Arc<Vec<crate::kernel::peer::PeerLoadError>>,
+    /// Max simultaneously running peer jobs (peer_max_parallel).
+    pub peer_max_parallel: u32,
     /// Running children of this turn (steer/kill registry).
     pub running: ChildRegistry,
 }
@@ -79,6 +85,9 @@ impl TurnSetup {
             mcp: None,
             allowed_tools: None,
             templates: Arc::new(subagent::default_templates()),
+            peer_templates: Arc::new(Vec::new()),
+            peer_errors: Arc::new(Vec::new()),
+            peer_max_parallel: 4,
             running: new_child_registry(),
         };
         if !prebuilt {
@@ -112,6 +121,9 @@ impl TurnSetup {
             mcp,
             allowed_tools,
             templates: Arc::new(Vec::new()),
+            peer_templates: Arc::new(Vec::new()),
+            peer_errors: Arc::new(Vec::new()),
+            peer_max_parallel: 4,
             running: new_child_registry(),
         };
         setup.apply_codemode_section();
@@ -201,6 +213,7 @@ impl TurnSetup {
                 defs.push(ToolDef::new(s.name, s.description, s.schema.clone()));
             }
         }
+        defs.extend(self.peer_defs());
         if let Some(sup) = &self.mcp {
             for tool in sup.catalog() {
                 let wire = mcp::wire_name(&tool.server, &tool.name);
@@ -220,20 +233,6 @@ impl TurnSetup {
 /// True when `allowed` is `None` or contains `name`.
 pub(super) fn tool_allowed(allowed: Option<&[String]>, name: &str) -> bool {
     allowed.is_none_or(|list| list.iter().any(|t| t == name))
-}
-
-/// Fully assembled root system prompt for the shared daemon bundle.
-pub(crate) fn root_system_prompt(
-    limits: Limits,
-    subagents: Subagents,
-    system_prompt: Option<&Arc<str>>,
-    append: Option<&Arc<str>>,
-    cwd: &Path,
-    templates: &Arc<Vec<subagent::Template>>,
-) -> Arc<str> {
-    let mut setup = TurnSetup::root(limits, subagents, system_prompt, append, cwd);
-    setup.set_templates(templates.clone(), true);
-    setup.system
 }
 
 /// The codemode-only declared set: codemode is the only top-level tool.
