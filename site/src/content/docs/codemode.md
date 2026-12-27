@@ -28,7 +28,7 @@ section: capabilities
 
 - 脚本里用 `tools.<name>(input)` 调用工具，返回 Promise 并经宿主桥分发；一个脚本装下这一步已知的所有独立调用，不要一个调用写一个脚本：`const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); log({ a, b });` 有依赖的调用在脚本内链式等待，不要为了看中间结果就结束回合。
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断（oir 与 pi 不同，pi 仍 throw），因此 `Promise.all([成功, 失败])` 两者都拿到字符串；只有脚本自身的抛错（`throw`）才会让外层结果失败。看到 `error: ` 前缀应换路，不要把失败字符串当成功结果继续使用。
-- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"` 或不可派生时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
+- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"`、不可派生或没有任何可用模板（`subagent_general: false` 且无模板文件）时 `agent` 从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` / `after_tool` hook 仍可介入（MCP、agent 与 codemode 外层不经过这两个事件）。
 - codemode 不能递归调用自己；`then` 也不是合法工具名：`tools.then` 为 `undefined`（避免被 Promise 当成 thenable），调用它会抛 JS TypeError，而不是返回工具结果。

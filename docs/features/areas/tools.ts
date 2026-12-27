@@ -115,12 +115,12 @@ export const tools = area("工具", {
 	}),
 	agent: feature({
 		status: "done",
-		does: "工具 agent：启动唯一 worker 子 agent（fresh/fork；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path，text 模式跳过根报告写盘）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话在 turn loop 内处理",
+		does: "工具 agent：按模板启动子 agent（默认内置 general；可用 <config>/agents/*.md 与 <cwd>/.oir/agents/*.md 模板文件自定义，body 为子 agent system prompt）（fresh/fork；background 默认 true——调用立即返回 ack、报告以 agent_report 在后续 step 送达，显式 background: false 才前台等待报告，OIR-94）；子 agent 报告落盘到 <temp_dir>/oir/agent-<8hex>-report.md（OIR-117：agent_report payload 带 path、父会话渲染加 report: <path> 行、根 agent JSON 带 report_path，text 模式跳过根报告写盘）；可在 codemode 内 await 并发调用（受 subagent_max_parallel 限流），父子会话在 turn loop 内处理；agent 工具 `action` 只有 prompt/kill 两动词：prompt 不带 child 新起、带 child 时运行中/排队中为 steer、已结束后为 continue（同一 child 会话、context 保留），kill 终止当前 turn 为 cancelled 后可再 prompt，idle 时幂等返回，没有任何可用模板或 subagents=off 时工具从工具面、codemode 声明与 prompt 中整体隐藏",
 		entry: "crates/oir/src/kernel/subagent/mod.rs",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "fresh/fork",
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → worker spawn/无 type schema/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
+		expect: "cargo test -p oir subagent → 模板 prompt/continue/steer/kill/无模板隐藏/默认 background 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿",
 	}),
 	"tool-search": feature({
 		status: "gap",

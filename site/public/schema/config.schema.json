@@ -284,6 +284,10 @@
       "maximum": 255,
       "description": "Maximum subagent nesting depth."
     },
+    "subagent_general": {
+      "type": "boolean",
+      "description": "Built-in general subagent template enabled; false removes it (file templates from <config dir>/agents/*.md and <cwd>/.oir/agents/*.md still load; with no templates at all the agent tool is hidden)."
+    },
     "media_read": {
       "type": "object",
       "description": "Per-kind dedicated models for the media_read tool (OIR-108): kind -> model id. Today only image; unset kinds fall back to the session model.",

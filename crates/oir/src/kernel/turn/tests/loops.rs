@@ -57,7 +57,7 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert!(root.system.starts_with("BASE-WITH-SKILLS"));
     assert!(root.system.contains("<codemode>"));
-    assert!(root.system.contains("  agent: (args: {\n    task: string;"));
+    assert!(root.system.contains("  agent: (args: {\n    action?:"));
     let root = TurnSetup::root(
         Limits::default(),
         Subagents::On,

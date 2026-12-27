@@ -125,10 +125,12 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         root_setup.system.as_ref(),
         "root request: base + section + append"
     );
-    assert_eq!(
-        system_of(&seen[1]),
-        child_setup.system.as_ref(),
-        "child request: base + worker section, no append"
+    assert!(
+        system_of(&seen[1]).starts_with(&format!(
+            "BASE-WITH-SKILLS\n\n{}\n\n<codemode>",
+            crate::kernel::subagent::GENERAL_PROMPT
+        )),
+        "child request: base + general template body + worker section, no append"
     );
     assert!(
         !seen[1].contains("ROOT-APPEND-MARKER"),

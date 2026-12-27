@@ -1,3 +1,4 @@
+use super::agent_control::{kill_agent, steer_if_active};
 use super::agent_host::background_ack;
 use super::agent_slots::AgentSlots;
 use super::compact::codemode_result;
@@ -43,22 +44,67 @@ pub(super) async fn run_tool_calls(
         } else {
             match call.args() {
                 Some(input) if call.name == subagent::TOOL_NAME => {
-                    match prepare_agent_call(
-                        store, sid, &call.id, &input, tool_ctx, params, cancel, setup,
-                    )
-                    .await
-                    {
-                        Err(msg) => agent_payload(&call.id, msg, true),
-                        Ok(prep) if prep.plan.request.background => {
-                            let ack = background_ack(&prep.plan);
-                            pending_background.push(prep);
-                            agent_payload(&call.id, ack, false)
+                    match subagent::parse_agent_request(&input, &setup.templates) {
+                        Err(e) => agent_payload(&call.id, e.to_string(), true),
+                        Ok(req)
+                            if req.action == subagent::AgentAction::Prompt
+                                && req.child.is_some() =>
+                        {
+                            let target = req.child.as_deref().unwrap_or_default();
+                            match steer_if_active(
+                                store,
+                                setup,
+                                pending_background,
+                                target,
+                                &req.task,
+                            ) {
+                                Ok(Some(msg)) => agent_payload(&call.id, msg, false),
+                                Ok(None) => match prepare_agent_call(
+                                    store, sid, &call.id, &input, tool_ctx, params, cancel, setup,
+                                )
+                                .await
+                                {
+                                    Err(msg) => agent_payload(&call.id, msg, true),
+                                    Ok(prep) if prep.plan.request.background => {
+                                        let ack = background_ack(&prep.plan);
+                                        pending_background.push(prep);
+                                        agent_payload(&call.id, ack, false)
+                                    }
+                                    Ok(prep) => {
+                                        let out = run_prepared_child(
+                                            store, &prep, opts, cancel, on_event,
+                                        )
+                                        .await;
+                                        agent_payload(&call.id, out.content, out.is_error)
+                                    }
+                                },
+                                Err(msg) => agent_payload(&call.id, msg, true),
+                            }
                         }
-                        Ok(prep) => {
-                            let out =
-                                run_prepared_child(store, &prep, opts, cancel, on_event).await;
-                            agent_payload(&call.id, out.content, out.is_error)
+                        Ok(req) if req.action == subagent::AgentAction::Kill => {
+                            let target = req.child.as_deref().unwrap_or_default();
+                            match kill_agent(store, setup, sid, pending_background, target) {
+                                Ok(msg) => agent_payload(&call.id, msg, false),
+                                Err(msg) => agent_payload(&call.id, msg, true),
+                            }
                         }
+                        Ok(_) => match prepare_agent_call(
+                            store, sid, &call.id, &input, tool_ctx, params, cancel, setup,
+                        )
+                        .await
+                        {
+                            Err(msg) => agent_payload(&call.id, msg, true),
+                            Ok(prep) if prep.plan.request.background => {
+                                let ack = background_ack(&prep.plan);
+                                pending_background.push(prep);
+                                agent_payload(&call.id, ack, false)
+                            }
+                            Ok(prep) => {
+                                let out =
+                                    run_prepared_child(store, &prep, opts, cancel, on_event).await;
+                                agent_payload(&call.id, out.content, out.is_error)
+                            }
+                        },
                     }
                 }
                 Some(input) => {

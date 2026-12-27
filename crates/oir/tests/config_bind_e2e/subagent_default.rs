@@ -59,7 +59,7 @@ fn config_bind_subagent_default_background_e2e() {
                 "{tag}: ack must not carry the report: {tool_result}"
             );
             assert!(
-                parent2.contains("[agent worker"),
+                parent2.contains("[agent general"),
                 "{tag}: report rendered as a later message: {parent2}"
             );
             assert!(
@@ -76,7 +76,7 @@ fn config_bind_subagent_default_background_e2e() {
                 "{tag}: {tool_result}"
             );
             assert!(
-                !parent2.contains("[agent worker"),
+                !parent2.contains("[agent general"),
                 "{tag}: no agent_report for a foreground child: {parent2}"
             );
         }

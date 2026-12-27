@@ -1,6 +1,7 @@
-/// The one built-in sub-agent type: inherits the parent's tools and
-/// permissions, never spawns children, starts fresh, has no profile body.
-pub const NAME: &str = "worker";
+/// Name of the built-in default sub-agent template: the `general`
+/// template (see template.rs), which inherits the parent's tools and
+/// permissions, never spawns children, and starts fresh by default.
+pub const NAME: &str = "general";
 /// Default context for a worker child.
 pub const DEFAULT_CONTEXT: Context = Context::Fresh;
 

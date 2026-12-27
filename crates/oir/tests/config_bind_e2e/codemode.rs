@@ -27,7 +27,7 @@ fn codemode_only_request_declares_codemode() {
         "{system}"
     );
     assert!(
-        system.contains("  agent: (args: {\n    task: string;"),
+        system.contains("  agent: (args: {\n    action?:"),
         "{system}"
     );
 }

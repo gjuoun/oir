@@ -121,7 +121,7 @@ mod tests {
             "  read: (args: {\n    path: string;        // ",
             "    start_line?: number; // ",
             "  }) => Promise<string>;",
-            "  agent: (args: {\n    task: string;",
+            "  agent: (args: {\n    action?: \"prompt\" | \"kill\";",
             "  mcp__slim__tools_search: (args: {\n    $name: string;\n    query?: string;\n  }) => Promise<string>;",
             "/**",
             "Read a text file",

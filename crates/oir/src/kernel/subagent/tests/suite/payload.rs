@@ -43,10 +43,19 @@ mod suite {
         assert_eq!(report["footer"], "foot");
         assert_eq!(report["path"], "/tmp/oir/agent-0123abcd-report.md");
         assert_eq!(report["usage"]["input_tokens"], 3);
-        let schema = tool_schema(Subagents::On);
-        assert_eq!(schema["required"], json!(["task"]));
+        let schema = tool_schema(Subagents::On, &crate::kernel::subagent::default_templates());
+        assert_eq!(schema["required"], json!([]));
         assert!(schema["properties"].get("type").is_none(), "{schema}");
-        assert!(tool_description(Subagents::Explicit).contains("explicitly asks"));
-        assert!(!tool_description(Subagents::On).contains("Types:"));
+        assert!(
+            tool_description(
+                Subagents::Explicit,
+                &crate::kernel::subagent::default_templates()
+            )
+            .contains("explicitly asks")
+        );
+        assert!(
+            !tool_description(Subagents::On, &crate::kernel::subagent::default_templates())
+                .contains("Types:")
+        );
     }
 }

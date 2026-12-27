@@ -10,6 +10,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::agent_control::{kill_agent, steer_if_active};
 use super::agent_slots::AgentSlots;
 use super::turn_subagent::{PreparedAgent, run_prepared_child, spawn_agent, validate_agent_call};
 use super::*;
@@ -19,10 +20,8 @@ use crate::kernel::codemode::{AgentFuture, AgentHook};
 /// (shared by the direct agent branch and codemode inner agent calls).
 pub(super) fn background_ack(plan: &subagent::SpawnPlan) -> String {
     format!(
-        "Started background agent {} ({} \u{00b7} {}). Its report will arrive as a message when it finishes; continue with other work meanwhile.",
-        plan.child_id,
-        subagent::NAME,
-        plan.request.description
+        "Started background agent {} ({} \u{00b7} {}). Its report will arrive as a message when it finishes; continue with other work meanwhile. Prompt it with child {} (steers while running/queued, continues when finished); kill it with child {}.",
+        plan.child_id, plan.template.name, plan.request.description, plan.child_id, plan.child_id
     )
 }
 
@@ -93,6 +92,41 @@ impl AgentHost {
         }
         if let Err(msg) = validate_agent_call(&self.call_id, &input, &self.setup) {
             return ToolOutput::err(msg);
+        }
+        // Kill and prompt-with-child steering never allocate a session
+        // or a slot; a prompt whose child is not active falls through
+        // to the continue path below.
+        match subagent::parse_agent_request(&input, &self.setup.templates) {
+            Ok(req) if req.action == subagent::AgentAction::Kill => {
+                let mut store = self.store.clone();
+                let mut pending = self.background.borrow_mut();
+                let target = req.child.as_deref().unwrap_or_default();
+                return match kill_agent(
+                    &mut store,
+                    &self.setup,
+                    &self.parent_sid,
+                    &mut pending,
+                    target,
+                ) {
+                    Ok(msg) => ToolOutput::ok(msg),
+                    Err(msg) => ToolOutput::err(msg),
+                };
+            }
+            Ok(req) if req.child.is_some() => {
+                let steered = {
+                    let mut store = self.store.clone();
+                    let pending = self.background.borrow();
+                    let target = req.child.as_deref().unwrap_or_default();
+                    steer_if_active(&mut store, &self.setup, &pending, target, &req.task)
+                };
+                match steered {
+                    Ok(Some(msg)) => return ToolOutput::ok(msg),
+                    Ok(None) => {}
+                    Err(msg) => return ToolOutput::err(msg),
+                }
+            }
+            Ok(_) => {}
+            Err(e) => return ToolOutput::err(e.to_string()),
         }
         // Only calls holding a slot allocate a child session; the
         // permit is dropped (released) on every return path below.

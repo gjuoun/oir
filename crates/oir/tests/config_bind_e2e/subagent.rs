@@ -38,7 +38,7 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
-        parent_system.contains("  agent: (args: {\n    task: string;"),
+        parent_system.contains("  agent: (args: {\n    action?:"),
         "parent section advertises agent: {parent_system}"
     );
     assert!(child_system.contains("<codemode>"), "{child_system}");
@@ -83,8 +83,8 @@ fn config_bind_subagent_fork_e2e() {
         "fork child inherits parent history: {child_text}"
     );
     assert!(
-        child_text.contains("forked sub-agent (worker)"),
-        "fork seed names worker: {child_text}"
+        child_text.contains("forked sub-agent (general)"),
+        "fork seed names general: {child_text}"
     );
     assert!(
         message_texts(&reqs[2].body).contains("FORK CHILD REPORT"),
@@ -119,9 +119,9 @@ fn config_bind_subagent_background_e2e() {
         parent2.contains("Started background agent"),
         "ack present: {parent2}"
     );
-    assert!(parent2.contains("(worker"), "ack names worker: {parent2}");
+    assert!(parent2.contains("(general"), "ack names general: {parent2}");
     assert!(
-        parent2.contains("[agent worker"),
+        parent2.contains("[agent general"),
         "report header: {parent2}"
     );
     assert!(

@@ -182,6 +182,9 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("subagent_max_depth") {
         cfg.subagent_max_depth = u8_value(path, "subagent_max_depth", value)?;
     }
+    if let Some(value) = obj.get("subagent_general") {
+        cfg.subagent_general = bool_value(path, "subagent_general", value)?;
+    }
     if let Some(value) = obj.get("hooks") {
         cfg.hooks.extend(hooks_value(path, value, trusted)?);
     }

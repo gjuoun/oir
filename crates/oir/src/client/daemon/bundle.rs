@@ -38,6 +38,7 @@ impl Bundle {
                 Some(&system_prompt),
                 append_system_prompt.as_ref(),
                 &cfg.cwd,
+                &cfg.subagent_templates,
             )
         });
         Arc::new(Bundle {

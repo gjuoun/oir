@@ -24,6 +24,10 @@ pub(crate) struct TurnSetup {
     pub emit_events: bool,
     /// MCP supervisor handle (root turns wired by the CLI; None otherwise).
     pub mcp: Option<Arc<Supervisor>>,
+    /// Available sub-agent templates; empty hides the agent tool.
+    pub templates: Arc<Vec<subagent::Template>>,
+    /// Running children of this turn (steer/kill registry).
+    pub running: ChildRegistry,
 }
 
 impl TurnSetup {
@@ -72,6 +76,8 @@ impl TurnSetup {
             limits,
             emit_events: true,
             mcp: None,
+            templates: Arc::new(subagent::default_templates()),
+            running: new_child_registry(),
         };
         if !prebuilt {
             setup.apply_codemode_section();
@@ -97,9 +103,23 @@ impl TurnSetup {
             limits,
             emit_events: false,
             mcp: None,
+            templates: Arc::new(Vec::new()),
+            running: new_child_registry(),
         };
         setup.apply_codemode_section();
         setup
+    }
+
+    /// Install the loaded template registry: recomputes spawn rights
+    /// (empty registry = agent tool hidden everywhere) and, when
+    /// `rebuild` is set, re-renders the codemode section from it.
+    pub(super) fn set_templates(&mut self, templates: Arc<Vec<subagent::Template>>, rebuild: bool) {
+        self.templates = templates;
+        self.can_spawn =
+            self.limits.can_spawn(self.subagents, self.depth) && !self.templates.is_empty();
+        if rebuild {
+            self.apply_codemode_section();
+        }
     }
 
     /// Rebuild the system prompt as base → <rules> → <codemode> section →
@@ -144,14 +164,26 @@ impl TurnSetup {
     }
 
     /// Tools reachable from this setup's codemode scripts: builtins in specs
-    /// order (agent only when spawning is allowed) plus the MCP catalog.
+    /// order (agent only when spawning is allowed and at least one
+    /// template is available, with a dynamic description/schema listing
+    /// the templates) plus the MCP catalog.
     pub(super) fn reachable_defs(&self) -> Vec<ToolDef> {
-        let show_agent = self.can_spawn && self.subagents != Subagents::Off;
-        let mut defs: Vec<ToolDef> = crate::tools::spec_refs()
-            .iter()
-            .filter(|s| s.name != subagent::TOOL_NAME || show_agent)
-            .map(|s| ToolDef::new(s.name, s.description, s.schema.clone()))
-            .collect();
+        let show_agent =
+            self.can_spawn && self.subagents != Subagents::Off && !self.templates.is_empty();
+        let mut defs: Vec<ToolDef> = Vec::new();
+        for s in crate::tools::spec_refs() {
+            if s.name == subagent::TOOL_NAME {
+                if show_agent {
+                    defs.push(ToolDef::new(
+                        s.name,
+                        subagent::tool_description(self.subagents, &self.templates),
+                        subagent::tool_schema(self.subagents, &self.templates),
+                    ));
+                }
+            } else {
+                defs.push(ToolDef::new(s.name, s.description, s.schema.clone()));
+            }
+        }
         if let Some(sup) = &self.mcp {
             for tool in sup.catalog() {
                 defs.push(ToolDef::new(
@@ -172,8 +204,11 @@ pub(crate) fn root_system_prompt(
     system_prompt: Option<&Arc<str>>,
     append: Option<&Arc<str>>,
     cwd: &Path,
+    templates: &Arc<Vec<subagent::Template>>,
 ) -> Arc<str> {
-    TurnSetup::root(limits, subagents, system_prompt, append, cwd).system
+    let mut setup = TurnSetup::root(limits, subagents, system_prompt, append, cwd);
+    setup.set_templates(templates.clone(), true);
+    setup.system
 }
 
 /// The codemode-only declared set: codemode is the only top-level tool.
@@ -205,72 +240,6 @@ pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
 /// Payload for a user event: {"text": ...}.
 pub fn user_event_payload(prompt: &str) -> String {
     agent::user_payload(prompt)
-}
-
-/// What a finished Turn produced.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TurnOutcome {
-    pub stop_reason: Option<String>,
-    pub steps: usize,
-    pub usage: Usage,
-}
-
-/// Observer events emitted by the turn loop (root turns only; child
-/// turns run with emit_events disabled). Used for --output-format.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TurnEvent {
-    TextDelta(String),
-    ToolCall {
-        id: String,
-        name: String,
-        input: Value,
-    },
-    ToolResult {
-        id: String,
-        name: String,
-        content: String,
-        is_error: bool,
-    },
-    TurnEnd {
-        stop_reason: Option<String>,
-        steps: usize,
-        usage: Usage,
-    },
-}
-
-#[derive(Debug)]
-pub enum TurnError {
-    Store(StoreError),
-    Llm(LlmError),
-    Cancelled,
-}
-
-impl fmt::Display for TurnError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TurnError::Store(e) => write!(f, "store error: {e:?}"),
-            TurnError::Llm(e) => write!(f, "model error: {e}"),
-            TurnError::Cancelled => write!(f, "turn cancelled"),
-        }
-    }
-}
-
-impl std::error::Error for TurnError {}
-
-impl From<StoreError> for TurnError {
-    fn from(e: StoreError) -> Self {
-        TurnError::Store(e)
-    }
-}
-
-impl From<LlmError> for TurnError {
-    fn from(e: LlmError) -> Self {
-        if matches!(e, LlmError::Cancelled) {
-            TurnError::Cancelled
-        } else {
-            TurnError::Llm(e)
-        }
-    }
 }
 
 pub(super) fn tokens(v: u64) -> i64 {

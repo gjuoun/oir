@@ -46,7 +46,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     let child = &children[0];
-    assert_eq!(child.agent, "worker");
+    assert_eq!(child.agent, "general");
     assert_eq!(
         child.spawn_event, "",
         "detached spawn leaves spawn_event empty"

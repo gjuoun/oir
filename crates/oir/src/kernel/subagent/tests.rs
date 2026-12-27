@@ -7,6 +7,7 @@ mod suite {
     mod profile;
     mod report;
     mod spawn;
+    mod template;
 
     fn ev(session: &str, kind: &str, payload: &str) -> Event {
         Event {

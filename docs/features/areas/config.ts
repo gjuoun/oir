@@ -226,6 +226,15 @@ export const config = area("配置键", {
 		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
 	}),
+	"subagent-general": feature({
+		status: "done",
+		does: "配置键 subagent_general：布尔（默认 true）开关内置 general 子 agent 模板；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md 文件模板（同名项目覆盖全局），注册表为空时 agent 工具整体隐藏",
+		entry: CFG,
+		ui: [CFG, "crates/oir/src/kernel/subagent/template.rs"],
+		api: "pub subagent_general: bool",
+		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
+		expect: "cargo test -p oir config → subagent_general 默认/关闭/模板加载覆盖用例绿",
+	}),
 	"append-system-prompt": feature({
 		status: "done",
 		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + <rules> + <codemode> 段 + 空行 + append + <project_context> + <cwd>（append 空则字节不变），worker 用 base_system 不含 append",

@@ -91,7 +91,18 @@ pub async fn run_turn_with_events(
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
     run_turn_with_events_mcp(
-        store, sid, prompt, params, tool_ctx, opts, cancel, limits, subagents, None, on_text,
+        store,
+        sid,
+        prompt,
+        params,
+        tool_ctx,
+        opts,
+        cancel,
+        limits,
+        subagents,
+        None,
+        Arc::new(subagent::default_templates()),
+        on_text,
         on_event,
     )
     .await
@@ -111,6 +122,7 @@ pub async fn run_turn_with_events_mcp(
     limits: Limits,
     subagents: Subagents,
     mcp: Option<Arc<Supervisor>>,
+    templates: Arc<Vec<subagent::Template>>,
     on_text: &mut dyn FnMut(&str),
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<TurnOutcome, TurnError> {
@@ -125,11 +137,11 @@ pub async fn run_turn_with_events_mcp(
     let has_mcp = mcp.is_some();
     setup.mcp = mcp;
     // The root constructor already applied the section; rebuild only when
-    // the MCP catalog was attached afterwards (or a prebuilt prompt could
-    // not know the catalog).
-    if has_mcp {
-        setup.apply_codemode_section();
-    }
+    // the MCP catalog was attached afterwards or the template registry
+    // differs from the built-in default (a prebuilt bundle prompt already
+    // carries its config's registry, so it is left untouched).
+    let rebuild = has_mcp || params.system_prebuilt.is_none();
+    setup.set_templates(templates, rebuild);
     loop_boxed(
         store,
         sid,

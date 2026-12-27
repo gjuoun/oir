@@ -62,7 +62,7 @@ pub(super) async fn drain_background(
             let prep = pending.remove(0);
             let payload = subagent::report_payload(
                 &prep.plan.child_id,
-                subagent::NAME,
+                &prep.plan.template.name,
                 &prep.plan.request.description,
                 "cancelled",
                 "cancelled: parent turn cancelled before the agent ran",
@@ -91,7 +91,7 @@ pub(super) async fn drain_background(
         let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
         let payload = subagent::report_payload(
             &prep.plan.child_id,
-            subagent::NAME,
+            &prep.plan.template.name,
             &prep.plan.request.description,
             &out.status,
             &out.content,

@@ -1,0 +1,134 @@
+mod suite {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use crate::kernel::subagent::{
+        Context, Template, load_templates, lookup_template, parse_template,
+    };
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "oir-templates-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_template(dir: &std::path::Path, name: &str, body: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(format!("{name}.md")), body).unwrap();
+    }
+
+    #[test]
+    fn template_parse_frontmatter_and_body() {
+        let text = "---\ndescription: finds things\nmodel: group/flash\neffort: low\ncontext: fork\nbackground: false\nextra: ignored\n---\nYou find things.\nBe thorough.\n";
+        let t = parse_template("finder", text).unwrap();
+        assert_eq!(t.name, "finder");
+        assert_eq!(t.description, "finds things");
+        assert_eq!(t.model.as_deref(), Some("group/flash"));
+        assert_eq!(t.effort.as_deref(), Some("low"));
+        assert_eq!(t.context, Context::Fork);
+        assert!(!t.background);
+        assert_eq!(t.prompt, "You find things.\nBe thorough.");
+    }
+
+    #[test]
+    fn template_parse_defaults_and_quotes() {
+        let text = "---\ndescription: \"quoted desc\"\n---\nBody only.\n";
+        let t = parse_template("plain", text).unwrap();
+        assert_eq!(t.description, "quoted desc");
+        assert_eq!(t.model, None);
+        assert_eq!(t.effort, None);
+        assert_eq!(t.context, Context::Fresh);
+        assert!(t.background, "background defaults to true");
+        assert_eq!(t.prompt, "Body only.");
+    }
+
+    #[test]
+    fn template_parse_rejects_missing_description_and_bad_context() {
+        let no_desc = parse_template("x", "---\nmodel: m\n---\nbody").unwrap_err();
+        assert!(no_desc.contains("description"), "{no_desc}");
+        let no_fm = parse_template("x", "just a body").unwrap_err();
+        assert!(no_fm.contains("frontmatter"), "{no_fm}");
+        let bad_ctx =
+            parse_template("x", "---\ndescription: d\ncontext: sideways\n---\nbody").unwrap_err();
+        assert!(bad_ctx.contains("fresh or fork"), "{bad_ctx}");
+        let unclosed = parse_template("x", "---\ndescription: d\nbody without close").unwrap_err();
+        assert!(unclosed.contains("not closed"), "{unclosed}");
+    }
+
+    #[test]
+    fn template_general_builtin_and_worker_alias() {
+        let g = Template::general();
+        assert_eq!(g.name, "general");
+        assert!(g.background);
+        assert_eq!(g.context, Context::Fresh);
+        assert_eq!(g.prompt, crate::kernel::subagent::GENERAL_PROMPT);
+        let registry = vec![g];
+        assert!(
+            lookup_template(&registry, "worker").is_some(),
+            "legacy worker alias"
+        );
+        assert!(lookup_template(&registry, " general ").is_some());
+        assert!(lookup_template(&registry, "bogus").is_none());
+    }
+
+    #[test]
+    fn template_load_global_project_override_and_general_toggle() {
+        let root = temp_root("load");
+        let global = root.join("global-agents");
+        let project = root.join("project-agents");
+        write_template(
+            &global,
+            "finder",
+            "---\ndescription: global finder\n---\nGlobal body.\n",
+        );
+        write_template(
+            &project,
+            "finder",
+            "---\ndescription: project finder\n---\nProject body.\n",
+        );
+        write_template(&project, "broken", "no frontmatter here\n");
+        write_template(
+            &project,
+            "notes",
+            "---\ndescription: not a template body\n---\nB\n",
+        );
+        fs::write(
+            project.join("ignore.txt"),
+            "---\ndescription: nope\n---\nB\n",
+        )
+        .unwrap();
+
+        let enabled = load_templates(Some(&global), &project, true);
+        let names: Vec<&str> = enabled.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&"general"), "{names:?}");
+        assert!(names.contains(&"notes"), "{names:?}");
+        assert!(
+            !names.contains(&"broken"),
+            "invalid templates are skipped: {names:?}"
+        );
+        let finder = lookup_template(&enabled, "finder").expect("finder");
+        assert_eq!(
+            finder.description, "project finder",
+            "project template wins"
+        );
+        assert_eq!(finder.prompt, "Project body.");
+
+        let disabled = load_templates(Some(&global), &project, false);
+        assert!(lookup_template(&disabled, "general").is_none());
+        assert!(lookup_template(&disabled, "finder").is_some());
+
+        let empty = load_templates(None, &root.join("nowhere"), false);
+        assert!(empty.is_empty(), "no general + no files = no sub-agents");
+        let only_general = load_templates(None, &root.join("nowhere"), true);
+        assert_eq!(only_general, vec![Template::general()]);
+        let _: &Template = &only_general[0];
+        let _ = fs::remove_dir_all(&root);
+    }
+}

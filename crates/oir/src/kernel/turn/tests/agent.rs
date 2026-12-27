@@ -52,7 +52,7 @@ async fn turn_agent_tool_runs_child_session_fresh() {
         .expect("child session");
     assert_eq!(child.parent_session, fx.sid);
     assert_eq!(child.spawn_event, spawn_id);
-    assert_eq!(child.agent, "worker");
+    assert_eq!(child.agent, "general");
     assert_eq!(kinds(&fx.store, &child_id), ["user", "assistant"]);
 }
 
@@ -128,7 +128,7 @@ async fn turn_agent_worker_inherits_parent_read_only() {
     );
     let (child_info_id, _s) = child_id_from_spawn(&fx.store, &fx.sid);
     let child_info = fx.store.get_session(&child_info_id).unwrap().unwrap();
-    assert_eq!(child_info.agent, "worker");
+    assert_eq!(child_info.agent, "general");
     let (child_id, _spawn) = child_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();
     let denial = child_events

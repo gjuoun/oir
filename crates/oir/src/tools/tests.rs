@@ -61,7 +61,7 @@ async fn tools_specs_in_order() {
         ("edit", vec!["path", "edits"]),
         ("bash", vec!["command"]),
         ("process", vec!["action"]),
-        ("agent", vec!["task"]),
+        ("agent", vec![]),
         ("codemode", vec!["code"]),
     ];
     assert_eq!(list.len(), expected.len());

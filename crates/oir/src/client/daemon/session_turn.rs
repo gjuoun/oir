@@ -200,6 +200,7 @@ pub(super) async fn run_one_turn(
             turn_limits(ctx.cfg),
             ctx.cfg.subagents,
             ctx.mcp.clone(),
+            ctx.cfg.subagent_templates.clone(),
             &mut on_text,
             &mut on_event,
         )

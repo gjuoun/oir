@@ -11,7 +11,6 @@
 //! M1 (answers Q1). Context over-threshold is measured but takes no
 //! compaction action in M1 (answers Q2).
 
-use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -29,11 +28,12 @@ use crate::kernel::llm::{
     LlmError, Request, StreamDelta, StreamOptions, ToolDef, Usage, stream_with,
 };
 use crate::kernel::mcp::{self, Supervisor};
-use crate::kernel::store::{AppendOptions, Store, StoreError};
+use crate::kernel::store::{AppendOptions, Store};
 use crate::kernel::subagent::{self, Limits};
 use crate::kernel::types::kind;
 use crate::tools::{ToolCtx, ToolOutput};
 
+mod agent_control;
 mod agent_host;
 mod agent_slots;
 mod background;
@@ -60,12 +60,13 @@ mod turn_subagent;
 pub(crate) use entry::run_child_boxed;
 pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
 pub use params::TurnParams;
+pub use params::{TurnError, TurnEvent, TurnOutcome};
 pub(crate) use prompt_sections::context_fingerprint;
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;
-pub use setup::{TurnError, TurnEvent, TurnOutcome, user_event_payload};
+pub use setup::user_event_payload;
 pub(crate) use setup::{TurnSetup, root_system_prompt, tool_defs_arc};
-pub use steer::{SteerQueue, VecSteer};
+pub use steer::{ChildRegistry, RunningChild, SteerQueue, VecSteer, new_child_registry};
 
 use turn_loop::loop_impl;
 

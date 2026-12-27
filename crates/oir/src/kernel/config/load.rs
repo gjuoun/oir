@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
@@ -48,6 +49,8 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         subagents: Subagents::On,
         subagent_max_parallel: 20,
         subagent_max_depth: 1,
+        subagent_general: true,
+        subagent_templates: Arc::new(crate::kernel::subagent::default_templates()),
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
@@ -76,6 +79,17 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
     // Every configured model's provider must exist (checked after all
     // layers merge, so a project model may use a user-layer provider).
     validate_model_providers(&cfg, user_config_dir.as_ref(), cwd)?;
+
+    // Sub-agent templates: built-in general (unless disabled) plus
+    // <config dir>/agents/*.md and <cwd>/.oir/agents/*.md.
+    cfg.subagent_templates = Arc::new(crate::kernel::subagent::load_templates(
+        user_config_dir
+            .as_deref()
+            .map(|d| d.join("agents"))
+            .as_deref(),
+        &cwd.join(".oir").join("agents"),
+        cfg.subagent_general,
+    ));
 
     Ok(cfg)
 }

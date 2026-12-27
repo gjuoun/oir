@@ -42,6 +42,7 @@ mod agent_background;
 mod agent_report;
 mod agent_shared;
 mod agent_support;
+mod agent_templates;
 #[path = "agent.rs"]
 mod agent_tests;
 mod append_prompt;

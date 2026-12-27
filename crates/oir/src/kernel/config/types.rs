@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::providers::{ModelConfig, ProviderConfig};
 
 use crate::kernel::hooks::HookSpec;
 use crate::kernel::mcp::McpServerConfig;
+use crate::kernel::subagent::Template;
 
 /// Prompt-cache retention (oi PromptCache).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -66,6 +68,14 @@ pub struct Config {
     pub subagent_max_parallel: u32,
     /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
     pub subagent_max_depth: u8,
+    /// Built-in `general` sub-agent template enabled
+    /// (`subagent_general` key, default true). Turning it off removes
+    /// the built-in template; file templates still load.
+    pub subagent_general: bool,
+    /// Loaded sub-agent templates: built-in `general` (when enabled)
+    /// plus `<config dir>/agents/*.md` and `<cwd>/.oir/agents/*.md`
+    /// (project wins on a name clash). Empty = the agent tool is hidden.
+    pub subagent_templates: Arc<Vec<Template>>,
     /// MCP servers from the config.json mcp key (user layer, then project).
     pub mcp_servers: Vec<McpServerConfig>,
     /// Shell lifecycle hooks (`hooks` key), accumulated across layers.

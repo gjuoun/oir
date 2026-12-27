@@ -141,3 +141,79 @@ fn config_dir_env_and_db_follow() {
     assert!(err.contains("OIR_CONFIG_DIR"), "error names the var: {err}");
     assert!(err.contains("does not exist"), "error says why: {err}");
 }
+
+#[test]
+fn config_subagent_general_and_template_loading() {
+    let tmp = TempDir::new("subagents-general");
+    let home = tmp.0.join("home");
+    let xdg_config = tmp.0.join("xdg-config");
+    let xdg_data = tmp.0.join("xdg-data");
+    let cwd = tmp.0.join("project");
+    fs::create_dir_all(&cwd).unwrap();
+    let env = env_with(&home, &xdg_config, &xdg_data);
+    let none_cli = CliOverrides::default();
+    let names = |cfg: &crate::kernel::config::Config| {
+        cfg.subagent_templates
+            .iter()
+            .map(|t| t.name.clone())
+            .collect::<Vec<String>>()
+    };
+
+    // Defaults: general enabled and present as the only template.
+    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
+    assert!(cfg.subagent_general);
+    assert_eq!(names(&cfg), ["general"]);
+
+    // subagent_general: false with no template files -> no sub-agents.
+    write(
+        &cwd.join(".oir").join("config.json"),
+        r#"{"subagent_general": false}"#,
+    );
+    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
+    assert!(!cfg.subagent_general);
+    assert!(
+        cfg.subagent_templates.is_empty(),
+        "agent tool would be hidden"
+    );
+
+    // Global and project templates load; project wins on a name clash.
+    let global_agents = xdg_config.join("oir").join("agents");
+    let project_agents = cwd.join(".oir").join("agents");
+    fs::create_dir_all(&global_agents).unwrap();
+    fs::create_dir_all(&project_agents).unwrap();
+    fs::write(
+        global_agents.join("finder.md"),
+        "---
+description: global finder
+---
+Global body.
+",
+    )
+    .unwrap();
+    fs::write(
+        project_agents.join("finder.md"),
+        "---
+description: project finder
+---
+Project body.
+",
+    )
+    .unwrap();
+    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
+    assert_eq!(
+        names(&cfg),
+        ["finder"],
+        "general still disabled, finder loaded"
+    );
+    let finder = &cfg.subagent_templates[0];
+    assert_eq!(finder.description, "project finder");
+    assert_eq!(finder.prompt, "Project body.");
+
+    // A non-boolean subagent_general is a named config error.
+    write(
+        &cwd.join(".oir").join("config.json"),
+        r#"{"subagent_general": "yes"}"#,
+    );
+    let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
+    assert!(err.contains("subagent_general"), "{err}");
+}

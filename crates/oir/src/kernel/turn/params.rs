@@ -1,6 +1,12 @@
 //! Parameters of one Turn (split from setup.rs for the 300-line gate).
 
+use std::fmt;
 use std::sync::Arc;
+
+use serde_json::Value;
+
+use crate::kernel::llm::{LlmError, Usage};
+use crate::kernel::store::StoreError;
 
 use crate::kernel::hooks::HookSpec;
 
@@ -29,4 +35,70 @@ pub struct TurnParams {
     pub system_prebuilt: Option<Arc<str>>,
     /// Daemon seam: pending steer messages drained at each step boundary.
     pub steer: SteerQueue,
+}
+
+/// What a finished Turn produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnOutcome {
+    pub stop_reason: Option<String>,
+    pub steps: usize,
+    pub usage: Usage,
+}
+
+/// Observer events emitted by the turn loop (root turns only; child
+/// turns run with emit_events disabled). Used for --output-format.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnEvent {
+    TextDelta(String),
+    ToolCall {
+        id: String,
+        name: String,
+        input: Value,
+    },
+    ToolResult {
+        id: String,
+        name: String,
+        content: String,
+        is_error: bool,
+    },
+    TurnEnd {
+        stop_reason: Option<String>,
+        steps: usize,
+        usage: Usage,
+    },
+}
+
+#[derive(Debug)]
+pub enum TurnError {
+    Store(StoreError),
+    Llm(LlmError),
+    Cancelled,
+}
+
+impl fmt::Display for TurnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TurnError::Store(e) => write!(f, "store error: {e:?}"),
+            TurnError::Llm(e) => write!(f, "model error: {e}"),
+            TurnError::Cancelled => write!(f, "turn cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for TurnError {}
+
+impl From<StoreError> for TurnError {
+    fn from(e: StoreError) -> Self {
+        TurnError::Store(e)
+    }
+}
+
+impl From<LlmError> for TurnError {
+    fn from(e: LlmError) -> Self {
+        if matches!(e, LlmError::Cancelled) {
+            TurnError::Cancelled
+        } else {
+            TurnError::Llm(e)
+        }
+    }
 }

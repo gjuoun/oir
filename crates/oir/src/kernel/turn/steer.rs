@@ -40,3 +40,20 @@ impl VecSteer {
         SteerQueue::new(move || list.lock().map_or_default(|mut v| std::mem::take(&mut *v)))
     }
 }
+
+/// Handle to one running child: its cancel token (kill) and steer queue.
+#[derive(Debug, Clone)]
+pub struct RunningChild {
+    pub cancel: tokio_util::sync::CancellationToken,
+    pub steer: VecSteer,
+}
+
+/// Registry of running children by child session id, shared by the
+/// parent setup clones of one turn (Arc<Mutex<..>>).
+pub type ChildRegistry = Arc<Mutex<std::collections::HashMap<String, RunningChild>>>;
+
+/// A fresh empty child registry.
+#[must_use]
+pub fn new_child_registry() -> ChildRegistry {
+    Arc::new(Mutex::new(std::collections::HashMap::new()))
+}

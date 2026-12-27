@@ -24,6 +24,8 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         subagents: crate::kernel::config::Subagents::On,
         subagent_max_parallel: 20,
         subagent_max_depth: 1,
+        subagent_general: true,
+        subagent_templates: std::sync::Arc::new(vec![crate::kernel::subagent::Template::general()]),
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,

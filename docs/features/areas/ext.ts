@@ -52,11 +52,11 @@ export const ext = area("扩展面", {
 	}),
 	"subagent-profiles": feature({
 		status: "done",
-		does: "扩展面 subagent：唯一内置 worker 类型（继承父工具与权限，不派生子 agent）",
+		does: "扩展面 subagent：模板化 subagent：内置 general 类型（可经 subagent_general 关闭，body 为原 worker 提示）+ agents/*.md 文件模板（frontmatter+body），继承父工具与权限，不派生子 agent",
 		entry: "crates/oir/src/kernel/subagent/profile.rs",
-		api: 'pub const NAME: &str = "worker"',
+		api: 'pub const NAME: &str = "general"',
 		fields: ["oi: src/subagent.zig"],
-		expect: "cargo test -p oir subagent → worker 单类型/无 type schema 用例绿",
+		expect: "cargo test -p oir subagent → general 默认模板/模板解析/prompt·kill 两动词/无模板隐藏用例绿",
 	}),
 	"mcp-server": feature({
 		status: "done",
