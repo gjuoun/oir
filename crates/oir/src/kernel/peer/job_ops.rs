@@ -2,9 +2,9 @@
 //! steer/kill, completion injection, and shutdown cleanup.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 #[cfg(test)]
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{Value, json};
 
@@ -226,6 +226,39 @@ pub fn job_test_gate() -> &'static Mutex<()> {
 #[must_use]
 pub fn running_count() -> usize {
     lock_registry().jobs.values().filter(|e| e.running).count()
+}
+
+fn completion_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Wake every waiter of `completion_notified` after a peer turn settled.
+pub(super) fn notify_completion() {
+    completion_notify().notify_waiters();
+}
+
+/// Notified when any peer turn settles; call `enable` before awaiting.
+pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
+    completion_notify().notified()
+}
+
+/// True when any peer job of `parent_sid` is still running.
+#[must_use]
+pub fn has_running_for(parent_sid: &str) -> bool {
+    lock_registry()
+        .jobs
+        .values()
+        .any(|e| e.running && e.parent_sid == parent_sid)
+}
+
+/// True when a completed peer turn for `parent_sid` awaits injection.
+#[must_use]
+pub fn has_completed_for(parent_sid: &str) -> bool {
+    lock_registry()
+        .completed
+        .iter()
+        .any(|c| c.parent_sid == parent_sid)
 }
 
 pub(super) async fn start_session_recorded(

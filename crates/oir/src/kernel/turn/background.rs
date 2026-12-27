@@ -45,6 +45,32 @@ pub(super) async fn wait_background_jobs(
     }
 }
 
+/// At a turn end, wait for a running peer job of this session (mirrors
+/// `wait_background_jobs` for bash). Returns true when a completed peer
+/// report is ready to inject; false when no peer job is running.
+pub(super) async fn wait_peer_jobs(
+    sid: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, TurnError> {
+    loop {
+        if crate::kernel::peer::has_completed_for(sid) {
+            return Ok(true);
+        }
+        if !crate::kernel::peer::has_running_for(sid) {
+            return Ok(false);
+        }
+        let notified = crate::kernel::peer::completion_notified();
+        tokio::pin!(notified);
+        if notified.as_mut().enable() {
+            continue;
+        }
+        tokio::select! {
+            () = &mut notified => {}
+            () = cancel.cancelled() => return Err(TurnError::Cancelled),
+        }
+    }
+}
+
 /// Drain up to `max_parallel` queued background subagent jobs at a step
 /// boundary concurrently (children have `emit_events: false`, so each gets
 /// its own no-op sink; no `Send` / `tokio::spawn` needed). A cancelled parent

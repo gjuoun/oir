@@ -191,3 +191,39 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
         "{reports:?}"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_turn_end_waits_for_completion() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let db = tmp_path("wait-db");
+    let mut store = Store::open(&db).expect("store");
+    let parent = store
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent session");
+    let cwd = std::env::temp_dir();
+    let setup = peer_setup(&cwd, peer_tpl(&tmp_path("wait"), "400"));
+    let ctx = super::super::peer_host::peer_ctx(&store, &parent, &cwd, &setup);
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "wait task", "peer": "agy" }),
+    )
+    .await
+    .expect("prompt ack");
+    assert!(ack.contains("running"), "{ack}");
+    assert!(!crate::kernel::peer::has_completed_for(&parent));
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let ready = super::super::background::wait_peer_jobs(&parent, &cancel)
+        .await
+        .expect("wait");
+    assert!(ready, "turn-end wait must wake on peer completion");
+    assert!(crate::kernel::peer::inject_completed_peer(&store, &parent));
+    let events = store.head_path(&parent).expect("parent events");
+    assert!(
+        events.iter().any(|e| e.kind == "peer_report"),
+        "peer_report injected after the turn-end wait"
+    );
+}

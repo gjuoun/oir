@@ -268,6 +268,7 @@ async fn run_turns(
             transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
             usage,
         });
+        super::job_ops::notify_completion();
         let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
             entry.cancel = None;
             if entry.queue.is_empty() {

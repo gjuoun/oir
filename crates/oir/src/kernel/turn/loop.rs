@@ -1,6 +1,6 @@
 use super::agent_slots::AgentSlots;
 use super::background::{
-    drain_background, inject_completed, stop_on_poll_limit, wait_background_jobs,
+    drain_background, inject_completed, stop_on_poll_limit, wait_background_jobs, wait_peer_jobs,
 };
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
@@ -188,6 +188,9 @@ pub(super) async fn loop_impl(
                 continue;
             }
             if wait_background_jobs(sid, cancel).await? {
+                continue;
+            }
+            if wait_peer_jobs(sid, cancel).await? {
                 continue;
             }
             let outcome = TurnOutcome {

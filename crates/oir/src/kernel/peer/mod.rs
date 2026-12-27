@@ -32,7 +32,10 @@ pub(crate) use job_ops::job_test_gate;
 
 pub use acp::AcpConn;
 pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN, call as call_tool};
-pub use job_ops::{PeerCtx, inject_completed_peer, kill_all_children, running_count};
+pub use job_ops::{
+    PeerCtx, completion_notified, has_completed_for, has_running_for, inject_completed_peer,
+    kill_all_children, running_count,
+};
 pub use payload::{
     kill_description, kill_schema, prompt_description, prompt_schema, steer_description,
     steer_schema,
