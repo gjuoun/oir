@@ -40,6 +40,7 @@ subagent job 的类型由 **preset**（模板）决定，是带 frontmatter 的 
 ## 内置 worker，不可禁用
 
 - 默认提供内置 preset `worker`（body 为 pi-headless worker soul：第一步先读 prompt 点名的 skill，再按其步骤执行；继承父 base 与工具，只做被派的任务，不再派生 subagent job）。subagent job 不再派生 job。内置 worker 始终可用，无法通过配置关闭（见[配置指南](/zh/docs/configuration/)）；同名文件模板（如 `agents/worker.md`）可覆盖它。
+- 旧的内置 `general` / `explore` 类型已删除：不在模板注册表、不在 preset 列表、也不在 agent 工具 schema 里；旧输入的 `type: "general"` / `type: "explore"` 被忽略并落到默认 `worker`（`preset` 仍按模板名精确匹配）。
 - 三个 agent 工具只在当前 turn 无权派生新 job 时（例如已达到深度上限）不出现：不在 codemode 可达集与声明类型、也不在 prompt 的 `<codemode>` 段。
 
 ## 报告落盘

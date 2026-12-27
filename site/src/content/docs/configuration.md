@@ -59,6 +59,6 @@ harness 可以把一段固定文本追加到 **root 会话** system prompt 的�
 
 两个键同时出现在同一个 `config.json` 里、`append_system_prompt_file` 为空路径、或文件读不到，都直接报配置错误并点名该键与文件；`append_system_prompt` 为空字符串、或文件内容为空时等同于未设置。**只接受用户层配置**（trusted）：项目层（untrusted）设置这两个键会报配置错误。
 
-追加的文本**只进 root 会话**：`agent` 工具派生的子 agent 仍只拿到共享的 base system prompt（preamble），不含这段追加，见 [子 agent](/zh/docs/subagents/)。
+追加的文本**只进 root 会话**：`agent_prompt` 派生的 subagent job 仍只拿到共享的 base system prompt（preamble），不含这段追加，见 [子 agent](/zh/docs/subagents/)。
 
 全部命令行 flag 见 [CLI 参考](/zh/docs/cli/)。

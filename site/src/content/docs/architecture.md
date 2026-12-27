@@ -58,7 +58,7 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
 
 ## 工具执行
 
-工具调用没有权限 gate（OIR-90 删除了 permission 系统）：解析后的调用直接执行；`before_tool` / `after_tool` hook 只环绕内建工具的 dispatch（codemode 外层、agent 与 MCP 不经过）。
+工具调用没有权限 gate（OIR-90 删除了 permission 系统）：解析后的调用直接执行；`before_tool` / `after_tool` hook 只环绕内建工具的 dispatch（codemode 外层、`agent_prompt` / `agent_steer` / `agent_kill` 与 MCP 不经过）。
 
 ## 扩展面
 

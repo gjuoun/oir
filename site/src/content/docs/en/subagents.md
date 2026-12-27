@@ -40,6 +40,7 @@ Example (`.oir/agents/finder.md`):
 ## Built-in worker, cannot be disabled
 
 - A built-in `worker` template is provided by default (its body is the pi-headless worker soul: first read the skill named in the prompt, then follow it; inherit the parent base and tools, do only the assigned task, never spawn further). Subagents do not spawn subagents. The built-in worker is always available and cannot be turned off via config (see the [Configuration guide](/docs/configuration/)); a same-named file template (e.g. `agents/worker.md`) overrides it.
+- The old built-in `general` / `explore` types are gone: they are not in the template registry, the preset list, or any agent tool schema; a legacy `type: "general"` / `type: "explore"` input is ignored and falls back to the default `worker` (`preset` still matches template names exactly).
 - The three agent tools appear only when the current turn may spawn a new job; at the depth limit they are omitted from the codemode reachable set, its declared types, and the prompt's `<codemode>` section.
 
 ## Report files

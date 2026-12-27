@@ -59,6 +59,6 @@ A harness can append a fixed block of text to the end of the **root session's** 
 
 Both keys in the same `config.json`, an empty `append_system_prompt_file` path, or an unreadable file is a config error naming the key and file; an empty `append_system_prompt` string or empty file content is the same as unset. Only the user layer may set them (trusted): setting either key in the untrusted project layer is a config error.
 
-The appended text goes to the **root session only**: subagents spawned through the `agent` tool still get the shared base system prompt (preamble) without the append; see [Subagents](/docs/subagents/).
+The appended text goes to the **root session only**: subagent jobs spawned through `agent_prompt` still get the shared base system prompt (preamble) without the append; see [Subagents](/docs/subagents/).
 
 For all CLI flags see [CLI reference](/docs/cli/).

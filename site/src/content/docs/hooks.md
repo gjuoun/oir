@@ -21,7 +21,7 @@ hooks 在 Turn 循环的固定点运行外部命令，用退出码或 stdout 的
 | `stop`          | agent 准备结束 Turn 时                         | `continue`          |
 | `notification`  | root Turn 结束（`kind: "turn_end"`，忽略答案） | —                   |
 
-`before_tool` 与 `after_tool` 只环绕经 dispatch 的内建工具（`read` / `media_read` / `write` / `edit` / `bash` / `process`）；codemode 外层、`agent` 与 MCP 调用不触发，脚本内层的内建工具调用会触发。
+`before_tool` 与 `after_tool` 只环绕经 dispatch 的内建工具（`read` / `media_read` / `write` / `edit` / `bash` / `process`）；codemode 外层、`agent_prompt` / `agent_steer` / `agent_kill` 与 MCP 调用不触发，脚本内层的内建工具调用会触发。
 
 ## 配置形状
 

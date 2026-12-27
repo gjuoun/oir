@@ -21,7 +21,7 @@ Hooks run external commands at fixed points in the Turn loop, using exit codes o
 | `stop`          | When the agent is about to end the Turn                      | `continue`              |
 | `notification`  | Root Turn end (`kind: "turn_end"`, answer ignored)           | —                       |
 
-`before_tool` and `after_tool` only wrap built-in tools going through dispatch (`read` / `media_read` / `write` / `edit` / `bash` / `process`); the outer codemode call, `agent` and MCP calls do not trigger them, while built-in calls inside scripts do.
+`before_tool` and `after_tool` only wrap built-in tools going through dispatch (`read` / `media_read` / `write` / `edit` / `bash` / `process`); the outer codemode call, `agent_prompt` / `agent_steer` / `agent_kill` and MCP calls do not trigger them, while built-in calls inside scripts do.
 
 ## Config shape
 

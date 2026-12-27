@@ -58,7 +58,7 @@ The four wire APIs, credentials and retry policy are in [Models and providers](/
 
 ## Tool execution
 
-Tool calls have no permission gate (OIR-90 removed the permission system): parsed calls execute directly; `before_tool` / `after_tool` hooks only wrap built-in tool dispatch (the outer codemode call, agent and MCP do not go through them).
+Tool calls have no permission gate (OIR-90 removed the permission system): parsed calls execute directly; `before_tool` / `after_tool` hooks only wrap built-in tool dispatch (the outer codemode call, `agent_prompt` / `agent_steer` / `agent_kill` and MCP do not go through them).
 
 ## Extension surfaces
 
