@@ -1,20 +1,20 @@
 ---
 
 title: CLI 参考
-description: 全部 flags、子命令、输出格式与退出码。
+description: print mode（-p）、全部 flags、子命令、输出格式、退出码与交互模式。
 order: 10
 section: config
 ---
 
 # CLI 参考
 
-`oir` 解析 CLI 参数、加载配置并把每条 prompt 运行发给本地 daemon；`oir session ...` 管理并控制会话，`oir serve` 开关 daemon；默认进入交互模式，`-p/--print` 为一次性运行。
+`oir` 为 **print mode**（`-p` / `--print`）而生：跑一个 turn、按 `--output-format` 输出并退出，适合脚本、管道与上层 agent 调用；不传 `-p` 时默认进入交互循环。每条 prompt 运行都经本地轻量 daemon 执行；`oir session ...` 管理并控制会话，`oir serve` 开关 daemon。
 
 ## 用法
 
-```
+```text
+oir -p [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
-oir -p [PROMPT...]
 oir session list
 oir session show <ID>
 oir session steer <ID> <TEXT...>
@@ -25,20 +25,38 @@ oir init
 oir setup
 ```
 
-PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
+`PROMPT` 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
-- `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按[配置](/zh/docs/configuration/)填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
+- `oir -p`（print mode）：核心用法，跑一个 turn 后退出，不进入循环。支持 `--output-format text|json|stream-json` 与 `--prompt-file`。
+- `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按 [配置指南](/zh/docs/configuration/) 填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
 - `oir setup`：可反复运行，在终端里交互式追加配置 provider：选 API 类型、provider 名字（与已有同名时提示改名或输入 `overwrite` 确认覆盖）、`base_url`、API key 或环境变量名，然后自动拉取该 provider 的模型列表并让你至少选一个（输入序号如 `1,3,5`；拉取失败或列表为空时退化为手动输入逗号分隔的 model id），把 provider 与选中的 model 合并写回 `config.json`（0600，人用），保留已有的其它 provider、model 与配置键；非终端运行时只打印指引并以退出码 2 结束。
 
-默认进入交互模式：每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。`-p` / `--print` 则跑一个 turn 后退出，不进入循环。
+默认每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。
+
+## print mode 示例
+
+```bash
+# 文本输出（默认）
+oir -p "总结这个仓库的布局"
+
+# JSON 结果输出（适合脚本与上层 agent 解析）
+oir -p --output-format json "检查当前目录并给出摘要"
+
+# 流式 JSON 事件 + 最终 result 行
+oir -p --output-format stream-json "找出未使用的配置键"
+
+# 从文件或 stdin 读取 prompt（上限 16 MiB）
+oir -p --prompt-file task.md
+echo "修复编译错误" | oir -p --prompt-file -
+```
 
 ## Daemon 模式
 
-每条 prompt 运行都经本地 daemon 执行；daemon 按配置目录隔离（不同配置目录各自一个 daemon），通过本地 Unix domain socket 通信（Windows 为命名管道，协议相同）。配置目录解析与 daemon 的 socket/pid/日志文件位置见 [配置目录与 Schema](/zh/docs/config-location/)。`--version` 与 `--help` 仍在本地处理（手写解析器，退出码：帮助/版本 0、用法错误 2）。
+每条 prompt 运行都经本地轻量 daemon 执行（空闲 RSS 约 2 MB）；daemon 按配置目录隔离（不同配置目录各自一个 daemon），通过本地 Unix domain socket 通信（Windows 为命名管道，协议相同）。配置目录解析与 daemon 的 socket/pid/日志文件位置见 [配置目录与 Schema](/zh/docs/config-location/)。`--version` 与 `--help` 在本地处理（退出码：帮助/版本 0、用法错误 2）。
 
-- daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或 `Run` 请求检测到二进制升级导致版本不一致时，客户端会清理并重新拉起（仅 `Request::Run` 携带版本并自动重试一次；控制子命令与 `serve` 不做版本校验）。
-- daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon（见 [配置目录与 Schema](/zh/docs/config-location/)）。
-- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但 `bundle()` 的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
+- daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或 `Run` 请求检测到二进制升级导致版本不一致时，客户端会清理并重新拉起（仅 `Run` 请求携带版本并自动重试一次；控制子命令与 `serve` 不做版本校验）。
+- daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon。
+- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
 - CLI 没有进程内执行模式；所有 prompt 运行均经 daemon 执行。
 
 ## Session 子命令
@@ -55,32 +73,18 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
 | Flag                           | 说明                                                                                                                              |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `-p, --print`                  | 一次性模式（print mode）：跑一个 turn、按 `--output-format` 打印然后退出；必须带 prompt（或 `--prompt-file`），没带时报错退出 2。 |
+| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`；非 text 格式只在 `-p` 下可用，未传 `-p` 时报错退出 2。                                    |
+| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                    |
 | `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                             |
-| `-p, --print`                  | 一次性模式：跑一个 turn、按 `--output-format` 打印然后退出；必须带 prompt（或 `--prompt-file`），没带 prompt 时报错退出 2。       |
 | `-c, --continue`               | 继续当前目录最近的 session（没有就新建）。与 `--session` 冲突。                                                                   |
 | `-s, --session [<ID>]`         | 指定会话：带 ID 时存在就续用，不存在就用这个 id 新建；不带 ID 时新建 session。与 `--continue` 冲突。                              |
 | `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
-| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                    |
-| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`；非 text 格式只在 `-p` 下可用，未传 `-p` 时报错退出 2。                                    |
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                           |
 | `--fast`                       | fast 模式。                                                                                                                       |
 | `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.2`）。                                                                                                  |
 
-`-g/--global`、`--new` 与 `-i/--interactive` 已移除：默认即交互模式、每次运行新建 session，继续最近会话用 `-c/--continue`，指定会话用 `-s/--session <ID>`。`--file` 与 `--no-save` 已移除（OIR-125）：prompt 改为位置参数。`--db` 已删除（OIR-30）、`--image` 已删除（OIR-68）、权限 flags `--read-only` / `-y` / `--yes` / `--yolo` 已删除（OIR-90，工具调用不再设 gate）：传任何已移除 flag 会以参数错误退出（exit 2）。
-
-## 交互模式
-
-默认（不传 `-p`）在终端里循环：打印提示符 `› ` → 读输入 → 在同一个 session 上跑一个 turn → 流式打印 assistant 文本 → 等下一次输入。`exit` 或 EOF（Ctrl-D）退出，退出码 0。
-
-输入（TTY）：Enter 提交，Ctrl+J 或 Shift+Enter 换行（多行输入）；Alt+←/→ 与 Ctrl+←/→ 按词跳转，←/→ 移动，Home/End（或 Ctrl-A/E），Ctrl-U/K/W 删除，退格/Delete，↑/↓ 翻本会话历史；粘贴保留换行。Ctrl-C：有输入时清空当前输入；空输入按一次提示「再按一次退出」，再按一次退出 0；turn 运行中按 Ctrl-C 取消当前 turn（以 `cancelled` 结束，回到提示符，session 不变）。非 TTY（管道）保持逐行读取。
-
-渲染（stdout 是 TTY 且未设置 `NO_COLOR` 时带 ANSI，否则纯文本）：
-
-- 提交的 user 消息：整行宽的深蓝色背景块（左右各留一格，按终端宽度折行）。
-- assistant 文本：按行轻量 markdown 渲染（标题、`**bold**`、`*italic*`、行内代码、代码围栏、列表、引用、`[text](url)` → `text (url)`），流式逐行输出；GFM 管道表格渲染成圆角边框表格（表头加粗、列对齐）。
-- 工具调用：每次调用一块整行宽的灰色背景块，`✓ <tool> <参数>`（失败为 `✗`，绿/红，工具名加粗），参数按工具抽取主参数（read：路径 + 行号窗口；write/edit：路径；bash：折叠成一行的命令；process：action + job_id；agent_prompt：task；agent_steer/agent_kill：task / job_id；其它与 MCP 工具：紧凑 JSON）；宽度取 `COLUMNS`（拿不到或非法时默认 80），折行不截断。codemode 脚本内的每次内层 `tools.*` 调用也逐行打印 ✓/✗，外层只显示 `✓ codemode`（不打印整段脚本）；外层工具失败时块后另起一行 `✗ <tool>: <首行错误>`。
-
-带 prompt（或 `--prompt-file`）时先跑这个 prompt 再进入循环；`-c`/`--continue`、`--session [<id>]`、`--work-dir`、`--model`、`--effort`、`--fast` 照常生效（首轮解析出的 session 在整个循环里复用）。非 text 输出格式需要 `-p`（未传 `-p` 时 json / stream-json 报错退出 2）；`-p`、`-c` 与 `--session` 不能与子命令一起用。
+已移除的 flags（传入任一都会以参数错误退出，退出码 2）：`-g` / `--global`、`--new`、`--interactive` / `-i`（不传 `-p` 默认进交互，每次新建 session，继续用 `-c`/`--continue`，指定用 `-s`/`--session <ID>`）；`--file`、`--no-save`（prompt 为位置参数，读文件用 `--prompt-file`）；`--db`、`--image`；以及权限 flags `--read-only` / `-y` / `--yes` / `--yolo`（工具调用不再设 gate）。
 
 ## 输出格式
 
@@ -94,9 +98,21 @@ PROMPT 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 0      | 成功（包括 `--help` / `--version`）。                                                                                                                                                      |
 | 1      | 运行错误：Turn 失败（非 text 格式仍先打印带 `is_error: true` 的 result JSON；但 Turn 开始前的失败如 `no model configured` 不打印 result 或 stderr，直接退出 1）、未知会话、无运行中 turn。 |
-| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、`没有 prompt 的 -p`。                                                                                                              |
+| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、`-p` 未带 prompt。                                                                                                                 |
 | 130    | turn 被 `oir session stop` 取消。                                                                                                                                                          |
 
-`no prompt`：`-p` 未带 prompt（也无 `--prompt-file`）时打印 `oir: --print requires a prompt` 并以退出码 2 结束；默认交互模式无 prompt 时直接进入循环。
+`-p` 未带 prompt（也无 `--prompt-file`）时打印 `oir: --print requires a prompt` 并以退出码 2 结束；不传 `-p` 且无 prompt 时直接进入交互循环。
+
+## 交互模式
+
+不传 `-p` 时，oir 默认在终端里循环：打印提示符 `› ` → 读输入 → 在同一个 session 上跑一个 turn → 流式打印 assistant 文本 → 等下一次输入。`exit` 或 EOF（Ctrl-D）退出，退出码 0。
+
+- **输入（TTY）**：Enter 提交，Ctrl+J 或 Shift+Enter 换行（多行输入）；Alt+←/→ 与 Ctrl+←/→ 按词跳转，←/→ 移动，Home/End（或 Ctrl-A/E），Ctrl-U/K/W 删除，退格/Delete，↑/↓ 翻本会话历史；粘贴保留换行。Ctrl-C：有输入时清空当前输入；空输入按一次提示「再按一次退出」，再按一次退出 0；turn 运行中按 Ctrl-C 取消当前 turn（以 `cancelled` 结束，回到提示符，session 不变）。非 TTY（管道）保持逐行读取。
+- **渲染（stdout 是 TTY 且未设置 `NO_COLOR` 时带 ANSI，否则纯文本）**：
+  - 提交的 user 消息：整行宽的深蓝色背景块（左右各留一格，按终端宽度折行）。
+  - assistant 文本：按行轻量 markdown 渲染（标题、`**bold**`、`*italic*`、行内代码、代码围栏、列表、引用、`[text](url)` → `text (url)`），流式逐行输出；GFM 管道表格渲染成圆角边框表格（表头加粗、列对齐）。
+  - 工具调用：每次调用一块整行宽的灰色背景块，`✓ <tool> <参数>`（失败为 `✗`，绿/红，工具名加粗），参数按工具抽取主参数（read：路径 + 行号窗口；write/edit：路径；bash：折叠成一行的命令；process：action + job_id；agent_prompt：task；agent_steer/agent_kill：task / job_id；其它与 MCP 工具：紧凑 JSON）；宽度取 `COLUMNS`（拿不到或非法时默认 80），折行不截断。codemode 脚本内的每次内层 `tools.*` 调用也逐行打印 ✓/✗，外层只显示 `✓ codemode`（不打印整段脚本）；外层工具失败时块后另起一行 `✗ <tool>: <首行错误>`。
+
+带 prompt（或 `--prompt-file`）时先跑这个 prompt 再进入循环；`-c`/`--continue`、`--session [<id>]`、`--work-dir`、`--model`、`--effort`、`--fast` 照常生效（首轮解析出的 session 在整个循环里复用）。非 text 输出格式需要 `-p`（未传 `-p` 时 `json` / `stream-json` 报错退出 2）；`-p`、`-c`、`--session` 与 `--work-dir` 不能与子命令一起用。
 
 flag 覆盖的配置键见 [配置指南](/zh/docs/configuration/)。

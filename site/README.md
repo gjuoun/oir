@@ -14,26 +14,26 @@ bun run build    # 静态输出到 dist/
 bun run preview  # 预览 dist/
 ```
 
-其它脚本：`bun run typecheck`（`astro check`）与 `bun run lint`（`biome check .`）。
+其它脚本：`bun run typecheck`（`astro check`）、`bun run lint`（`biome check .`）与 `bun run schema:check`（校验文档中的 `config.json` 示例与 JSON Schema）。
 
 ## 文档页面
 
-`src/content/docs/` 下的 Markdown 文件自动成为文档页：路径即 URL，例如 `src/content/docs/tools.md` 对应 `/docs/tools/`。文档按四章组织，章序由 `src/config.ts` 的 `sections` 决定：
+英文文档在 `src/content/docs/en/`（无前缀，如 `/docs/tools/`），中文文档在 `src/content/docs/`（`/zh/docs/tools/`）。两套页面一一对应，按四章组织，章序由 `src/i18n.ts` 的 `sectionKeys`（经 `src/config.ts` 导出为 `sections`）决定：
 
-1. **开始**（`section: 开始`）— `getting-started` 快速开始
-2. **运行时**（`section: 运行时`）— `architecture` 架构概览、`sessions` 会话与事件存储、`models` 模型与 Provider
-3. **能力**（`section: 能力`）— `tools` 内建工具、`codemode`、`subagents`、`mcp`、`hooks`
-4. **配置**（`section: 配置`）— `configuration` 配置指南、`cli` CLI 参考
+1. **开始**（`section: start`）— `getting-started` 快速开始
+2. **能力**（`section: capabilities`）— `tools` 内建工具、`codemode` codemode 沙箱、`subagents` Swarm 蜂群、`mcp` MCP
+3. **配置**（`section: config`）— `models` 模型与 Provider、`config-location` 配置目录与 Schema、`configuration` 配置指南、`cli` CLI 参考
+4. **原理**（`section: internals`）— `architecture` 工作原理、`roadmap` 路线图（计划中）
 
-`/docs/` 是文档索引页。侧边栏在桌面端按章分组（组内按 `order`），窄屏（`<768px`）在文章顶部显示折叠目录 `<details>`；每页有 `文档 / <章> / <页>` 面包屑与按全局 `order` 的上一页 / 下一页链接。`h2` / `h3` 标题自动生成右侧目录。
+`/docs/`（英文）与 `/zh/docs/`（中文）是文档索引页。侧边栏在桌面端按章分组（组内按 `order`），窄屏（`<768px`）在文章顶部显示折叠目录 `<details>`；每页有 `文档 / <章> / <页>` 面包屑与按全局 `order` 的上一页 / 下一页链接。`h2` / `h3` 标题自动生成右侧目录。
 
 ```markdown
 ---
 
 title: 页面标题
 description: 一句话描述。
-order: 2
-section: 运行时
+order: 12
+section: internals
 ---
 
 # 页面标题
@@ -41,11 +41,11 @@ section: 运行时
 正文。`h2` 与 `h3` 标题会进入右侧目录。
 ```
 
-`title`、`description`、`order` 与 `section` 由 `src/content.config.ts` 的 schema 要求；`section` 必须是 `src/config.ts` 的 `sections` 四章之一，拼错会让 build 直接失败。
+`title`、`description`、`order` 与 `section` 由 `src/content.config.ts` 的 schema 要求；`section` 必须是 `src/i18n.ts` 的 `sectionKeys` 四章之一，拼错会让 build 直接失败。
 
-## 改站点配置
+## 改站点配置与文案
 
-改 `src/config.ts`：站点名、tagline、描述、仓库链接、顶栏导航与章节顺序 `sections` 都在这一处。
+站点名与仓库链接在 `src/config.ts`；首页 hero、demo、亮点与双语 UI 文案在 `src/i18n.ts`。
 
 ## 换调色板
 

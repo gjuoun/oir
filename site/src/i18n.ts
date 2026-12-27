@@ -76,62 +76,64 @@ export interface UiCopy {
 
 const zhHighlights: HomeHighlight[] = [
   {
-    title: "单二进制",
-    body: "curl 安装脚本会安装 strip 后的单个二进制，无运行时依赖。",
+    title: "轻量单二进制",
+    body: "Rust 单二进制，无运行时依赖。v0.0.2 体积：macOS arm64 约 2.7 MB、Linux x64 约 3.9 MB、Windows x64 约 3.5 MB；空闲 RSS 约 2 MB，启动快。",
     links: [{ label: "快速开始", href: "/docs/getting-started/" }],
   },
   {
-    title: "内建工具 + codemode + MCP",
-    body: "`read` / `media_read` / `write` / `edit` / `bash` 与后台 process；codemode 在独立 JavaScript 沙箱内运行 async JavaScript，每次内层调用直接分发执行（无权限 gate）；MCP 工具以 `mcp__<server>__<tool>` 暴露。",
+    title: "为 print mode 而生",
+    body: "一次性 `-p/--print` 面向脚本、agent 与管道：支持 `--output-format text|json|stream-json`、`--prompt-file` 与清晰退出码；内建工具 + codemode + MCP 开箱可用。",
     links: [
+      { label: "CLI 参考", href: "/docs/cli/" },
       { label: "内建工具", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
       { label: "MCP", href: "/docs/mcp/" },
     ],
   },
   {
-    title: "子 agent",
-    body: "`agent_prompt` / `agent_steer` / `agent_kill` 按模板（preset）派后台子 agent：内置 `worker`，也可用 `agents/*.md` 自定义；并行受 `subagent_max_parallel` 限流，报告以 `agent_report` 回到父会话。",
-    links: [{ label: "子 agent", href: "/docs/subagents/" }],
+    title: "Swarm 蜂群",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` 调度后台子 agent：内置 `worker` 与 `agents/*.md` 模板、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20`，报告回到父会话。",
+    links: [{ label: "Swarm 蜂群", href: "/docs/subagents/" }],
   },
   {
-    title: "事件溯源 store",
-    body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件。",
-    links: [{ label: "工作原理", href: "/docs/architecture/" }],
+    title: "路线图（计划中）",
+    body: "尚未实现，仅供方向参考：用完即丢（计划中）与 Peer（把外部 coding-agent harness 当持久协作者调用，计划中）。",
+    links: [{ label: "路线图", href: "/docs/roadmap/" }],
   },
 ];
 
 const enHighlights: HomeHighlight[] = [
   {
-    title: "Single binary",
-    body: "The curl installer installs a single stripped binary with no runtime dependencies.",
+    title: "Lightweight single binary",
+    body: "A single Rust binary with no runtime dependencies. v0.0.2 sizes: macOS arm64 ~2.7 MB, Linux x64 ~3.9 MB, Windows x64 ~3.5 MB; idle RSS ~2 MB and fast startup.",
     links: [{ label: "Quick start", href: "/docs/getting-started/" }],
   },
   {
-    title: "Built-in tools + codemode + MCP",
-    body: "`read` / `media_read` / `write` / `edit` / `bash` plus background process; codemode runs async JavaScript inside a standalone JavaScript sandbox with every inner call dispatching directly (no permission gate); MCP tools are exposed as `mcp__<server>__<tool>`.",
+    title: "Built for print mode",
+    body: "One-shot `-p/--print` for scripts, agents, and pipes: `--output-format text|json|stream-json`, `--prompt-file`, and predictable exit codes, with built-in tools, codemode, and MCP ready out of the box.",
     links: [
+      { label: "CLI reference", href: "/docs/cli/" },
       { label: "Built-in tools", href: "/docs/tools/" },
       { label: "codemode", href: "/docs/codemode/" },
       { label: "MCP", href: "/docs/mcp/" },
     ],
   },
   {
-    title: "Subagents",
-    body: "`agent_prompt` / `agent_steer` / `agent_kill` start background subagents from a template (preset): built-in `worker`, or custom `agents/*.md`; parallelism is capped by `subagent_max_parallel` and reports come back as `agent_report`.",
-    links: [{ label: "Subagents", href: "/docs/subagents/" }],
+    title: "Swarm",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` orchestrate background subagents: built-in `worker` plus `agents/*.md` presets, `fresh` / `fork` context, `subagent_max_parallel` (default 20), and reports back to the parent session.",
+    links: [{ label: "Swarm", href: "/docs/subagents/" }],
   },
   {
-    title: "Event-sourced store",
-    body: "A SQLite event tree keeps every Turn; branching only moves the head and never deletes events.",
-    links: [{ label: "How it works", href: "/docs/architecture/" }],
+    title: "Roadmap (Planned)",
+    body: "Not yet implemented: throwaway runs (Planned) and Peer — calling external coding-agent harnesses as persistent collaborators (Planned).",
+    links: [{ label: "Roadmap", href: "/docs/roadmap/" }],
   },
 ];
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
-    tagline: "好用易用的 coding agent",
-    description: "oir 官方文档站：快速开始、能力、配置与原理。",
+    tagline: "轻量、为 print mode 而生的 coding agent",
+    description: "oir 官方文档站：轻量 Rust 单二进制、print mode、Swarm 蜂群、配置、原理与路线图。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     switchTheme: "切换明暗主题",
@@ -154,24 +156,18 @@ export const ui: Record<Lang, UiCopy> = {
     copied: "已复制",
     footerSource: "源码",
     home: {
-      eyebrow: "Rust-native coding agent runtime",
-      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP。",
+      eyebrow: "Rust 单二进制 · 为 print mode 而生",
+      lead: "约 2.7–3.9 MB 零依赖二进制、约 2 MB 空闲 RSS、启动即跑。一次性 -p/--print 面向脚本、agent 与管道，内置 codemode、MCP 与 Swarm 蜂群。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
-      quickStartHeading: "默认交互模式",
-      quickStartCode: `oir "what's the status of this repository"`,
+      quickStartHeading: "print mode",
+      quickStartCode: `oir -p "总结这个仓库的布局"`,
       quickStartOutput: [
-        "分支：main（与 origin 同步）",
-        "工作区：干净，无未跟踪文件。",
-        "最近提交：",
-        "  38bb378 feat(cli): 首次运行引导",
-        "  fb9a6e3 site: 新增 subagents 亮点卡片",
-        "  a380d65 docs: 移除 hooks 文档",
-        "下一步：可直接建新分支开始修改。",
+        "小型 Rust 项目，包含主 crate 与文档站。",
+        "工作区干净，无未提交改动。",
       ].join("\n"),
       quickStartNote: {
-        before:
-          "默认直接进入交互模式，每次运行新建一个 session；`-c` 继续当前目录最近的 session，`-p` 则跑一次就退出。详见 ",
+        before: "用 `-p/--print` 跑一次即退出；不带 `-p` 进入交互循环。详见 ",
         linkOne: "快速开始",
         joiner: " 与 ",
         linkTwo: "配置",
@@ -182,14 +178,15 @@ export const ui: Record<Lang, UiCopy> = {
     },
     docsIndex: {
       title: "文档",
-      description: "oir 文档索引：开始、能力、配置与原理四章。",
-      intro: "oir 文档按四章组织：开始\u00a0→\u00a0能力\u00a0→\u00a0配置\u00a0→\u00a0原理。",
+      description: "oir 文档索引：开始、能力、配置与原理四章（含路线图）。",
+      intro:
+        "oir 文档按四章组织：开始\u00a0→\u00a0能力\u00a0→\u00a0配置\u00a0→\u00a0原理（含路线图）。",
     },
   },
   en: {
-    tagline: "An easy-to-use coding agent.",
+    tagline: "A lightweight coding agent built for print mode.",
     description:
-      "The official oir documentation site: quick start, capabilities, configuration, and internals.",
+      "The official oir documentation site: lightweight Rust binary, print mode, Swarm, configuration, internals, and roadmap.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     switchTheme: "Toggle color theme",
@@ -212,24 +209,18 @@ export const ui: Record<Lang, UiCopy> = {
     copied: "Copied",
     footerSource: "Source",
     home: {
-      eyebrow: "Rust-native coding agent runtime",
-      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP.",
+      eyebrow: "Lightweight Rust binary · Built for print mode",
+      lead: "A ~2.7–3.9 MB single binary with zero runtime dependencies, ~2 MB idle RSS, and fast startup. Built for one-shot -p/--print in scripts, agents, and pipes, with codemode, MCP, and Swarm built in.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
-      quickStartHeading: "Interactive by default",
-      quickStartCode: `oir -g "what's the status of this repository"`,
+      quickStartHeading: "print mode",
+      quickStartCode: `oir -p "summarize this repository"`,
       quickStartOutput: [
-        "Branch: main (up to date with origin)",
-        "Working tree: clean, no untracked files.",
-        "Recent commits:",
-        "  38bb378 feat(cli): first-run onboarding",
-        "  fb9a6e3 site: subagents highlight card",
-        "  a380d65 docs: drop hooks from docs",
-        "Next: start a new branch for your edits.",
+        "Small Rust project with the main crate and a docs site.",
+        "Working tree is clean, no uncommitted changes.",
       ].join("\n"),
       quickStartNote: {
-        before:
-          "Interactive by default: every run starts a new session; `-c` continues the latest session for this directory and `-p` runs once and exits. See ",
+        before: "Run once and exit with `-p/--print`; omit `-p` for the interactive loop. See ",
         linkOne: "Quick start",
         joiner: " and ",
         linkTwo: "Configuration",
@@ -241,9 +232,9 @@ export const ui: Record<Lang, UiCopy> = {
     docsIndex: {
       title: "Docs",
       description:
-        "oir docs index: four chapters — Start, Capabilities, Configuration, and Internals.",
+        "oir docs index: four chapters — Start, Capabilities, Configuration, and Internals (including Roadmap).",
       intro:
-        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration\u00a0→\u00a0Internals.",
+        "The oir docs are organized into four chapters: Start\u00a0→\u00a0Capabilities\u00a0→\u00a0Configuration\u00a0→\u00a0Internals (including Roadmap).",
     },
   },
 };

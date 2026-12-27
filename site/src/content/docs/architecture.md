@@ -14,7 +14,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 | 层     | 职责                                                                                                                                                                                                                  |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| client | 解析 CLI 参数与配置，把每条 headless 命令发给按配置目录隔离的本地 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                                     |
+| client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                         |
 | kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode 与子 agent。                                                                                                                                                 |
 | tools  | 声明全部 10 个内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
 
@@ -22,7 +22,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 默认 daemon 模式
 
-CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按配置目录隔离的本地 daemon，daemon 运行在单线程 `current_thread` Tokio runtime + `LocalSet` 上，并发推进各会话并共享 `Config`、`Bundle`（预组装系统提示）、`mcp::Supervisor`、按 DB 隔离的 `Store`、`Sessions` 控制状态与按线程惰性复用的 QuickJS `AsyncRuntime` 池（上限 2）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket；Windows 命名管道随进程消失）；`oir serve start|restart|status` 用来开关或查询 daemon。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
+CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按配置目录隔离的本地轻量 daemon（空闲 RSS 约 2 MB）。daemon 运行在单线程 `current_thread` Tokio runtime + `LocalSet` 上，并发推进各会话并共享 `Config`、`Bundle`（预组装系统提示）、`mcp::Supervisor`、按 DB 隔离的 `Store`、`Sessions` 控制状态与按线程惰性复用的 QuickJS `AsyncRuntime` 池（上限 2）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket；Windows 命名管道随进程消失）；`oir serve start|restart|status` 用来开关或查询 daemon。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
 
 ## Turn 生命周期
 
@@ -30,12 +30,12 @@ CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按�
 
 1. **写入用户事件**：传入 prompt 时在 head 追加 `user` 事件；fork 子 agent 可复用已种子化的历史。
 2. **步骤循环**（无步数上限）：
-   - 回收后台工作：按 `subagent_max_parallel` 顺序执行排队中的后台子 agent（FIFO，每批至多 `max_parallel` 个），并注入已完成的 notify 后台 shell 任务 `<bash-result>`。
+   - 回收后台工作：从队列按 FIFO 取出最多 `subagent_max_parallel` 个排队中的后台子 agent **并发执行**，并注入已完成的 notify 后台 shell 任务 `<bash-result>`。
    - 压缩与模型流：每轮复用增量 `MessageCache` 重建消息；估算 token，达到由模型 `contextWindow` 与生效输出上限推导的阈值且存在可裁剪边界时先做压缩；模型请求返回 `Err(overflow)` 时用精简式压缩重试，最多 2 次。
    - 把结果写成 `assistant` 事件并记录 usage（有文本或思考 delta 时附带 `ttft_ms` / `decode_ms` 计时）。
    - 模型因 `max_tokens` 截断时，未完成的工具调用写成“未执行”错误结果；连续 3 次截断即以 `max_tokens` 结束，否则注入续写提示进入下一步。
-   - 没有工具调用时依次检查：先应用到达的 `steer`（有则直接进入下一步）；然后 `drain_background`（顺序运行排队子 agent 并写入 `agent_report`）、再注入已完成的 notify 后台 shell 任务 `<bash-result job-id="…">`（只含退出码/状态与命令首行，不含输出尾部；有则继续下一步）、再等待运行中的 notify 后台 shell 任务完成（有完成结果则继续下一步）；否则发出 `TurnEnd` 并结束。
-   - 有工具调用时逐个执行并写入工具结果（按名分发：`agent_prompt` / `agent_steer` / `agent_kill` → `codemode` → `mcp__<server>__<tool>` → 内建工具）。直接 `agent_prompt` 与 codemode 内 `await tools.agent_prompt(...)` 都不在工具执行期跑子 agent：两者只把准备好的 `PreparedAgent` 入队并立即返回 ack（codemode 内由 `AgentSlots` 在准备阶段按 `subagent_max_parallel` 排队），真正执行发生在后续步骤边界或 Turn 结束的 `drain_background`（`agent_steer` / `agent_kill` 转发指令或取消）。
+   - 没有工具调用时依次检查：先应用到达的 `steer`（有则直接进入下一步）；然后 `drain_background`（从队列取出最多 `subagent_max_parallel` 个子 agent 并发执行，按完成顺序写入 `agent_report`）、再注入已完成的 notify 后台 shell 任务 `<bash-result job-id="…">`（只含退出码/状态与命令首行，不含输出尾部；有则继续下一步）、再等待运行中的 notify 后台 shell 任务完成（有完成结果则继续下一步）；否则发出 `TurnEnd` 并结束。
+   - 有工具调用时逐个执行并写入工具结果（按名分发：`agent_prompt` / `agent_steer` / `agent_kill` → `codemode` → `mcp__<server>__<tool>` → 内建工具）。直接 `agent_prompt` 与 codemode 内 `await tools.agent_prompt(...)` 都不在工具执行期跑子 agent：两者只把准备好的 `PreparedAgent` 入队并立即返回 ack（codemode 内由 `AgentSlots` 在准备阶段按 `subagent_max_parallel` 排队），真正执行发生在后续步骤边界或 Turn 结束的 `drain_background`（每批至多 `subagent_max_parallel` 个并发推进，`agent_steer` / `agent_kill` 转发指令或取消）。
    - 工具调用滑动窗口（每个 session 最近 10 次；内层 codemode 调用与外层 `codemode` 调用都计入，非 `process` 记为非 poll，`process` 的 `status` / `list` 记为 poll）中出现连续 3 个 poll 且本会话有 running 的 `notify: true` 后台任务时，在批次末尾触发后台任务轮询上限：等待 notify 任务完成并在下一步注入 `<bash-result>` 继续，若已无 running notify 任务则以 `poll_limit` 结束（同一批内第 4 个 `status`/`list` 直接返回错误）。
      取消信号会传播到所有子任务，并在步骤开始、等待或读取模型流以及工具执行前检查。
 
@@ -65,8 +65,8 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 | 命令                               | 行为                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oir -p "message"`                 | 一次性（print mode，核心用法）：跑一个 turn、按 `--output-format` 打印后退出，不进入交互循环；非 text 输出格式只在此模式可用。                                                                                                                                                                                                                                                                                            |
 | 默认（`oir "message"`）            | 交互模式：先跑 prompt（若有）再进循环；每次运行新建 session，除非 `-c` 继续当前目录最近会话或 `--session <id>` 指定会话。                                                                                                                                                                                                                                                                                                 |
-| `oir -p "message"`                 | 一次性（print mode）：跑一个 turn、按 `--output-format` 打印后退出，不进入交互循环；非 text 输出格式只在此模式可用。                                                                                                                                                                                                                                                                                                      |
 | `--session <id>`                   | 指定会话：存在就续用，不存在就用该 id 新建；`--work-dir <path>` 为本轮指定 cwd（session cwd 与 prompt/tool cwd）。                                                                                                                                                                                                                                                                                                        |
 | `oir session list`                 | 每行一个会话（最多返回 1,000 条）：id、`running` / `idle`、created/updated、标题（或 cwd）。                                                                                                                                                                                                                                                                                                                              |
 | `oir session show <id>`            | key: value 块：id、title、cwd、created/updated、events、状态、最后 stop_reason、model、usage 汇总、cost、stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。注：因落库只存 `input_tokens`/`output_tokens`（且跳过 `compaction` 事件），`cache_read` 与 `cache_write` 恒为 `0`，cost 也不含缓存 token；完整缓存 usage 与 cost 见 `json`/`stream-json` result。 |
@@ -78,7 +78,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 上下文压缩
 
-- 压缩阈值由模型的 `contextWindow` 与生效输出上限（`max_tokens` 非 0 时取它，否则取模型 `maxTokens`）推导（OIR-79 起不再是配置键，已删键见 [配置](/zh/docs/configuration/)）：先为输出预留该上限（若上限 ≥ 窗口则退回整个窗口作为预算），窗口 < 512k（十进制 `512_000`）时取剩余的 75%、≥ 512k 时取 50%，下限 min(64k, 预算 × 85%)，上限预算 × 85%；窗口为 0 时不压缩（配置里的 `contextWindow` 必须为正整数）。
+- 压缩阈值由模型的 `contextWindow` 与生效输出上限（`max_tokens` 非 0 时取它，否则取模型 `maxTokens`）推导（不再是配置键，已删键见 [配置指南](/zh/docs/configuration/)）：先为输出预留该上限（若上限 ≥ 窗口则退回整个窗口作为预算），窗口 < 512k（十进制 `512_000`）时取剩余的 75%、≥ 512k 时取 50%，下限 min(64k, 预算 × 85%)，上限预算 × 85%；窗口为 0 时不压缩（配置里的 `contextWindow` 必须为正整数）。
 - 样例：128,000 窗口 / 16,384 输出 → 83,712；200,000 / 16,384 → 137,712；1,048,576（1 MiB）/ 384,000 → 332,288（十进制 1,000,000 / 384,000 → 308,000）。
 - 压缩结果写成 `compaction` 事件（含摘要、保留起点与模式等）；后续重建消息时，把摘要与保留起点之后的可见历史合并。
 
@@ -94,10 +94,12 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 工具执行
 
-工具调用没有权限 gate（OIR-90 删除了 permission 系统）：解析后的调用直接执行。system prompt 组装顺序见 [codemode 沙箱](/zh/docs/codemode/)（子 agent 只拿 `base` + 模板正文 + `<codemode>`）。
+工具调用没有权限 gate：解析后的调用直接执行。system prompt 组装顺序见 [codemode 沙箱](/zh/docs/codemode/)（子 agent 拿到 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`，不含 root 专有的 `<rules>` 与 `append_system_prompt*`）。
 
-## 扩展面
+## 扩展面与路线图
 
+- **Swarm 蜂群** 见 [Swarm 蜂群](/zh/docs/subagents/)。
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
+- **计划中方向**（用完即丢、Peer）见 [路线图](/zh/docs/roadmap/)。
 
-**skills** 与 **commands**（自定义 slash commands）故意不做，因为 headless agent 不需要它们；不是待办（见 [快速开始](/zh/docs/getting-started/)）。
+**skills** 与 **commands**（自定义 slash commands）故意不做，因为 oir 围绕轻量与 print mode 设计，不需要它们；不是待办（见 [快速开始](/zh/docs/getting-started/)）。

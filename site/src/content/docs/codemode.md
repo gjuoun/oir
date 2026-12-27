@@ -44,9 +44,13 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 块内原始行不会进脚本，而是写到临时文件；脚本顶部可以用 `blocks.<name>.text` 拿文本、`blocks.<name>.path` 拿文件路径。
 
-## 子 agent 与后台任务
+## system prompt 组装顺序
 
-- `tools.agent_prompt({ task, preset? })` 立即返回带 `job_id` 的 ack，job 在后台运行，报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派多个。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [子 agent](/zh/docs/subagents/)。
+root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>` 与 `append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [Swarm 蜂群](/zh/docs/subagents/)。
+
+## Swarm 蜂群与后台任务
+
+- `tools.agent_prompt({ task, preset? })` 立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [Swarm 蜂群](/zh/docs/subagents/)。
 - `tools.bash` 同步等待最多 30 秒，到点还在跑会自动转成后台 job；也可以直接 `background: true`。后台 job 完成后以 `<bash-result job-id="…">` 唤醒会话，不要轮询，详见 [内建工具](/zh/docs/tools/)。
 
 ## 限额

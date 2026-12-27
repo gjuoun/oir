@@ -8,7 +8,7 @@ section: capabilities
 
 # 内建工具
 
-模型顶层只看到 `codemode` 一个工具：下面的本地工具（以及 [子 agent](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/) 工具）都在 codemode 脚本里用 `tools.<name>(args)` 调用，见 [codemode 沙箱](/zh/docs/codemode/)。
+模型顶层只看到 `codemode` 一个工具：下面的本地工具（以及 [Swarm 蜂群](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/) 工具）都在 codemode 脚本里用 `tools.<name>(args)` 调用，见 [codemode 沙箱](/zh/docs/codemode/)。
 
 | 工具         | 作用                                                                                                      |
 | ------------ | --------------------------------------------------------------------------------------------------------- |
@@ -21,10 +21,10 @@ section: capabilities
 
 ## 后台任务
 
-`bash` 默认同步等待，最多 30 秒；到点还在跑会自动转成后台 job 继续运行。`background: true` 会立即返回 `[job <id> pid <n>]`。
+`bash` 默认同步等待，最多 30 秒（已知耗时命令如 `cargo test/build/check/clippy`、`scripts/check.sh` 等为 5 秒探针）；到点还在跑会自动转成后台 job 继续运行。`background: true` 会立即返回 `[job <id> pid <n>]`。
 
 后台 job 完成后，结果会在后续步骤以 `<bash-result job-id="…">` 注入，所以**不要轮询**，等它回来即可。`process` 只在要看输出、列任务或杀掉任务时用：`status` 读输出尾部，`kill` 终止整个进程组。`notify: false` 的后台任务完成时不唤醒会话，适合 server、watcher 这类常驻进程。
 
 ## 长输出
 
-`read`、`bash`、`process`、`codemode` 与 MCP 结果超过 50 KB 时，完整内容写到数据目录下的文件，工具只返回首尾预览和文件路径；用 `read` 翻页或 `bash` 检索继续看。`write` / `edit` 只回执改动，不设上限。
+`read`、`bash`、`process`、`codemode` 与 MCP 结果超过 50,000 字节时，完整内容写到配置目录的 `tool-output/<session>/` 下，工具只返回首尾预览和文件路径（shell 类保留头 4 KiB / 尾 12 KiB，文件、codemode 与 MCP 类保留头 12 KiB / 尾 4 KiB）；用 `read` 翻页或 `bash` 检索继续看。`write` / `edit` 只回执改动，不设上限。

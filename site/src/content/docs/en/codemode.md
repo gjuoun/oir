@@ -44,9 +44,13 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 The raw lines never enter the script; they are written to a temp file instead. Use `blocks.<name>.text` for the text and `blocks.<name>.path` for the file path.
 
-## Subagents and background jobs
+## System prompt assembly order
 
-- `tools.agent_prompt({ task, preset? })` returns an ack with a `job_id` immediately; the job runs in the background and its report arrives later as a new message in the parent session. Launch several at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels; see [Subagents](/docs/subagents/).
+The root session's system prompt is assembled in this order: `base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>` and `append_system_prompt*` are root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Swarm](/docs/subagents/).
+
+## Swarm and background jobs
+
+- `tools.agent_prompt({ task, preset? })` returns an ack with a `job_id` immediately; jobs run concurrently in the background (capped by `subagent_max_parallel`, default 20) and reports arrive later as new messages in the parent session. Launch a batch at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels; see [Swarm](/docs/subagents/).
 - `tools.bash` waits synchronously for up to 30 seconds, then turns into a background job if still running; you can also pass `background: true` directly. A finished background job wakes the session with `<bash-result job-id="…">` — do not poll; see [Built-in tools](/docs/tools/).
 
 ## Limits

@@ -1,20 +1,20 @@
 ---
 
 title: CLI reference
-description: All flags, subcommands, output formats and exit codes.
+description: Print mode (-p), all flags, subcommands, output formats, exit codes, and interactive mode.
 order: 10
 section: config
 ---
 
 # CLI reference
 
-`oir` parses CLI arguments, loads config and sends every prompt run to a local daemon; `oir session ...` manages and controls sessions, `oir serve` controls the daemon, and Interactive mode is the default; `-p/--print` runs one-shot.
+`oir` is built for **print mode** (`-p` / `--print`): run one turn, emit output according to `--output-format`, and exit — ideal for scripts, pipes, and upstream agents. Omitting `-p` enters the interactive loop by default. Every prompt run goes through the lightweight local daemon; `oir session ...` manages and controls sessions, and `oir serve` controls the daemon.
 
 ## Usage
 
-```
+```text
+oir -p [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
-oir -p [PROMPT...]
 oir session list
 oir session show <ID>
 oir session steer <ID> <TEXT...>
@@ -25,26 +25,44 @@ oir init
 oir setup
 ```
 
-PROMPT is positional (multiple positional tokens are joined with spaces); `-` reads stdin.
+`PROMPT` is positional (multiple positional tokens are joined with spaces); `-` reads stdin.
 
-- `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per [Configuration](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
-- `oir setup`: repeatable; in a terminal, interactively appends a provider (API type, provider name — an existing name prompts you to rename it or type `overwrite` — `base_url`, API key or env var name), then fetches that provider's model list and requires selecting at least one model (indices such as `1,3,5`; on a failed or empty fetch it falls back to comma-separated model ids), merging the provider and chosen models back into `config.json` (0600, for humans) while keeping other providers, models and keys; without a terminal it only prints guidance and exits 2.
+- `oir -p` (print mode): the core workflow — run one turn and exit instead of entering the loop. Supports `--output-format text|json|stream-json` and `--prompt-file`.
+- `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per the [Configuration guide](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
+- `oir setup`: repeatable; in a terminal, interactively appends a provider (API type, provider name — an existing name prompts you to rename it or type `overwrite` — `base_url`, API key or env var name), then fetches that provider's model list and requires selecting at least one model (indices such as `1,3,5`; on a failed or empty fetch it falls back to comma-separated model ids), merging the provider and chosen models back into `config.json` (0600, for humans) while keeping other providers, models, and keys; without a terminal it only prints guidance and exits 2.
 
-Interactive mode is the default: every run starts a new session. `-c` / `--continue` continues the most recent session for the current directory (creating one when there is none); `-s/--session <id>` resumes that session or creates it with that id, and `--session` without an id starts a new session; `--work-dir <path>` sets the cwd for the run (session cwd and prompt/tool cwd). `-p` / `--print` runs a single turn and exits instead of entering the loop.
+Every run starts a new session by default. `-c` / `--continue` continues the most recent session for the current directory (creating one when there is none); `-s/--session <id>` resumes that session or creates it with that id, and `--session` without an id starts a new session; `--work-dir <path>` sets the cwd for the run (session cwd and prompt/tool cwd).
+
+## Print-mode examples
+
+```bash
+# Plain text output (default)
+oir -p "Summarize the layout of this repository"
+
+# Structured JSON result (for scripts and upstream agents)
+oir -p --output-format json "Inspect this directory and summarize it"
+
+# Streaming JSON events plus final result line
+oir -p --output-format stream-json "Find unused config keys"
+
+# Prompt from a file or stdin (16 MiB cap)
+oir -p --prompt-file task.md
+echo "Fix the compile error" | oir -p --prompt-file -
+```
 
 ## Daemon mode
 
-Every prompt run goes through a local daemon, isolated per config directory (each config directory has its own daemon) and reached over a local Unix domain socket (a named pipe on Windows; same protocol). See [Config location and schema](/docs/config-location/) for config directory resolution and the daemon's socket/pid/log file locations. `--version` and `--help` are still handled locally (hand-written parser; exit codes: help/version 0, usage errors 2).
+Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), isolated per config directory (each config directory has its own daemon) and reached over a local Unix domain socket (a named pipe on Windows; same protocol). See [Config location and schema](/docs/config-location/) for config directory resolution and the daemon's socket/pid/log file locations. `--version` and `--help` are handled locally (exit codes: help/version 0, usage errors 2).
 
-- The first call auto-spawns the daemon; later calls reuse the same process. Concurrent first calls serialize startup on `daemon.lock` in the config directory, so only one daemon binds the socket and the rest reuse the ready daemon. When the daemon is absent, a previous run left a stale socket, or a `Run` request detects a binary upgrade version mismatch, the client cleans up and restarts it (only `Request::Run` carries `version` and retries once automatically; control subcommands and `serve` skip version checks).
-- The daemon stays resident until explicitly stopped; there is no idle auto-exit. Use `oir serve <start|stop|restart|status>` to control or inspect it: `start` spawns the daemon (or reports the running one) and prints pid/socket once ready; `stop` makes the daemon flush every store, exit, and waits for the socket and pid file to disappear; `restart` stops then starts; `status` prints running state, pid, socket path and the CLI binary's compiled-in version (not queried from the running daemon). `serve` loads no config and locates the daemon by config directory only (see [Config location and schema](/docs/config-location/)).
-- The daemon is spawned by the first client and inherits its environment; `Run` requests carry the client environment for config resolution, but `bundle()`'s context fingerprint, control subcommands (`list` / `show` / `steer` / `queue` / `stop`, including turns spawned by `steer` / `queue` on idle sessions), and tool subprocesses still use the daemon process's cwd and environment (known limitation).
+- The first call auto-spawns the daemon; later calls reuse the same process. Concurrent first calls serialize startup on `daemon.lock` in the config directory, so only one daemon binds the socket and the rest reuse the ready daemon. When the daemon is absent, a previous run left a stale socket, or a `Run` request detects a binary upgrade version mismatch, the client cleans up and restarts it (only `Run` requests carry version info and retry once automatically; control subcommands and `serve` skip version checks).
+- The daemon stays resident until explicitly stopped; there is no idle auto-exit. Use `oir serve <start|stop|restart|status>` to control or inspect it: `start` spawns the daemon (or reports the running one) and prints pid/socket once ready; `stop` makes the daemon flush every store, exit, and waits for the socket and pid file to disappear; `restart` stops then starts; `status` prints running state, pid, socket path, and the CLI binary's compiled-in version (not queried from the running daemon). `serve` loads no config and locates the daemon by config directory only.
+- The daemon is spawned by the first client and inherits its environment; `Run` requests carry the client environment for config resolution, but the context fingerprint of the pre-assembled system prompt, control subcommands (`list` / `show` / `steer` / `queue` / `stop`, including turns spawned by `steer` / `queue` on idle sessions), and tool subprocesses still use the daemon process's cwd and environment (known limitation).
 - The CLI has no in-process execution mode; every prompt run executes through the daemon.
 
 ## Session subcommands
 
 - `oir session list`: one line per session (capped at 1,000 rows): id, state (`running` or `idle`), created/updated timestamps, and title (or cwd when untitled).
-- `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals (`cache_read` and `cache_write` are always `0` because persisted events omit cache tokens), cost (when available, excluding cache tokens) and stats (tool_calls/tool_errors, inner_tool_calls/inner_tool_errors, poll_calls, retries, steps, stop_reasons). Extra trailing positional args are ignored.
+- `oir session show <ID>`: key/value block with id, title, cwd, created/updated, events count, state, last stop_reason, model, usage totals (`cache_read` and `cache_write` are always `0` because persisted events omit cache tokens), cost (when available, excluding cache tokens), and stats (tool_calls/tool_errors, inner_tool_calls/inner_tool_errors, poll_calls, retries, steps, stop_reasons). Extra trailing positional args are ignored.
 - `oir session steer <ID> <TEXT...>`: injects a user message into a running turn at the next step boundary (after the current tool batch, before the next model call; multiple `<TEXT...>` tokens are joined with spaces, `-` reads stdin). On an idle session it behaves like `queue`.
 - `oir session queue <ID> <TEXT...>`: delivers the message after the current turn ends (multiple `<TEXT...>` tokens are joined with spaces, `-` reads stdin); the daemon starts a new turn with it.
 - `oir session stop <ID>`: cancels the running turn and clears pending `steer`/`queue` (exits 0 itself, or 1 if idle; the cancelled Run process ends with `stop_reason: cancelled` and exit 130); the session stays resumable. Extra trailing positional args are ignored.
@@ -53,39 +71,25 @@ Every prompt run goes through a local daemon, isolated per config directory (eac
 
 ## Flags
 
-| Flag                           | Notes                                                                                                                                                     |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                 |
-| `-p, --print`                  | One-shot mode: run a single turn, print it per `--output-format`, then exit; requires a prompt (or `--prompt-file`) and exits 2 without one.              |
-| `-c, --continue`               | Continue the most recent session for the current directory (creating one when there is none). Conflicts with `--session`.                                 |
-| `-s, --session [<ID>]`         | Use this session: with an ID, resume it if it exists or create it with this id; without an ID, start a new session. Conflicts with `--continue`.          |
-| `--work-dir <PATH>`            | Working directory for this run (session cwd and prompt/tool cwd); missing or non-directory paths error with exit 2; prompt runs only.                     |
-| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, rejects empty, whitespace-only and invalid UTF-8 inputs, and strips trailing line breaks. |
-| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`; non-text formats work only with `-p` and exit 2 without it.                                                    |     |
-| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                            |
-| `--fast`                       | Fast mode.                                                                                                                                                |
-| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.2`).                                                                                                                      |
+| Flag                           | Notes                                                                                                                                                      |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p, --print`                  | One-shot mode (print mode): run a single turn, print it per `--output-format`, then exit; requires a prompt (or `--prompt-file`) and exits 2 without one.  |
+| `--output-format <FORMAT>`     | `text` (default) / `json` / `stream-json`; non-text formats work only with `-p` and exit 2 without it.                                                     |
+| `--prompt-file <PATH>`         | Read the prompt from a file: capped at 16 MiB, `-` reads stdin, rejects empty, whitespace-only, and invalid UTF-8 inputs, and strips trailing line breaks. |
+| `-m, --model <MODEL>`          | Selects a model from the configured models (takes precedence over the config `model`; an unknown id errors and lists the configured ids).                  |
+| `-c, --continue`               | Continue the most recent session for the current directory (creating one when there is none). Conflicts with `--session`.                                  |
+| `-s, --session [<ID>]`         | Use this session: with an ID, resume it if it exists or create it with this id; without an ID, start a new session. Conflicts with `--continue`.           |
+| `--work-dir <PATH>`            | Working directory for this run (session cwd and prompt/tool cwd); missing or non-directory paths error with exit 2; prompt runs only.                      |
+| `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                             |
+| `--fast`                       | Fast mode.                                                                                                                                                 |
+| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.2`).                                                                                                                       |
 
-`-g/--global`, `--new` and `-i/--interactive` are removed: interactive mode is the default and every run starts a new session; continue the latest session with `-c/--continue` and pick a session with `-s/--session <ID>`. `--file` and `--no-save` are removed (OIR-125): the prompt is positional. `--db` is removed (OIR-30), `--image` is removed (OIR-68), and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` are removed (OIR-90; tool calls no longer pass a gate): passing any removed flag exits with an argument error (exit 2).
-
-## Interactive mode
-
-By default (without `-p`) oir loops in the terminal: print a `› ` prompt, read input, run one turn on the same session, stream the assistant text, wait for the next input. `exit` or EOF (Ctrl-D) quits with exit code 0.
-
-Input (TTY): Enter submits, Ctrl+J or Shift+Enter inserts a newline (multiline input); Alt+←/→ and Ctrl+←/→ jump by word, ←/→ move, Home/End (or Ctrl-A/E), Ctrl-U/K/W delete, Backspace/Delete, ↑/↓ walks this session's history; pasted text keeps its newlines. Ctrl-C: with text in the buffer it clears the input; on an empty prompt the first press shows a "press again to exit" hint and the second exits 0; during a running turn it cancels the turn (ends as `cancelled`, back to the prompt, same session). Non-TTY (piped) input keeps plain line-by-line reading.
-
-Rendering (ANSI when stdout is a TTY and `NO_COLOR` is unset, otherwise plain text):
-
-- The submitted user message: a full-width dark-blue background block (one cell of padding on each side, wrapped to the terminal width).
-- Assistant text: lightweight line-by-line markdown (headings, `**bold**`, `*italic*`, inline code, fenced code blocks, lists, quotes, `[text](url)` → `text (url)`), still streaming per line; GFM pipe tables render as rounded-border tables (bold header, column alignment).
-- Tool calls: one full-width grey background block per call, `✓ <tool> <args>` (failure `✗`, green/red, tool name bold), with the main argument extracted per tool (read: path + line window; write/edit: path; bash: command collapsed to one line; process: action + job_id; agent_prompt: task; agent_steer/agent_kill: task / job_id; other and MCP tools: compact JSON); wrapped to the terminal width (`COLUMNS`, falling back to 80 when unset or invalid), nothing is truncated. Each inner `tools.*` call inside a codemode script also prints its own ✓/✗ line; the outer codemode shows only `✓ codemode` (not the whole script); a failed outer tool adds a `✗ <tool>: <first error line>` line after the block.
-
-A prompt (or `--prompt-file`) runs first and then the loop starts; `-c`/`--continue`, `--session [<id>]`, `--work-dir`, `--model`, `--effort` and `--fast` work as usual (the session resolved by the first turn is reused for the whole loop). Non-text output formats require `-p` (json / stream-json without `-p` exit 2); `-p`, `-c` and `--session` cannot be combined with subcommands.
+Removed flags (passing any exits 2 with an argument error): `-g` / `--global`, `--new`, `--interactive` / `-i` (omitting `-p` enters interactive mode by default and every run starts a new session; use `-c`/`--continue` to resume the latest or `-s`/`--session <ID>` to name one); `--file`, `--no-save` (prompts are positional; use `--prompt-file` for files); `--db`, `--image`; and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` (tool calls have no permission gate).
 
 ## Output formats
 
 - `text` (default): streams model text, newline at the end; errors go to stderr (`oir: <msg>`).
-- `json`: after the run finishes, prints one line of result JSON: `type`, `session_id`, `model`, `model_name`, `stop_reason`, `is_error`, `error`, `result`, `report_path`, `steps`, `stats`, `usage` (`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`) and `cost` (`input` / `output` / `cacheRead` / `cacheWrite` / `total`). `stats` is derived from this turn's events: `tool_calls` / `tool_errors` (outer tool_use / tool_result errors), `inner_tool_calls` / `inner_tool_errors` (codemode script `tools.*` calls and errors), `poll_calls` (`process` `status`/`list`), `retries` (model request retries), `steps` and `stop_reasons` (assistant stop_reason counts per step).
+- `json`: after the run finishes, prints one line of result JSON: `type`, `session_id`, `model`, `model_name`, `stop_reason`, `is_error`, `error`, `result`, `report_path`, `steps`, `stats`, `usage` (`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`), and `cost` (`input` / `output` / `cacheRead` / `cacheWrite` / `total`). `stats` is derived from this turn's events: `tool_calls` / `tool_errors` (outer tool_use / tool_result errors), `inner_tool_calls` / `inner_tool_errors` (codemode script `tools.*` calls and errors), `poll_calls` (`process` `status`/`list`), `retries` (model request retries), `steps`, and `stop_reasons` (assistant stop_reason counts per step).
 - `stream-json`: one line of JSON per Turn event (`text_delta` / `tool_call` / `tool_result` / `turn_end`), then one line of result JSON at the end; warnings and config errors still go to stderr, while runtime errors print to stderr only in `text` mode.
 
 ## Exit codes
@@ -97,6 +101,18 @@ A prompt (or `--prompt-file`) runs first and then the loop starts; `-c`/`--conti
 | 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, `-p` without a prompt.                                                                                                           |
 | 130       | The turn was cancelled by `oir session stop`.                                                                                                                                                                             |
 
-With `-p` but no prompt (and no `--prompt-file`) oir prints `oir: --print requires a prompt` and exits 2; the default interactive mode with no prompt enters the loop directly.
+With `-p` and no prompt (and no `--prompt-file`), oir prints `oir: --print requires a prompt` and exits 2; without `-p` and without a prompt, it enters the interactive loop directly.
 
-For config keys overridden by flags see [Configuration guide](/docs/configuration/).
+## Interactive mode
+
+Without `-p`, oir loops in the terminal by default: print a `› ` prompt, read input, run one turn on the same session, stream the assistant text, wait for the next input. `exit` or EOF (Ctrl-D) quits with exit code 0.
+
+- **Input (TTY)**: Enter submits, Ctrl+J or Shift+Enter inserts a newline (multiline input); Alt+←/→ and Ctrl+←/→ jump by word, ←/→ move, Home/End (or Ctrl-A/E), Ctrl-U/K/W delete, Backspace/Delete, ↑/↓ walks this session's history; pasted text keeps its newlines. Ctrl-C: with text in the buffer it clears the input; on an empty prompt the first press shows a "press again to exit" hint and the second exits 0; during a running turn it cancels the turn (ends as `cancelled`, back to the prompt, same session). Non-TTY (piped) input keeps plain line-by-line reading.
+- **Rendering (ANSI when stdout is a TTY and `NO_COLOR` is unset, otherwise plain text)**:
+  - The submitted user message: a full-width dark-blue background block (one cell of padding on each side, wrapped to the terminal width).
+  - Assistant text: lightweight line-by-line markdown (headings, `**bold**`, `*italic*`, inline code, fenced code blocks, lists, quotes, `[text](url)` → `text (url)`), still streaming per line; GFM pipe tables render as rounded-border tables (bold header, column alignment).
+  - Tool calls: one full-width grey background block per call, `✓ <tool> <args>` (failure `✗`, green/red, tool name bold), with the main argument extracted per tool (read: path + line window; write/edit: path; bash: command collapsed to one line; process: action + job_id; agent_prompt: task; agent_steer/agent_kill: task / job_id; other and MCP tools: compact JSON); wrapped to the terminal width (`COLUMNS`, falling back to 80 when unset or invalid), nothing is truncated. Each inner `tools.*` call inside a codemode script also prints its own ✓/✗ line; the outer codemode shows only `✓ codemode` (not the whole script); a failed outer tool adds a `✗ <tool>: <first error line>` line after the block.
+
+A prompt (or `--prompt-file`) runs first and then the loop starts; `-c`/`--continue`, `--session [<id>]`, `--work-dir`, `--model`, `--effort`, and `--fast` work as usual (the session resolved by the first turn is reused for the whole loop). Non-text output formats require `-p` (`json` / `stream-json` without `-p` exit 2); `-p`, `-c`, `--session`, and `--work-dir` cannot be combined with subcommands.
+
+For config keys overridden by flags see the [Configuration guide](/docs/configuration/).

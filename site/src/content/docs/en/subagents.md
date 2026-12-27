@@ -1,14 +1,14 @@
 ---
 
-title: Subagents
-description: The agent_prompt / agent_steer / agent_kill tools, preset templates (built-in worker and agents/*.md), and parallelism/depth limits.
+title: Swarm
+description: Background subagent swarm — agent_prompt / agent_steer / agent_kill, preset templates (built-in worker and agents/*.md), fresh / fork context, and concurrency limits.
 order: 4
 section: capabilities
 ---
 
-# Subagents
+# Swarm
 
-Three tools delegate work to subagents (subagent jobs): `agent_prompt` starts or continues a job, `agent_steer` sends instructions to a running job, and `agent_kill` cancels a job's current turn. Like local tools, they are called from a codemode script as `tools.agent_prompt({...})`.
+oir ships a built-in subagent Swarm: three tools — `agent_prompt`, `agent_steer`, and `agent_kill` — fan work out to background subagents and deliver reports back to the parent session. Like local tools, they are called from a codemode script as `tools.agent_prompt({...})`.
 
 ## The three tools
 
@@ -18,31 +18,56 @@ Three tools delegate work to subagents (subagent jobs): `agent_prompt` starts or
 | `agent_steer`  | `task`, `job_id` (both required)                                                                                             | Add instructions to a running or queued job.                                                          |
 | `agent_kill`   | `job_id` (required)                                                                                                          | Cancel the job's current turn; it can still be continued with `agent_prompt`.                         |
 
-- A new job always runs in the background: the call returns an ack with a `job_id` immediately, and the report arrives as a message in the parent session when the job finishes. Use `Promise.all` to launch several at once.
+- A new job always runs in the background: the call enqueues the job and immediately returns an ack with a `job_id`. Use `Promise.all` to fan out a batch at once:
+
+```ts
+const acks = await Promise.all([
+  tools.agent_prompt({ task: "Check build scripts and dependencies" }),
+  tools.agent_prompt({ task: "Audit CLI flags and exit codes", preset: "finder" }),
+]);
+log({ acks });
+```
+
+- At the next step boundary or turn end, the parent dequeues up to `subagent_max_parallel` jobs in FIFO order and runs them **concurrently**, appending each job's report back to the parent session as an `agent_report` event in completion order.
 - `context: fresh` (default) gives the subagent only the task; `fork` also carries the parent conversation up to the spawn point.
-- Continuing a running or queued job with `job_id` errors — use `agent_steer` instead.
-- A subagent inherits the parent's MCP tools (`mcp__*`), `<cwd>` and `<project_context>` (`AGENTS.md`, etc.), but not the root-only appended system prompt; its system prompt carries an `<active_agent name="<preset>"/>` tag.
+- Calling `agent_prompt` with `job_id` on a running or queued job errors — use `agent_steer`. Calling `agent_steer` on an idle job errors — use `agent_prompt`. Calling `agent_kill` on an idle job is an idempotent no-op.
 
 ## Preset templates
 
-A job's behaviour comes from its **preset** (template): a markdown file with frontmatter. The file name without `.md` is the preset name and the body is the subagent's system prompt.
+Each job's role and constraints come from its **preset** (template): a markdown file with frontmatter. The file name without `.md` is the preset name, and the body becomes the subagent's system prompt.
 
-- Locations: global `<config dir>/agents/*.md` and project `<cwd>/.oir/agents/*.md` (a project template overrides a same-named global one, including the built-in `worker`).
-- Frontmatter: `description` (required, one line, listed under `agent_prompt`'s available presets), `model` (optional, defaults to the parent session), `effort` (optional, defaults to the parent turn), `context` (`fresh` / `fork`, default `fresh`), `tools` (optional inner-tool allowlist, e.g. `[codemode, read, bash]`; builtin tool names or `mcp__<server>__<tool>` names; omitted means unrestricted; enforced both when listing tools and at execution).
+- Locations: global `<config dir>/agents/*.md` and project `<cwd>/.oir/agents/*.md` (a project template overrides a same-named global one, including the built-in `worker`). Both directories are included in the daemon config cache fingerprint so edits invalidate the cache automatically.
+- Frontmatter:
+  - `description` (required): one-line summary listed under `agent_prompt`'s available presets.
+  - `model` (optional): model id override; defaults to the parent session's model.
+  - `effort` (optional): reasoning effort override; defaults to the parent turn.
+  - `context` (optional): `fresh` or `fork`, default `fresh`.
+  - `tools` (optional): inner-tool allowlist (a flow list `[read, bash]` or comma-separated names covering built-ins and `mcp__*`); omitted allows all tools.
+  - Unknown keys are ignored.
 
 Example (`.oir/agents/finder.md`):
 
-    ---
-    description: Finds evidence only; never edits files
-    effort: low
-    ---
-    Search and report evidence only (paths, line numbers, command output); do not edit any file.
+```text
+---
+description: Finds evidence only; never edits files
+effort: low
+tools: [read, bash]
+---
+Search and report evidence only (paths, line numbers, command output); do not edit any file.
+```
 
 ## Built-in worker
 
-A built-in preset `worker` is always available: a neutral, general-purpose worker that inherits the main agent's tools and permissions and completes the delegated task in an isolated context (follow the task instructions, work autonomously with the tools, end with a concise report). It cannot be disabled by configuration; a same-named file template can override it.
+A built-in preset `worker` is always available: a neutral, general-purpose worker that inherits the main agent's tools (no permission gate) and completes the delegated task in an isolated context with a concise report. It cannot be disabled by config (setting `subagents` to `false` or `"off"` is a config error; `"explicit"` appends a hint asking to use it only on explicit request), and a same-named `worker.md` file template overrides it.
 
-## Limits and reports
+A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `<rules>` and `append_system_prompt*` are never passed to subagents.
 
-- `subagent_max_parallel` defaults to 20 (queued background jobs in a batch run concurrently up to that limit) and `subagent_max_depth` to 1; a subagent cannot spawn another subagent (depth only matters for the root session: `0` disables spawning).
-- When a job finishes normally, its final report is written to `oir/agent-<hex>-report.md` in the temp dir and the parent message header carries `report: <path>`; the root session also reports it as `report_path` in `json` / `stream-json` results.
+## Parallelism, depth, and reports
+
+- `subagent_max_parallel`: defaults to **20** (≥ 1), capping how many subagent jobs execute concurrently in a batch (and gating spawn prep inside codemode).
+- `subagent_max_depth`: defaults to **1**; subagents cannot spawn further subagents, so only `0` (disables spawning) vs `≥ 1` (one level from root) differs.
+- When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message header carries `report: <path>`; the root session also exposes it as `report_path` in `--output-format json` / `stream-json` results.
+
+## Relationship to Peer and throwaway runs
+
+This page covers the single-runtime Swarm shipped today. **Peer** (calling external coding-agent harnesses as persistent collaborators) and **throwaway runs** are planned directions (not yet implemented) — see the [Roadmap](/docs/roadmap/).

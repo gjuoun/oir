@@ -8,7 +8,7 @@ section: capabilities
 
 # Built-in tools
 
-The model only sees one top-level tool, `codemode`: the local tools below (and [subagent](/docs/subagents/) and [MCP](/docs/mcp/) tools) are called from a codemode script with `tools.<name>(args)`, see [codemode sandbox](/docs/codemode/).
+The model only sees one top-level tool, `codemode`: the local tools below (and [Swarm](/docs/subagents/) and [MCP](/docs/mcp/) tools) are called from a codemode script with `tools.<name>(args)`, see [codemode sandbox](/docs/codemode/).
 
 | Tool         | What it does                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -21,10 +21,10 @@ The model only sees one top-level tool, `codemode`: the local tools below (and [
 
 ## Background jobs
 
-`bash` waits synchronously by default, for up to 30 seconds; if the command is still running after that it turns into a background job and keeps going. `background: true` returns `[job <id> pid <n>]` immediately.
+`bash` waits synchronously by default, for up to 30 seconds (5 seconds for known-long commands such as `cargo test/build/check/clippy` and `scripts/check.sh`); if the command is still running after that it turns into a background job and keeps going. `background: true` returns `[job <id> pid <n>]` immediately.
 
 When a background job finishes, its result arrives in a later step as `<bash-result job-id="…">` — so **do not poll**, just wait for it. Use `process` only to read output, list jobs or kill a job: `status` reads the tail of the output and `kill` terminates the whole process group. A job started with `notify: false` does not wake the session when it finishes, which suits servers and watchers.
 
 ## Long output
 
-When a `read`, `bash`, `process`, `codemode` or MCP result exceeds 50 KB, the full output is saved to a file in the data directory and the tool returns a head/tail preview plus the file path; page through it with `read` or search it with `bash`. `write` / `edit` only return a receipt and are never capped.
+When a `read`, `bash`, `process`, `codemode`, or MCP result exceeds 50,000 bytes, the full output is saved under `tool-output/<session>/` in the config directory and the tool returns a head/tail preview plus the file path (4 KiB head / 12 KiB tail for shell tools; 12 KiB head / 4 KiB tail for file, codemode, and MCP results); page through it with `read` or search it with `bash`. `write` / `edit` only return a receipt and are never capped.
