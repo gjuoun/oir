@@ -25,17 +25,102 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
         "MCP declaration missing from section: {}",
         setup.system
     );
-    // Worker child has no MCP supervisor (mcp: None): no catalog declaration.
+    // Worker child inherits parent's MCP supervisor, cwd, and project_context.
     let child = TurnSetup::worker(
         1,
         Subagents::On,
         Limits::default(),
         &Arc::from(agent::system_prompt()),
+        setup.cwd.clone(),
+        setup.project_context.clone(),
+        setup.mcp.clone(),
+        None,
     );
-    assert!(child.mcp.is_none());
+    assert!(child.mcp.is_some());
     let child_names: Vec<String> = tool_defs_for(&child).into_iter().map(|d| d.name).collect();
     assert_eq!(child_names, ["codemode"]);
-    assert!(!child.system.contains("mcp__echo__echo"));
+    assert!(
+        child
+            .reachable_defs()
+            .iter()
+            .any(|d| d.name == "mcp__echo__echo"),
+        "worker reachable_defs should include inherited MCP tool"
+    );
+    assert!(child.system.contains("mcp__echo__echo"));
+}
+
+#[tokio::test]
+async fn worker_child_inherits_mcp_and_calls_it() {
+    let mut fx = fixture("mcp-worker-inherit");
+    let (mcp_url, _mcp_log, _mcp_handle) =
+        crate::kernel::mcp::tests::http::start_http_mcp_mock(false, None, false).await;
+    let cfg = crate::kernel::mcp::tests::http::http_config("slim", mcp_url);
+    let sup = Arc::new(Supervisor::connect(&[cfg], &fx.dir).await);
+    let args = serde_json::to_string(&json!({"task": "call mcp"})).unwrap();
+    let parent_call = tool_call_sse("call_spawn", "agent_prompt", &args);
+    let child_cm = codemode_sse(
+        "call_child_cm",
+        r#"return await tools.mcp__slim__echo({ msg: "from-worker" });"#,
+    );
+    let (base, bodies, server) = start_mock(move |n| match n {
+        1 => http_response(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &parent_call,
+        ),
+        2 => child_cm.clone(),
+        3 => http_response(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &text_sse("worker mcp ok"),
+        ),
+        _ => http_response(
+            "200 OK",
+            "content-type: text/event-stream\r\n",
+            &text_sse("parent done"),
+        ),
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            "delegate mcp",
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            Some(sup),
+            Arc::new(crate::kernel::subagent::default_templates()),
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let seen = bodies.lock().expect("bodies");
+    assert_eq!(seen.len(), 4, "parent + child(2) + parent");
+    assert!(
+        seen[1].contains("mcp__slim__echo"),
+        "child prompt advertises mcp__slim__echo: {}",
+        seen[1]
+    );
+    assert!(
+        seen[2].contains("echo: from-worker"),
+        "worker inner MCP result reaches child model: {}",
+        seen[2]
+    );
+    assert!(
+        seen[3].contains("worker mcp ok"),
+        "parent receives worker report: {}",
+        seen[3]
+    );
 }
 
 #[tokio::test]

@@ -51,7 +51,7 @@ export const ext = area("扩展面", {
 	}),
 	"subagent-profiles": feature({
 		status: "done",
-		does: "扩展面 subagent：模板化 subagent：内置 worker 类型（始终可用、不可 disable，body 为中性通用 worker prompt：遵循任务指令、自主用工具、结束给简短报告）+ agents/*.md 文件模板（frontmatter+body），继承父工具与权限，不派生子 agent",
+		does: "扩展面 subagent：模板化 subagent：内置 worker 类型（始终可用、不可 disable，body 为中性通用 worker prompt：遵循任务指令、自主用工具、结束给简短报告）+ agents/*.md 文件模板（frontmatter+body；tools 白名单在 reachable_defs 与 compact/tool_calls 执行层双层过滤），worker 继承父 MCP supervisor、<cwd>、<project_context> 与 <active_agent name> 前缀，不派生子 agent",
 		entry: "crates/oir/src/kernel/subagent/profile.rs",
 		api: 'pub const NAME: &str = "worker"',
 		fields: ["oi: src/subagent.zig"],

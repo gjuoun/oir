@@ -21,13 +21,14 @@ section: capabilities
 - 新起的 job 始终在后台运行：调用立即返回带 `job_id` 的 ack，报告在 job 完成后作为父会话的一条消息到达。用 `Promise.all` 可以一次派多个。
 - `context: fresh`（默认）只给子 agent 任务本身；`fork` 把父会话到派生时为止的历史一起带过去。
 - 带 `job_id` 续跑正在运行或排队的 job 会报错，改用 `agent_steer`。
+- 子 agent 继承父会话的 MCP 工具（`mcp__*`）、`<cwd>` 与 `<project_context>`（`AGENTS.md` 等），不继承 root-only 的 append system prompt；它的 system prompt 里带 `<active_agent name="<preset>"/>` 标记。
 
 ## preset 模板
 
 job 的行为由 **preset**（模板）决定：一个带 frontmatter 的 markdown 文件，文件名去掉 `.md` 就是 preset 名，正文就是子 agent 的 system prompt。
 
 - 位置：全局 `<配置目录>/agents/*.md` 与项目 `<cwd>/.oir/agents/*.md`（同名时项目覆盖全局，包括内置的 `worker`）。
-- frontmatter：`description`（必填，一行简介，会列在 `agent_prompt` 的可用 preset 里）、`model`（可选，默认继承父会话）、`effort`（可选，默认继承父 turn）、`context`（`fresh` / `fork`，默认 `fresh`）。
+- frontmatter：`description`（必填，一行简介，会列在 `agent_prompt` 的可用 preset 里）、`model`（可选，默认继承父会话）、`effort`（可选，默认继承父 turn）、`context`（`fresh` / `fork`，默认 `fresh`）、`tools`（可选，内层工具白名单，如 `[codemode, read, bash]`；写 builtin 工具名或 `mcp__<server>__<tool>` 名，不写则不限；展示与执行两层都按它过滤）。
 
 示例（`.oir/agents/finder.md`）：
 
@@ -43,5 +44,5 @@ job 的行为由 **preset**（模板）决定：一个带 frontmatter 的 markdo
 
 ## 限制与报告
 
-- `subagent_max_parallel` 默认 20，`subagent_max_depth` 默认 1；子 agent 不能再派子 agent（深度只对根会话有效：`0` 表示不许新起）。
+- `subagent_max_parallel` 默认 20（同一批排队的后台 job 按该上限并发跑），`subagent_max_depth` 默认 1；子 agent 不能再派子 agent（深度只对根会话有效：`0` 表示不许新起）。
 - 每个 job 正常结束时，最终报告写到临时目录的 `oir/agent-<hex>-report.md`，父会话的消息头里带 `report: <路径>`；根会话在 `json` / `stream-json` 结果的 `report_path` 里也给出该路径。

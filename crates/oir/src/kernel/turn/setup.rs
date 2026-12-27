@@ -10,20 +10,21 @@ pub(crate) struct TurnSetup {
     pub system: Arc<str>,
     /// Inherited base (root system prompt) children extend.
     pub base_system: Arc<str>,
-    /// Root-only working directory, rendered as the <cwd> section; worker
-    /// children carry None and keep base + codemode only.
+    /// Working directory rendered as `<cwd>` (inherited by worker children).
     pub cwd: Option<Arc<str>>,
     /// Root-only append (config append_system_prompt).
     append: Option<Arc<str>>,
-    /// Root-only `<project_context>` section (pi parity); None when no files.
-    project_context: Option<Arc<str>>,
+    /// `<project_context>` section (pi parity, inherited by worker children); None when no files.
+    pub(super) project_context: Option<Arc<str>>,
     pub can_spawn: bool,
     pub depth: u8,
     pub subagents: Subagents,
     pub limits: Limits,
     pub emit_events: bool,
-    /// MCP supervisor handle (root turns wired by the CLI; None otherwise).
+    /// MCP supervisor handle (inherited by worker children from root).
     pub mcp: Option<Arc<Supervisor>>,
+    /// Optional template inner-tool allowlist (None allows all tools).
+    pub allowed_tools: Option<Arc<[String]>>,
     /// Available sub-agent templates; empty hides the three agent tools.
     pub templates: Arc<Vec<subagent::Template>>,
     /// Running children of this turn (steer/kill registry).
@@ -76,6 +77,7 @@ impl TurnSetup {
             limits,
             emit_events: true,
             mcp: None,
+            allowed_tools: None,
             templates: Arc::new(subagent::default_templates()),
             running: new_child_registry(),
         };
@@ -85,29 +87,40 @@ impl TurnSetup {
         setup
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn worker(
         depth: u8,
         subagents: Subagents,
         limits: Limits,
         base_system: &Arc<str>,
+        cwd: Option<Arc<str>>,
+        project_context: Option<Arc<str>>,
+        mcp: Option<Arc<Supervisor>>,
+        allowed_tools: Option<Arc<[String]>>,
     ) -> TurnSetup {
         let mut setup = TurnSetup {
             system: base_system.clone(),
             base_system: base_system.clone(),
-            cwd: None,
+            cwd,
             append: None,
-            project_context: None,
+            project_context,
             can_spawn: false,
             depth,
             subagents,
             limits,
             emit_events: false,
-            mcp: None,
+            mcp,
+            allowed_tools,
             templates: Arc::new(Vec::new()),
             running: new_child_registry(),
         };
         setup.apply_codemode_section();
         setup
+    }
+
+    /// True when the active template allows `name` (or sets no allowlist).
+    pub(super) fn allows_tool(&self, name: &str) -> bool {
+        tool_allowed(self.allowed_tools.as_deref(), name)
     }
 
     /// Install the loaded template registry: recomputes spawn rights
@@ -123,13 +136,12 @@ impl TurnSetup {
     }
 
     /// Rebuild the system prompt as base → <rules> → <codemode> section →
-    /// append → <project_context> → <cwd> (<rules>, <project_context> and
-    /// <cwd> are root-only; <cwd> goes last because the working directory
-    /// may change).
+    /// append → <project_context> → <cwd> (<rules> and append are root-only;
+    /// <cwd> goes last because the working directory may change).
     pub(super) fn apply_codemode_section(&mut self) {
         let defs = self.reachable_defs();
         let section = codemode_prompt::section(&defs);
-        let rules = self.cwd.is_some().then(prompt_sections::rules_section);
+        let rules = (self.depth == 0).then(prompt_sections::rules_section);
         let project_context = self.project_context.as_deref();
         let cwd = self.cwd.as_deref().map(prompt_sections::cwd_section);
         let mut system = String::with_capacity(
@@ -185,21 +197,29 @@ impl TurnSetup {
                     };
                     defs.push(ToolDef::new(s.name, description, schema));
                 }
-            } else {
+            } else if self.allows_tool(s.name) {
                 defs.push(ToolDef::new(s.name, s.description, s.schema.clone()));
             }
         }
         if let Some(sup) = &self.mcp {
             for tool in sup.catalog() {
-                defs.push(ToolDef::new(
-                    mcp::wire_name(&tool.server, &tool.name),
-                    tool.description.clone(),
-                    tool.input_schema.clone(),
-                ));
+                let wire = mcp::wire_name(&tool.server, &tool.name);
+                if self.allows_tool(&wire) {
+                    defs.push(ToolDef::new(
+                        wire,
+                        tool.description.clone(),
+                        tool.input_schema.clone(),
+                    ));
+                }
             }
         }
         defs
     }
+}
+
+/// True when `allowed` is `None` or contains `name`.
+pub(super) fn tool_allowed(allowed: Option<&[String]>, name: &str) -> bool {
+    allowed.is_none_or(|list| list.iter().any(|t| t == name))
 }
 
 /// Fully assembled root system prompt for the shared daemon bundle.

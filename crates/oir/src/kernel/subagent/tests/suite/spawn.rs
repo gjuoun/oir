@@ -221,6 +221,7 @@ mod suite {
             model: Some("m2".to_owned()),
             effort: Some("low".to_owned()),
             context: Context::Fresh,
+            tools: None,
             prompt: "FINDER BODY".to_owned(),
         }];
         let (dir, mut store, sid, _assistant) = spawn_fixture("custom-template");

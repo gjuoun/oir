@@ -45,7 +45,44 @@ mod suite {
         assert_eq!(t.model, None);
         assert_eq!(t.effort, None);
         assert_eq!(t.context, Context::Fresh);
+        assert_eq!(t.tools, None);
         assert_eq!(t.prompt, "Body only.");
+    }
+
+    #[test]
+    fn template_parse_tools_list_variants() {
+        let arr = "---\ndescription: d\ntools: [codemode, read, \"bash\", 'write']\n---\nbody";
+        let t = parse_template("w", arr).unwrap();
+        assert_eq!(
+            t.tools.as_deref(),
+            Some(
+                [
+                    "codemode".to_owned(),
+                    "read".to_owned(),
+                    "bash".to_owned(),
+                    "write".to_owned()
+                ]
+                .as_slice()
+            )
+        );
+        let csv = "---\ndescription: d\ntools: read, bash, mcp__slim__call\n---\nbody";
+        let t = parse_template("c", csv).unwrap();
+        assert_eq!(
+            t.tools.as_deref(),
+            Some(
+                [
+                    "read".to_owned(),
+                    "bash".to_owned(),
+                    "mcp__slim__call".to_owned()
+                ]
+                .as_slice()
+            )
+        );
+        let empty = "---\ndescription: d\ntools: []\n---\nbody";
+        assert_eq!(
+            parse_template("e", empty).unwrap().tools.as_deref(),
+            Some([].as_slice())
+        );
     }
 
     #[test]
@@ -66,6 +103,7 @@ mod suite {
         let w = Template::worker();
         assert_eq!(w.name, "worker");
         assert_eq!(w.context, Context::Fresh);
+        assert_eq!(w.tools, None);
         assert_eq!(w.prompt, crate::kernel::subagent::WORKER_PROMPT);
         assert_eq!(w.description, crate::kernel::subagent::WORKER_DESCRIPTION);
         let registry = vec![w];

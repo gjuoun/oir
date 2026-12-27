@@ -8,18 +8,22 @@ fn turn_tool_defs_filter_profile_and_spawn() {
             .map(|d| d.name.clone())
             .collect()
     };
-    // Worker child: codemode-only projection; section omits agent and MCP.
+    // Worker child: codemode-only projection; inherits <cwd>, omits <rules> and agent.
     let child = TurnSetup::worker(
         1,
         Subagents::On,
         Limits::default(),
         &Arc::from(agent::system_prompt()),
+        Some(Arc::from("/work")),
+        None,
+        None,
+        None,
     );
     assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
     assert!(child.system.contains("<codemode>"));
     assert!(child.system.contains("  read: (args: {\n    path: string;"));
-    assert!(!child.system.contains("<cwd>"));
+    assert!(child.system.ends_with("<cwd>\n/work\n</cwd>"));
     assert!(!child.system.contains("<rules>"));
     assert!(!child.system.contains("agent("));
     assert!(!Arc::ptr_eq(&child.system, &child.base_system));

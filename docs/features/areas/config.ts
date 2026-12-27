@@ -209,7 +209,7 @@ export const config = area("配置键", {
 	}),
 	"subagent-max-parallel": feature({
 		status: "done",
-		does: "配置键 subagent_max_parallel：子 agent 并行上限（20），Limits::from_config 读取",
+		does: "配置键 subagent_max_parallel：子 agent 并行上限（20），Limits::from_config 读取；drain_background 按该上限并发跑同批后台 job",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
 		api: "pub subagent_max_parallel: u32",

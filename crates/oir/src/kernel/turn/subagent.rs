@@ -152,19 +152,31 @@ pub(super) async fn spawn_agent(
     })
     .await
     .map_err(|e| format!("agent spawn task failed: {e}"))??;
-    // The child's base prompt is the parent base plus the template body
-    // (the built-in worker body restates the inherited worker role).
-    let child_base: Arc<str> = if plan.template.prompt.trim().is_empty() {
-        setup.base_system.clone()
+    // Child base prompt: parent base + <active_agent> tag + optional template body.
+    let tag = format!("<active_agent name=\"{}\"/>", plan.template.name);
+    let body = plan.template.prompt.trim();
+    let child_base: Arc<str> = if body.is_empty() {
+        Arc::from(format!("{}\n\n{tag}", setup.base_system))
     } else {
-        Arc::from(format!(
-            "{}\n\n{}",
-            setup.base_system,
-            plan.template.prompt.trim()
-        ))
+        Arc::from(format!("{}\n\n{tag}\n\n{body}", setup.base_system))
     };
-    let child_setup =
-        TurnSetup::worker(setup.depth + 1, setup.subagents, setup.limits, &child_base);
+    let child_ctx = setup.project_context.clone().or_else(|| {
+        params
+            .system_prebuilt
+            .as_ref()
+            .and_then(|_| project_context::section(&plan.cwd).map(Arc::from))
+    });
+    let allowed = plan.template.tools.as_deref().map(Arc::from);
+    let child_setup = TurnSetup::worker(
+        setup.depth + 1,
+        setup.subagents,
+        setup.limits,
+        &child_base,
+        setup.cwd.clone(),
+        child_ctx,
+        setup.mcp.clone(),
+        allowed,
+    );
     let steer_handle = VecSteer::default();
     Ok(PreparedAgent {
         params: TurnParams {

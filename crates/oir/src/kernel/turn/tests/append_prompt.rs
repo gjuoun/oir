@@ -96,7 +96,16 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         Some(&Arc::from("ROOT-APPEND-MARKER")),
         &fx.dir,
     );
-    let child_setup = TurnSetup::worker(1, Subagents::On, Limits::default(), &base);
+    let child_setup = TurnSetup::worker(
+        1,
+        Subagents::On,
+        Limits::default(),
+        &base,
+        root_setup.cwd.clone(),
+        root_setup.project_context.clone(),
+        None,
+        None,
+    );
     assert!(root_setup.system.contains("<codemode>"));
     let cwd_section = format!("<cwd>\n{}\n</cwd>", fx.dir.display());
     assert!(
@@ -118,7 +127,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
             .system
             .starts_with("BASE-WITH-SKILLS\n\n<codemode>")
     );
-    assert!(!child_setup.system.contains("<cwd>"));
+    assert!(child_setup.system.ends_with(&cwd_section));
     assert!(!child_setup.system.contains("<rules>"));
     assert_eq!(
         system_of(&seen[0]),
@@ -127,10 +136,14 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
     );
     assert!(
         system_of(&seen[1]).starts_with(&format!(
-            "BASE-WITH-SKILLS\n\n{}\n\n<codemode>",
+            "BASE-WITH-SKILLS\n\n<active_agent name=\"worker\"/>\n\n{}\n\n<codemode>",
             crate::kernel::subagent::WORKER_PROMPT.trim()
         )),
-        "child request: base + worker template body + worker section, no append"
+        "child request: base + active_agent tag + worker body + codemode, no append"
+    );
+    assert!(
+        system_of(&seen[1]).ends_with(&cwd_section),
+        "child inherits <cwd>"
     );
     assert!(
         !seen[1].contains("ROOT-APPEND-MARKER"),
@@ -235,15 +248,27 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
         "None and empty append render the same bytes"
     );
 
-    // A worker spawned from an appending root gets base + worker section, no append.
+    // A worker inherits <project_context> and <cwd>, never <rules> or append.
+    let child_pc: Arc<str> = Arc::from("<project_context>\nPC-MARKER\n</project_context>");
     let child = TurnSetup::worker(
         1,
         Subagents::On,
         Limits::default(),
         &with_append.base_system,
+        with_append.cwd.clone(),
+        Some(child_pc),
+        None,
+        None,
     );
     assert!(Arc::ptr_eq(&child.base_system, &with_append.base_system));
     assert!(child.system.starts_with("BASE-WITH-SKILLS\n\n<codemode>"));
+    assert!(
+        child
+            .system
+            .contains("<project_context>\nPC-MARKER\n</project_context>")
+    );
+    assert!(child.system.ends_with("\n\n<cwd>\n/work\n</cwd>"));
+    assert!(!child.system.contains("<rules>"));
     assert!(!child.system.contains("APPEND"));
     assert!(!Arc::ptr_eq(&child.system, &with_append.base_system));
 }

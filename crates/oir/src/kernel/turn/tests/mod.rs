@@ -45,6 +45,7 @@ mod agent_support;
 mod agent_templates;
 #[path = "agent.rs"]
 mod agent_tests;
+mod agent_tools;
 mod append_prompt;
 mod background_notify;
 mod background_notify_race;

@@ -129,6 +129,13 @@ pub(super) async fn run_tool_calls(
                         )
                         .await
                         .to_payload_json()
+                    } else if !setup.allows_tool(&call.name) {
+                        agent_payload(
+                            &call.id,
+                            &call.name,
+                            format!("tool '{}' is not allowed for this subagent", call.name),
+                            true,
+                        )
                     } else if mcp::is_mcp_tool_name(&call.name) {
                         dispatch::execute_mcp_tool_use(
                             &call.id,

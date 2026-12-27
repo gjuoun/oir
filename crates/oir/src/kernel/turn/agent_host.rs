@@ -4,9 +4,10 @@
 //! codemode call. All fields are owned clones (`Store` is a cheap Arc
 //! handle), so the async hook future is `'static` and job turns run
 //! while the parent turn awaits the script. Inner calls are detached:
-//! the job session is real but no `agent_spawn` / `agent_report` /
-//! inner `tool_result` event is written to the parent; only the outer
-//! codemode `tool_result` lands there.
+//! the job session is real and no `agent_spawn` or inner `tool_result`
+//! event is written to the parent; only the outer codemode `tool_result`
+//! lands there, and the drained job's `agent_report` still lands on the
+//! parent at the next step boundary.
 
 use std::cell::RefCell;
 use std::rc::Rc;

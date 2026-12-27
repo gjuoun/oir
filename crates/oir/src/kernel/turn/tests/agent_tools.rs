@@ -1,0 +1,142 @@
+use super::agent_support::*;
+use super::*;
+
+#[test]
+fn worker_reachable_defs_filtered_by_template_tools() {
+    let catalog = vec![
+        McpToolDef {
+            server: "slim".to_owned(),
+            name: "call".to_owned(),
+            description: "Call".to_owned(),
+            input_schema: json!({"type": "object"}),
+        },
+        McpToolDef {
+            server: "slim".to_owned(),
+            name: "tools_search".to_owned(),
+            description: "Search".to_owned(),
+            input_schema: json!({"type": "object"}),
+        },
+    ];
+    let sup = Arc::new(Supervisor::with_catalog_for_test(catalog));
+    let allowed: Arc<[String]> = Arc::from(vec![
+        "codemode".to_owned(),
+        "read".to_owned(),
+        "bash".to_owned(),
+        "mcp__slim__call".to_owned(),
+    ]);
+    let child = TurnSetup::worker(
+        1,
+        Subagents::On,
+        Limits::default(),
+        &Arc::from(agent::system_prompt()),
+        Some(Arc::from("/work")),
+        Some(Arc::from("<project_context>\nAGENTS\n</project_context>")),
+        Some(sup),
+        Some(allowed),
+    );
+    let names: Vec<String> = child.reachable_defs().into_iter().map(|d| d.name).collect();
+    assert_eq!(names, ["read", "bash", "codemode", "mcp__slim__call"]);
+    assert!(!child.system.contains("  codemode: (args:"));
+    assert!(child.system.contains("mcp__slim__call"));
+    assert!(!child.system.contains("mcp__slim__tools_search"));
+    assert!(!child.system.contains("  edit: (args:"));
+    assert!(
+        child
+            .system
+            .contains("<project_context>\nAGENTS\n</project_context>")
+    );
+    assert!(child.system.ends_with("<cwd>\n/work\n</cwd>"));
+    assert!(!child.system.contains("<rules>"));
+}
+
+#[tokio::test]
+async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
+    let mut fx = fixture("agent-tools-enforce");
+    std::fs::write(fx.dir.join("AGENTS.md"), "PROJECT-RULE-MARKER").expect("write AGENTS.md");
+    let target = fx.dir.join("blocked.txt");
+    std::fs::write(&target, "orig").expect("write target");
+    let worker_tpl = subagent::Template {
+        name: "worker".to_owned(),
+        description: "restricted worker".to_owned(),
+        model: None,
+        effort: Some("low".to_owned()),
+        context: subagent::Context::Fresh,
+        tools: Some(vec!["codemode".to_owned(), "read".to_owned()]),
+        prompt: "Read only.".to_owned(),
+    };
+    let templates = Arc::new(vec![worker_tpl]);
+    let spawn_args = serde_json::to_string(&json!({"task": "try write"})).unwrap();
+    let cm_script = format!(
+        "const r = await tools.write({{ path: {:?}, content: 'nope' }}); return r;",
+        target.to_string_lossy()
+    );
+    let edit_args = serde_json::to_string(&json!({
+        "path": target.to_string_lossy(),
+        "edits": [{"old_string": "orig", "new_string": "nope"}]
+    }))
+    .unwrap();
+    let responses = Arc::new(vec![
+        sse_resp(&tool_call_sse("call_spawn", "agent_prompt", &spawn_args)),
+        codemode_sse("call_cm", &cm_script),
+        sse_resp(&tool_call_sse("call_direct", "edit", &edit_args)),
+        sse_resp(&text_sse("RESTRICTED DONE")),
+        sse_resp(&text_sse("PARENT DONE")),
+    ]);
+    let (base, bodies, server) = start_mock({
+        let responses = responses.clone();
+        move |n| {
+            let idx = (n - 1).min(responses.len() - 1);
+            responses[idx].clone()
+        }
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            "delegate restricted",
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            None,
+            templates,
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert_eq!(
+        std::fs::read_to_string(&target).expect("target unchanged"),
+        "orig"
+    );
+    let seen = bodies.lock().expect("bodies");
+    assert_eq!(seen.len(), 5, "parent + child(3) + parent");
+    assert!(
+        seen[1].contains("PROJECT-RULE-MARKER"),
+        "child inherits root AGENTS.md: {}",
+        seen[1]
+    );
+    assert!(
+        seen[1].contains(r#"<active_agent name=\"worker\"/>"#),
+        "child carries active_agent tag: {}",
+        seen[1]
+    );
+    assert!(
+        seen[2].contains("tool 'write' is not allowed for this subagent"),
+        "codemode inner call rejected: {}",
+        seen[2]
+    );
+    assert!(
+        seen[3].contains("tool 'edit' is not allowed for this subagent"),
+        "direct call rejected: {}",
+        seen[3]
+    );
+}

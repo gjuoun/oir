@@ -104,9 +104,10 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
     let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2, 1).await;
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert!(
-        metrics.max.load(Ordering::SeqCst) <= 2,
-        "subagent_max_parallel=2 bounds concurrent children"
+    assert_eq!(
+        metrics.max.load(Ordering::SeqCst),
+        2,
+        "subagent_max_parallel=2 runs two children concurrently"
     );
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);

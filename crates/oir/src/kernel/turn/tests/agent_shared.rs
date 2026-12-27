@@ -30,12 +30,14 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     .await
     .expect("prepare worker");
     assert!(
-        prep.setup.base_system.starts_with("BASE-SHARED\n\n<role>"),
+        prep.setup
+            .base_system
+            .starts_with("BASE-SHARED\n\n<active_agent name=\"worker\"/>\n\n<role>"),
         "{}",
         &prep.setup.base_system[..80.min(prep.setup.base_system.len())]
     );
     assert!(prep.setup.system.starts_with(&format!(
-        "BASE-SHARED\n\n{}",
+        "BASE-SHARED\n\n<active_agent name=\"worker\"/>\n\n{}",
         subagent::WORKER_PROMPT.trim()
     )));
     assert!(prep.setup.system.contains("\n\n<codemode>"));
@@ -58,6 +60,10 @@ fn worker_tool_defs_shared_arc_is_codemode_only() {
         Subagents::On,
         Limits::default(),
         &Arc::from(agent::system_prompt()),
+        None,
+        None,
+        None,
+        None,
     );
     let defs1 = tool_defs_arc(&child);
     let defs2 = tool_defs_arc(&child);

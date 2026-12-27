@@ -142,11 +142,11 @@ pub(super) async fn codemode_result(
     let hooks_owned = params.hooks.clone();
     let cancel_owned = cancel.clone();
     let mcp_owned = setup.mcp.clone();
+    let allowed_owned = setup.allowed_tools.clone();
     let opts_owned = opts.clone();
     let params_owned = params.clone();
     let hook_stats = Rc::clone(&inner_stats);
-    // Inner calls recorded at call start (is_error backfilled on result),
-    // emitted after the script, before the outer ToolResult. Never stored.
+    // Inner calls recorded at start (is_error backfilled), emitted before outer ToolResult.
     let inner_events: Rc<RefCell<Vec<InnerCall>>> = Rc::new(RefCell::new(Vec::new()));
     let emit_events = setup.emit_events;
     let tool_events = Rc::clone(&inner_events);
@@ -162,6 +162,7 @@ pub(super) async fn codemode_result(
         let hooks = hooks_owned.clone();
         let cancel = cancel_owned.clone();
         let mcp = mcp_owned.clone();
+        let allowed = allowed_owned.clone();
         let opts = opts_owned.clone();
         let params = params_owned.clone();
         let stats = Rc::clone(&hook_stats);
@@ -171,6 +172,8 @@ pub(super) async fn codemode_result(
         Box::pin(async move {
             let out = if name == "codemode" {
                 ToolOutput::err("codemode cannot call itself")
+            } else if !super::setup::tool_allowed(allowed.as_deref(), &name) {
+                ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"))
             } else {
                 stats.borrow_mut().record_call(&name, &input);
                 if name != "process"
@@ -198,8 +201,7 @@ pub(super) async fn codemode_result(
                     )
                     .await
                 };
-                // media_read answers through a fresh model request owned by
-                // the turn loop (OIR-108); the data half stays in tools.
+                // media_read answers via a fresh model request (OIR-108).
                 let out = if name == "media_read" {
                     media_read::answer(inner, &input, &params, &opts, &cancel).await
                 } else {
@@ -271,9 +273,7 @@ pub(super) async fn codemode_result(
             });
         }
     }
-    // The outer codemode result is a tool output too: a script that logs
-    // several large reads must spill like any other tool over MAX_OUTPUT
-    // instead of dumping the whole log into the next request uncached.
+    // Spill oversized logs like any other tool over MAX_OUTPUT.
     let out = crate::tools::spill_if_needed(
         "codemode",
         ToolOutput {
@@ -284,8 +284,7 @@ pub(super) async fn codemode_result(
         },
         tool_ctx,
     );
-    // Background children started inside the script join the parent turn's
-    // queue and are drained (and reported) at the next step boundary.
+    // Queued children drain (and report) at the next step boundary.
     pending_background.extend(host.take_background());
     let stats = *inner_stats.borrow();
     dispatch::ToolResultPayload {

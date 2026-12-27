@@ -45,9 +45,10 @@ pub(super) async fn wait_background_jobs(
     }
 }
 
-/// Drain queued background subagent jobs at a step boundary: run at
-/// most max_parallel (FIFO), append each agent_report to the parent.
-/// A cancelled parent marks every queued job cancelled instead.
+/// Drain up to `max_parallel` queued background subagent jobs at a step
+/// boundary concurrently (children have `emit_events: false`, so each gets
+/// its own no-op sink; no `Send` / `tokio::spawn` needed). A cancelled parent
+/// marks every queued job cancelled instead. Reports append on completion.
 pub(super) async fn drain_background(
     store: &mut Store,
     pending: &mut Vec<PreparedAgent>,
@@ -82,13 +83,19 @@ pub(super) async fn drain_background(
         }
         return Ok(());
     }
-    let budget = limits.max_parallel.max(1);
-    for _ in 0..budget {
-        if pending.is_empty() {
-            break;
-        }
-        let prep = pending.remove(0);
-        let out = run_prepared_child(store, &prep, opts, cancel, on_event).await;
+    let budget = (limits.max_parallel.max(1) as usize).min(pending.len());
+    if budget == 0 {
+        return Ok(());
+    }
+    let batch: Vec<PreparedAgent> = pending.drain(..budget).collect();
+    let results = if batch.len() == 1 {
+        let out = run_prepared_child(store, &batch[0], opts, cancel, on_event).await;
+        vec![(0usize, out)]
+    } else {
+        run_batch_concurrent(store, &batch, opts, cancel).await
+    };
+    for (idx, out) in results {
+        let prep = &batch[idx];
         let payload = subagent::report_payload(
             &prep.plan.job_id,
             &prep.plan.template.name,
@@ -110,6 +117,47 @@ pub(super) async fn drain_background(
         )?;
     }
     Ok(())
+}
+
+/// Poll a batch of prepared children concurrently on the current task,
+/// returning `(batch_index, outcome)` in completion order.
+async fn run_batch_concurrent(
+    store: &Store,
+    batch: &[PreparedAgent],
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+) -> Vec<(usize, super::turn_subagent::PreparedOutcome)> {
+    let mut futs: Vec<_> = batch
+        .iter()
+        .enumerate()
+        .map(|(i, prep)| {
+            let mut child_store = store.clone();
+            Box::pin(async move {
+                let mut noop = |_e: TurnEvent| {};
+                let out = run_prepared_child(&mut child_store, prep, opts, cancel, &mut noop).await;
+                (i, out)
+            })
+        })
+        .collect();
+    let mut done = Vec::with_capacity(futs.len());
+    std::future::poll_fn(|cx| {
+        let mut i = 0;
+        while i < futs.len() {
+            if let std::task::Poll::Ready(item) = futs[i].as_mut().poll(cx) {
+                done.push(item);
+                drop(futs.swap_remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        if futs.is_empty() {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    done
 }
 
 /// After a tool batch tripped the sliding-window process poll limit, stop

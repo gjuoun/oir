@@ -34,6 +34,8 @@ pub struct Template {
     pub effort: Option<String>,
     /// Default context for jobs started with this template.
     pub context: Context,
+    /// Optional inner-tool allowlist (builtin + `mcp__*` wire names); `None` allows all.
+    pub tools: Option<Vec<String>>,
     /// System-prompt body appended to the job's inherited base prompt.
     pub prompt: String,
 }
@@ -48,6 +50,7 @@ impl Template {
             model: None,
             effort: None,
             context: DEFAULT_CONTEXT,
+            tools: None,
             prompt: WORKER_PROMPT.to_owned(),
         }
     }
@@ -82,10 +85,24 @@ fn unquote(value: &str) -> &str {
     if quoted { &v[1..v.len() - 1] } else { v }
 }
 
+fn parse_tools(value: &str) -> Vec<String> {
+    let inner = value
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(value.trim());
+    inner
+        .split(',')
+        .map(|item| unquote(item).trim().to_owned())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
 /// Parse one template file: YAML-ish frontmatter between `---` lines plus
 /// the markdown body. `description` is required (it is listed in the
-/// agent_prompt preset list); `model`, `effort` and `context`
-/// (fresh|fork, default fresh) are optional. Unknown keys (including a
+/// agent_prompt preset list); `model`, `effort`, `context`
+/// (fresh|fork, default fresh) and `tools` (flow list `[a, b]` or
+/// comma-separated names) are optional. Unknown keys (including a
 /// legacy `background`) are ignored: jobs always run in the background.
 /// The template name is the file stem passed in, used verbatim.
 pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
@@ -101,6 +118,7 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
     let mut model: Option<String> = None;
     let mut effort: Option<String> = None;
     let mut context = DEFAULT_CONTEXT;
+    let mut tools: Option<Vec<String>> = None;
     let mut body_start: Option<usize> = None;
     let mut offset = first.len() + 1;
     for line in &mut lines {
@@ -114,7 +132,8 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
-        let value = unquote(value).trim().to_owned();
+        let raw_value = value.trim();
+        let value = unquote(raw_value).trim().to_owned();
         match key.trim().to_ascii_lowercase().as_str() {
             "description" => description = Some(value),
             "model" => model = (!value.is_empty()).then_some(value),
@@ -123,6 +142,7 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
                 context = Context::parse(&value)
                     .ok_or_else(|| format!("invalid context {value:?} (expected fresh or fork)"))?;
             }
+            "tools" => tools = Some(parse_tools(raw_value)),
             _ => {}
         }
     }
@@ -138,6 +158,7 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
         model,
         effort,
         context,
+        tools,
         prompt: text[start..].trim().to_owned(),
     })
 }

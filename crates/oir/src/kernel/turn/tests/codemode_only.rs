@@ -48,6 +48,10 @@ fn only_declares_codemode_alone() {
         Subagents::On,
         Limits::default(),
         &Arc::from(agent::system_prompt()),
+        None,
+        None,
+        None,
+        None,
     );
     assert_eq!(names(&child), ["codemode"]);
     let mut with_mcp = TurnSetup::root(

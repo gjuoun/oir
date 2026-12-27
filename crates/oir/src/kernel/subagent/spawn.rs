@@ -102,6 +102,7 @@ fn ephemeral_template(name: &str) -> Template {
         model: None,
         effort: None,
         context: Context::Fresh,
+        tools: None,
         prompt: String::new(),
     }
 }

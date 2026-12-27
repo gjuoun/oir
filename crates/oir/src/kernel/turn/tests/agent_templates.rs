@@ -12,6 +12,7 @@ fn finder_template() -> subagent::Template {
         model: None,
         effort: None,
         context: subagent::Context::Fresh,
+        tools: None,
         prompt: "FINDER BODY: only find and report, never edit".to_owned(),
     }
 }
