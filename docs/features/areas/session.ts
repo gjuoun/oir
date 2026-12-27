@@ -51,11 +51,11 @@ export const session = area("session", {
 	}),
 	timings: feature({
 		status: "done",
-		does: "per-step 延迟埋点：llm/stream.rs 记录请求发出→首个 content/thinking delta→流结束，assistant 事件 payload 附带 ttft_ms / decode_ms（不改 schema、不新增行）；scripts/perf-steps.py 从 events 算 model 往返 / 工具 / 后台等待的中位与 p90、TTFT、decode 与 tok/s",
+		does: "per-step 延迟埋点：llm/stream.rs 记录请求发出→首个 content/thinking delta→流结束，assistant 事件 payload 附带 ttft_ms / decode_ms（不改 schema、不新增行）；离线 per-step 分析脚本已删",
 		entry: "crates/oir/src/kernel/llm/stream.rs",
-		ui: ["crates/oir/src/kernel/llm/types.rs", "crates/oir/src/kernel/agent/mod.rs", "scripts/perf-steps.py"],
+		ui: ["crates/oir/src/kernel/llm/types.rs", "crates/oir/src/kernel/agent/mod.rs"],
 		api: "ttft_ms",
-		expect: "cargo test -p oir llm_stream_reports_ttft_and_decode → 绿；python3 scripts/perf-steps.py <db> 输出 ttft/decode 与 per-step 分布",
+		expect: "cargo test -p oir llm_stream_reports_ttft_and_decode → 绿",
 	}),
 	compaction: feature({
 		status: "done",
@@ -89,11 +89,10 @@ export const session = area("session", {
 			"crates/oir/src/client/daemon/session_turn.rs",
 			"crates/oir/src/client/daemon/session_control.rs",
 			"crates/oir/src/client/cli/render.rs",
-			"scripts/bench-compare.py",
 		],
 		api: "SessionStats",
 		fields: ["oi: src/Store.zig", "oi: src/cli/commands.zig"],
-		expect: "cargo test -p oir stats → stats_derive_from_events 绿；python3 scripts/bench-compare.py <runs-dir> → 输出 oir vs pi 工具错误率/轮询率/每步延迟",
+		expect: "cargo test -p oir stats → stats_derive_from_events 绿",
 	}),
 	title: feature({
 		status: "todo",

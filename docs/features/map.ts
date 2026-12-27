@@ -97,14 +97,6 @@ const build = area("构建", {
 		fields: ["oi: docs/architecture.md"],
 		expect: "bash scripts/check.sh → 每 stage ok、ok test: 265 passed、末行 gate ok",
 	}),
-	"bench-rubric": feature({
-		status: "done",
-		does: "bench 质量复核 scripts/bench-rubric.ts：对一轮 bench 的 4 个任务按验收点探测 workspace + out/result + gate 日志，输出 0–3 rubric（0 失败 / 1 缺验收点或 gate 红 / 2 验收点全中且 gate 绿 / 3 再加 tests+docs+schema+feature map 同步）",
-		entry: "scripts/bench-rubric.ts",
-		api: "scoreOf",
-		fields: ["oi: docs/architecture.md"],
-		expect: "bun run scripts/bench-rubric.ts --round 27 --ws-template '<ws>/{task}-{agent}' → 每任务 rubric n/3、TOTAL <agent>: n/12",
-	}),
 });
 
 export const map = defineMap({
