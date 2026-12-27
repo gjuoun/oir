@@ -6,7 +6,7 @@
 #   curl -fsSL https://oir.qqntt.com/install.sh | sh
 #
 # Environment:
-#   OIR_VERSION       version to install, e.g. 0.0.2 (default: the latest release)
+#   OIR_VERSION       version to install, e.g. 0.0.3 (default: the latest release)
 #   OIR_INSTALL_DIR   directory for the binary (default: ~/.local/bin)
 #   OIR_RELEASES_URL  release base URL (default: https://github.com/gjuoun/oir/releases)
 set -eu

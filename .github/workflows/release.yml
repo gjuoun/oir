@@ -1,6 +1,6 @@
 name: release
 
-# Pushing a tag such as v0.0.2 publishes a static musl Linux x64 binary,
+# Pushing a tag such as v0.0.3 publishes a static musl Linux x64 binary,
 # a native macOS arm64 binary, and a native Windows x64 binary plus
 # checksums.txt to a GitHub Release. The Linux x64 leg builds static musl
 # with cargo-zigbuild on ubuntu-latest; macOS builds natively on
