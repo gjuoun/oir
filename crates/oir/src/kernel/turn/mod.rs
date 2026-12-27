@@ -42,6 +42,7 @@ mod compact;
 mod compact_bytes;
 mod entry;
 mod hooks_notice;
+mod layerfs;
 mod media_read;
 mod output_cut;
 mod params;
@@ -62,6 +63,7 @@ mod turn_subagent;
 
 pub(crate) use entry::run_child_boxed;
 pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
+pub(crate) use layerfs::config_section as layerfs_config_section;
 pub use params::TurnParams;
 pub use params::{TurnError, TurnEvent, TurnOutcome};
 pub(crate) use prompt_sections::context_fingerprint;

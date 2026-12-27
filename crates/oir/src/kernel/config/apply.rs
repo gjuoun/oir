@@ -8,7 +8,9 @@ use super::hooks::hooks_value;
 use super::models::parse_models;
 use super::providers::parse_providers;
 use super::types::{Config, ConfigError, PromptCache};
-use super::values::{bool_value, nonneg_u32, string_value, subagents_value, u8_value, u32_value};
+use super::values::{
+    bool_value, nonneg_u32, on_off_value, string_value, subagents_value, u8_value, u32_value,
+};
 use crate::kernel::mcp;
 
 /// Applies known keys from one config object; unknown keys are ignored.
@@ -125,27 +127,10 @@ pub(super) fn apply_json(
         cfg.effort = s;
     }
     if let Some(value) = obj.get("fast") {
-        cfg.fast = match value {
-            Value::Bool(b) => *b,
-            Value::String(s) => match s.as_str() {
-                "on" | "true" => true,
-                "off" | "false" => false,
-                _ => {
-                    return Err(ConfigError::InvalidValue {
-                        path: path.to_path_buf(),
-                        key: "fast".to_string(),
-                        message: format!("expected true/false or on/off/true/false, got {s:?}"),
-                    });
-                }
-            },
-            _ => {
-                return Err(ConfigError::InvalidType {
-                    path: path.to_path_buf(),
-                    key: "fast".to_string(),
-                    expected: "a boolean or string",
-                });
-            }
-        };
+        cfg.fast = on_off_value(path, "fast", value)?;
+    }
+    if let Some(value) = obj.get("experimental_layerfs") {
+        cfg.experimental_layerfs = on_off_value(path, "experimental_layerfs", value)?;
     }
     if let Some(value) = obj.get("media_read") {
         cfg.media_read.extend(parse_media_read(path, value)?);

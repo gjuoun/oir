@@ -14,6 +14,8 @@ pub(crate) struct TurnSetup {
     pub cwd: Option<Arc<str>>,
     /// Root-only append (config append_system_prompt).
     append: Option<Arc<str>>,
+    /// Root-only `<layerfs>` section (config experimental_layerfs).
+    layerfs: Option<Arc<str>>,
     /// `<project_context>` section (pi parity, inherited by worker children); None when no files.
     pub(super) project_context: Option<Arc<str>>,
     pub can_spawn: bool,
@@ -47,7 +49,7 @@ impl TurnSetup {
         append: Option<&Arc<str>>,
         cwd: &Path,
     ) -> TurnSetup {
-        Self::root_with(limits, subagents, system_prompt, append, cwd, None)
+        Self::root_with(limits, subagents, system_prompt, append, cwd, None, None)
     }
 
     /// Like [TurnSetup::root], but reuses a prebuilt full root system
@@ -59,6 +61,7 @@ impl TurnSetup {
         append: Option<&Arc<str>>,
         cwd: &Path,
         prebuilt_system: Option<&Arc<str>>,
+        layerfs: Option<&Arc<str>>,
     ) -> TurnSetup {
         let can_spawn = limits.can_spawn(subagents, 0);
         let base_system = match system_prompt {
@@ -74,6 +77,7 @@ impl TurnSetup {
             base_system,
             cwd: Some(Arc::from(cwd.to_string_lossy().as_ref())),
             append: append.cloned(),
+            layerfs: layerfs.cloned(),
             project_context: if prebuilt {
                 None
             } else {
@@ -115,6 +119,7 @@ impl TurnSetup {
             base_system: base_system.clone(),
             cwd,
             append: None,
+            layerfs: None,
             project_context,
             can_spawn: false,
             depth,
@@ -151,18 +156,21 @@ impl TurnSetup {
         }
     }
 
-    /// Rebuild the system prompt as base → <rules> → <codemode> section →
-    /// append → <project_context> → <cwd> (<rules> and append are root-only;
-    /// <cwd> goes last because the working directory may change).
+    /// Rebuild the system prompt as base → <rules> → <layerfs> → <codemode>
+    /// section → append → <project_context> → <cwd> (<rules>, <layerfs> and
+    /// append are root-only; <cwd> goes last because the working directory
+    /// may change).
     pub(super) fn apply_codemode_section(&mut self) {
         let defs = self.reachable_defs();
         let section = codemode_prompt::section(&defs);
         let rules = (self.depth == 0).then(prompt_sections::rules_section);
+        let layerfs = self.layerfs.as_deref();
         let project_context = self.project_context.as_deref();
         let cwd = self.cwd.as_deref().map(prompt_sections::cwd_section);
         let mut system = String::with_capacity(
             self.base_system.len()
                 + rules.as_ref().map_or(0, |r| r.len() + 2)
+                + layerfs.map_or(0, |l| l.len() + 2)
                 + section.len()
                 + self.append.as_ref().map_or(0, |a| a.len() + 2)
                 + project_context.map_or(0, |p| p.len() + 2)
@@ -173,6 +181,10 @@ impl TurnSetup {
         if let Some(rules) = &rules {
             system.push_str("\n\n");
             system.push_str(rules);
+        }
+        if let Some(layerfs) = layerfs {
+            system.push_str("\n\n");
+            system.push_str(layerfs);
         }
         system.push_str("\n\n");
         system.push_str(&section);

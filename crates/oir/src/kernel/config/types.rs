@@ -95,6 +95,10 @@ pub struct Config {
     /// (`append_system_prompt` inline or `append_system_prompt_file`
     /// content); None = nothing appended. Never passed to subagents.
     pub append_system_prompt: Option<String>,
+    /// Experimental (`experimental_layerfs`, default false): render the
+    /// root-only `<layerfs>` system prompt section (pointer + workflow when
+    /// layerfs is installed, install hint otherwise).
+    pub experimental_layerfs: bool,
 }
 
 /// Whether the model may start sub-agents (oi `Subagents`).

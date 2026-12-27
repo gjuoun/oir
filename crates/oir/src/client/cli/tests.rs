@@ -42,5 +42,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
+        experimental_layerfs: false,
     }
 }

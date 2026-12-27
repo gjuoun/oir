@@ -40,6 +40,7 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 | `peer_max_parallel`                                          | 同时运行的 peer job 数上限，`default: 4`（≥1），与 `subagent_max_parallel` 相互独立；达到上限时新开或续跑的 `peer_prompt` 立即报错、不排队；peer 模板与工具见 [Peer 同事](/zh/docs/peers/)。                                                                                                                                                                                                                                                                                                                                                                                |
 | `media_read`                                                 | per-kind 专用模型 map：只接受 `image` kind（其他 kind 报配置错误），值是非空模型 id；`media_read` 看图时用该模型发一次新的模型请求，模型必须存在于 `models`（否则会话启动时报错并点名 `media_read.image`）；未配置时用会话模型，模型 `input` 不含 image 时工具报错。                                                                                                                                                                                                                                                                                                        |
 | `append_system_prompt` / `append_system_prompt_file`         | 追加到 **root 会话** system prompt 末尾（preamble 之后）的文本，见下节；不透传 subagents。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `experimental_layerfs`                                       | 实验性，`default: false`：在 root 会话 system prompt 里加一小段 `<layerfs>`，见[实验性配置键](#实验性配置键)。                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 - `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、`max_steps`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与生效输出上限推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s、已知长命令 5 s 探针，`max_steps` 改为 Turn 步数不设上限）。其中 `skills` 与 commands（自定义 slash commands）一样是故意不做，不是以后会加回来：oir 围绕轻量与 print mode 设计，不需要它们（见 [快速开始](/zh/docs/getting-started/)）。
 - 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
@@ -62,5 +63,18 @@ harness 可以把一段固定文本追加到 **root 会话** system prompt 的�
 两个键同时出现在同一个 `config.json` 里、`append_system_prompt_file` 为空路径、或文件读不到，都直接报配置错误并点名该键与文件；`append_system_prompt` 为空字符串、或文件内容为空时等同于未设置。**只接受用户层配置**（trusted）：项目层（untrusted）设置这两个键会报配置错误。
 
 追加的文本**只进 root 会话**：`agent_prompt` 派生的子 agent 仍只拿到共享的 base system prompt（preamble）、`<active_agent name="…"/>`、模板正文、`<codemode>` 以及继承的 `<project_context>` 与 `<cwd>`，不含这段追加，见 [Swarm 蜂群](/zh/docs/subagents/)。
+
+## 实验性配置键
+
+带 `experimental_` 前缀的键控制实验性功能：默认关闭，行为可能随版本变动。
+
+- `experimental_layerfs`（布尔值，或 `on` / `true` / `off` / `false` 字符串；`default: false`）：开启后，root 会话的 system prompt 在 `<rules>` 之后、`<codemode>` 之前多一小段 `<layerfs>`（只进 root，不透传 subagent）。装了 LayerFS（`layerfs` 在 `PATH` 上，且安装目录 `bin/` 旁有 `skills/develop-in-layerfs/SKILL.md`）时，这段给出：先读该 skill 文档（`layerfs help <family> <call>` 查单条命令）、推荐 workflow（fork task branch → 改 → mount + `workspace exec` 测 → commit → publish → cleanup）、本会话的 caller（`oir_<session id>`），并说明 LayerFS 与 git worktree 互斥（用 LayerFS 就不要用 git worktree）。没找到 `layerfs` 时，这段改成让模型提示用户用官方安装命令安装 LayerFS（`curl -fsSL https://raw.githubusercontent.com/Ephemeral-AI-Lab/layerfs/main/install.sh | sh`）。用户层和项目层都可以设这个键；这段按会话渲染（带 session id），所以开启它的配置不共用 daemon 预构建的 root prompt。
+
+```json
+{
+  "$schema": "https://oir.qqntt.com/schema/config.schema.json",
+  "experimental_layerfs": true
+}
+```
 
 全部命令行 flag 见 [CLI 参考](/zh/docs/cli/)。

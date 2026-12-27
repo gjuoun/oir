@@ -57,6 +57,7 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
+        experimental_layerfs: false,
     };
 
     // 1. User config: <config dir>/config.json.

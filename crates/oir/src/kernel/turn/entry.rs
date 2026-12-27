@@ -20,6 +20,7 @@ pub async fn run_turn(
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
         params.system_prebuilt.as_ref(),
+        params.layerfs_section.as_ref(),
     );
     loop_boxed(
         store,
@@ -57,6 +58,7 @@ pub async fn run_turn_with_limits(
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
         params.system_prebuilt.as_ref(),
+        params.layerfs_section.as_ref(),
     );
     loop_boxed(
         store,
@@ -139,6 +141,7 @@ pub async fn run_turn_with_events_mcp(
         params.append_system_prompt.as_ref(),
         &tool_ctx.cwd,
         params.system_prebuilt.as_ref(),
+        params.layerfs_section.as_ref(),
     );
     setup.oir_host = params.oir_host.clone();
     let has_mcp = mcp.is_some();

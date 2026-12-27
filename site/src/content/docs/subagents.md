@@ -60,7 +60,7 @@ tools: [read, bash]
 
 默认始终提供一个内置 preset `worker`：中性、通用的 worker——继承主 agent 的工具（无权限 gate），在隔离 context 里完成被派的任务并结束时给出简短报告。它不能用配置关闭（把 `subagents` 设为 `false` 或 `"off"` 会报配置错误；`"explicit"` 会在工具描述里提示仅在用户明确要求时使用）；同名 `worker.md` 文件模板可以覆盖它。
 
-子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `<rules>` 与 `append_system_prompt*` 不会传给子 agent。
+子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `<rules>`、`<layerfs>`（实验性）与 `append_system_prompt*` 不会传给子 agent。
 
 ## 并行、深度与报告
 

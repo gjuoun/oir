@@ -336,6 +336,17 @@
       "minLength": 1,
       "description": "Path to a file whose content is appended to the root session's system prompt; relative paths resolve against the config file's directory. Mutually exclusive with append_system_prompt; never passed to subagents."
     },
+    "experimental_layerfs": {
+      "description": "Experimental: add a small <layerfs> section to the root session's system prompt (LayerFS skill doc pointer + recommended workflow, or an install hint when layerfs is not on PATH). Boolean or on/true/off/false; default false; never passed to subagents.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "enum": ["on", "true", "off", "false"]
+        }
+      ]
+    },
     "db": false,
     "budget_usd": false,
     "auto_mode": false,

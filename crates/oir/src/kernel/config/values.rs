@@ -161,6 +161,27 @@ pub(super) fn nonneg_f64_value(path: &Path, key: &str, value: &Value) -> Result<
     Ok(n)
 }
 
+/// A boolean or the strings `on`/`true`/`off`/`false` (the `fast` spelling).
+pub(super) fn on_off_value(path: &Path, key: &str, value: &Value) -> Result<bool, ConfigError> {
+    match value {
+        Value::Bool(b) => Ok(*b),
+        Value::String(s) => match s.as_str() {
+            "on" | "true" => Ok(true),
+            "off" | "false" => Ok(false),
+            _ => Err(ConfigError::InvalidValue {
+                path: path.to_path_buf(),
+                key: key.to_string(),
+                message: format!("expected true/false or on/off/true/false, got {s:?}"),
+            }),
+        },
+        _ => Err(ConfigError::InvalidType {
+            path: path.to_path_buf(),
+            key: key.to_string(),
+            expected: "a boolean or string",
+        }),
+    }
+}
+
 pub(super) fn string_list(
     path: &Path,
     key: &str,

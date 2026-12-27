@@ -60,7 +60,6 @@ fn stream_options(cfg: &Config, spec: &ModelSpec, sid: &str) -> StreamOptions {
         ..StreamOptions::default()
     }
 }
-
 pub(super) struct TurnCtx<'a> {
     cfg: &'a Config,
     store: Store,
@@ -129,7 +128,7 @@ pub(super) async fn prepare_turn<'a>(
         bash_timeout_ms: None,
     };
     let sessions = shared.sessions.clone();
-    let steer_sid = sid.to_owned();
+    let steer_sid = sid.to_owned(); // steering reads the session's queue
     let params = TurnParams {
         model: model.clone(),
         media_read,
@@ -138,6 +137,7 @@ pub(super) async fn prepare_turn<'a>(
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
         append_system_prompt: bundle.append_system_prompt.clone(),
+        layerfs_section: turn::layerfs_config_section(cfg, shared.process_env(), sid),
         system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::new(move || sessions.take_steer(&steer_sid)),
         oir_host: Some(Arc::new(super::peer_host::DaemonOirHost::new(Arc::clone(

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod append_prompt;
 mod bash_timeout;
+mod experimental;
 mod integrations;
 mod m2_keys;
 mod max_steps;
