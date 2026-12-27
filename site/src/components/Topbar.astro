@@ -37,18 +37,19 @@ const pathname = Astro.url.pathname;
         aria-hidden="true"
         class="shrink-0"
       >
-        <rect
-          x="1.5"
-          y="1.5"
-          width="29"
-          height="29"
-          rx="7"
+        <rect width="32" height="32" rx="7.5" fill="var(--bf-primary)"></rect>
+        <path
           fill="var(--bf-bg)"
-          stroke="var(--border-strong)"
-          stroke-width="2"
-        ></rect>
-        <circle cx="13.5" cy="16" r="5.5" stroke="var(--bf-primary)" stroke-width="3"></circle>
-        <circle cx="22.5" cy="19.5" r="2.2" fill="var(--bf-fg)"></circle>
+          fill-rule="evenodd"
+          clip-rule="evenodd"
+          d="M8.3 12.4a4.5 4.5 0 0 1 4.5 4.5v2.4a4.5 4.5 0 0 1-9 0v-2.4a4.5 4.5 0 0 1 4.5-4.5Zm0 2.6a1.8 1.8 0 0 0-1.8 1.8v2.6a1.8 1.8 0 0 0 3.6 0v-2.6A1.8 1.8 0 0 0 8.3 15Z"
+        ></path>
+        <rect x="14.9" y="12.6" width="2.8" height="11" rx="0.5" fill="var(--bf-bg)"></rect>
+        <rect x="14.9" y="7.5" width="2.8" height="2.8" rx="0.65" fill="var(--bf-bg)"></rect>
+        <path
+          fill="var(--bf-bg)"
+          d="M20 13.1a.5.5 0 0 1 .5-.5h1.8a.5.5 0 0 1 .5.5v1.35c.65-1.35 1.9-2.05 3.6-2.05h1.3a.5.5 0 0 1 .5.5v1.75a.5.5 0 0 1-.5.5h-1.25c-2.25 0-3.65 1.2-3.65 3.6v4.35a.5.5 0 0 1-.5.5H20.5a.5.5 0 0 1-.5-.5v-10Z"
+        ></path>
       </svg>
       <span>{site.name}</span>
     </a>
