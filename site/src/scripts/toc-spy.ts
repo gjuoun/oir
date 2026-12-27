@@ -6,8 +6,8 @@
 const TOC_SELECTOR = "[data-toc]";
 const ACTIVE_ATTR = "data-active";
 // A heading counts as "in view" once its top edge passes this many pixels
-// below the viewport top — roughly the sticky TOC's own top offset.
-const OFFSET_PX = 96;
+// below the viewport top — matching the sticky topbar + comfortable breathing room.
+const OFFSET_PX = 112;
 
 function linkTargets(toc: HTMLElement): Map<string, HTMLAnchorElement> {
   const targets = new Map<string, HTMLAnchorElement>();

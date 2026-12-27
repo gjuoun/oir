@@ -11,22 +11,67 @@ interface Props {
 const { lang = "zh", counterpartPath } = Astro.props;
 const copy = ui[lang];
 const counterpart = otherLang(lang);
+const pathname = Astro.url.pathname;
 ---
 
-<header data-topbar class="border-b border-border bg-bf-neutral-5/70 backdrop-blur-sm">
-  <div class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-4 px-4 py-3 md:px-6">
+<a
+  href="#main-content"
+  class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:border focus:border-bf-primary focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:outline-none"
+>
+  {copy.skipToContent}
+</a>
+
+<header data-topbar class="sticky top-0 z-40 border-b surface-header backdrop-blur-md">
+  <div
+    class="mx-auto flex h-14 w-full max-w-[1360px] items-center justify-between gap-3 px-4 md:px-6"
+  >
     <a
       href={homeHref(lang)}
-      class="font-display text-lg font-bold tracking-tight text-foreground no-underline"
-      >{site.name}</a
+      class="inline-flex shrink-0 items-center gap-2 font-display text-lg font-bold tracking-tight text-foreground no-underline transition-opacity hover:opacity-80"
     >
-    <div class="flex items-center gap-3">
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 32 32"
+        fill="none"
+        aria-hidden="true"
+        class="shrink-0"
+      >
+        <rect
+          x="1.5"
+          y="1.5"
+          width="29"
+          height="29"
+          rx="7"
+          fill="var(--bf-bg)"
+          stroke="var(--border-strong)"
+          stroke-width="2"
+        ></rect>
+        <circle cx="13.5" cy="16" r="5.5" stroke="var(--bf-primary)" stroke-width="3"></circle>
+        <circle cx="22.5" cy="19.5" r="2.2" fill="var(--bf-fg)"></circle>
+      </svg>
+      <span>{site.name}</span>
+    </a>
+
+    <nav aria-label="Primary" class="flex items-center gap-1 sm:gap-2">
       {
-        copy.nav.map((item) => (
-          <a href={item.href} class="inline-flex h-9 items-center text-sm text-bf-fg-muted no-underline hover:text-bf-primary">
-            {item.label}
-          </a>
-        ))
+        copy.nav.map((item) => {
+          const isActive = pathname.startsWith(item.href);
+          return (
+            <a
+              href={item.href}
+              aria-current={isActive ? "true" : undefined}
+              class:list={[
+                "inline-flex h-9 items-center rounded-lg px-2.5 text-sm no-underline transition-colors",
+                isActive
+                  ? "bg-bf-neutral-15/45 font-medium text-foreground"
+                  : "text-bf-fg-muted hover:bg-bf-neutral-15/30 hover:text-foreground",
+              ]}
+            >
+              {item.label}
+            </a>
+          );
+        })
       }
       {
         counterpartPath && (
@@ -36,13 +81,53 @@ const counterpart = otherLang(lang);
             href={counterpartPath}
             lang={languages[counterpart].htmlLang}
             aria-label={copy.switchLanguage}
-            class="inline-flex h-9 items-center text-sm text-bf-fg-muted no-underline hover:text-bf-primary"
+            class="inline-flex h-9 items-center rounded-lg px-2.5 text-sm text-bf-fg-muted no-underline transition-colors hover:bg-bf-neutral-15/30 hover:text-foreground"
           >
             {languages[counterpart].label}
           </a>
         )
       }
-      <BGButton tone="nav" href={site.repo}>GitHub</BGButton>
-    </div>
+      <button
+        type="button"
+        data-theme-toggle
+        aria-label={copy.switchTheme}
+        title={copy.switchTheme}
+        class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-bf-fg-muted transition-colors hover:border-border hover:bg-bf-neutral-15/30 hover:text-foreground focus-visible:border-bf-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bf-primary/30"
+      >
+        <svg
+          class="theme-icon-moon size-[18px]"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+        <svg
+          class="theme-icon-sun size-[18px]"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+      </button>
+      <BGButton tone="nav" href={site.repo} className="ml-0.5 px-2.5 sm:px-3">GitHub</BGButton>
+    </nav>
   </div>
 </header>

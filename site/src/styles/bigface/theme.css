@@ -54,12 +54,10 @@
   --color-ink-on-bright: var(--ink-on-bright);
   --color-bf-bg: var(--bf-bg);
   --color-bf-fg: var(--bf-fg);
+  --color-bf-neutral-5: var(--bf-neutral-5);
+  --color-bf-neutral-15: var(--bf-neutral-15);
+  --color-bf-neutral-25: var(--bf-neutral-25);
   --color-bf-neutral-50: var(--bf-neutral-50);
-  --color-bf-neutral-15: var(--bf-neutral-15);
-  --color-bf-neutral-15: var(--bf-neutral-15);
-  --color-bf-neutral-25: var(--bf-neutral-25);
-  --color-bf-neutral-25: var(--bf-neutral-25);
-  --color-bf-neutral-25: var(--bf-neutral-25);
   --color-bf-primary: var(--bf-primary);
   --color-bf-primary-light: var(--bf-primary-light);
   --color-bf-primary-pale: var(--bf-primary-pale);

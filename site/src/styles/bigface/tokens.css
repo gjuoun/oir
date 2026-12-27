@@ -1,8 +1,7 @@
-/* Bigface Light tokens, vendored from bigface-theme palette/bigface-light.json (MITNC-1.0).
-   Same shape packages/ui/scripts/gen-tokens.ts renders for Bigface dark: --bf-* colours plus the ANSI
-   aliases, and --ink-on-bright for ink on bright plates. Do not edit by hand: regenerate from the site's
-   palette file and replace the values below. */
+/* Bigface Light + Dark tokens, sourced from bigface-theme palette/bigface-light.json
+   and palette/bigface.json (MITNC-1.0). Keep values synced with the palette files. */
 :root {
+  color-scheme: light;
   --bf-bg: #f8f8f0;
   --bf-neutral-5: #edede5;
   --bf-neutral-15: #d7d7d0;
@@ -33,5 +32,40 @@
   --bf-ansi-bright-magenta: #8758d3;
   --bf-ansi-bright-cyan: #4a788d;
   --bf-ansi-bright-white: #f8f8f0;
+  --ink-on-bright: var(--bf-bg);
+}
+
+.dark {
+  color-scheme: dark;
+  --bf-bg: #252925;
+  --bf-neutral-5: #2d312d;
+  --bf-neutral-15: #3e423d;
+  --bf-neutral-25: #50544f;
+  --bf-neutral-50: #8c8f89;
+  --bf-fg: #e8e9e1;
+  --bf-primary: #00b0ff;
+  --bf-primary-light: #40c4ff;
+  --bf-primary-pale: #b3e5fc;
+  --bf-cyan: #66d9ef;
+  --bf-green: #00c853;
+  --bf-yellow: #f3b800;
+  --bf-burnt-orange: #fc5d23;
+  --bf-purple: #ae81ff;
+  --bf-ansi-black: #3e423d;
+  --bf-ansi-red: #fc5d23;
+  --bf-ansi-green: #00c853;
+  --bf-ansi-yellow: #f3b800;
+  --bf-ansi-blue: #00b0ff;
+  --bf-ansi-magenta: #ae81ff;
+  --bf-ansi-cyan: #66d9ef;
+  --bf-ansi-white: #e8e9e1;
+  --bf-ansi-bright-black: #8c8f89;
+  --bf-ansi-bright-red: #fc5d23;
+  --bf-ansi-bright-green: #00c853;
+  --bf-ansi-bright-yellow: #f3b800;
+  --bf-ansi-bright-blue: #40c4ff;
+  --bf-ansi-bright-magenta: #ae81ff;
+  --bf-ansi-bright-cyan: #b3e5fc;
+  --bf-ansi-bright-white: #e8e9e1;
   --ink-on-bright: var(--bf-bg);
 }

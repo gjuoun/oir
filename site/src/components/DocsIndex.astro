@@ -28,23 +28,58 @@ const groups = site.sections
   .filter((group) => group.items.length > 0);
 ---
 
-<h1>{copy.docsIndex.title}</h1>
-<p>{copy.docsIndex.intro}</p>
-{
-  groups.map((group) => (
-    <section data-doc-index-section={group.section}>
-      <h2>{copy.sections[group.section]}</h2>
-      <div class="not-prose grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {group.items.map((doc) => (
-          <a
-            href={docHref(lang, doc.id)}
-            class="block rounded-xl border border-border p-4 no-underline transition-colors hover:border-bf-primary"
-          >
-            <span class="block text-base font-semibold text-foreground">{doc.data.title}</span>
-            <span class="mt-1 block text-sm leading-6 text-bf-fg-muted">{doc.data.description}</span>
-          </a>
-        ))}
-      </div>
-    </section>
-  ))
-}
+<div class="max-w-[54rem]">
+  <header class="border-b border-border pb-6">
+    <h1
+      class:list={[
+        "m-0 font-bold tracking-tight text-foreground",
+        lang === "en"
+          ? "font-display text-4xl leading-tight"
+          : "font-sans text-[2.125rem] leading-tight",
+      ]}
+    >
+      {copy.docsIndex.title}
+    </h1>
+    <p class="mt-3 max-w-[44rem] text-[0.985rem] leading-relaxed text-bf-fg-muted">
+      {copy.docsIndex.intro}
+    </p>
+  </header>
+
+  {
+    groups.map((group) => (
+      <section data-doc-index-section={group.section} class="mt-10">
+        <div class="mb-4 flex items-baseline justify-between gap-4 border-b border-border pb-2">
+          <h2 class="m-0 text-lg font-bold tracking-tight text-foreground">
+            {copy.sections[group.section]}
+          </h2>
+          <span class="font-code text-xs tabular-nums text-bf-fg-muted">
+            {group.items.length}
+          </span>
+        </div>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {group.items.map((doc) => (
+            <a
+              href={docHref(lang, doc.id)}
+              class="group flex flex-col rounded-lg border surface-card p-5 no-underline transition-colors hover:border-bf-primary/60"
+            >
+              <span class="flex items-start justify-between gap-3">
+                <span class="text-[0.975rem] font-semibold text-foreground transition-colors group-hover:text-[color:var(--link-accent)]">
+                  {doc.data.title}
+                </span>
+                <span
+                  class="shrink-0 text-sm text-bf-fg-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[color:var(--link-accent)]"
+                  aria-hidden="true"
+                >
+                  →
+                </span>
+              </span>
+              <span class="mt-2 block text-sm leading-6 text-bf-fg-muted">
+                {doc.data.description}
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+    ))
+  }
+</div>

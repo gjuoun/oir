@@ -1,0 +1,95 @@
+{
+  "name": "bigface-dark",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#1f231f",
+    "editor.foreground": "#e8e9e1"
+  },
+  "tokenColors": [
+    {
+      "scope": ["comment", "punctuation.definition.comment"],
+      "settings": {
+        "foreground": "#8c8f89",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": ["keyword", "storage.type", "storage.modifier", "keyword.control"],
+      "settings": {
+        "foreground": "#00b0ff"
+      }
+    },
+    {
+      "scope": ["entity.name.function", "support.function", "meta.function-call.generic"],
+      "settings": {
+        "foreground": "#00c853"
+      }
+    },
+    {
+      "scope": ["variable", "variable.other"],
+      "settings": {
+        "foreground": "#e8e9e1"
+      }
+    },
+    {
+      "scope": ["string", "string.quoted"],
+      "settings": {
+        "foreground": "#f3b800"
+      }
+    },
+    {
+      "scope": ["constant.numeric"],
+      "settings": {
+        "foreground": "#fc5d23"
+      }
+    },
+    {
+      "scope": ["entity.name.type", "support.type", "support.class"],
+      "settings": {
+        "foreground": "#66d9ef"
+      }
+    },
+    {
+      "scope": ["support.type.property-name", "support.type.property-name.json"],
+      "settings": {
+        "foreground": "#40c4ff"
+      }
+    },
+    {
+      "scope": ["keyword.operator"],
+      "settings": {
+        "foreground": "#e8e9e1"
+      }
+    },
+    {
+      "scope": ["punctuation"],
+      "settings": {
+        "foreground": "#e8e9e1"
+      }
+    },
+    {
+      "scope": ["variable.other.constant", "constant.language", "constant.other"],
+      "settings": {
+        "foreground": "#b3e5fc"
+      }
+    },
+    {
+      "scope": ["entity.name.tag", "entity.other.attribute-name"],
+      "settings": {
+        "foreground": "#40c4ff"
+      }
+    },
+    {
+      "scope": ["variable.parameter"],
+      "settings": {
+        "foreground": "#b3e5fc"
+      }
+    },
+    {
+      "scope": ["meta.property-name", "entity.name.section"],
+      "settings": {
+        "foreground": "#ae81ff"
+      }
+    }
+  ]
+}

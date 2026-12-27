@@ -55,6 +55,8 @@ export interface UiCopy {
   description: string;
   nav: NavItem[];
   switchLanguage: string;
+  switchTheme: string;
+  skipToContent: string;
   sections: Record<SectionKey, string>;
   docsTitle: string;
   breadcrumbAria: string;
@@ -131,6 +133,8 @@ export const ui: Record<Lang, UiCopy> = {
     description: "oir 官方文档站：快速开始、运行时、能力与配置。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
+    switchTheme: "切换明暗主题",
+    skipToContent: "跳到正文",
     sections: {
       start: "开始",
       runtime: "运行时",
@@ -177,6 +181,8 @@ export const ui: Record<Lang, UiCopy> = {
       "The official oir documentation site: quick start, runtime, capabilities, and configuration.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
+    switchTheme: "Toggle color theme",
+    skipToContent: "Skip to content",
     sections: {
       start: "Start",
       runtime: "Runtime",

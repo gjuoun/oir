@@ -1,6 +1,6 @@
-/* Tailwind v4 entry for the docs template. Colour values live only in ./bigface/tokens.css;
-   theme.css is the structural Bigface theme (token names, shadcn mapping, font-code). The page is
-   light-only: <html> never carries .dark. */
+/* Tailwind v4 entry for the oir docs site. Colour values live in ./bigface/tokens.css;
+   theme.css maps structural Bigface and shadcn semantic tokens. Both light (:root) and
+   dark (.dark) themes are supported using the official Bigface palettes. */
 @import "tailwindcss";
 @import "./fonts.css";
 @import "./bigface/reset-palette.css";
@@ -10,43 +10,133 @@
 
 @source "../";
 
-/* CJK fallbacks on top of the vendored theme's stacks (theme.css stays verbatim). */
+/* CJK fallbacks on top of the vendored theme's stacks. */
 @theme inline {
-  --color-bf-neutral-5: var(--bf-neutral-5);
   --font-sans:
-    "Open Sans", "QuBlack Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-    "Noto Sans CJK SC", sans-serif;
-  --font-display:
-    "QuBlack Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+    "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
     sans-serif;
+  --font-display:
+    "QuBlack Sans", "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", sans-serif;
   --font-mono:
-    "QuBlack Mono", ui-monospace, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", monospace;
+    "QuBlack Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", monospace;
+  --color-link-accent: var(--link-accent);
 }
 
-/* Home page: inline code + capped measure. The landing page is not inside .prose. */
-.home code {
+/* Site-level semantic surface tokens derived strictly from Bigface palette vars. */
+:root {
+  --surface-header: color-mix(in srgb, var(--bf-bg) 88%, transparent);
+  --surface-panel: color-mix(in srgb, var(--bf-neutral-5) 45%, var(--bf-bg));
+  --surface-panel-bar: color-mix(in srgb, var(--bf-neutral-5) 85%, var(--bf-bg));
+  --surface-card: color-mix(in srgb, var(--bf-neutral-5) 28%, var(--bf-bg));
+  --surface-card-hover: color-mix(in srgb, var(--bf-neutral-5) 68%, var(--bf-bg));
+  --inline-code-bg: color-mix(in srgb, var(--bf-neutral-15) 32%, transparent);
+  --inline-code-border: color-mix(in srgb, var(--bf-neutral-25) 38%, transparent);
+  --link-accent: #0068ad;
+  --border-hairline: color-mix(in srgb, var(--bf-neutral-15) 82%, transparent);
+  --border-strong: color-mix(in srgb, var(--bf-neutral-25) 80%, transparent);
+}
+
+.dark {
+  --surface-header: color-mix(in srgb, var(--bf-bg) 86%, transparent);
+  --surface-panel: color-mix(in srgb, var(--bf-bg) 72%, black);
+  --surface-panel-bar: color-mix(in srgb, var(--bf-neutral-5) 65%, var(--bf-bg));
+  --surface-card: color-mix(in srgb, var(--bf-neutral-5) 62%, var(--bf-bg));
+  --surface-card-hover: var(--bf-neutral-5);
+  --inline-code-bg: color-mix(in srgb, var(--bf-neutral-15) 55%, transparent);
+  --inline-code-border: color-mix(in srgb, var(--bf-neutral-25) 45%, transparent);
+  --link-accent: var(--bf-primary);
+  --border-hairline: var(--bf-neutral-15);
+  --border-strong: var(--bf-neutral-25);
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 5.25rem;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--bf-primary) 22%, transparent);
+    color: var(--bf-fg);
+  }
+}
+
+/* Home page: inline code only (never tint <pre><code>). */
+.home :not(pre) > code {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
-  font-size: 0.85em;
-  background: color-mix(in srgb, var(--bf-neutral-15) 45%, transparent);
+  font-size: 0.84em;
+  background: var(--inline-code-bg);
+  border: 1px solid var(--inline-code-border);
   border-radius: 0.25rem;
-  padding: 0.1em 0.35em;
+  padding: 0.08em 0.32em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-/* The vendored glow tone carries a dark-theme inset highlight and a heavy halo.
-   Override only in site CSS; the bigface component stays untouched. */
-.cta-glow,
-.cta-glow:hover {
-  box-shadow: none;
+/* Quiet disclosure chevron for mobile <details> drawers. */
+.mobile-disclosure > summary {
+  list-style: none;
 }
 
-/* Mobile tap targets: at least 44x44px. The top-bar row keeps every child the
-   same height, as the geometry gate requires. */
+.mobile-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mobile-disclosure[open] > summary [data-chevron] {
+  transform: rotate(90deg);
+}
+
+/* Theme toggle icon swap driven purely by html.dark (no hydration needed). */
+[data-theme-toggle] .theme-icon-sun {
+  display: none;
+}
+
+.dark [data-theme-toggle] .theme-icon-moon {
+  display: none;
+}
+
+.dark [data-theme-toggle] .theme-icon-sun {
+  display: block;
+}
+
+/* Surface helpers usable across Home, DocsIndex, Sidebar, Topbar, Footer. */
+.surface-card {
+  background: var(--surface-card);
+  border-color: var(--border-hairline);
+}
+
+.surface-card:hover {
+  background: var(--surface-card-hover);
+  border-color: var(--border-strong);
+}
+
+.surface-panel {
+  background: var(--surface-panel);
+  border-color: var(--border-hairline);
+}
+
+.surface-panel-bar {
+  background: var(--surface-panel-bar);
+  border-color: var(--border-hairline);
+}
+
+.surface-header {
+  background: var(--surface-header);
+  border-color: var(--border-hairline);
+}
+
+/* Mobile tap targets: keep controls comfortably >= 44px without shifting text alignment. */
 @media (max-width: 767px) {
   [data-topbar] a,
-  [data-topbar] [data-slot="button"] {
+  [data-topbar] button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -54,17 +144,10 @@
     min-height: 44px;
   }
 
-  [data-topbar] .items-center.gap-3 {
-    gap: 0.25rem;
-  }
-
-  [data-doc-toc] summary {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-  }
-
-  [data-doc-toc] a {
+  [data-mobile-nav] summary,
+  [data-mobile-nav] a,
+  [data-mobile-toc] summary,
+  [data-mobile-toc] a {
     display: flex;
     align-items: center;
     min-height: 44px;
@@ -73,16 +156,12 @@
   [data-breadcrumb] a {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    min-width: 44px;
     min-height: 44px;
   }
 
   [data-footer] a {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    min-width: 44px;
     min-height: 44px;
   }
 }

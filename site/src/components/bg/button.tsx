@@ -12,13 +12,13 @@ export const bgButtonVariants = cva("", {
   variants: {
     tone: {
       none: "",
-      // the bright call to action: blue gradient plate, dark ink
-      glow: "h-auto rounded-lg bg-transparent hover:bg-transparent px-5 py-3 text-[0.94rem] font-semibold no-underline bg-linear-135/srgb from-bf-primary to-bf-primary-light text-ink-on-bright shadow-[0_8px_26px_color-mix(in_srgb,var(--bf-primary)_30%,transparent),inset_0_1px_0_color-mix(in_srgb,var(--bf-fg)_50%,transparent)] hover:-translate-y-0.5 hover:from-bf-primary-light hover:to-bf-primary-pale hover:text-ink-on-bright hover:shadow-[0_14px_34px_color-mix(in_srgb,var(--bf-primary)_40%,transparent),inset_0_1px_0_color-mix(in_srgb,var(--bf-fg)_60%,transparent)]",
-      // quiet outline pill next to the glow button
+      // the bright call to action: crisp solid/subtle gradient plate, high-contrast ink (no dark-mode glow halo)
+      glow: "h-auto rounded-lg bg-bf-primary px-5 py-2.5 text-[0.94rem] font-semibold text-ink-on-bright no-underline transition-[background-color,transform] duration-150 hover:bg-bf-primary-light hover:text-ink-on-bright active:translate-y-px",
+      // quiet outline button next to the primary CTA
       ghost:
-        "h-auto rounded-lg border-bf-neutral-25 bg-bf-neutral-15/6 px-5 py-3 text-[0.94rem] font-semibold text-foreground no-underline hover:border-bf-primary hover:bg-bf-primary/8 hover:text-bf-primary",
+        "h-auto rounded-lg border border-bf-neutral-25 bg-transparent px-5 py-2.5 text-[0.94rem] font-medium text-foreground no-underline transition-[border-color,color,background-color] duration-150 hover:border-bf-primary hover:bg-bf-primary/8 hover:text-bf-primary",
       // header link with a hairline: the GitHub call to action
-      nav: "h-9 rounded-lg border-bf-neutral-25 bg-transparent px-3 py-2 text-[0.9rem] font-normal text-foreground no-underline hover:border-bf-primary hover:bg-transparent hover:text-bf-primary",
+      nav: "h-9 rounded-lg border border-bf-neutral-25 bg-transparent px-3 py-1.5 text-sm font-medium text-foreground no-underline transition-[border-color,color,background-color] duration-150 hover:border-bf-primary hover:bg-bf-primary/8 hover:text-bf-primary",
       // filter / chip that fills when aria-pressed
       chip: "h-auto cursor-pointer rounded-lg border-bf-neutral-15 bg-bf-neutral-15/4 px-3 py-1 font-code text-[0.78rem] leading-[1.65] font-normal tracking-[0.04em] text-bf-fg-muted transition-[color,border-color,background] duration-200 hover:border-bf-neutral-25 hover:bg-bf-neutral-15/4 hover:text-foreground aria-pressed:border-bf-primary aria-pressed:bg-bf-primary aria-pressed:text-ink-on-bright aria-pressed:hover:bg-bf-primary aria-pressed:hover:text-ink-on-bright",
     },

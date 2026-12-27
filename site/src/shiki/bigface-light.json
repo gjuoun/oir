@@ -2,27 +2,27 @@
   "name": "bigface-light",
   "type": "light",
   "colors": {
-    "editor.background": "#f8f8f0",
+    "editor.background": "#f3f3eb",
     "editor.foreground": "#2f332f"
   },
   "tokenColors": [
     {
       "scope": ["comment", "punctuation.definition.comment"],
       "settings": {
-        "foreground": "#70736e",
+        "foreground": "#656863",
         "fontStyle": "italic"
       }
     },
     {
       "scope": ["keyword", "storage.type", "storage.modifier", "keyword.control"],
       "settings": {
-        "foreground": "#0076c2"
+        "foreground": "#006eb5"
       }
     },
     {
-      "scope": ["entity.name.function", "support.function"],
+      "scope": ["entity.name.function", "support.function", "meta.function-call.generic"],
       "settings": {
-        "foreground": "#008500"
+        "foreground": "#007a00"
       }
     },
     {
@@ -34,19 +34,25 @@
     {
       "scope": ["string", "string.quoted"],
       "settings": {
-        "foreground": "#a76f00"
+        "foreground": "#946200"
       }
     },
     {
       "scope": ["constant.numeric"],
       "settings": {
-        "foreground": "#d53600"
+        "foreground": "#c23100"
       }
     },
     {
       "scope": ["entity.name.type", "support.type", "support.class"],
       "settings": {
-        "foreground": "#007d92"
+        "foreground": "#007488"
+      }
+    },
+    {
+      "scope": ["support.type.property-name", "support.type.property-name.json"],
+      "settings": {
+        "foreground": "#006eb5"
       }
     },
     {
@@ -62,21 +68,27 @@
       }
     },
     {
-      "scope": ["variable.other.constant", "constant.language"],
+      "scope": ["variable.other.constant", "constant.language", "constant.other"],
       "settings": {
-        "foreground": "#4a788d"
+        "foreground": "#416c80"
       }
     },
     {
-      "scope": ["entity.name.tag"],
+      "scope": ["entity.name.tag", "entity.other.attribute-name"],
       "settings": {
-        "foreground": "#0079b1"
+        "foreground": "#006fa3"
       }
     },
     {
       "scope": ["variable.parameter"],
       "settings": {
-        "foreground": "#4a788d"
+        "foreground": "#416c80"
+      }
+    },
+    {
+      "scope": ["meta.property-name", "entity.name.section"],
+      "settings": {
+        "foreground": "#007488"
       }
     }
   ]

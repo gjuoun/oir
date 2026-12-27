@@ -13,6 +13,7 @@ const docs = await getCollection("docsEn");
   title={copy.docsIndex.title}
   description={copy.docsIndex.description}
   lang={lang}
+  disableProse
   counterpartPath={localizePath("/docs/", "zh")}
 >
   <DocsIndex docs={docs} lang={lang} />

@@ -12,21 +12,26 @@ const copy = ui[lang];
 const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 ---
 
-{/* self-stretch gives the aside the full height of the flex row so the sticky nav
-    inside has room to travel; align-items: start on the row would otherwise shrink it. */}
-<aside data-toc class="hidden w-72 shrink-0 self-stretch min-[1200px]:block">
-  <nav aria-label={copy.tocTitle} class="sticky top-6">
-    <p class="mb-3 text-xs font-semibold tracking-[0.02em] text-bf-fg-muted">
+<aside data-toc class="hidden w-52 shrink-0 self-stretch min-[1200px]:block">
+  <nav
+    aria-label={copy.tocTitle}
+    class="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pb-8"
+  >
+    <p
+      class:list={[
+        "m-0 mb-3 text-[11.5px] font-semibold text-bf-fg-muted",
+        lang === "en" && "tracking-[0.06em] uppercase",
+      ]}
+    >
       {copy.tocTitle}
     </p>
-    <ul class="m-0 list-none border-l border-border p-0 text-[13px]">
+    <ul class="m-0 list-none border-l border-border/80 p-0 text-[13px]">
       {
         items.map((heading) => (
-          <li class={heading.depth === 3 ? "pl-2" : ""}>
+          <li class={heading.depth === 3 ? "pl-3" : ""}>
             <a
               href={`#${heading.slug}`}
-              title={heading.text}
-              class="-ml-px block truncate border-l-2 border-transparent py-1 pr-1 pl-2.5 leading-5 text-bf-fg-muted no-underline hover:text-bf-primary"
+              class="-ml-px block border-l-2 border-transparent py-1.5 pr-1 pl-3 leading-snug text-bf-fg-muted no-underline transition-colors hover:text-foreground"
             >
               {heading.text}
             </a>
@@ -38,11 +43,11 @@ const items = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 </aside>
 
 <style>
-  /* Scroll-spy state set by scripts/toc-spy.ts. Unlayered so it outranks the
-     utility classes on the link. */
+  /* Scroll-spy state set by scripts/toc-spy.ts. Unlayered so it outranks utility classes. */
   [data-toc] a[data-active] {
-    color: var(--bf-primary);
+    color: var(--link-accent);
     border-left-color: var(--bf-primary);
+    font-weight: 500;
   }
 </style>
 

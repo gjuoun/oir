@@ -1,6 +1,6 @@
 ---
 import { site } from "../config";
-import { type Lang, ui } from "../i18n";
+import { docsIndexHref, homeHref, type Lang, ui } from "../i18n";
 
 interface Props {
   lang?: Lang;
@@ -11,13 +11,54 @@ const copy = ui[lang];
 const year = new Date().getFullYear();
 ---
 
-<footer data-footer class="mt-auto border-t border-border">
+<footer data-footer class="mt-auto border-t border-border surface-card">
   <div
-    class="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-bf-fg-muted md:px-6"
+    class="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-4 px-4 py-7 text-sm text-bf-fg-muted md:px-6"
   >
-    <p class="m-0 max-w-none">{site.name} — {copy.tagline}</p>
-    <p class="m-0">
-      © {year} · <a href={site.repo} class="text-bf-primary">{copy.footerSource}</a>
-    </p>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <a
+        href={homeHref(lang)}
+        class="inline-flex items-center gap-2 font-display text-sm font-bold text-foreground no-underline hover:opacity-80"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 32 32"
+          fill="none"
+          aria-hidden="true"
+          class="shrink-0"
+        >
+          <rect
+            x="1.5"
+            y="1.5"
+            width="29"
+            height="29"
+            rx="7"
+            fill="var(--bf-bg)"
+            stroke="var(--border-strong)"
+            stroke-width="2"
+          ></rect>
+          <circle cx="13.5" cy="16" r="5.5" stroke="var(--bf-primary)" stroke-width="3"></circle>
+          <circle cx="22.5" cy="19.5" r="2.2" fill="var(--bf-fg)"></circle>
+        </svg>
+        <span>{site.name}</span>
+      </a>
+      <span class="text-border" aria-hidden="true">·</span>
+      <span class="text-[13px] text-bf-fg-muted">{copy.tagline}</span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
+      <a
+        href={docsIndexHref(lang)}
+        class="text-bf-fg-muted no-underline transition-colors hover:text-[color:var(--link-accent)]"
+        >{copy.docsTitle}</a
+      >
+      <a
+        href={site.repo}
+        class="text-[color:var(--link-accent)] no-underline underline-offset-3 hover:underline"
+        >{copy.footerSource}</a
+      >
+      <span class="tabular-nums text-bf-fg-muted">© {year}</span>
+    </div>
   </div>
 </footer>

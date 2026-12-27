@@ -1,4 +1,5 @@
 ---
+import { BGButton } from "../components/bg/button";
 import DocsLayout from "../layouts/DocsLayout.astro";
 ---
 
@@ -8,15 +9,50 @@ import DocsLayout from "../layouts/DocsLayout.astro";
   lang="en"
   hideSidebar
 >
-  <p class="font-code text-sm tracking-[0.08em] text-bf-fg-muted uppercase">404</p>
-  <h1 class="mt-3 text-4xl font-bold tracking-tight text-foreground">Page not found</h1>
-  <p class="mt-3 text-base text-bf-fg-muted">
-    This address has no page. Start again from the <a href="/docs/">Docs index</a> or the <a href="/"
-      >home page</a>.
-  </p>
-  <p class="mt-3 text-base text-bf-fg-muted" lang="zh-CN">
-    页面不存在 — 这个地址没有对应的页面。可以从 <a href="/zh/docs/">文档索引</a> 或 <a href="/zh/"
-      >首页</a
-    > 重新开始。
-  </p>
+  <div class="mx-auto max-w-[36rem] py-10 sm:py-16">
+    <p class="font-code text-xs font-medium tracking-[0.12em] text-bf-primary uppercase tabular-nums">
+      404
+    </p>
+    <h1 class="mt-3 font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+      Page not found
+    </h1>
+    <p class="mt-4 text-[0.985rem] leading-relaxed text-bf-fg-muted">
+      This address has no page. Start again from the{" "}
+      <a
+        href="/docs/"
+        class="text-[color:var(--link-accent)] underline decoration-[color:var(--link-accent)]/45 underline-offset-3 transition-colors hover:decoration-current"
+      >
+        Docs index
+      </a>{" "}
+      or the{" "}
+      <a
+        href="/"
+        class="text-[color:var(--link-accent)] underline decoration-[color:var(--link-accent)]/45 underline-offset-3 transition-colors hover:decoration-current"
+      >
+        home page
+      </a>.
+    </p>
+    <div class="my-6 border-t border-border"></div>
+    <p class="text-[0.985rem] leading-relaxed text-bf-fg-muted" lang="zh-CN">
+      页面不存在 — 这个地址没有对应的页面。可以从{" "}
+      <a
+        href="/zh/docs/"
+        class="text-[color:var(--link-accent)] underline decoration-[color:var(--link-accent)]/45 underline-offset-3 transition-colors hover:decoration-current"
+      >
+        文档索引
+      </a>{" "}
+      或{" "}
+      <a
+        href="/zh/"
+        class="text-[color:var(--link-accent)] underline decoration-[color:var(--link-accent)]/45 underline-offset-3 transition-colors hover:decoration-current"
+      >
+        首页
+      </a>{" "}
+      重新开始。
+    </p>
+    <div class="mt-8 flex flex-wrap items-center gap-3">
+      <BGButton tone="glow" href="/docs/">Browse docs</BGButton>
+      <BGButton tone="ghost" href="/">Home</BGButton>
+    </div>
+  </div>
 </DocsLayout>
