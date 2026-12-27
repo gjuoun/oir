@@ -18,7 +18,7 @@ oir 是 oi 的 Rust 原生单二进制 coding agent：安装后得到一个可�
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.2` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录、`OIR_RELEASES_URL=...` 覆盖发布源（默认 `https://github.com/gjuoun/oir/releases`）。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell/hook 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.2` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录、`OIR_RELEASES_URL=...` 覆盖发布源（默认 `https://github.com/gjuoun/oir/releases`）。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
 
 安装后可运行 `oir --version` 确认版本，当前输出为 `oir 0.0.2`。
 
@@ -52,7 +52,7 @@ headless 模式把 prompt 作为位置参数传入：
 oir "总结这个仓库的布局"
 ```
 
-工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行；`before_tool` hook 仍可否决或改写某次调用。示例：
+工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行。示例：
 
 ```bash
 oir "把 TODO 整理成 notes.md"

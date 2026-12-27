@@ -20,7 +20,7 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 4. CLI flags
 
 - `providers` 与 `models` 按 name/id 逐项合并：项目层同名条目覆盖用户层，其他条目保留。
-- `mcp` 键按用户层 → 项目层顺序累加，`hooks` 同样跨层累加。
+- `mcp` 键按用户层 → 项目层顺序累加。
 - 模型与 base URL 没有环境变量覆盖入口，只从配置与 CLI flag 取得（`-m` 改 `model` 选择，`--effort` / `--fast` 改对应配置；`--output-format` 仅限 CLI，不是 `config.json` 键）。项目层不能设置 `append_system_prompt*`（见下文），两层位置与项目层文件见 [配置目录与 Schema](/zh/docs/config-location/)。
 
 ## `config.json` 主要配置键
@@ -36,11 +36,10 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 | `effort` / `fast` / `prompt_cache`                           | `effort` 非空字符串（默认 `high`）；`fast` 取 bool 或 `on` / `true` / `off` / `false`（默认 `false`）；`prompt_cache` 取 `5m`（默认）/ `1h` / `off`。                                                                                                                                                                                                                                                                                                                                                                                                |
 | `subagents` / `subagent_max_parallel` / `subagent_max_depth` | `subagents` 取 `on`（默认）/ `explicit`（大小写敏感），也接受布尔 `true`=`on`；`false` 或 `"off"` 报配置错误（`subagents cannot be disabled: the worker subagent is always available`）；`explicit` 不加硬限制，但会在 `agent_prompt` 描述末尾追加仅在用户明确要求时使用的提示；`subagent_max_parallel` 默认 20（≥1）；`subagent_max_depth` 默认 1（因 subagent 固定不可再派生，实际仅 `0` / `≥1` 有区别）；内置 `worker` 模板始终可用，文件模板目录与覆盖规则见 [配置目录与 Schema](/zh/docs/config-location/) 与 [子 agent](/zh/docs/subagents/)。 |
 | `media_read`                                                 | per-kind 专用模型 map：只接受 `image` kind（其他 kind 报配置错误），值是非空模型 id；`media_read` 看图时用该模型发一次新的模型请求，模型必须存在于 `models`（否则会话启动时报错并点名 `media_read.image`）；未配置时用会话模型，模型 `input` 不含 image 时工具报错。                                                                                                                                                                                                                                                                                 |
-| `hooks`                                                      | 生命周期 hook 设置，见 [Hooks](/zh/docs/hooks/)。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `append_system_prompt` / `append_system_prompt_file`         | 追加到 **root 会话** system prompt 末尾（preamble 之后）的文本，见下节；不透传 subagents。                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 - `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、`max_steps`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与生效输出上限推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s、已知长命令 5 s 探针，`max_steps` 改为 Turn 步数不设上限）。其中 `skills` 与 commands（自定义 slash commands）一样是故意不做，不是以后会加回来：headless agent 不需要它们（见 [快速开始](/zh/docs/getting-started/)）。
-- 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`hooks` 事件名与 `media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
+- 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
 - `--no-save` CLI flag 已在 OIR-125 移除。
 
 ## 追加 system prompt

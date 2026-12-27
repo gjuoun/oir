@@ -22,7 +22,7 @@ The value is a JSON object whose top-level key is `servers` (`mcpServers` is als
 
 ## Tools
 
-- MCP server tools are exposed as `mcp__<server>__<tool>`; calls dispatch directly (no permission gate) and do not go through the built-in `before_tool` / `after_tool` hooks.
+- MCP server tools are exposed as `mcp__<server>__<tool>`; calls dispatch directly (no permission gate) and do not go through built-in tool dispatch.
 - The handshake sends protocolVersion `2025-11-25` and accepts a server version of `2025-11-25` / `2025-06-18` / `2025-03-26` or an empty/missing field (anything else errors); after initialize it sends `notifications/initialized` and lists tools according to server capabilities. Initialize, list, and overall connect-handshake timeouts are all 10 s; tool calls are 120 s. HTTP transport requires the default Cargo `tls` feature (without it, all MCP connections error, including loopback `http://`).
 - JSON-RPC errors come back as `JSON-RPC error <code>: <message>`; tool results render text blocks (or structuredContent JSON), and `isError` maps to the tool error flag; oversized MCP tool results undergo `FILE_POLICY` spilling (50,000 bytes, head 12 KiB / tail 4 KiB; see [Tools](/docs/tools/)).
 - MCP prompts currently have only an internal query interface, with no model-facing tool yet (partial).

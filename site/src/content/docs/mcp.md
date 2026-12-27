@@ -22,7 +22,7 @@ server 定义来自配置的 `mcp` 键，两层累加（用户层在前，项目
 
 ## 工具
 
-- MCP server 的工具以 `mcp__<server>__<tool>` 命名暴露；调用直接分发（无权限 gate），且不经过内建的 `before_tool` / `after_tool` hooks。
+- MCP server 的工具以 `mcp__<server>__<tool>` 命名暴露；调用直接分发（无权限 gate），且不经过内建工具 dispatch。
 - 握手发送 protocolVersion `2025-11-25`，接受 server 返回 `2025-11-25` / `2025-06-18` / `2025-03-26` 或空/缺省字段，否则报错；初始化后发 `notifications/initialized`，按 server 能力列出工具。初始化、列工具与整个连接握手超时均为 10 s，工具调用超时 120 s。HTTP transport 依赖默认开启的 Cargo `tls` feature（关闭 `tls` 编译时，包括回环 `http://` 在内的 MCP 连接都会报错）。
 - JSON-RPC 错误以 `JSON-RPC error <code>: <message>` 形式返回；工具结果渲染 text blocks（或 structuredContent 的 JSON），`isError` 映射为工具错误标记；超长 MCP 工具结果同样按 `FILE_POLICY` 落盘（50,000 字节上限，头 12 KiB / 尾 4 KiB，见 [工具](/zh/docs/tools/)）。
 - MCP prompts 目前只有内部查询接口，尚未提供面向模型的工具（partial）。

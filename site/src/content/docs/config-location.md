@@ -34,7 +34,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 
 每个项目可以在 `<cwd>/.oir/config.json` 放项目层配置（untrusted），在用户层之后加载：
 
-- 普通键覆盖用户层；`providers`、`models` 与 `media_read` 按键逐项合并（同名覆盖、其他保留）；`mcp` 与 `hooks` 跨层累加（用户层在前、项目层在后）。
+- 普通键覆盖用户层；`providers`、`models` 与 `media_read` 按键逐项合并（同名覆盖、其他保留）；`mcp` 跨层累加（用户层在前、项目层在后）。
 - 已删除的键一律报配置错误并点名文件与键；未知顶层键忽略。
 - 项目层不能设置 `append_system_prompt` 或 `append_system_prompt_file`；设置任一个都会报配置错误，指出只允许用户配置层。
 - 项目层也可以在 `<cwd>/.oir/agents/*.md` 放项目级 subagent 模板（见 [子 agent](/zh/docs/subagents/)）。
@@ -52,7 +52,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 ```
 
 - `$schema` 键本身被 oir 忽略，不影响运行行为。
-- schema 校验 JSON 结构、类型、枚举与必填项，拒绝所有已删除的键，并检查 provider 凭据二选一、`media_read` 只接受 `image`、hook 项形状，以及 `append_system_prompt` 与 `append_system_prompt_file` 不能同时出现；顶层与多数对象允许未知键，`thinkingLevelMap`、`media_read`、`hooks` 等封闭映射会拒绝未知键。
+- schema 校验 JSON 结构、类型、枚举与必填项，拒绝所有已删除的键，并检查 provider 凭据二选一、`media_read` 只接受 `image`，以及 `append_system_prompt` 与 `append_system_prompt_file` 不能同时出现；顶层与多数对象允许未知键，`thinkingLevelMap`、`media_read` 等封闭映射会拒绝未知键。
 - schema 不校验跨字段或运行时语义：`model` 是否在 `models` 中、模型的 `provider` 是否已定义、`api_key_env` 与 MCP headers 引用的环境变量是否存在、`append_system_prompt_file` 指向的文件是否可读、`media_read.image` 是否指向已配置模型，这些仍在配置加载或会话启动/请求时检查并报错。
 
 配置位置之外，配置键与追加 system prompt 见 [配置指南](/zh/docs/configuration/)，上下文文件加载与 root 系统提示词顺序见 [codemode 沙箱](/zh/docs/codemode/)。

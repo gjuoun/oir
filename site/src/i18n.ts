@@ -89,11 +89,6 @@ const zhHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "生命周期 hooks",
-    body: "六个生命周期事件的 shell hook 可阻断或改写工具调用、注入上下文。无权限 gate：工具调用直接执行，hook 是唯一的拦截点。",
-    links: [{ label: "Hooks", href: "/docs/hooks/" }],
-  },
-  {
     title: "事件溯源 store",
     body: "SQLite 事件树保存每个 Turn；分支只移动 head，从不删除事件。",
     links: [{ label: "工作原理", href: "/docs/architecture/" }],
@@ -114,11 +109,6 @@ const enHighlights: HomeHighlight[] = [
       { label: "codemode", href: "/docs/codemode/" },
       { label: "MCP", href: "/docs/mcp/" },
     ],
-  },
-  {
-    title: "Lifecycle hooks",
-    body: "Shell hooks on six lifecycle events can block or rewrite tool calls and inject context. There is no permission gate: tool calls execute directly and hooks are the only interception point.",
-    links: [{ label: "Hooks", href: "/docs/hooks/" }],
   },
   {
     title: "Event-sourced store",
@@ -154,7 +144,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP，配 hooks。",
+      lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "快速开始",
@@ -202,7 +192,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Rust-native coding agent runtime",
-      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP, plus hooks.",
+      lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "Quick start",
