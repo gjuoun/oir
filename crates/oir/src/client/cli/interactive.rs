@@ -1,4 +1,4 @@
-//! -i/--interactive: line-based REPL loop over one daemon session.
+//! Default interactive mode: line-based REPL loop over one daemon session.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
@@ -98,8 +98,7 @@ fn pin(cfg: &mut Config, session_id: Option<String>) {
         return;
     };
     cfg.session = Some(id);
-    cfg.new_session = false;
-    cfg.global_mode = false;
+    cfg.continue_last = false;
 }
 
 #[cfg(test)]

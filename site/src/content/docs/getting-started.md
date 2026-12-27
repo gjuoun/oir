@@ -48,30 +48,32 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 
 ## 第一个 prompt
 
-headless 模式把 prompt 作为位置参数传入：
+`oir` 默认进入交互模式：带 prompt 时先跑这个 prompt 再进入循环（`› ` 提示符、同一 session、`exit` / Ctrl-D 退出）；prompt 作为位置参数传入，一次性运行用 `-p`：
 
 ```bash
-oir "总结这个仓库的布局"
+oir -p "总结这个仓库的布局"
 ```
 
 工具调用没有权限 gate（OIR-90 删除了 permission 系统）：写文件和 shell 命令直接执行。示例：
 
 ```bash
-oir "把 TODO 整理成 notes.md"
+oir -p "把 TODO 整理成 notes.md"
 ```
 
-默认是**目录模式**：每个目录一个 session（首次自动创建，之后在该目录运行会接着用同一个 session，不再每次新建）；`-g` / `--global` 让所有目录共用同一个 global session，cwd 跟上一轮不同时会往会话里加一条 `cwd changed: <old> → <new>` 的 message（只有 global 模式有）：
+默认每次运行都新建一个 session；想接着上次的会话继续，用 `-c` / `--continue`（继续当前目录最近的 session），或用 `--session <id>` 指定会话（存在就续用，不存在就用该 id 新建，不带 id 则新建）：
 
 ```bash
-cd ~/code/a && oir -g "看看这里"
-cd ~/code/b && oir --global "现在在哪个目录？"   # 同一个 global session，多一条 cwd changed 提示
-cd ~/code/a && oir -g --new "重新开始"            # 重置 global session
+cd ~/code/a && oir "看看这里"          # 默认交互：先跑这个 prompt，再进循环（新 session）
+cd ~/code/a && oir -c                 # 继续该目录最近的 session，进循环
+cd ~/code/b && oir -p -c "继续刚才的"  # 一次性：跑一个 turn 后退出
+cd ~/code/a && oir --session my-work   # 打开（或新建）id 为 my-work 的 session
 ```
 
-- `--new`：换新 session（目录模式下为该目录新开一个；配 `-g` 是重置 global session）。
-- `--session <id>`：指定 session（存在就续用，不存在就用这个 id 新建）。
+- `-p` / `--print`：一次性模式，跑一个 turn 后退出（脚本/agent 用这个），例如 `oir -p "总结这个仓库的布局"`。
+- `-c` / `--continue`：继续当前目录最近的 session（没有就新建）。
+- `-s` / `--session [<id>]`：带 id 时续用该 session（不存在就用该 id 新建），不带 id 时新建 session。
 - `--work-dir <path>`：指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它；目录不存在或不是目录会报错）。
-- `-i` / `--interactive`：进入交互模式（`› ` 提示符循环、同一 session、`exit` / Ctrl-D 退出、工具调用打印截断到终端宽度的 `✓ <tool> {params}`），例如 `oir -i`。
+- 默认交互模式（无 `-p`）：`› ` 提示符循环、同一 session、`exit` / Ctrl-D 退出、工具调用打印截断到终端宽度的 `✓ <tool> {params}`，例如直接运行 `oir`。
 - `--model` / `--effort` 等 flag 在两种模式下都照常生效。
 - 会话控制子命令：`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 

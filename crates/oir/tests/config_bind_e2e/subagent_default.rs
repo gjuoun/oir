@@ -33,7 +33,7 @@ fn config_bind_subagent_default_background_e2e() {
             &tree,
             &tree.work(),
             &server,
-            &["delegate", "--output-format", "json"],
+            &["-p", "delegate", "--output-format", "json"],
         );
         assert!(
             out.success,

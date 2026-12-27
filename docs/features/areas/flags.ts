@@ -12,12 +12,12 @@ const NO_FLAG = "oir <flag> → 报 unexpected argument（flag 不存在；手�
 
 export const flags = area("flags", {
 	print: feature({
-		status: "gap",
-		does: "flag -p/--print 已移除（OIR-125）：prompt 改为位置参数（`-` 读 stdin），传入报 unexpected argument",
+		status: "done",
+		does: "flag -p/--print：一次性模式——跑一个 turn、按 --output-format 打印后退出（默认是交互模式）；必须带 prompt（或 --prompt-file），非 text 输出格式只在此模式可用",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/mod.rs"],
-		fields: ["oi: src/main.zig"],
-		expect: "cargo test -p oir cli::tests::parse → 移除 flag -p/--print 不解析断言绿",
+		fields: ["oi: src/main.zig", "flag: --print"],
+		expect: "cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿（-p 一次性 + 无 prompt 退出 2 + 非 -p 给 json 退出 2）",
 	}),
 	"prompt-file": feature({
 		status: "done",
@@ -35,7 +35,7 @@ export const flags = area("flags", {
 		ui: [CLI, "crates/oir/src/kernel/turn/mod.rs", "crates/oir/src/kernel/stats.rs"],
 		api: "StreamJson",
 		fields: ["oi: src/main.zig", "flag: --output-format"],
-		expect: "oir hi --output-format json → 一行 result JSON，含 stats.tool_calls/tool_errors/poll_calls/retries/stop_reasons",
+		expect: "oir -p hi --output-format json → 一行 result JSON，含 stats.tool_calls/tool_errors/poll_calls/retries/stop_reasons；oir hi --output-format json（无 -p）→ 退出 2",
 	}),
 	file: feature({
 		status: "gap",
@@ -47,28 +47,28 @@ export const flags = area("flags", {
 	}),
 	session: feature({
 		status: "done",
-		does: "flag -g/--global：跨目录共用 global session（cwd 变化加 cwd changed message）；--new 换新/重置；-s/--session <id>：存在就续用，不存在就用该 id 新建；--work-dir <path> 指定本轮 cwd",
+		does: "flag -s/--session [<id>]：带 id 时存在就续用，不存在就用该 id 新建，不带 id 时新建 session（默认每次运行也是新建 session）；--work-dir &lt;path&gt; 指定本轮 cwd",
 		entry: CLI,
 		ui: [CLI],
 		fields: ["oi: src/main.zig", "flag: --session"],
-		expect: "oir --session s_custom hi → 以指定 id 新建会话；oir --session s_custom again → 续用同一会话",
+		expect: "oir -p --session s_custom hi → 以指定 id 新建会话；oir -p --session s_custom again → 续用同一会话；oir -p --session hi → 新建会话；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿",
 	}),
 	interactive: feature({
 		status: "done",
-		does: "flag -i/--interactive：在同一个 session 上跑行式 REPL——打印 \u203a 提示符、逐行读入跑一个 turn、流式回复，工具调用打印 ✓ <tool> {params} 并按终端宽度（COLUMNS，默认 80）折行不截断（codemode 内层调用逐个打印、外层只打 ✓ codemode），assistant 文本轻量 markdown 渲染（TTY 着色、NO_COLOR 纯文本），TTY 行编辑支持 Alt/Ctrl+←/→ 词跳转与会话内历史、管道保持逐行读取；裸 exit 或 EOF（Ctrl-D）退出 0；带 prompt 时先跑该 prompt 再进入循环",
+		does: "默认交互模式（无 -p；-i/--interactive 已删除）：在同一个 session 上跑行式 REPL——打印 › 提示符、逐行读入跑一个 turn、流式回复，工具调用打印 ✓ &lt;tool&gt; {params} 并按终端宽度（COLUMNS，默认 80）折行不截断（codemode 内层调用逐个打印、外层只打 ✓ codemode），assistant 文本轻量 markdown 渲染（TTY 着色、NO_COLOR 纯文本），TTY 行编辑支持 Alt/Ctrl+←/→ 词跳转与会话内历史、管道保持逐行读取；裸 exit 或 EOF（Ctrl-D）退出 0；带 prompt 时先跑该 prompt 再进入循环",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/interactive.rs", "crates/oir/src/client/cli/render.rs", "crates/oir/src/client/cli/markdown.rs", "crates/oir/src/client/cli/wrap.rs", "crates/oir/src/client/cli/line_edit.rs", "crates/oir/src/client/cli/tty_read.rs"],
 		api: "columns_from",
-		fields: ["oi: src/main.zig", "flag: --interactive"],
+		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir --test interactive_e2e → interactive_piped_reuses_session_and_exits 与 interactive_initial_prompt_then_loop_eof 绿；cargo test -p oir markdown → markdown 用例绿；cargo test -p oir inner_tool → 内层事件用例绿；cargo test -p oir line_edit → 按键解析用例绿；cargo test -p oir cli::interactive → columns_default_to_80_and_read_env 绿",
 	}),
 	continue: feature({
-		status: "gap",
-		does: "flag -c/--continue 已移除（OIR-125）：默认目录模式复用该目录最近会话，指定会话用 --session <id>，换新用 --new",
+		status: "done",
+		does: "flag -c/--continue：继续当前目录最近的 session（latest_session_for_cwd；没有就新建）；与 --session 冲突；默认每次运行新建 session，不再自动复用目录会话",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig"],
-		expect: "oir -c → unexpected argument；oir --session <id> → 续用或新建指定会话",
+		fields: ["oi: src/main.zig", "flag: --continue"],
+		expect: "oir -p -c hi → 续用该目录最近会话（或新建）；oir -c --session &lt;id&gt; → 冲突退出 2；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿",
 	}),
 	"no-save": feature({
 		status: "gap",

@@ -1,4 +1,4 @@
-//! Real-binary e2e for interactive mode (-i): piped stdin turns on one session.
+//! Real-binary e2e for the default interactive mode: piped stdin turns on one session.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
@@ -134,7 +134,7 @@ async fn interactive_piped_reuses_session_and_exits() {
     let (base, bodies, server) = start_mock().await;
     write_config(&root, &base);
 
-    let out = run_interactive(&root, &["-i"], "hello\nagain\nexit\n").await;
+    let out = run_interactive(&root, &[], "hello\nagain\nexit\n").await;
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.status.code(), Some(0), "exit command exits 0");
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -155,9 +155,7 @@ async fn interactive_initial_prompt_then_loop_eof() {
     let (base, bodies, server) = start_mock().await;
     write_config(&root, &base);
 
-    let args = [
-        "-i", "-g", "--new", "--model", "m", "--effort", "low", "--fast", "hello",
-    ];
+    let args = ["--model", "m", "--effort", "low", "--fast", "hello"];
     let out = run_interactive(&root, &args, "again\n").await;
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.status.code(), Some(0), "EOF exits 0");
@@ -168,8 +166,7 @@ async fn interactive_initial_prompt_then_loop_eof() {
     assert_eq!(bodies.lock().unwrap().len(), 2);
 
     let lines = session_lines(&run_oir(&root, &["session", "list"]).await);
-    assert_eq!(lines.len(), 1, "global session reused: {lines:?}");
-    assert!(lines[0].starts_with("global "), "{lines:?}");
+    assert_eq!(lines.len(), 1, "one session reused: {lines:?}");
     drop(server);
     stop_daemon(&root).await;
 }

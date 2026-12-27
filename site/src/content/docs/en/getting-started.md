@@ -48,30 +48,32 @@ On the first run, with no provider or model configured yet, a prompt command doe
 
 ## First prompt
 
-Headless mode takes the prompt as a positional argument:
+`oir` is interactive by default: a prompt given runs first, then the loop starts (`› ` prompt, one session, `exit` / Ctrl-D quits); the prompt is a positional argument, and `-p` is the one-shot mode:
 
 ```bash
-oir "Summarize the layout of this repository"
+oir -p "Summarize the layout of this repository"
 ```
 
 Tool calls have no permission gate (OIR-90 removed the permission system): file writes and shell commands execute directly. Example:
 
 ```bash
-oir "turn TODO into notes.md"
+oir -p "turn TODO into notes.md"
 ```
 
-The default is **directory mode**: one session per directory (auto-created on first use, then reused by later runs in that directory). `-g` / `--global` shares one global session across all directories and appends a `cwd changed: <old> → <new>` message when the directory differs from the previous turn (global mode only):
+Every run starts a new session by default; continue where you left off with `-c` / `--continue` (the most recent session for the current directory), or pick a session with `--session <id>` (resume it if it exists, create it with that id if not; without an id, start a new session):
 
 ```bash
-cd ~/code/a && oir -g "look here"
-cd ~/code/b && oir --global "which directory is this?"   # same global session, plus a cwd changed message
-cd ~/code/a && oir -g --new "start over"                  # reset the global session
+cd ~/code/a && oir "look here"           # interactive by default: run this prompt, then the loop (new session)
+cd ~/code/a && oir -c                   # continue the latest session for this directory
+cd ~/code/b && oir -p -c "keep going"   # one-shot: run one turn and exit
+cd ~/code/a && oir --session my-work    # open (or create) the session with id my-work
 ```
 
-- `--new`: start a fresh session (a new session for this directory, or resets the global session with `-g`).
-- `--session <id>`: use that session (resume if it exists, create it with that id if not).
+- `-p` / `--print`: one-shot mode, run one turn and exit (for scripts/agents), e.g. `oir -p "Summarize the layout of this repository"`.
+- `-c` / `--continue`: continue the most recent session for the current directory (creating one when there is none).
+- `-s` / `--session [<id>]`: with an id, resume that session (create it with that id if absent); without an id, start a new session.
 - `--work-dir <path>`: working directory for this run (session cwd and prompt/tool cwd; errors if missing or not a directory).
-- `-i` / `--interactive`: interactive mode (`› ` prompt loop on one session, `exit` / Ctrl-D quits, tool calls print `✓ <tool> {params}` truncated to the terminal width), e.g. `oir -i`.
+- Default interactive mode (no `-p`): `› ` prompt loop on one session, `exit` / Ctrl-D quits, tool calls print `✓ <tool> {params}` truncated to the terminal width, e.g. just run `oir`.
 - `--model` / `--effort` and other flags work in both modes.
 - Session control subcommands: `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 

@@ -1,5 +1,5 @@
 //! Real-binary e2e: `oir session ...` control commands — list/show/queue/stop,
-//! per-directory default sessions and `--session <id>`.
+//! `-c` continue and `--session <id>`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
@@ -109,7 +109,7 @@ async fn e2e_directory_session_list_show_and_session_flag() {
     let (base, bodies, server) = start_mock(reply_for).await;
     write_config(&root, &base);
 
-    let out = run_oir(&root, &["hello", "--output-format", "json"]).await;
+    let out = run_oir(&root, &["-p", "hello", "--output-format", "json"]).await;
     assert!(out.status.success(), "{out:?}");
     let value = result_json(&out);
     assert_eq!(value["type"], "result");
@@ -133,8 +133,8 @@ async fn e2e_directory_session_list_show_and_session_flag() {
     assert!(shown.contains("state: idle"), "{shown}");
     assert!(shown.contains("stop_reason: end_turn"), "{shown}");
 
-    // Second default turn in the same directory reuses that session.
-    let out = run_oir(&root, &["again", "--output-format", "json"]).await;
+    // `-c` continues the most recent session for this directory.
+    let out = run_oir(&root, &["-c", "-p", "again", "--output-format", "json"]).await;
     assert!(out.status.success(), "{out:?}");
     let value = result_json(&out);
     assert_eq!(value["session_id"], sid);
@@ -144,6 +144,7 @@ async fn e2e_directory_session_list_show_and_session_flag() {
     let out = run_oir(
         &root,
         &[
+            "-p",
             "--session",
             "s_custom",
             "custom one",
@@ -158,7 +159,14 @@ async fn e2e_directory_session_list_show_and_session_flag() {
     assert_eq!(value["result"], "reply-custom");
     let out = run_oir(
         &root,
-        &["--session", "s_custom", "again", "--output-format", "json"],
+        &[
+            "-p",
+            "--session",
+            "s_custom",
+            "again",
+            "--output-format",
+            "json",
+        ],
     )
     .await;
     assert!(out.status.success(), "{out:?}");
@@ -183,7 +191,7 @@ async fn e2e_queue_idle_starts_detached_turn() {
     let (base, bodies, server) = start_mock(reply_for).await;
     write_config(&root, &base);
 
-    let out = run_oir(&root, &["hi", "--output-format", "json"]).await;
+    let out = run_oir(&root, &["-p", "hi", "--output-format", "json"]).await;
     assert!(out.status.success(), "{out:?}");
     let sid = result_json(&out)["session_id"].as_str().unwrap().to_owned();
 
@@ -246,7 +254,7 @@ async fn e2e_stop_cancels_running_turn_exit_130() {
     write_config(&root, &format!("http://{addr}/v1"));
 
     let child = Command::new(env!("CARGO_BIN_EXE_oir"))
-        .args(["wait", "--output-format", "json"])
+        .args(["-p", "wait", "--output-format", "json"])
         .current_dir(root.join("work"))
         .env("OIR_CONFIG_DIR", root.join("cfg"))
         .env("HOME", &root)

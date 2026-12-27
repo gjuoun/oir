@@ -24,7 +24,7 @@ fn config_bind_subagent_worker_spawn_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["delegate", "--output-format", "json"],
+        &["-p", "delegate", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();
@@ -70,7 +70,7 @@ fn config_bind_subagent_fork_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["PARENT-FORK-MARKER", "--output-format", "json"],
+        &["-p", "PARENT-FORK-MARKER", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();
@@ -103,7 +103,7 @@ fn config_bind_subagent_background_e2e() {
         &tree,
         &tree.work(),
         &server,
-        &["delegate bg", "--output-format", "json"],
+        &["-p", "delegate bg", "--output-format", "json"],
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();

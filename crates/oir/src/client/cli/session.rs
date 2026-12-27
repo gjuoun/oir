@@ -70,15 +70,15 @@ fn resolve_text(text: &str) -> Option<String> {
     }
 }
 
-/// Top-level positional prompt (also supports --prompt-file).
+/// Top-level prompt run: interactive by default, one-shot with `-p`.
 pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> ExitCode {
-    if cli.interactive {
+    if !cli.print {
         return super::interactive::run(cli, cfg);
     }
     let prompt = match prompt_parts(cli) {
         Ok(Some(parts)) => parts,
         Ok(None) => {
-            eprintln!("oir: no prompt (use -i for interactive mode)");
+            eprintln!("oir: --print requires a prompt");
             return ExitCode::from(2);
         }
         Err(msg) => {
@@ -108,8 +108,6 @@ pub(super) fn run_turn(
         effort: Some(cfg.effort.clone()),
         fast: cfg.fast,
         output_format: Some(cfg.output_format.clone()),
-        global_mode: cfg.global_mode,
-        new_session: cfg.new_session,
         interactive: cfg.interactive,
     };
     let rt = match tokio::runtime::Builder::new_current_thread()

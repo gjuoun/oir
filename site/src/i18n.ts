@@ -130,7 +130,7 @@ const enHighlights: HomeHighlight[] = [
 
 export const ui: Record<Lang, UiCopy> = {
   zh: {
-    tagline: "好用易用的 global mode coding agent",
+    tagline: "好用易用的 coding agent",
     description: "oir 官方文档站：快速开始、能力、配置与原理。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
@@ -158,8 +158,8 @@ export const ui: Record<Lang, UiCopy> = {
       lead: "装好即用的小型单二进制：内建工具 + codemode 沙箱 + MCP。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
-      quickStartHeading: "全局模式",
-      quickStartCode: `oir -g "what's the status of this repository"`,
+      quickStartHeading: "默认交互模式",
+      quickStartCode: `oir "what's the status of this repository"`,
       quickStartOutput: [
         "分支：main（与 origin 同步）",
         "工作区：干净，无未跟踪文件。",
@@ -171,7 +171,7 @@ export const ui: Record<Lang, UiCopy> = {
       ].join("\n"),
       quickStartNote: {
         before:
-          "默认是目录模式：每个目录一个 session（自动建、复用）；`-g` 进入 global 模式：跨目录共享一个 session，换目录会加一条提示（`--new` 重置）。详见 ",
+          "默认直接进入交互模式，每次运行新建一个 session；`-c` 继续当前目录最近的 session，`-p` 则跑一次就退出。详见 ",
         linkOne: "快速开始",
         joiner: " 与 ",
         linkTwo: "配置",
@@ -187,7 +187,7 @@ export const ui: Record<Lang, UiCopy> = {
     },
   },
   en: {
-    tagline: "An easy-to-use coding agent in global mode.",
+    tagline: "An easy-to-use coding agent.",
     description:
       "The official oir documentation site: quick start, capabilities, configuration, and internals.",
     nav: [{ label: "Docs", href: "/docs/" }],
@@ -216,7 +216,7 @@ export const ui: Record<Lang, UiCopy> = {
       lead: "A small single binary, ready out of the box: built-in tools + a codemode sandbox + MCP.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
-      quickStartHeading: "Global mode",
+      quickStartHeading: "Interactive by default",
       quickStartCode: `oir -g "what's the status of this repository"`,
       quickStartOutput: [
         "Branch: main (up to date with origin)",
@@ -229,7 +229,7 @@ export const ui: Record<Lang, UiCopy> = {
       ].join("\n"),
       quickStartNote: {
         before:
-          "The default is directory mode: one session per directory, auto-created and reused. `-g` switches to global mode: one shared session across directories, with a notice added on directory change (`--new` resets). See ",
+          "Interactive by default: every run starts a new session; `-c` continues the latest session for this directory and `-p` runs once and exits. See ",
         linkOne: "Quick start",
         joiner: " and ",
         linkTwo: "Configuration",

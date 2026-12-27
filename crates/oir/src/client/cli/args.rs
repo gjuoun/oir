@@ -8,6 +8,7 @@ mod validate;
 
 pub use help::help_text;
 pub use types::{Command, Effort, OutputFormat, ServeAction, SessionCommand};
+use types::{enum_value, missing, take_inline, take_optional_value, take_value, unexpected};
 pub(super) use validate::validate_cli_conflicts;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,32 +43,14 @@ pub struct Cli {
     pub prompt: Option<String>,
     pub model: Option<String>,
     pub session: Option<String>,
-    pub global: bool,
-    pub new_session: bool,
+    pub session_flag: bool,
+    pub continue_last: bool,
+    pub print: bool,
     pub work_dir: Option<PathBuf>,
     pub prompt_file: Option<PathBuf>,
     pub output_format: Option<OutputFormat>,
     pub effort: Option<Effort>,
     pub fast: bool,
-    pub interactive: bool,
-}
-
-fn unexpected(arg: &str) -> ParseError {
-    ParseError::Message(format!("unexpected argument '{arg}' found"))
-}
-
-fn missing(what: &str) -> ParseError {
-    ParseError::Message(format!("missing required {what}"))
-}
-
-fn take_value(argv: &[String], i: &mut usize, flag: &str) -> PResult<String> {
-    if *i + 1 >= argv.len() {
-        return Err(ParseError::Message(format!(
-            "a value is required for '{flag}' but none was supplied"
-        )));
-    }
-    *i += 1;
-    Ok(argv[*i].clone())
 }
 
 impl Cli {
@@ -117,9 +100,16 @@ impl Cli {
             "help" => return Err(ParseError::Help),
             "version" => return Err(ParseError::Version),
             "model" => self.model = Some(take_inline(inline, argv, i, "--model")?),
-            "session" => self.session = Some(take_inline(inline, argv, i, "--session")?),
-            "global" => self.global = true,
-            "new" => self.new_session = true,
+            "session" => {
+                self.session_flag = true;
+                self.session = match inline {
+                    Some(value) if !value.is_empty() => Some(value),
+                    Some(_) => None,
+                    None => take_optional_value(argv, i),
+                };
+            }
+            "continue" => self.continue_last = true,
+            "print" => self.print = true,
             "work-dir" => {
                 self.work_dir = Some(PathBuf::from(take_inline(inline, argv, i, "--work-dir")?));
             }
@@ -146,7 +136,6 @@ impl Cli {
                 )?);
             }
             "fast" => self.fast = true,
-            "interactive" => self.interactive = true,
             other => return Err(unexpected(&format!("--{other}"))),
         }
         Ok(())
@@ -154,28 +143,44 @@ impl Cli {
 
     fn set_shorts(&mut self, arg: &str, argv: &[String], i: &mut usize) -> PResult<()> {
         let chars: Vec<char> = arg[1..].chars().collect();
-        let pos = 0usize;
-        match chars[pos] {
-            'h' => return Err(ParseError::Help),
-            'v' => return Err(ParseError::Version),
-            'g' => self.global = true,
-            'i' => self.interactive = true,
-            ch @ ('m' | 's') => {
-                let rest: String = chars[pos + 1..].iter().collect();
-                let value = if let Some(stripped) = rest.strip_prefix('=') {
-                    stripped.to_owned()
-                } else if !rest.is_empty() {
-                    rest
-                } else {
-                    take_value(argv, i, &format!("-{ch}"))?
-                };
-                if ch == 'm' {
-                    self.model = Some(value);
-                } else {
-                    self.session = Some(value);
+        let mut pos = 0usize;
+        while pos < chars.len() {
+            match chars[pos] {
+                'h' => return Err(ParseError::Help),
+                'v' => return Err(ParseError::Version),
+                'p' => {
+                    self.print = true;
+                    pos += 1;
                 }
+                'c' => {
+                    self.continue_last = true;
+                    pos += 1;
+                }
+                ch @ ('m' | 's') => {
+                    let rest: String = chars[pos + 1..].iter().collect();
+                    let value = if let Some(stripped) = rest.strip_prefix('=') {
+                        if stripped.is_empty() && ch == 's' {
+                            None
+                        } else {
+                            Some(stripped.to_owned())
+                        }
+                    } else if !rest.is_empty() {
+                        Some(rest)
+                    } else if ch == 's' {
+                        take_optional_value(argv, i)
+                    } else {
+                        Some(take_value(argv, i, &format!("-{ch}"))?)
+                    };
+                    if ch == 'm' {
+                        self.model = value;
+                    } else {
+                        self.session_flag = true;
+                        self.session = value;
+                    }
+                    break;
+                }
+                other => return Err(unexpected(&format!("-{other}"))),
             }
-            other => return Err(unexpected(&format!("-{other}"))),
         }
         Ok(())
     }
@@ -261,25 +266,11 @@ impl Cli {
         CliOverrides {
             model: self.model.clone(),
             session: self.session.clone(),
-            continue_last: false,
+            continue_last: self.continue_last,
             effort: self.effort.map(|e| e.as_str().to_string()),
             fast: self.fast,
             output_format: self.output_format.map(|f| f.as_str().to_string()),
-            global_mode: self.global,
-            new_session: self.new_session,
-            interactive: self.interactive,
+            interactive: self.command.is_none() && !self.print,
         }
-    }
-}
-
-fn enum_value<T>(raw: &str, flag: &str, want: &str, parse: fn(&str) -> Option<T>) -> PResult<T> {
-    let msg = format!("invalid value '{raw}' for '{flag}' (expected {want})");
-    parse(raw).ok_or(ParseError::Message(msg))
-}
-
-fn take_inline(v: Option<String>, argv: &[String], i: &mut usize, flag: &str) -> PResult<String> {
-    match v {
-        Some(value) => Ok(value),
-        None => take_value(argv, i, flag),
     }
 }

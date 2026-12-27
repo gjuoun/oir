@@ -42,7 +42,9 @@ pub(super) fn needs_onboarding(cfg: &Config) -> bool {
 pub(super) fn will_run_turn(cli: &Cli) -> bool {
     let has_prompt = cli.prompt.is_some() || cli.prompt_file.is_some();
     match &cli.command {
-        None => has_prompt || cli.interactive,
+        // Default interactive always enters the loop; print mode only
+        // runs a turn when a prompt is present.
+        None => !cli.print || has_prompt,
         Some(_) => false,
     }
 }

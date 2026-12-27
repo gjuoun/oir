@@ -73,7 +73,7 @@ fn assert_guidance(out: &Output, cfg: &Path) {
 #[test]
 fn non_tty_turn_prints_guidance_and_writes_nothing() {
     let (cfg, work) = tree("turn");
-    let out = run_bin(&cfg, &work, &["hi"]);
+    let out = run_bin(&cfg, &work, &["-p", "hi"]);
     assert_guidance(&out, &cfg);
 }
 

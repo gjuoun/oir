@@ -19,10 +19,6 @@ pub struct RunOverrides {
     #[serde(default)]
     pub output_format: Option<String>,
     #[serde(default)]
-    pub global_mode: bool,
-    #[serde(default)]
-    pub new_session: bool,
-    #[serde(default)]
     pub interactive: bool,
 }
 
@@ -36,8 +32,6 @@ impl RunOverrides {
             effort: o.effort.clone(),
             fast: o.fast,
             output_format: o.output_format.clone(),
-            global_mode: o.global_mode,
-            new_session: o.new_session,
             interactive: o.interactive,
         }
     }
@@ -51,8 +45,6 @@ impl RunOverrides {
             effort: self.effort.clone(),
             fast: self.fast,
             output_format: self.output_format.clone(),
-            global_mode: self.global_mode,
-            new_session: self.new_session,
             interactive: self.interactive,
         }
     }

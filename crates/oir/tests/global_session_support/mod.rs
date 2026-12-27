@@ -1,4 +1,4 @@
-//! Shared helpers for the global/directory session e2e test.
+//! Shared helpers for the session-selection e2e test.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -52,12 +52,8 @@ pub struct Config {
     pub continue_last: bool,
     pub max_tokens: u32,
     pub effort: String,
-    /// `-g/--global`: share one global session across directories.
-    pub global_mode: bool,
-    /// `--new`: fresh directory session, or reset the global session with -g.
-    pub new_session: bool,
     pub fast: bool,
-    /// `-i/--interactive`: client-side REPL; daemon forwards tool calls.
+    /// Interactive (REPL) rendering: the daemon forwards tool calls.
     pub interactive: bool,
     pub output_format: String,
     /// Configured providers (providers key), merged key-by-key across layers.
@@ -126,8 +122,6 @@ pub struct CliOverrides {
     pub effort: Option<String>,
     pub fast: bool,
     pub output_format: Option<String>,
-    pub global_mode: bool,
-    pub new_session: bool,
     pub interactive: bool,
 }
 

@@ -8,12 +8,12 @@ const { area, feature } = makeDsl<OirFields>();
 export const session = area("session", {
 	mode: feature({
 		status: "done",
-		does: "session UX（CLI 会话解析）：默认目录模式——每目录一个 session，首次自动建、后来复用该目录最近会话（latest_session_for_cwd）；-g/--global 用共享 global session（固定 id global，cwd 变化追加 cwd changed user message 并更新 session cwd）；--new 新建（配 -g 重置 global）；--session <id> 存在续用、不存在按该 id 新建；--work-dir <path> 校验目录存在并作为本轮 cwd；session new / session continue 子命令已删除（报 unexpected argument）",
+		does: "session UX（CLI 会话解析）：默认每次运行新建 session；-c/--continue 续用该目录最近会话（latest_session_for_cwd，没有就新建）；--session [<id>] 带 id 时存在续用、不存在按该 id 新建，不带 id 时新建；--work-dir &lt;path&gt; 校验目录存在并作为本轮 cwd；session new / session continue 子命令已删除（报 unexpected argument）",
 		entry: "crates/oir/src/client/cli/turn.rs",
 		ui: ["crates/oir/src/client/cli/turn.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/kernel/store/sessions.rs"],
-		api: "cwd changed",
+		api: "latest_session_for_cwd",
 		fields: ["oi: src/main.zig", "oi: src/Store.zig"],
-		expect: "cargo test -p oir --test session_control_e2e → e2e_directory_session_list_show_and_session_flag 绿；cargo test -p oir --test global_session → e2e_directory_global_session_flags_and_cwd_message 绿；oir session new → unexpected argument（session new/continue 已删）",
+		expect: "cargo test -p oir --test session_control_e2e → e2e_directory_session_list_show_and_session_flag 绿；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿；oir session new → unexpected argument（session new/continue 已删）",
 	}),
 	store: feature({
 		status: "done",

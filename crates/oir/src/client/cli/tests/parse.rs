@@ -20,10 +20,11 @@ fn cli_parses_positional_prompt_and_flags() {
 
     // Removed flags are unexpected arguments.
     for flag in [
-        "--print",
-        "-p",
-        "--continue",
-        "-c",
+        "-g",
+        "--global",
+        "--new",
+        "-i",
+        "--interactive",
         "--file",
         "--no-save",
         "--yolo",
@@ -85,6 +86,7 @@ fn cli_flags_conflicts_and_values() {
 fn cli_overrides_config_effort_fast_format() {
     let cli = Cli::try_parse_from([
         "oir",
+        "-p",
         "hi",
         "--effort",
         "max",
@@ -249,32 +251,41 @@ fn cli_init_parses_rejects_extras_and_conflicts() {
 }
 
 #[test]
-fn cli_interactive_flag_parses_and_validates() {
-    let cli = Cli::try_parse_from(["oir", "-i"]).expect("short interactive");
-    assert!(cli.interactive);
-    let cli = Cli::try_parse_from(["oir", "hi", "--interactive", "--model", "m"])
-        .expect("long interactive");
-    assert!(cli.interactive);
+fn cli_defaults_to_interactive_and_print_flag_parses() {
+    // Default (no -p) is interactive; -p/--print parses as one-shot.
+    let cli = Cli::try_parse_from(["oir"]).expect("bare oir is interactive");
+    assert!(!cli.print);
+    assert!(!cli.continue_last);
+    let cli = Cli::try_parse_from(["oir", "-p", "hi"]).expect("short print");
+    assert!(cli.print);
+    assert_eq!(cli.prompt.as_deref(), Some("hi"));
+    let cli = Cli::try_parse_from(["oir", "hi", "--print", "--model", "m"]).expect("long print");
+    assert!(cli.print);
     assert!(validate_cli_conflicts(&cli).is_ok());
-    let cli = Cli::try_parse_from(["oir", "hi", "-i", "--output-format", "json"]).unwrap();
+    // Non-text output formats require --print.
+    let cli = Cli::try_parse_from(["oir", "hi", "--output-format", "json"]).unwrap();
     let err = validate_cli_conflicts(&cli).unwrap_err();
-    assert!(err.contains("--interactive"), "{err}");
+    assert!(err.contains("--output-format"), "{err}");
+    assert!(err.contains("--print"), "{err}");
+    let cli = Cli::try_parse_from(["oir", "hi", "-p", "--output-format", "json"]).unwrap();
+    assert!(validate_cli_conflicts(&cli).is_ok());
+    let cli = Cli::try_parse_from(["oir", "hi", "--output-format", "text"]).unwrap();
+    assert!(validate_cli_conflicts(&cli).is_ok());
     for args in [
-        vec!["oir", "-i", "init"],
-        vec!["oir", "-i", "setup"],
-        vec!["oir", "-i", "serve", "status"],
-        vec!["oir", "-i", "session", "list"],
+        vec!["oir", "-p", "init"],
+        vec!["oir", "-p", "setup"],
+        vec!["oir", "-p", "serve", "status"],
+        vec!["oir", "-p", "session", "list"],
     ] {
         let cli = Cli::try_parse_from(args).unwrap();
         let err = validate_cli_conflicts(&cli).unwrap_err();
-        assert!(err.contains("--interactive"), "{err}");
+        assert!(err.contains("--print"), "{err}");
     }
-}
-
-#[test]
-fn help_documents_interactive_mode() {
-    let help = super::super::args::help_text();
-    for needle in ["-i, --interactive", "\u{2713}", "\u{203a}", "exit"] {
-        assert!(help.contains(needle), "help missing {needle}: {help}");
+    // Removed flags are unexpected arguments.
+    for flag in ["-i", "--interactive", "-g", "--global", "--new"] {
+        assert!(
+            Cli::try_parse_from(["oir", flag]).is_err(),
+            "removed flag {flag} must not parse"
+        );
     }
 }

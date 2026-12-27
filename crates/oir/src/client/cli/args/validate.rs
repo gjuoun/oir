@@ -14,32 +14,33 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
         return Err("cannot use both a prompt and --prompt-file".to_string());
     }
     if !prompt_run {
-        if cli.interactive {
-            return Err("--interactive can only be used with a prompt run".to_string());
+        if cli.print {
+            return Err("--print can only be used with a prompt run".to_string());
         }
-        if cli.global {
-            return Err("--global can only be used with a prompt run".to_string());
+        if cli.continue_last {
+            return Err("--continue can only be used with a prompt run".to_string());
         }
-        if cli.new_session {
-            return Err("--new can only be used with a prompt run".to_string());
+        if cli.session_flag {
+            return Err("--session can only be used with a prompt run".to_string());
         }
         if cli.work_dir.is_some() {
             return Err("--work-dir can only be used with a prompt run".to_string());
         }
     }
-    if cli.global && cli.session.is_some() {
-        return Err("--global cannot be used with --session".to_string());
+    if cli.continue_last && cli.session_flag {
+        return Err("--continue cannot be used with --session".to_string());
     }
-    if cli.new_session && cli.session.is_some() {
-        return Err("--new cannot be used with --session".to_string());
-    }
-    if cli.interactive
+    if prompt_run
+        && !cli.print
         && !matches!(
             cli.output_format.unwrap_or(OutputFormat::Text),
             OutputFormat::Text
         )
     {
-        return Err("--interactive requires --output-format text".to_string());
+        return Err(format!(
+            "--output-format {} requires --print",
+            cli.output_format.unwrap_or(OutputFormat::Text).as_str()
+        ));
     }
     Ok(())
 }

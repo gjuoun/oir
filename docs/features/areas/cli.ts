@@ -27,7 +27,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"sub-sessions": feature({
 		status: "done",
-		does: "子命令 session list/show/steer/queue/stop：列出与查看会话（show 含 stats 统计），向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）；session new / session continue 已删除（报 unexpected argument）；默认目录模式每目录一个 session，-g/--global 共享 global session（cwd 变化加 cwd changed message），--new 换新/重置，--session <id> 指定会话，--work-dir <path> 指定本轮 cwd", 
+		does: "子命令 session list/show/steer/queue/stop：列出与查看会话（show 含 stats 统计），向运行中 turn 注入 steer、排入 queue 或 stop 取消（stop_reason=cancelled，退出码 130）；session new / session continue 已删除（报 unexpected argument）；默认每次运行新建 session，-c/--continue 续用该目录最近会话，--session [<id>] 带 id 时续用/新建指定会话、不带 id 时新建，--work-dir &lt;path&gt; 指定本轮 cwd，-p/--print 一次性运行",
 		at: "crate::client::cli::session",
 		entry: "crates/oir/src/client/cli/args.rs",
 		ui: [
@@ -40,7 +40,7 @@ export const cli = area("CLI 命令", {
 		],
 		api: "session list",
 		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
-		expect: "oir session list → 每行 id/state/created/updated/title；oir --help → 列出 -g/--global、--new、--session <ID>、--work-dir <PATH>；oir session stop <id> → 取消当前 turn（退出码 130）；oir session new → unexpected argument",
+		expect: "oir session list → 每行 id/state/created/updated/title；oir --help → 列出 -p/--print、-c/--continue、--session [&lt;ID&gt;]、--work-dir &lt;PATH&gt;；oir session stop &lt;id&gt; → 取消当前 turn（退出码 130）；oir session new → unexpected argument",
 	}),
 	"sub-init": feature({
 		status: "done",
@@ -62,7 +62,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"first-run": feature({
 		status: "done",
-		does: "首次运行门禁：要跑 turn（prompt/--prompt-file/-i）但 providers 与 models 都为空时打印指引（config 路径、示例 config、setup/init 两条路径）到 stderr 并以退出码 2 结束，不启动 daemon、不写任何文件",
+		does: "首次运行门禁：要跑 turn（默认交互或 -p 带 prompt/--prompt-file）但 providers 与 models 都为空时打印指引（config 路径、示例 config、setup/init 两条路径）到 stderr 并以退出码 2 结束，不启动 daemon、不写任何文件",
 		entry: "crates/oir/src/client/cli/onboard.rs",
 		ui: ["crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard/defaults.rs"],
 		api: "no provider or model is configured yet",
@@ -194,7 +194,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"slash-help": feature({
 		status: "todo",
-		does: "slash 命令 /help（命令与快捷键帮助）——未实现：-i REPL 已实现但仍无 slash 分派，/help 作为普通 prompt 送模型",
+		does: "slash 命令 /help（命令与快捷键帮助）——未实现：默认交互 REPL 已实现但仍无 slash 分派，/help 作为普通 prompt 送模型",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
 		fields: ["oi: src/cli/repl.zig"],
@@ -202,7 +202,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"slash-new": feature({
 		status: "todo",
-		does: "slash 命令 /new（别名 /clear，新建会话）——未实现：REPL 内无 slash 分派（换会话用 CLI --new / --session）",
+		does: "slash 命令 /new（别名 /clear，新建会话）——未实现：REPL 内无 slash 分派（换会话退出后用 CLI --session / 默认新建）",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
 		fields: ["oi: src/cli/repl.zig"],
@@ -284,7 +284,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"slash-exit": feature({
 		status: "todo",
-		does: "slash 命令 /exit（别名 /quit，退出）——未实现：-i REPL 用裸 exit 或 EOF（Ctrl-D）退出 0，/exit 作为普通 prompt 送模型",
+		does: "slash 命令 /exit（别名 /quit，退出）——未实现：默认交互 REPL 用裸 exit 或 EOF（Ctrl-D）退出 0，/exit 作为普通 prompt 送模型",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
 		fields: ["oi: src/cli/repl.zig"],

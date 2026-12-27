@@ -50,7 +50,12 @@ fn config_models_unknown_model_lists_known() {
         "group/flash",
         "openai-compatible",
     );
-    let out = run_oir(&tree, &tree.work(), &server, &["-m", "nope-model", "hi"]);
+    let out = run_oir(
+        &tree,
+        &tree.work(),
+        &server,
+        &["-p", "-m", "nope-model", "hi"],
+    );
     assert!(
         !out.success,
         "stdout: {} stderr: {}",
@@ -82,7 +87,7 @@ fn config_models_four_apis_hit_correct_paths() {
             &tree,
             &tree.work(),
             &server,
-            &["-m", model, "hi", "--output-format", "json"],
+            &["-p", "-m", model, "hi", "--output-format", "json"],
         );
         assert!(
             out.success,
@@ -115,7 +120,7 @@ fn config_models_api_key_env_reaches_wire_headers() {
             &tree,
             &tree.work(),
             &server,
-            &["-m", "env-model", "hi", "--output-format", "json"],
+            &["-p", "-m", "env-model", "hi", "--output-format", "json"],
             &[("OIR65_E2E_KEY", "env-secret-42")],
             &[],
         );
@@ -141,7 +146,7 @@ fn config_models_api_key_env_missing_fails_without_request() {
         &tree,
         &tree.work(),
         &server,
-        &["-m", "env-model", "hi", "--output-format", "json"],
+        &["-p", "-m", "env-model", "hi", "--output-format", "json"],
         &[],
         &["OIR65_E2E_KEY"],
     );

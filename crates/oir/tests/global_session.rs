@@ -1,6 +1,8 @@
-//! Real-binary e2e for session modes (W-24): default directory mode, global
-//! mode (`-g`) with cwd-change message, `--new`, `--session <id>`,
-//! `--work-dir`, `--model`/`--effort`, and the updated `--help`.
+//! Real-binary e2e for session selection (W-31): default `-p` starts a new
+//! session each run, `-c` continues the most recent session for the cwd,
+//! `--session <id>` resumes or creates with that id, `--session` without an
+//! id starts a new session, plus `--work-dir`, `--model`/`--effort`, the
+//! updated `--help`, and removed-flag errors.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
@@ -10,78 +12,82 @@
 mod support;
 use support::*;
 #[tokio::test]
-async fn e2e_directory_global_session_flags_and_cwd_message() {
+async fn e2e_session_selection_default_continue_and_named() {
     let root = temp_root("modes");
     let (base, bodies, server) = start_mock().await;
     write_config(&root, &base);
-    let w1 = std::fs::canonicalize(root.join("work1"))
-        .unwrap()
-        .display()
-        .to_string();
-    let w2 = std::fs::canonicalize(root.join("work2"))
-        .unwrap()
-        .display()
-        .to_string();
     let w3 = std::fs::canonicalize(root.join("work3"))
         .unwrap()
         .display()
         .to_string();
 
-    // Directory mode: same directory reuses, other directory differs, --new fresh.
-    let d1 = session_id(&run_oir(&root, "work1", &["a", "--output-format", "json"]).await);
-    assert_eq!(
-        session_id(&run_oir(&root, "work1", &["b", "--output-format", "json"]).await),
-        d1
-    );
-    let d2 = session_id(&run_oir(&root, "work2", &["c", "--output-format", "json"]).await);
-    assert_ne!(d2, d1);
-    let dnew =
-        session_id(&run_oir(&root, "work1", &["--new", "d", "--output-format", "json"]).await);
-    assert_ne!(dnew, d1);
-    assert_eq!(
-        session_id(&run_oir(&root, "work1", &["e", "--output-format", "json"]).await),
-        dnew
-    );
+    // Default (-p, no -c/-s): every run starts a new session.
+    let d1 = session_id(&run_oir(&root, "work1", &["-p", "a", "--output-format", "json"]).await);
+    let d2 = session_id(&run_oir(&root, "work1", &["-p", "b", "--output-format", "json"]).await);
+    assert_ne!(d2, d1, "default runs create a new session each time");
 
-    // Global mode: one shared session across directories, cwd-change message once.
-    assert_eq!(
-        session_id(&run_oir(&root, "work1", &["-g", "g1", "--output-format", "json"]).await),
-        "global"
-    );
-    assert_eq!(
-        session_id(
-            &run_oir(
-                &root,
-                "work2",
-                &["--global", "g2", "--output-format", "json"]
-            )
-            .await
-        ),
-        "global"
-    );
-    assert_eq!(
-        session_id(&run_oir(&root, "work2", &["-g", "g3", "--output-format", "json"]).await),
-        "global"
-    );
-    assert_eq!(
-        session_id(
-            &run_oir(
-                &root,
-                "work2",
-                &["-g", "--new", "g4", "--output-format", "json"]
-            )
-            .await
-        ),
-        "global"
-    );
-
-    // --session <id>: create with that id, then resume.
+    // -c/--continue: continues the most recent session for this directory.
     assert_eq!(
         session_id(
             &run_oir(
                 &root,
                 "work1",
-                &["--session", "named-1", "n1", "--output-format", "json"]
+                &["-p", "-c", "c", "--output-format", "json"]
+            )
+            .await
+        ),
+        d2
+    );
+    assert_eq!(
+        session_id(
+            &run_oir(
+                &root,
+                "work1",
+                &["-p", "--continue", "c2", "--output-format", "json"]
+            )
+            .await
+        ),
+        d2
+    );
+    // -c in a directory with no session yet creates one, scoped to that cwd.
+    let w2c = session_id(
+        &run_oir(
+            &root,
+            "work2",
+            &["-p", "-c", "w2c", "--output-format", "json"],
+        )
+        .await,
+    );
+    assert_ne!(w2c, d2);
+    assert_eq!(
+        session_id(
+            &run_oir(
+                &root,
+                "work2",
+                &["-p", "-c", "w2c2", "--output-format", "json"]
+            )
+            .await
+        ),
+        w2c
+    );
+    // A default run in work2 is still fresh.
+    let w2d = session_id(&run_oir(&root, "work2", &["-p", "w2d", "--output-format", "json"]).await);
+    assert_ne!(w2d, w2c);
+
+    // --session <id>: create with that id, then resume it (also via = form).
+    assert_eq!(
+        session_id(
+            &run_oir(
+                &root,
+                "work1",
+                &[
+                    "-p",
+                    "--session",
+                    "named-1",
+                    "n1",
+                    "--output-format",
+                    "json"
+                ]
             )
             .await
         ),
@@ -92,18 +98,40 @@ async fn e2e_directory_global_session_flags_and_cwd_message() {
             &run_oir(
                 &root,
                 "work1",
-                &["--session=named-1", "n2", "--output-format", "json"]
+                &["-p", "--session=named-1", "n2", "--output-format", "json"]
             )
             .await
         ),
         "named-1"
     );
+
+    // --session without an id: a brand-new session.
+    let bare1 = session_id(
+        &run_oir(
+            &root,
+            "work1",
+            &["-p", "--session", "--output-format", "json", "bare1"],
+        )
+        .await,
+    );
+    assert_ne!(bare1, "named-1");
+    assert_ne!(bare1, d2);
+    let bare2 = session_id(
+        &run_oir(
+            &root,
+            "work1",
+            &["--session", "-p", "bare2", "--output-format", "json"],
+        )
+        .await,
+    );
+    assert_ne!(bare2, bare1);
+    assert_ne!(bare2, "named-1");
 
     // --work-dir: session cwd is that directory; missing/file errors exit 2.
     let wd_out = run_oir(
         &root,
         "work1",
-        &["--work-dir", &w3, "wd", "--output-format", "json"],
+        &["-p", "--work-dir", &w3, "wd", "--output-format", "json"],
     )
     .await;
     let wd_sid = session_id(&wd_out);
@@ -112,7 +140,7 @@ async fn e2e_directory_global_session_flags_and_cwd_message() {
         String::from_utf8_lossy(&shown.stdout).contains(&w3),
         "{shown:?}"
     );
-    let missing = run_oir(&root, "work1", &["--work-dir", "nope", "hi"]).await;
+    let missing = run_oir(&root, "work1", &["-p", "--work-dir", "nope", "hi"]).await;
     assert_eq!(missing.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("does not exist"));
     let file = root.join("afile");
@@ -120,19 +148,19 @@ async fn e2e_directory_global_session_flags_and_cwd_message() {
     let notdir = run_oir(
         &root,
         "work1",
-        &["--work-dir", file.to_str().unwrap(), "hi"],
+        &["-p", "--work-dir", file.to_str().unwrap(), "hi"],
     )
     .await;
     assert_eq!(notdir.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&notdir.stderr).contains("not a directory"));
 
-    // --model / --effort in global mode.
+    // --model / --effort in print mode.
     let eff = result_json(
         &run_oir(
             &root,
             "work2",
             &[
-                "-g",
+                "-p",
                 "--model",
                 "m2",
                 "--effort",
@@ -151,6 +179,27 @@ async fn e2e_directory_global_session_flags_and_cwd_message() {
         "{last}"
     );
 
+    // Removed flags and non-print output formats are exit-2 errors.
+    for args in [
+        &["-g", "hi"][..],
+        &["--global", "hi"][..],
+        &["--new", "hi"][..],
+        &["-i", "hi"][..],
+        &["--interactive", "hi"][..],
+    ] {
+        let out = run_oir(&root, "work1", args).await;
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+    }
+    let no_print = run_oir(&root, "work1", &["hi", "--output-format", "json"]).await;
+    assert_eq!(no_print.status.code(), Some(2), "{no_print:?}");
+    let no_print_err = String::from_utf8_lossy(&no_print.stderr);
+    assert!(
+        no_print_err.contains("--output-format") && no_print_err.contains("--print"),
+        "{no_print_err}"
+    );
+    let no_prompt = run_oir(&root, "work1", &["-p"]).await;
+    assert_eq!(no_prompt.status.code(), Some(2), "{no_prompt:?}");
+
     // Removed subcommands and updated help.
     for args in [["session", "new"], ["session", "continue"]] {
         let out = run_oir(&root, "work1", &args).await;
@@ -160,68 +209,45 @@ async fn e2e_directory_global_session_flags_and_cwd_message() {
     assert!(help.status.success());
     let help_s = String::from_utf8_lossy(&help.stdout);
     for needle in [
-        "-g, --global",
-        "--new",
+        "-p, --print",
+        "-c, --continue",
+        "-s, --session [<ID>]",
         "--session <ID>",
         "--work-dir <PATH>",
-        "global session",
+        "interactive session by default",
     ] {
         assert!(help_s.contains(needle), "help missing {needle}: {help_s}");
     }
+    for removed in ["-g, --global", "--new", "-i, --interactive"] {
+        assert!(
+            !help_s.contains(removed),
+            "help still lists {removed}: {help_s}"
+        );
+    }
     assert!(!help_s.contains("session new"), "{help_s}");
     let listed = run_oir(&root, "work1", &["session", "list"]).await;
-    assert!(String::from_utf8_lossy(&listed.stdout).contains("global"));
+    assert!(String::from_utf8_lossy(&listed.stdout).contains("named-1"));
 
-    // Inspect SQLite after stopping the daemon: global cwd-change message and reset.
+    // No fixed-id global session exists any more.
     stop_daemon(&root).await;
     let db = root.join("cfg").join("oir.db");
     let conn = rusqlite::Connection::open(&db).unwrap();
-    let cwd: String = conn
-        .query_row("SELECT cwd FROM sessions WHERE id = 'global'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(cwd, w2);
-    let mut stmt = conn
-        .prepare("SELECT payload FROM events WHERE session_id = 'global' AND kind = 'user'")
-        .unwrap();
-    let payloads: Vec<String> = stmt
-        .query_map([], |r| r.get::<_, Vec<u8>>(0))
-        .unwrap()
-        .map(|r| String::from_utf8_lossy(&r.unwrap()).into_owned())
-        .collect();
-    let cwd_msgs: Vec<&String> = payloads
-        .iter()
-        .filter(|p| p.contains("cwd changed:"))
-        .collect();
-    assert_eq!(cwd_msgs.len(), 1, "{payloads:?}");
-    assert!(
-        cwd_msgs[0].contains(&w1) && cwd_msgs[0].contains(&w2),
-        "{cwd_msgs:?}"
-    );
-    let g4_parent: Option<String> = conn
+    let global_count: i64 = conn
         .query_row(
-            "SELECT parent_id FROM events WHERE session_id = 'global' AND kind = 'user' AND payload LIKE '%g4%'",
+            "SELECT COUNT(*) FROM sessions WHERE id = 'global'",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert!(
-        g4_parent.is_none(),
-        "reset head must start a new root: {g4_parent:?}"
-    );
-    let mut dir_stmt = conn
-        .prepare("SELECT payload FROM events WHERE session_id = ?1 AND kind = 'user'")
+    assert_eq!(global_count, 0);
+    let cwd_msg_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM events WHERE kind = 'user' AND payload LIKE '%cwd changed:%'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    let dir_payloads: Vec<String> = dir_stmt
-        .query_map([&d1], |r| r.get::<_, Vec<u8>>(0))
-        .unwrap()
-        .map(|r| String::from_utf8_lossy(&r.unwrap()).into_owned())
-        .collect();
-    assert!(
-        dir_payloads.iter().all(|p| !p.contains("cwd changed:")),
-        "{dir_payloads:?}"
-    );
+    assert_eq!(cwd_msg_count, 0);
 
     server.abort();
     let _ = std::fs::remove_dir_all(&root);
