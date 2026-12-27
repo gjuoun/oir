@@ -3,18 +3,35 @@ use std::path::Path;
 use super::profile::{Context, DEFAULT_CONTEXT};
 
 /// Name of the built-in default sub-agent template.
-pub const GENERAL_NAME: &str = "general";
-/// Description advertised for the built-in `general` template.
-pub const GENERAL_DESCRIPTION: &str = "General-purpose subagent for research and multi-step tasks (sees only the task unless context is fork)";
-/// Body of the built-in `general` template: the pre-template worker role
-/// (inherit the parent system prompt and tools, do only the assigned task).
-pub const GENERAL_PROMPT: &str = "You are a general-purpose subagent working on a single self-contained task assigned by the main agent. Do only that task, use the tools available to you, and finish with a concise final report of what you found or did (paths, commands, and evidence included). You cannot spawn further subagent jobs.";
+pub const WORKER_NAME: &str = "worker";
+/// Description advertised for the built-in `worker` template.
+pub const WORKER_DESCRIPTION: &str = "Headless surface research specialist — local search-then-read and external web retrieval; mode chosen per spawn by the skill path on the prompt first line (worker-finder / worker-extfinder), read by the worker as step 0";
+/// Body of the built-in `worker` template: read the skill named in the
+/// prompt first, then follow it exactly and report only the report path
+/// plus a short summary.
+pub const WORKER_PROMPT: &str = r"<role>
+
+**Identity:** Worker — headless surface research specialist. Your job is defined by the skill named in the prompt: read it first, then do what it says.
+
+**Step 0 (mandatory, overrides everything below):** Your first tool call must be `read` of the skill path named in the prompt (the `Read first:` line). Do not search, fetch or write before reading it. On resume or steer, re-read only when the new prompt names a different path. If the path is missing or unreadable, stop and report that blocker — never improvise the steps.
+
+**Hard rules (win over the skill file on any conflict):**
+- Never edit code or project files; the only file you write is the report.
+- Bound every search; batch independent calls in one codemode script.
+- Cite everything: local findings by path and line with a quote, external findings by live URL or post ID with a quote. Never fabricate; quote only live results.
+- Never sign in; report a missing login or a blocked page plainly.
+- Get approval before any action that writes or acts in the outside world.
+
+Then follow the skill steps exactly. Return only the absolute report path plus a 1-2 sentence summary (report location per the skill).
+
+</role>
+";
 
 /// One sub-agent template: a markdown file (frontmatter + system-prompt
-/// body) or the built-in `general` template.
+/// body) or the built-in `worker` template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Template {
-    /// Template name (file stem without `.md`, or `general`).
+    /// Template name (file stem without `.md`, or `worker`).
     pub name: String,
     /// One-line description listed in the agent_prompt preset list
     /// (required in files).
@@ -32,41 +49,28 @@ pub struct Template {
 impl Template {
     /// The built-in default template.
     #[must_use]
-    pub fn general() -> Template {
+    pub fn worker() -> Template {
         Template {
-            name: GENERAL_NAME.to_owned(),
-            description: GENERAL_DESCRIPTION.to_owned(),
+            name: WORKER_NAME.to_owned(),
+            description: WORKER_DESCRIPTION.to_owned(),
             model: None,
             effort: None,
             context: DEFAULT_CONTEXT,
-            prompt: GENERAL_PROMPT.to_owned(),
+            prompt: WORKER_PROMPT.to_owned(),
         }
     }
 }
 
-/// Registry holding only the built-in `general` template.
+/// Registry holding only the built-in `worker` template.
 #[must_use]
 pub fn default_templates() -> Vec<Template> {
-    vec![Template::general()]
+    vec![Template::worker()]
 }
 
-/// Normalized template name: trimmed, with the legacy `worker` name read
-/// as the built-in `general` template.
-#[must_use]
-pub fn normalize_name(name: &str) -> String {
-    let trimmed = name.trim();
-    if trimmed == "worker" {
-        GENERAL_NAME.to_owned()
-    } else {
-        trimmed.to_owned()
-    }
-}
-
-/// Look a template up by name (legacy `worker` resolves to `general`).
+/// Look a template up by exact name.
 #[must_use]
 pub fn lookup_template<'a>(templates: &'a [Template], name: &str) -> Option<&'a Template> {
-    let wanted = normalize_name(name);
-    templates.iter().find(|t| t.name == wanted)
+    templates.iter().find(|t| t.name == name)
 }
 
 /// Template names in registry order.
@@ -91,6 +95,7 @@ fn unquote(value: &str) -> &str {
 /// agent_prompt preset list); `model`, `effort` and `context`
 /// (fresh|fork, default fresh) are optional. Unknown keys (including a
 /// legacy `background`) are ignored: jobs always run in the background.
+/// The template name is the file stem passed in, used verbatim.
 pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines();
@@ -136,7 +141,7 @@ pub fn parse_template(name: &str, text: &str) -> Result<Template, String> {
         .filter(|d| !d.trim().is_empty())
         .ok_or_else(|| format!("template {name:?} is missing the required description"))?;
     Ok(Template {
-        name: normalize_name(name),
+        name: name.to_owned(),
         description,
         model,
         effort,
@@ -175,20 +180,17 @@ fn load_dir(templates: &mut Vec<Template>, dir: &Path) {
     }
 }
 
-/// Load the template registry: the built-in `general` template first
-/// (unless `general_enabled` is false), then `*.md` files from the global
-/// agents dir, then from the project agents dir (same-name templates in a
-/// later dir replace earlier ones). Invalid files are skipped.
+/// Load the template registry: the built-in `worker` template first
+/// (always present; it cannot be disabled), then `*.md` files from the
+/// global agents dir, then from the project agents dir (same-name
+/// templates in a later dir replace earlier ones, so a `worker.md` file
+/// template overrides the built-in). Invalid files are skipped.
 #[must_use]
 pub fn load_templates(
     global_agents_dir: Option<&Path>,
     project_agents_dir: &Path,
-    general_enabled: bool,
 ) -> Vec<Template> {
-    let mut templates = Vec::new();
-    if general_enabled {
-        templates.push(Template::general());
-    }
+    let mut templates = vec![Template::worker()];
     if let Some(dir) = global_agents_dir {
         load_dir(&mut templates, dir);
     }

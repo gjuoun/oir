@@ -48,25 +48,12 @@ pub(super) fn validate_agent_call(
 ) -> Result<(), String> {
     let request = subagent::parse_agent_request_for(tool_name, input, &setup.templates)
         .map_err(|e| e.to_string())?;
-    if setup.subagents == Subagents::Off {
-        return Err(subagent::SubagentError::Disabled.to_string());
-    }
     // Only starting a new job needs spawn rights and limits; prompt
     // with `job_id` (continue), steer and kill allocate no new session.
-    // Spawn-rights errors win over the empty-registry error so a worker
-    // child still hears that its profile may not spawn at all.
+    // The template registry always holds at least the built-in worker.
     let is_new_run = request.action == subagent::AgentAction::Prompt && request.job_id.is_none();
-    if !is_new_run && setup.templates.is_empty() {
-        return Err(subagent::SubagentError::NoSubagents.to_string());
-    }
     if is_new_run {
         if !setup.can_spawn {
-            // A root whose registry is empty cannot spawn because there
-            // is nothing to spawn with; a worker child (depth > 0) gets
-            // the profile/depth error instead.
-            if setup.templates.is_empty() && setup.depth == 0 {
-                return Err(subagent::SubagentError::NoSubagents.to_string());
-            }
             let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
                 Err(e) => e,
                 Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
@@ -77,9 +64,6 @@ pub(super) fn validate_agent_call(
             .limits
             .check_spawn(setup.subagents, setup.depth, true)
             .map_err(|e| e.to_string())?;
-        if setup.templates.is_empty() {
-            return Err(subagent::SubagentError::NoSubagents.to_string());
-        }
     }
     Ok(())
 }
@@ -169,7 +153,7 @@ pub(super) async fn spawn_agent(
     .await
     .map_err(|e| format!("agent spawn task failed: {e}"))??;
     // The child's base prompt is the parent base plus the template body
-    // (the built-in general body restates the inherited worker role).
+    // (the built-in worker body restates the inherited worker role).
     let child_base: Arc<str> = if plan.template.prompt.trim().is_empty() {
         setup.base_system.clone()
     } else {

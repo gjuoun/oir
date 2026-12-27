@@ -164,11 +164,11 @@ fn cli_turn_limits_from_config() {
     std::fs::create_dir_all(&oir_dir).expect("create temp dir");
     std::fs::write(
         oir_dir.join("config.json"),
-        r#"{"subagents": false, "subagent_max_parallel": 2, "subagent_max_depth": 0}"#,
+        r#"{"subagents": true, "subagent_max_parallel": 2, "subagent_max_depth": 0}"#,
     )
     .expect("write project config");
     let cfg = config::load(&dir, &CliOverrides::default()).expect("load config");
-    assert_eq!(cfg.subagents, config::Subagents::Off);
+    assert_eq!(cfg.subagents, config::Subagents::On);
     let limits = turn_limits(&cfg);
     assert_eq!(limits, subagent::Limits::from_parts(2, 0));
     assert_eq!(limits.max_parallel, 2);

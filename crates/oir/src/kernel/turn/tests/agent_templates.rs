@@ -109,7 +109,10 @@ async fn turn_no_templates_hides_agent_tool() {
         &setup,
     )
     .unwrap_err();
-    assert!(err.contains("no subagent jobs are available"), "{err}");
+    assert!(
+        err.contains("does not allow starting subagent jobs"),
+        "{err}"
+    );
 }
 
 #[tokio::test]

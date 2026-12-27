@@ -53,7 +53,7 @@ async fn turn_agent_tool_runs_child_session_fresh() {
     );
     let report: serde_json::Value = serde_json::from_str(&events[4].payload).unwrap();
     assert_eq!(report["report"], "CHILD REPORT", "{report}");
-    assert_eq!(report["preset"], "general", "{report}");
+    assert_eq!(report["preset"], "worker", "{report}");
     let (child_id, spawn_id) = job_id_from_spawn(&fx.store, &fx.sid);
     let child = fx
         .store
@@ -62,21 +62,18 @@ async fn turn_agent_tool_runs_child_session_fresh() {
         .expect("child session");
     assert_eq!(child.parent_session, fx.sid);
     assert_eq!(child.spawn_event, spawn_id);
-    assert_eq!(child.agent, "general");
+    assert_eq!(child.agent, "worker");
     assert_eq!(kinds(&fx.store, &child_id), ["user", "assistant"]);
 }
 
 #[tokio::test]
-async fn turn_agent_tool_rejects_off_and_depth() {
-    for (tag, limits, mode, needle) in [
-        ("agent-off", Limits::default(), Subagents::Off, "turned off"),
-        (
-            "agent-depth",
-            Limits::from_parts(6, 0),
-            Subagents::On,
-            "subagent_max_depth",
-        ),
-    ] {
+async fn turn_agent_tool_rejects_depth() {
+    for (tag, limits, mode, needle) in [(
+        "agent-depth",
+        Limits::from_parts(6, 0),
+        Subagents::On,
+        "subagent_max_depth",
+    )] {
         let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
         let responses = vec![
             sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
@@ -138,7 +135,7 @@ async fn turn_agent_worker_inherits_parent_read_only() {
     );
     let (child_info_id, _s) = job_id_from_spawn(&fx.store, &fx.sid);
     let child_info = fx.store.get_session(&child_info_id).unwrap().unwrap();
-    assert_eq!(child_info.agent, "general");
+    assert_eq!(child_info.agent, "worker");
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();
     let denial = child_events
@@ -260,10 +257,10 @@ async fn turn_agent_always_background_ack() {
         )
         .unwrap();
         assert!(spawn.get("background").is_none(), "{tag}: {spawn}");
-        assert_eq!(spawn["preset"], "general", "{tag}: {spawn}");
+        assert_eq!(spawn["preset"], "worker", "{tag}: {spawn}");
         assert_eq!(
             spawn["description"],
-            "General-purpose subagent for research and multi-step tasks (sees only the task unless context is fork)",
+            "Headless surface research specialist \u{2014} local search-then-read and external web retrieval; mode chosen per spawn by the skill path on the prompt first line (worker-finder / worker-extfinder), read by the worker as step 0",
             "{tag}: spawn description is the preset description: {spawn}"
         );
         assert!(

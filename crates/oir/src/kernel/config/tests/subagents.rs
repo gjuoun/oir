@@ -21,10 +21,10 @@ fn config_subagent_keys_defaults_and_overrides() {
     assert_eq!(cfg.subagent_max_depth, 1);
     write(
         &cwd.join(".oir").join("config.json"),
-        r#"{"subagents": false, "subagent_max_parallel": 2, "subagent_max_depth": 0}"#,
+        r#"{"subagents": true, "subagent_max_parallel": 2, "subagent_max_depth": 0}"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.subagents, Subagents::Off);
+    assert_eq!(cfg.subagents, Subagents::On);
     assert_eq!(cfg.subagent_max_parallel, 2);
     assert_eq!(cfg.subagent_max_depth, 0);
     write(
@@ -143,8 +143,28 @@ fn config_dir_env_and_db_follow() {
 }
 
 #[test]
-fn config_subagent_general_and_template_loading() {
-    let tmp = TempDir::new("subagents-general");
+fn config_subagents_cannot_be_disabled() {
+    let tmp = TempDir::new("subagents-no-off");
+    let home = tmp.0.join("home");
+    let xdg_config = tmp.0.join("xdg-config");
+    let xdg_data = tmp.0.join("xdg-data");
+    let cwd = tmp.0.join("project");
+    fs::create_dir_all(&cwd).unwrap();
+    let env = env_with(&home, &xdg_config, &xdg_data);
+    let none_cli = CliOverrides::default();
+    for body in [r#"{"subagents": false}"#, r#"{"subagents": "off"}"#] {
+        write(&cwd.join(".oir").join("config.json"), body);
+        let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
+        assert!(
+            err.contains("subagents cannot be disabled: the worker subagent is always available"),
+            "{body}: {err}"
+        );
+    }
+}
+
+#[test]
+fn config_worker_template_loading() {
+    let tmp = TempDir::new("subagents-worker");
     let home = tmp.0.join("home");
     let xdg_config = tmp.0.join("xdg-config");
     let xdg_data = tmp.0.join("xdg-data");
@@ -159,22 +179,9 @@ fn config_subagent_general_and_template_loading() {
             .collect::<Vec<String>>()
     };
 
-    // Defaults: general enabled and present as the only template.
+    // Defaults: the built-in worker is present as the only template.
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert!(cfg.subagent_general);
-    assert_eq!(names(&cfg), ["general"]);
-
-    // subagent_general: false with no template files -> no sub-agents.
-    write(
-        &cwd.join(".oir").join("config.json"),
-        r#"{"subagent_general": false}"#,
-    );
-    let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert!(!cfg.subagent_general);
-    assert!(
-        cfg.subagent_templates.is_empty(),
-        "agent tool would be hidden"
-    );
+    assert_eq!(names(&cfg), ["worker"]);
 
     // Global and project templates load; project wins on a name clash.
     let global_agents = xdg_config.join("oir").join("agents");
@@ -200,20 +207,12 @@ Project body.
     )
     .unwrap();
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(
-        names(&cfg),
-        ["finder"],
-        "general still disabled, finder loaded"
-    );
-    let finder = &cfg.subagent_templates[0];
+    assert_eq!(names(&cfg), ["worker", "finder"]);
+    let finder = cfg
+        .subagent_templates
+        .iter()
+        .find(|t| t.name == "finder")
+        .expect("finder template");
     assert_eq!(finder.description, "project finder");
     assert_eq!(finder.prompt, "Project body.");
-
-    // A non-boolean subagent_general is a named config error.
-    write(
-        &cwd.join(".oir").join("config.json"),
-        r#"{"subagent_general": "yes"}"#,
-    );
-    let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
-    assert!(err.contains("subagent_general"), "{err}");
 }

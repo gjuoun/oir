@@ -2,9 +2,7 @@ use serde_json::Value;
 
 use super::error::SubagentError;
 use super::profile::{Context, DEFAULT_CONTEXT};
-use super::template::{
-    GENERAL_NAME, Template, default_templates, lookup_template, normalize_name, template_names,
-};
+use super::template::{Template, WORKER_NAME, default_templates, lookup_template, template_names};
 use super::{LEGACY_TOOL_NAME, action_for_tool};
 
 /// The verb of one agent-tool call (ACP-aligned vocabulary: one verb
@@ -45,8 +43,7 @@ impl AgentAction {
 pub struct AgentRequest {
     pub action: AgentAction,
     pub task: String,
-    /// Preset (template) name (normalized; legacy `worker` reads as
-    /// `general`; omitted preset defaults to `general`).
+    /// Preset (template) name (omitted preset defaults to `worker`).
     pub preset: String,
     /// True when the caller named `preset` explicitly.
     pub preset_explicit: bool,
@@ -115,7 +112,7 @@ fn parse_with_action(
     }
     let preset_raw = str_field(input, "preset").or_else(|| str_field(input, "subagent"));
     let preset_explicit = preset_raw.is_some();
-    let preset = preset_raw.map_or_else(|| GENERAL_NAME.to_owned(), normalize_name);
+    let preset = preset_raw.unwrap_or(WORKER_NAME).to_owned();
     // With a job_id (or for steer/kill), preset/context do not apply.
     let template = if action == AgentAction::Prompt && job_id.is_none() {
         lookup_template(templates, &preset)
@@ -164,7 +161,7 @@ fn parse_with_action(
     })
 }
 
-/// Parse agent input against the built-in `general` registry only
+/// Parse agent input against the built-in `worker` registry only
 /// (kept for callers without a loaded registry).
 pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError> {
     parse_agent_request(input, &default_templates())

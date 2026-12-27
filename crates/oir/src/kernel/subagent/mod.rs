@@ -1,6 +1,6 @@
 //! Subagent-job preset templates, limits, spawn preparation and report delivery
 //! (owner: OIR-23 / M2-T5, OIR-74, W-5): markdown templates plus the
-//! built-in `general` template, the depth/parallel limits, the agent
+//! built-in `worker` template, the depth/parallel limits, the agent
 //! tool schemas (prompt / steer / kill), and the agent_spawn /
 //! agent_report event payload shapes. Spawn execution lives in the turn
 //! loop, which owns the mutable Store and the model stream.
@@ -64,6 +64,6 @@ pub use request::{
 };
 pub use spawn::{SpawnPlan, prepare_spawn, prepare_spawn_detached};
 pub use template::{
-    GENERAL_DESCRIPTION, GENERAL_NAME, GENERAL_PROMPT, Template, default_templates, load_templates,
-    lookup_template, normalize_name, parse_template, template_names,
+    Template, WORKER_DESCRIPTION, WORKER_NAME, WORKER_PROMPT, default_templates, load_templates,
+    lookup_template, parse_template, template_names,
 };

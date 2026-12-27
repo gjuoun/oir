@@ -30,16 +30,14 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     .await
     .expect("prepare worker");
     assert!(
-        prep.setup
-            .base_system
-            .starts_with("BASE-SHARED\n\nYou are a general-purpose subagent"),
+        prep.setup.base_system.starts_with("BASE-SHARED\n\n<role>"),
         "{}",
         &prep.setup.base_system[..80.min(prep.setup.base_system.len())]
     );
     assert!(
         prep.setup
             .system
-            .starts_with("BASE-SHARED\n\nYou are a general-purpose subagent working")
+            .starts_with("BASE-SHARED\n\n<role>\n\n**Identity:** Worker")
     );
     assert!(prep.setup.system.contains("\n\n<codemode>"));
     assert!(

@@ -1,17 +1,17 @@
 ---
 title: 子 agent
-description: agent_prompt/agent_steer/agent_kill 三个工具、模板（内置 general + agents/*.md）、新起/steer/续跑/kill、fresh/fork、background 与并行/深度限制。
+description: agent_prompt/agent_steer/agent_kill 三个工具、模板（内置 worker + agents/*.md）、新起/steer/续跑/kill、fresh/fork、background 与并行/深度限制。
 order: 7
 section: capabilities
 ---
 
 # 子 agent
 
-三个平级工具负责子 agent：`agent_prompt` 新起或续跑 subagent job，`agent_steer` 给运行中/排队中的 job 发指令，`agent_kill` 取消 job 的当前 turn。新起的 subagent job 只看到任务（或按 `fork` 看到父对话），只回传一份最终报告。它们不在顶层 tools 数组声明，只出现在 system prompt 的 `<codemode>` 段中，并通过脚本 `tools.agent_prompt(input)`（等）调用。`agent_prompt` 的描述（同时渲染为 system prompt types 块里的 JSDoc）会列出全部可用 preset——内置 `general` 加 `agents/*.md` 模板——每个一行写清名字 + description，像 opencode 的 Task 工具。
+三个平级工具负责子 agent：`agent_prompt` 新起或续跑 subagent job，`agent_steer` 给运行中/排队中的 job 发指令，`agent_kill` 取消 job 的当前 turn。新起的 subagent job 只看到任务（或按 `fork` 看到父对话），只回传一份最终报告。它们不在顶层 tools 数组声明，只出现在 system prompt 的 `<codemode>` 段中，并通过脚本 `tools.agent_prompt(input)`（等）调用。`agent_prompt` 的描述（同时渲染为 system prompt types 块里的 JSDoc）会列出全部可用 preset——内置 `worker` 加 `agents/*.md` 模板——每个一行写清名字 + description，像 opencode 的 Task 工具。
 
 ## 调用形态：三个平级工具
 
-`agent_prompt` 字段：`task`（必填）、`job_id`（可选）、`preset`（模板名；不填 = `general`，填了 = 模板文件名去 `.md`；只在新起 job 时有效，带 `job_id` 时忽略）、`context`（`fresh` / `fork`；只在新起时有效）。`agent_steer` 字段：`task` + `job_id`（均必填）。`agent_kill` 字段：`job_id`（必填）。没有 `background`、`description` 参数：job 始终后台运行。术语统一：**session** 是主 Agent；**job** 是 subagent job（background job / ACP job），其 id 一律叫 `job_id`。没有 `profile` 字段；旧输入里的 `type` 会被忽略，`preset: "worker"` 作为别名解析为内置 `general` preset。旧的单个 `agent` 工具名只保留为解析别名（由其 `action` 字段决定动词），不出现在任何 schema 里。
+`agent_prompt` 字段：`task`（必填）、`job_id`（可选）、`preset`（模板名；不填 = `worker`，填了 = 模板文件名去 `.md`；只在新起 job 时有效，带 `job_id` 时忽略）、`context`（`fresh` / `fork`；只在新起时有效）。`agent_steer` 字段：`task` + `job_id`（均必填）。`agent_kill` 字段：`job_id`（必填）。没有 `background`、`description` 参数：job 始终后台运行。术语统一：**session** 是主 Agent；**job** 是 subagent job（background job / ACP job），其 id 一律叫 `job_id`。没有 `profile` 字段；旧输入里的 `type` 会被忽略，`preset` 按模板名精确匹配。旧的单个 `agent` 工具名只保留为解析别名（由其 `action` 字段决定动词），不出现在任何 schema 里。
 
 - **agent_prompt（不带 job_id → 新起）**：起一个新的 subagent job。`fresh` 只拿到任务本身（默认）；`fork` 把主 Agent 会话到派生当前 assistant turn 为止的整段历史作为起点，需要父会话存在 assistant 事件。job 始终后台运行（OIR-94；没有前台模式，也没有 `background` 参数）：job 先入队，调用立即返回带 job_id 的 ack，step 边界按并行上限（FIFO）启动，报告以 `agent_report` 事件在后续父消息中送达。在 codemode 里 `await tools.agent_prompt(input)` 返回 Promise，可用 `Promise.all` 并发；每个调用立即 resolve 为该 job 的 ack。
 - **agent_prompt（带 job_id → 续跑）**：job 已结束 → 同一 subagent job session 再跑一轮，context 保留（`preset` / `context` 忽略）；job 还在运行/排队中 → 报错并提示用 `agent_steer`；job 不存在或不是本会话的 job → `error: unknown job "…"`。
@@ -24,7 +24,7 @@ ack 文本与 `agent_spawn` / `agent_report` payload 都带 `job_id`，供后续
 
 subagent job 的类型由 **preset**（模板）决定，是带 frontmatter 的 markdown 文件（opencode 风格）：
 
-- 位置：全局 `<配置目录>/agents/*.md`（配置目录即 `OIR_CONFIG_DIR`，缺省 `$XDG_CONFIG_HOME/oir` 或 `~/.config/oir`）与项目 `<cwd>/.oir/agents/*.md`；同名时项目模板覆盖全局模板（包括内置 `general`）。
+- 位置：全局 `<配置目录>/agents/*.md`（配置目录即 `OIR_CONFIG_DIR`，缺省 `$XDG_CONFIG_HOME/oir` 或 `~/.config/oir`）与项目 `<cwd>/.oir/agents/*.md`；同名时项目模板覆盖全局模板（包括内置 `worker`）。
 - preset 名 = 文件名去掉 `.md`；文件体就是该 subagent job 的 system prompt，追加在继承自主 Agent（session）的 base prompt 之后。
 - frontmatter 字段：`description`（必填，一行简介，进 preset 列表）、`model`（可选，缺省继承父会话模型）、`effort`（可选，缺省继承当前 turn 的 effort）、`context`（`fresh` / `fork`，默认 `fresh`）。旧 `background` 键会被忽略（job 始终后台运行）；`context` 只在调用时未显式给值时用模板默认。
 - 解析失败（缺 description、context 非法等）或读不到的文件被跳过，不影响其他模板与 turn。
@@ -37,10 +37,10 @@ subagent job 的类型由 **preset**（模板）决定，是带 frontmatter 的 
     ---
     你只负责搜索并报告证据（路径、行号、命令输出），不要编辑任何文件。
 
-## 内置 general 与工具隐藏
+## 内置 worker，不可禁用
 
-- 默认提供内置 preset `general`（body 沿用此前的 worker 提示：继承父 base 与工具、只做被派的任务、不再派生 subagent job）。subagent job 不再派生 job。配置键 `subagent_general: false` 关闭它（文件模板照常加载，见[配置指南](/zh/docs/configuration/)）。
-- **没有任何可用 preset 时**（general 被关闭且没有模板文件，或 `subagents: off`），三个 agent 工具彻底不出现：不在顶层工具列表、不在 codemode 可达集与声明类型、不在 prompt 的 `<codemode>` 段。`subagents: off` 保持原语义（连带 `explicit` 的行为不变）。
+- 默认提供内置 preset `worker`（body 为 pi-headless worker soul：第一步先读 prompt 点名的 skill，再按其步骤执行；继承父 base 与工具，只做被派的任务，不再派生 subagent job）。subagent job 不再派生 job。内置 worker 始终可用，无法通过配置关闭（见[配置指南](/zh/docs/configuration/)）；同名文件模板（如 `agents/worker.md`）可覆盖它。
+- 三个 agent 工具只在当前 turn 无权派生新 job 时（例如已达到深度上限）不出现：不在 codemode 可达集与声明类型、也不在 prompt 的 `<codemode>` 段。
 
 ## 报告落盘
 
@@ -50,7 +50,7 @@ subagent job 的类型由 **preset**（模板）决定，是带 frontmatter 的 
 
 ## 配置与限制
 
-- `subagents`：`on`（默认）/ `explicit` / `off`，也接受布尔值（true=on，false=off）；`explicit` 当前行为与 `on` 相同；`off` 禁止一切 agent 动作并隐藏三个工具。
-- `subagent_general`：布尔，默认 `true`，关闭内置 general 模板。
-- `subagent_max_parallel` 默认 20，`subagent_max_depth` 默认 1；深度从根 0 起算，达到 `max_depth` 即拒绝新建 job（带 job_id 的 prompt 续跑、steer 与 kill 不分配新会话，不受深度限制，但没有任何 preset 时三个工具整体隐藏）。
+- `subagents`：`on`（默认）/ `explicit`，也接受布尔值 true=on；`false` 或 `"off"` 报配置错误（`subagents cannot be disabled: the worker subagent is always available`）；`explicit` 当前行为与 `on` 相同。
+- 内置 `worker` 模板始终存在，不可关闭；同名文件模板可覆盖它。
+- `subagent_max_parallel` 默认 20，`subagent_max_depth` 默认 1；深度从根 0 起算，达到 `max_depth` 即拒绝新建 job（带 job_id 的 prompt 续跑、steer 与 kill 不分配新会话，不受深度限制，）。
 - job 会话以父会话（主 Agent session）、spawn 事件与 preset 字段关联父 Turn（preset 字段即模板名）；直接 `agent_prompt` 调用记录 `agent_spawn` / `agent_report` 事件，codemode 脚本内层调用不写外层 `agent_spawn`（见 [会话与事件存储](/zh/docs/sessions/)）。

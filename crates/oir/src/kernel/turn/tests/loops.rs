@@ -25,17 +25,15 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert!(!Arc::ptr_eq(&child.system, &child.base_system));
     assert!(!child.can_spawn);
     assert_eq!(names(&child), ["codemode"]);
-    // Subagents Off hides agent from the root section.
-    let off = TurnSetup::root(
+    // Explicit keeps the agent tools in the root section.
+    let explicit = TurnSetup::root(
         Limits::default(),
-        Subagents::Off,
+        Subagents::Explicit,
         None,
         None,
         Path::new("/work"),
     );
-    assert_eq!(names(&off), ["codemode"]);
-    assert!(!off.system.contains("agent("));
-    assert!(off.system.contains("  read: (args: {\n    path: string;"));
+    assert!(explicit.system.contains("  agent_prompt: (args: {"));
     // max_depth 0 hides agent from the root section.
     let depth0 = TurnSetup::root(
         Limits::from_parts(6, 0),

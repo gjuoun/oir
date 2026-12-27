@@ -28,7 +28,7 @@ section: capabilities
 
 - 脚本里用 `tools.<name>(input)` 调用工具，返回 Promise 并经宿主桥分发；一个脚本装下这一步已知的所有独立调用，不要一个调用写一个脚本：`const [a, b] = await Promise.all([tools.read({ path: "x" }), tools.read({ path: "y" })]); log({ a, b });` 有依赖的调用在脚本内链式等待，不要为了看中间结果就结束回合。
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断（oir 与 pi 不同，pi 仍 throw），因此 `Promise.all([成功, 失败])` 两者都拿到字符串；只有脚本自身的抛错（`throw`）才会让外层结果失败。看到 `error: ` 前缀应换路，不要把失败字符串当成功结果继续使用。
-- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent_prompt/agent_steer/agent_kill 与 MCP wire 名（`mcp__<server>__<tool>`）；`subagents: "off"`、不可派生或没有任何可用模板（`subagent_general: false` 且无模板文件）时三个 agent 工具从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
+- 可达集是会话全部工具：内建 read/media_read/write/edit/bash/process/agent_prompt/agent_steer/agent_kill 与 MCP wire 名（`mcp__<server>__<tool>`）；当前 turn 无权派生新 job（深度达上限）时三个 agent 工具从段与可达集中剔除。`tools.media_read({path, query?})` 看图回答：图片经一次新的模型请求得到文本回答，专用模型见 config `media_read`（见 [配置指南](/zh/docs/configuration/)）。
 - MCP 工具只能在脚本里调用（如 `await tools.mcp__<server>__<tool>({ ... })`），与直接 MCP 调用走同一 supervisor；MCP 不顶层声明，但出现在 `<codemode>` 段与 `ALL_TOOLS` 中。
 - 脚本内每次 `tools.<name>` 调用都直接分发执行（无权限 gate）；内建工具的 `before_tool` / `after_tool` hook 仍可介入（MCP、三个 agent 工具与 codemode 外层不经过这两个事件）。
 - codemode 不能递归调用自己；`then` 也不是合法工具名：`tools.then` 为 `undefined`（避免被 Promise 当成 thenable），调用它会抛 JS TypeError，而不是返回工具结果。
@@ -59,7 +59,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 - `tools.agent_prompt(...)` 从不等待：job 始终后台运行，调用立即 resolve 为 job 的 ack，报告后续作为主 Agent 会话中的一条消息到达；脚本自身的 CPU 死循环仍按脚本预算超时。
 - job 与脚本解耦运行：父会话拿到外层 `codemode` 结果加上后续的 `agent_report`；脚本内层 `agent_prompt` 调用不写外层 `agent_spawn` 事件。
 - `tools.agent_prompt(...)` 立即返回 ack（job 始终后台运行），报告在 subagent job 完成后作为下一条消息到达；`tools.agent_steer({ job_id, task })` 给运行中/排队中的 job 发指令，`tools.agent_kill({ job_id })` 取消其当前 turn。
-- 深度限制与 `fork` 的语义与直接调用 `agent_prompt` 相同；`subagents: "off"` 时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
+- 深度限制与 `fork` 的语义与直接调用 `agent_prompt` 相同；达到深度上限而不能派生时脚本会拿到 `error: …` 字符串（不抛错、脚本继续）。
 
 ## 限额与输出
 

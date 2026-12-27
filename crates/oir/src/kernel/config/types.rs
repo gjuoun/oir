@@ -68,13 +68,9 @@ pub struct Config {
     pub subagent_max_parallel: u32,
     /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
     pub subagent_max_depth: u8,
-    /// Built-in `general` sub-agent template enabled
-    /// (`subagent_general` key, default true). Turning it off removes
-    /// the built-in template; file templates still load.
-    pub subagent_general: bool,
-    /// Loaded sub-agent templates: built-in `general` (when enabled)
-    /// plus `<config dir>/agents/*.md` and `<cwd>/.oir/agents/*.md`
-    /// (project wins on a name clash). Empty = the agent tool is hidden.
+    /// Loaded sub-agent templates: built-in `worker` (always present;
+    /// subagents cannot be disabled) plus `<config dir>/agents/*.md`
+    /// and `<cwd>/.oir/agents/*.md` (project wins on a name clash).
     pub subagent_templates: Arc<Vec<Template>>,
     /// MCP servers from the config.json mcp key (user layer, then project).
     pub mcp_servers: Vec<McpServerConfig>,
@@ -94,8 +90,6 @@ pub enum Subagents {
     On,
     /// Spawn only when the user explicitly asks for delegation.
     Explicit,
-    /// Never spawn; the `agent` tool is hidden.
-    Off,
 }
 
 impl Subagents {
@@ -103,7 +97,6 @@ impl Subagents {
         match s {
             "on" => Some(Subagents::On),
             "explicit" => Some(Subagents::Explicit),
-            "off" => Some(Subagents::Off),
             _ => None,
         }
     }
@@ -112,7 +105,6 @@ impl Subagents {
         match self {
             Subagents::On => "on",
             Subagents::Explicit => "explicit",
-            Subagents::Off => "off",
         }
     }
 }

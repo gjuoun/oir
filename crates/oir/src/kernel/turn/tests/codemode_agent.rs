@@ -61,7 +61,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     let child = &children[0];
-    assert_eq!(child.agent, "general");
+    assert_eq!(child.agent, "worker");
     assert_eq!(
         child.spawn_event, "",
         "detached spawn leaves spawn_event empty"
@@ -70,22 +70,14 @@ async fn codemode_agent_fresh_child_report_isolated() {
 }
 
 #[tokio::test]
-async fn codemode_agent_off_and_depth_error_string_in_js() {
+async fn codemode_agent_depth_error_string_in_js() {
     let script = "return await tools.agent_prompt({ task: 'x' });";
-    for (tag, limits, mode, needle) in [
-        (
-            "cm-agent-off",
-            Limits::default(),
-            Subagents::Off,
-            "turned off",
-        ),
-        (
-            "cm-agent-depth",
-            Limits::from_parts(6, 0),
-            Subagents::On,
-            "subagent_max_depth",
-        ),
-    ] {
+    for (tag, limits, mode, needle) in [(
+        "cm-agent-depth",
+        Limits::from_parts(6, 0),
+        Subagents::On,
+        "subagent_max_depth",
+    )] {
         let responses = vec![
             codemode_sse("call_cm", script),
             sse_resp(&text_sse("FINAL")),

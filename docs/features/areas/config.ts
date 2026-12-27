@@ -201,12 +201,12 @@ export const config = area("配置键", {
 	}),
 	subagents: feature({
 		status: "done",
-		does: "配置键 subagents：on / explicit / off",
+		does: "配置键 subagents：on / explicit（不可 disable；false/off 报配置错误）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/mod.rs"],
 		api: "pub subagents: Subagents",
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config → subagents 三值用例绿",
+		expect: "cargo test -p oir config → subagents on/explicit 与 off/false 报错用例绿",
 	}),
 	"subagent-max-parallel": feature({
 		status: "done",
@@ -226,14 +226,14 @@ export const config = area("配置键", {
 		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
 	}),
-	"subagent-general": feature({
+	"builtin-worker": feature({
 		status: "done",
-		does: "配置键 subagent_general：布尔（默认 true）开关内置 general subagent preset；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md preset 文件（同名项目覆盖全局），preset 注册表为空时三个 agent 工具整体隐藏",
+		does: "内置 worker subagent 模板：始终可用、不可 disable；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md preset 文件（同名项目覆盖全局与内置 worker）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/template.rs"],
-		api: "pub subagent_general: bool",
+		api: 'pub const WORKER_NAME: &str = "worker"',
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config → subagent_general 默认/关闭/模板加载覆盖用例绿",
+		expect: "cargo test -p oir config → worker 默认模板/模板加载覆盖用例绿",
 	}),
 	"append-system-prompt": feature({
 		status: "done",

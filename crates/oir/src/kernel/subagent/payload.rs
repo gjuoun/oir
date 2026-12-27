@@ -9,7 +9,7 @@ use super::template::Template;
 
 /// Description for the `agent_prompt` tool, listing the templates.
 pub fn prompt_description(mode: Subagents, templates: &[Template]) -> String {
-    let mut desc = "Delegate a self-contained task to a subagent job (the job sees only the task; parallel within a turn). Always runs in the background: the call returns an ack at once and the job report arrives later as a message. Use for broad searches or independent work; parallel writers need disjoint files. Without job_id it starts a new subagent job with the named preset (default general); with job_id it continues that finished job in the same subagent session (context kept). If that job is still running or queued, use agent_steer instead; to cancel its current turn use agent_kill. Acks and reports carry the job_id for follow-up calls.".to_owned();
+    let mut desc = "Delegate a self-contained task to a subagent job (the job sees only the task; parallel within a turn). Always runs in the background: the call returns an ack at once and the job report arrives later as a message. Use for broad searches or independent work; parallel writers need disjoint files. Without job_id it starts a new subagent job with the named preset (default worker); with job_id it continues that finished job in the same subagent session (context kept). If that job is still running or queued, use agent_steer instead; to cancel its current turn use agent_kill. Acks and reports carry the job_id for follow-up calls.".to_owned();
     if templates.is_empty() {
         desc.push_str(" No presets are available.");
     } else {
@@ -43,9 +43,9 @@ pub fn kill_description() -> String {
 pub fn prompt_schema(templates: &[Template]) -> Value {
     let names: Vec<&str> = templates.iter().map(|t| t.name.as_str()).collect();
     let preset_prop = if names.is_empty() {
-        json!({"type": "string", "description": "preset (template) name (default general); no presets are available"})
+        json!({"type": "string", "description": "preset (template) name (default worker); no presets are available"})
     } else {
-        json!({"type": "string", "enum": names, "description": "preset (template) name (default general; only for a new job); see the tool description for the available presets"})
+        json!({"type": "string", "enum": names, "description": "preset (template) name (default worker; only for a new job); see the tool description for the available presets"})
     };
     json!({
         "type": "object",

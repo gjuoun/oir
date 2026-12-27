@@ -45,13 +45,22 @@ pub(super) fn positive_i64_value(
 }
 
 pub(super) fn subagents_value(path: &Path, value: &Value) -> Result<Subagents, ConfigError> {
+    // The built-in worker subagent is always available: disabling
+    // subagents in config is an explicit error, never a silent mode.
+    if matches!(value, Value::Bool(false)) || value.as_str() == Some("off") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "subagents".to_string(),
+            message: "subagents cannot be disabled: the worker subagent is always available"
+                .to_string(),
+        });
+    }
     match value {
         Value::Bool(true) => Ok(Subagents::On),
-        Value::Bool(false) => Ok(Subagents::Off),
         Value::String(s) => Subagents::parse(s).ok_or_else(|| ConfigError::InvalidValue {
             path: path.to_path_buf(),
             key: "subagents".to_string(),
-            message: format!("unknown subagents value {s:?} (expected on, explicit, or off)"),
+            message: format!("unknown subagents value {s:?} (expected on or explicit)"),
         }),
         _ => Err(ConfigError::InvalidType {
             path: path.to_path_buf(),

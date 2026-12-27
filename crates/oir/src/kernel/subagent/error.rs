@@ -4,8 +4,6 @@ use std::fmt;
 /// subagent API design (`unknown job` / `unknown preset`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubagentError {
-    Disabled,
-    NoSubagents,
     DepthReached,
     NotAllowedToSpawn,
     UnknownPreset { found: String, known: String },
@@ -21,13 +19,6 @@ pub enum SubagentError {
 impl fmt::Display for SubagentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SubagentError::Disabled => {
-                write!(f, "subagent jobs are turned off (config: subagents)")
-            }
-            SubagentError::NoSubagents => write!(
-                f,
-                "no subagent jobs are available (no presets loaded and the built-in general preset is disabled via config: subagent_general)"
-            ),
             SubagentError::DepthReached => write!(
                 f,
                 "this agent may not start subagent jobs (subagent_max_depth reached)"

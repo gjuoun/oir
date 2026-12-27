@@ -1,7 +1,7 @@
-/// Name of the built-in default sub-agent template: the `general`
+/// Name of the built-in default sub-agent template: the `worker`
 /// template (see template.rs), which inherits the parent's tools and
 /// permissions, never spawns children, and starts fresh by default.
-pub const NAME: &str = "general";
+pub const NAME: &str = "worker";
 /// Default context for a worker child.
 pub const DEFAULT_CONTEXT: Context = Context::Fresh;
 

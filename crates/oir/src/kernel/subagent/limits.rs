@@ -28,23 +28,21 @@ impl Limits {
         Self::from_parts(cfg.subagent_max_parallel, cfg.subagent_max_depth)
     }
 
-    /// Whether a caller at depth may spawn at all: subagents on and
-    /// depth < max_depth (root is depth 0).
-    pub fn can_spawn(self, mode: Subagents, depth: u8) -> bool {
-        mode != Subagents::Off && depth < self.max_depth
+    /// Whether a caller at depth may spawn at all: depth < max_depth
+    /// (root is depth 0). Subagents cannot be disabled, so `mode`
+    /// (`on`/`explicit`) does not affect spawn rights.
+    pub fn can_spawn(self, _mode: Subagents, depth: u8) -> bool {
+        depth < self.max_depth
     }
 
     /// Validate one spawn. caller_may_spawn is true for the root and
     /// for children whose profile sets spawn: true.
     pub fn check_spawn(
         self,
-        mode: Subagents,
+        _mode: Subagents,
         depth: u8,
         caller_may_spawn: bool,
     ) -> Result<(), SubagentError> {
-        if mode == Subagents::Off {
-            return Err(SubagentError::Disabled);
-        }
         if depth >= self.max_depth {
             return Err(SubagentError::DepthReached);
         }

@@ -11,7 +11,7 @@ use super::limits::Limits;
 use super::payload::spawn_payload;
 use super::profile::{Context, NAME};
 use super::request::{AgentAction, AgentRequest, parse_agent_request};
-use super::template::{Template, lookup_template, normalize_name, template_names};
+use super::template::{Template, lookup_template, template_names};
 use super::{KIND_SPAWN, PROMPT_NAME};
 
 /// A prepared spawn (or resume): the subagent job session exists (and,
@@ -97,7 +97,7 @@ pub fn prepare_spawn_detached(
 
 fn ephemeral_template(name: &str) -> Template {
     Template {
-        name: normalize_name(name),
+        name: name.to_owned(),
         description: String::new(),
         model: None,
         effort: None,
@@ -168,9 +168,6 @@ fn prepare_spawn_mode(
             if info.parent_session != parent_sid {
                 return Err(SubagentError::NotAJob { found: id.clone() });
             }
-            if mode == Subagents::Off {
-                return Err(SubagentError::Disabled);
-            }
             Some(info)
         }
         None => None,
@@ -190,9 +187,6 @@ fn prepare_spawn_mode(
             cwd,
             resumed: true,
         });
-    }
-    if templates.is_empty() {
-        return Err(SubagentError::NoSubagents);
     }
     limits.check_spawn(mode, depth, true)?;
     // Resolve the fork anchor before appending anything to the parent.

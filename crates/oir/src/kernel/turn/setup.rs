@@ -168,8 +168,7 @@ impl TurnSetup {
     /// least one template is available, with dynamic prompt
     /// description/schema listing the templates) plus the MCP catalog.
     pub(super) fn reachable_defs(&self) -> Vec<ToolDef> {
-        let show_agent =
-            self.can_spawn && self.subagents != Subagents::Off && !self.templates.is_empty();
+        let show_agent = self.can_spawn && !self.templates.is_empty();
         let mut defs: Vec<ToolDef> = Vec::new();
         for s in crate::tools::spec_refs() {
             if subagent::is_agent_tool(s.name) {

@@ -54,7 +54,7 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     assert!(report_ev.tainted, "agent_report is tainted");
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     assert_eq!(report["report"], "BG REPORT", "{report}");
-    assert_eq!(report["preset"], "general", "{report}");
+    assert_eq!(report["preset"], "worker", "{report}");
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     assert_eq!(

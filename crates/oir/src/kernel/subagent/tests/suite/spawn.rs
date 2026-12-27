@@ -39,7 +39,7 @@ mod suite {
             .expect("child session");
         assert_eq!(child.parent_session, sid);
         assert_eq!(child.spawn_event, plan.spawn_event_id);
-        assert_eq!(child.agent, "general");
+        assert_eq!(child.agent, "worker");
         assert_eq!(child.cwd, dir.to_string_lossy());
         assert_eq!(child.head, "");
         assert_eq!(child.title, "find the thing");
@@ -52,7 +52,7 @@ mod suite {
         let payload: Value = serde_json::from_str(&spawn_ev.payload).unwrap();
         assert_eq!(payload["job_id"], plan.job_id);
         assert_eq!(payload["call_id"], "call_1");
-        assert_eq!(payload["preset"], "general");
+        assert_eq!(payload["preset"], "worker");
         assert_eq!(payload["job_id"], plan.job_id);
         assert!(payload.get("session_id").is_none(), "{payload}");
         assert_eq!(payload["context"], "fresh");
@@ -103,7 +103,7 @@ mod suite {
             seed["content"]
                 .as_str()
                 .unwrap()
-                .contains("forked subagent job (general)"),
+                .contains("forked subagent job (worker)"),
             "{seed}"
         );
         assert!(
@@ -165,7 +165,7 @@ mod suite {
         .unwrap();
         assert!(resumed.resumed);
         assert_eq!(resumed.job_id, plan.job_id);
-        assert_eq!(resumed.template.name, "general");
+        assert_eq!(resumed.template.name, "worker");
         let spawns = store
             .head_path(&sid)
             .unwrap()

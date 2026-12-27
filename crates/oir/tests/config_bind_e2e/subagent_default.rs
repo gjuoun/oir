@@ -53,7 +53,7 @@ fn config_bind_subagent_default_background_e2e() {
             "{tag}: ack must not carry the report: {tool_result}"
         );
         assert!(
-            parent2.contains("[subagent job general"),
+            parent2.contains("[subagent job worker"),
             "{tag}: report rendered as a later message: {parent2}"
         );
         assert!(

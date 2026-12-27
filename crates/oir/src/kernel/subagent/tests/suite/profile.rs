@@ -10,27 +10,27 @@ mod suite {
     };
 
     #[test]
-    fn subagent_general_single_default_type() {
-        assert_eq!(NAME, "general");
+    fn subagent_worker_single_default_type() {
+        assert_eq!(NAME, "worker");
         assert_eq!(DEFAULT_CONTEXT, Context::Fresh);
         let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
         assert_eq!(req.context, Context::Fresh);
-        assert_eq!(req.preset, "general");
+        assert_eq!(req.preset, "worker");
         assert_eq!(req.action, AgentAction::Prompt);
         assert_eq!(req.job_id, None);
         // The legacy `type` input is ignored; `preset` selects templates.
         for legacy in ["general", "explore", "worker", "bogus"] {
             let req = parse_spawn_request(&json!({"task": "t", "type": legacy})).unwrap();
             assert_eq!(req.task, "t", "{legacy}");
-            assert_eq!(req.preset, "general", "{legacy}");
+            assert_eq!(req.preset, "worker", "{legacy}");
         }
-        // `worker` as a preset name resolves to the general template.
+        // `worker` as a preset name resolves to the worker template.
         let req = parse_agent_request(
             &json!({"task": "t", "preset": "worker"}),
             &default_templates(),
         )
         .unwrap();
-        assert_eq!(req.preset, "general");
+        assert_eq!(req.preset, "worker");
     }
 
     #[test]
@@ -137,7 +137,7 @@ mod suite {
             .unwrap_err()
             .to_string();
         assert!(
-            unknown.contains("bogus") && unknown.contains("available: general"),
+            unknown.contains("bogus") && unknown.contains("available: worker"),
             "{unknown}"
         );
     }
@@ -156,10 +156,10 @@ mod suite {
         assert_eq!(kill_schema()["required"], json!(["job_id"]));
         assert!(steer_description().contains("running or queued"));
         assert!(kill_description().contains("agent_prompt"));
-        assert_eq!(schema["properties"]["preset"]["enum"], json!(["general"]));
+        assert_eq!(schema["properties"]["preset"]["enum"], json!(["worker"]));
         let desc = prompt_description(Subagents::On, &templates);
         assert!(desc.contains("Available presets:"), "{desc}");
-        assert!(desc.contains("- general \u{2014}"), "{desc}");
+        assert!(desc.contains("- worker \u{2014}"), "{desc}");
         assert!(!desc.contains("Types:"), "{desc}");
         let specs = crate::tools::specs();
         let agent = specs
@@ -181,12 +181,7 @@ mod suite {
         let limits = Limits::from_parts(6, 1);
         assert!(limits.can_spawn(Subagents::On, 0));
         assert!(!limits.can_spawn(Subagents::On, 1));
-        assert!(!limits.can_spawn(Subagents::Off, 0));
         assert!(limits.can_spawn(Subagents::Explicit, 0));
-        assert_eq!(
-            limits.check_spawn(Subagents::Off, 0, true),
-            Err(SubagentError::Disabled)
-        );
         assert_eq!(
             limits.check_spawn(Subagents::On, 1, true),
             Err(SubagentError::DepthReached)
@@ -207,15 +202,6 @@ mod suite {
 
     #[test]
     fn subagent_validation_errors() {
-        assert_eq!(
-            SubagentError::Disabled.to_string(),
-            "subagent jobs are turned off (config: subagents)"
-        );
-        assert!(
-            SubagentError::NoSubagents
-                .to_string()
-                .contains("subagent_general")
-        );
         assert!(
             SubagentError::DepthReached
                 .to_string()
@@ -228,11 +214,11 @@ mod suite {
         );
         let unknown = SubagentError::UnknownPreset {
             found: "bogus".to_owned(),
-            known: "general".to_owned(),
+            known: "worker".to_owned(),
         }
         .to_string();
         assert!(
-            unknown.contains("bogus") && unknown.contains("available: general"),
+            unknown.contains("bogus") && unknown.contains("available: worker"),
             "{unknown}"
         );
         assert_eq!(

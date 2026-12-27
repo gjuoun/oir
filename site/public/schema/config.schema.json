@@ -262,13 +262,13 @@
       "description": "Prompt cache retention."
     },
     "subagents": {
-      "description": "Subagent availability: boolean or on/explicit/off.",
+      "description": "Subagent availability: boolean true or on/explicit. Subagents cannot be disabled: the worker subagent is always available.",
       "oneOf": [
         {
           "type": "boolean"
         },
         {
-          "enum": ["on", "explicit", "off"]
+          "enum": ["on", "explicit"]
         }
       ]
     },
@@ -283,10 +283,6 @@
       "minimum": 0,
       "maximum": 255,
       "description": "Maximum subagent nesting depth."
-    },
-    "subagent_general": {
-      "type": "boolean",
-      "description": "Built-in general subagent template enabled; false removes it (file templates from <config dir>/agents/*.md and <cwd>/.oir/agents/*.md still load; with no templates at all the agent tool is hidden)."
     },
     "media_read": {
       "type": "object",

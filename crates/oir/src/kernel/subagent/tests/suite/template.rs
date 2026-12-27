@@ -62,22 +62,37 @@ mod suite {
     }
 
     #[test]
-    fn template_general_builtin_and_worker_alias() {
-        let g = Template::general();
-        assert_eq!(g.name, "general");
-        assert_eq!(g.context, Context::Fresh);
-        assert_eq!(g.prompt, crate::kernel::subagent::GENERAL_PROMPT);
-        let registry = vec![g];
-        assert!(
-            lookup_template(&registry, "worker").is_some(),
-            "legacy worker alias"
-        );
-        assert!(lookup_template(&registry, " general ").is_some());
+    fn template_worker_builtin() {
+        let w = Template::worker();
+        assert_eq!(w.name, "worker");
+        assert_eq!(w.context, Context::Fresh);
+        assert_eq!(w.prompt, crate::kernel::subagent::WORKER_PROMPT);
+        assert_eq!(w.description, crate::kernel::subagent::WORKER_DESCRIPTION);
+        let registry = vec![w];
+        assert!(lookup_template(&registry, "worker").is_some());
+        assert!(lookup_template(&registry, "general").is_none());
         assert!(lookup_template(&registry, "bogus").is_none());
     }
 
     #[test]
-    fn template_load_global_project_override_and_general_toggle() {
+    fn template_worker_md_file_keeps_worker_name() {
+        let root = temp_root("worker-md");
+        let project = root.join("project-agents");
+        write_template(
+            &project,
+            "worker",
+            "---\ndescription: file worker\n---\nFile worker body.\n",
+        );
+        let templates = load_templates(None, &project);
+        let found = lookup_template(&templates, "worker").expect("worker.md lookup");
+        assert_eq!(found.name, "worker");
+        assert_eq!(found.description, "file worker");
+        assert_eq!(found.prompt, "File worker body.");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn template_load_global_project_override() {
         let root = temp_root("load");
         let global = root.join("global-agents");
         let project = root.join("project-agents");
@@ -103,9 +118,9 @@ mod suite {
         )
         .unwrap();
 
-        let enabled = load_templates(Some(&global), &project, true);
+        let enabled = load_templates(Some(&global), &project);
         let names: Vec<&str> = enabled.iter().map(|t| t.name.as_str()).collect();
-        assert!(names.contains(&"general"), "{names:?}");
+        assert!(names.contains(&"worker"), "{names:?}");
         assert!(names.contains(&"notes"), "{names:?}");
         assert!(
             !names.contains(&"broken"),
@@ -118,15 +133,9 @@ mod suite {
         );
         assert_eq!(finder.prompt, "Project body.");
 
-        let disabled = load_templates(Some(&global), &project, false);
-        assert!(lookup_template(&disabled, "general").is_none());
-        assert!(lookup_template(&disabled, "finder").is_some());
-
-        let empty = load_templates(None, &root.join("nowhere"), false);
-        assert!(empty.is_empty(), "no general + no files = no presets");
-        let only_general = load_templates(None, &root.join("nowhere"), true);
-        assert_eq!(only_general, vec![Template::general()]);
-        let _: &Template = &only_general[0];
+        let only_worker = load_templates(None, &root.join("nowhere"));
+        assert_eq!(only_worker, vec![Template::worker()]);
+        let _: &Template = &only_worker[0];
         let _ = fs::remove_dir_all(&root);
     }
 }

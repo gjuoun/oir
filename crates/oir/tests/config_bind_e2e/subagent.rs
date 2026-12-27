@@ -81,8 +81,8 @@ fn config_bind_subagent_fork_e2e() {
         "fork child inherits parent history: {child_text}"
     );
     assert!(
-        child_text.contains("forked subagent job (general)"),
-        "fork seed names general: {child_text}"
+        child_text.contains("forked subagent job (worker)"),
+        "fork seed names worker: {child_text}"
     );
     assert!(
         message_texts(&reqs[2].body).contains("FORK CHILD REPORT"),
@@ -114,11 +114,11 @@ fn config_bind_subagent_background_e2e() {
         "ack present: {parent2}"
     );
     assert!(
-        parent2.contains("(preset general)"),
+        parent2.contains("(preset worker)"),
         "ack names the preset: {parent2}"
     );
     assert!(
-        parent2.contains("[subagent job general"),
+        parent2.contains("[subagent job worker"),
         "report header: {parent2}"
     );
     assert!(
