@@ -1,23 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
   <style>
-    .tile { fill: #0076c2; }
-    .glyph { fill: #f8f8f0; }
+    .tile { fill: #f8f8f0; stroke: #c1c2bb; }
+    .glyph-o { fill: #0076c2; }
+    .glyph-i { fill: #8758d3; }
+    .glyph-r { fill: #d53600; }
     @media (prefers-color-scheme: dark) {
-      .tile { fill: #00b0ff; }
-      .glyph { fill: #252925; }
+      .tile { fill: #252925; stroke: #50544f; }
+      .glyph-o { fill: #00b0ff; }
+      .glyph-i { fill: #ae81ff; }
+      .glyph-r { fill: #fc5d23; }
     }
   </style>
-  <rect class="tile" width="32" height="32" rx="7.5" />
+  <rect class="tile" x="0.75" y="0.75" width="30.5" height="30.5" rx="6.75" stroke-width="1.5" />
   <path
-    class="glyph"
+    class="glyph-o"
     fill-rule="evenodd"
     clip-rule="evenodd"
     d="M8.3 12.4a4.5 4.5 0 0 1 4.5 4.5v2.4a4.5 4.5 0 0 1-9 0v-2.4a4.5 4.5 0 0 1 4.5-4.5Zm0 2.6a1.8 1.8 0 0 0-1.8 1.8v2.6a1.8 1.8 0 0 0 3.6 0v-2.6A1.8 1.8 0 0 0 8.3 15Z"
   />
-  <rect class="glyph" x="14.9" y="12.6" width="2.8" height="11" rx="0.5" />
-  <rect class="glyph" x="14.9" y="7.5" width="2.8" height="2.8" rx="0.65" />
+  <rect class="glyph-i" x="14.9" y="12.6" width="2.8" height="11" rx="0.5" />
+  <rect class="glyph-i" x="14.9" y="7.5" width="2.8" height="2.8" rx="0.65" />
   <path
-    class="glyph"
+    class="glyph-r"
     d="M20 13.1a.5.5 0 0 1 .5-.5h1.8a.5.5 0 0 1 .5.5v1.35c.65-1.35 1.9-2.05 3.6-2.05h1.3a.5.5 0 0 1 .5.5v1.75a.5.5 0 0 1-.5.5h-1.25c-2.25 0-3.65 1.2-3.65 3.6v4.35a.5.5 0 0 1-.5.5H20.5a.5.5 0 0 1-.5-.5v-10Z"
   />
 </svg>
