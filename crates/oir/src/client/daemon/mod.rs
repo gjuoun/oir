@@ -4,6 +4,7 @@ pub mod bundle;
 pub mod client;
 pub mod connection;
 pub mod paths;
+pub mod peer_host;
 pub mod proto;
 pub mod server;
 pub mod session;

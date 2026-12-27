@@ -1,10 +1,14 @@
-//! External peer harnesses (M1: type acp only): templates, ACP stdio
-//! client, persistent peer sessions, and background peer jobs.
+//! Peer colleagues: templates, ACP stdio client, `oir` peer sessions in
+//! the same daemon, and background peer jobs.
 
 mod acp;
 mod acp_reader;
 mod job;
 mod job_ops;
+mod job_report;
+mod job_run;
+mod job_session;
+mod oir;
 mod payload;
 mod session;
 mod template;
@@ -32,10 +36,11 @@ pub(crate) use job_ops::job_test_gate;
 
 pub use acp::AcpConn;
 pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN, call as call_tool};
-pub use job_ops::{
-    PeerCtx, completion_notified, has_completed_for, has_running_for, inject_completed_peer,
-    kill_all_children, running_count,
+pub use job_ops::{PeerCtx, kill_all_children, running_count};
+pub use job_report::{
+    completion_notified, has_completed_for, has_running_for, inject_completed_peer,
 };
+pub use oir::{OirHost, OirPeerSession, OirTurnFuture, OirTurnOutcome, OirTurnRequest};
 pub use payload::{
     kill_description, kill_schema, prompt_description, prompt_schema, steer_description,
     steer_schema,

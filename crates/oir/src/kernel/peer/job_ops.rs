@@ -1,18 +1,18 @@
 //! Peer job operations split from job.rs for the 300-line gate:
-//! steer/kill, completion injection, and shutdown cleanup.
+//! steer/kill, session start, and shutdown cleanup.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex;
-use std::sync::{Arc, OnceLock};
 
 use serde_json::{Value, json};
 
-use super::job::{
-    CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN, lock_registry, transcript_path_for,
-};
+use super::job::{KIND_SPAWN, KIND_TURN, lock_registry, transcript_path_for};
+use super::job_session::JobSession;
+use super::oir::OirPeerSession;
 use super::session::PeerSession;
-use super::template::{PeerLoadError, PeerTemplate};
+use super::template::{PeerKind, PeerLoadError, PeerTemplate};
 use crate::kernel::store::{AppendOptions, SessionOptions, Store};
 
 /// Everything a peer tool call needs from the calling turn.
@@ -30,6 +30,8 @@ pub struct PeerCtx {
     pub errors: Arc<Vec<PeerLoadError>>,
     /// Max simultaneously running peer jobs (peer_max_parallel).
     pub max_parallel: u32,
+    /// Daemon host for `type: oir` peers; None outside the daemon.
+    pub oir_host: Option<Arc<dyn super::oir::OirHost>>,
 }
 
 pub(super) fn str_field(input: &Value, key: &str) -> Option<String> {
@@ -90,8 +92,15 @@ pub(super) fn steer(input: &Value) -> Result<String, String> {
             "peer job {job_id} is not running; use peer_prompt with job_id {job_id} to continue it"
         ));
     }
-    entry.queue.push(task);
     let peer = entry.peer.clone();
+    // oir peers steer natively (injected at the next step boundary);
+    // when the session is between turns the text queues behind it.
+    if let Some(oir) = entry.oir.clone()
+        && oir.host.steer(&oir.session_id, &task)?
+    {
+        return Ok(ack(&job_id, &peer, "running", json!({})));
+    }
+    entry.queue.push(task);
     Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })))
 }
 
@@ -120,56 +129,6 @@ pub(super) fn kill(input: &Value) -> String {
             json!({ "detail": "nothing to kill; continue with peer_prompt and job_id" }),
         )
     }
-}
-
-/// Take finished peer turns for one parent session (step-boundary
-/// injection source).
-#[must_use]
-pub fn take_completed(parent_sid: &str) -> Vec<CompletedPeer> {
-    let mut reg = lock_registry();
-    let mut taken = Vec::new();
-    let mut keep = Vec::new();
-    for done in reg.completed.drain(..) {
-        if done.parent_sid == parent_sid {
-            taken.push(done);
-        } else {
-            keep.push(done);
-        }
-    }
-    reg.completed = keep;
-    taken
-}
-
-/// Append peer_report events for all completed turns of a parent
-/// session. Returns true when at least one was injected. Event rows
-/// carry zero tokens: peer usage lives in the payload as external.
-pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> bool {
-    let done = take_completed(parent_sid);
-    if done.is_empty() {
-        return false;
-    }
-    let mut store = store.clone();
-    for peer in done {
-        let payload = json!({
-            "job_id": peer.job_id,
-            "peer": peer.peer,
-            "status": peer.status,
-            "report": peer.report,
-            "transcript_path": peer.transcript_path,
-            "usage": peer.usage,
-            "external": true,
-        });
-        let _ = store.append(
-            parent_sid,
-            KIND_REPORT,
-            &payload.to_string(),
-            AppendOptions {
-                tainted: true,
-                ..AppendOptions::default()
-            },
-        );
-    }
-    true
 }
 
 /// Kill every registered peer child and cancel running turns.
@@ -218,7 +177,7 @@ fn kill_process_group(pid: u32) {
 #[cfg(test)]
 #[must_use]
 pub fn job_test_gate() -> &'static Mutex<()> {
-    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
+    static GATE: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
     GATE.get_or_init(|| Mutex::new(()))
 }
 
@@ -228,37 +187,18 @@ pub fn running_count() -> usize {
     lock_registry().jobs.values().filter(|e| e.running).count()
 }
 
-fn completion_notify() -> &'static tokio::sync::Notify {
-    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    NOTIFY.get_or_init(tokio::sync::Notify::new)
-}
-
-/// Wake every waiter of `completion_notified` after a peer turn settled.
-pub(super) fn notify_completion() {
-    completion_notify().notify_waiters();
-}
-
-/// Notified when any peer turn settles; call `enable` before awaiting.
-pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
-    completion_notify().notified()
-}
-
-/// True when any peer job of `parent_sid` is still running.
-#[must_use]
-pub fn has_running_for(parent_sid: &str) -> bool {
-    lock_registry()
-        .jobs
-        .values()
-        .any(|e| e.running && e.parent_sid == parent_sid)
-}
-
-/// True when a completed peer turn for `parent_sid` awaits injection.
-#[must_use]
-pub fn has_completed_for(parent_sid: &str) -> bool {
-    lock_registry()
-        .completed
-        .iter()
-        .any(|c| c.parent_sid == parent_sid)
+/// Start the job's live session by template kind.
+pub(super) async fn start_session(
+    ctx: &PeerCtx,
+    job_id: &str,
+    template: &PeerTemplate,
+) -> Result<JobSession, String> {
+    match template.kind {
+        PeerKind::Acp => start_session_recorded(ctx, job_id, template)
+            .await
+            .map(JobSession::Acp),
+        PeerKind::Oir => start_oir_session(ctx, job_id, template).map(JobSession::Oir),
+    }
 }
 
 pub(super) async fn start_session_recorded(
@@ -294,4 +234,54 @@ pub(super) async fn start_session_recorded(
         AppendOptions::default(),
     );
     PeerSession::start(template.clone(), &ctx.cwd, transcript_path_for(job_id)).await
+}
+
+/// Create a `type: oir` peer's session record (a normal root session,
+/// listed by `oir session list`) and its session handle. The job id is
+/// the session id: the first turn runs on it, later turns continue it.
+pub(super) fn start_oir_session(
+    ctx: &PeerCtx,
+    job_id: &str,
+    template: &PeerTemplate,
+) -> Result<OirPeerSession, String> {
+    let host = ctx.oir_host.clone().ok_or_else(|| {
+        format!(
+            "peer {:?} has type oir but no oir peer host is available here \
+             (type oir peers only run inside the daemon)",
+            template.name
+        )
+    })?;
+    let mut store = ctx.store.clone();
+    store
+        .create_session(
+            &ctx.cwd.to_string_lossy(),
+            SessionOptions {
+                id: Some(job_id.to_owned()),
+                agent: format!("peer:{}", template.name),
+                title: format!("peer {}", template.name),
+                ..SessionOptions::default()
+            },
+        )
+        .map_err(|e| format!("create peer session: {e}"))?;
+    let payload = json!({
+        "job_id": job_id,
+        "peer": template.name,
+        "type": template.kind.as_str(),
+        "model": template.model,
+        "effort": template.effort,
+        "description": template.description,
+    });
+    let _ = store.append(
+        job_id,
+        KIND_SPAWN,
+        &payload.to_string(),
+        AppendOptions::default(),
+    );
+    Ok(OirPeerSession::new(
+        host,
+        template.clone(),
+        ctx.cwd.clone(),
+        job_id.to_owned(),
+        transcript_path_for(job_id),
+    ))
 }

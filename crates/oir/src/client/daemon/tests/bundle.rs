@@ -203,3 +203,40 @@ fn bundle_agent_template_change_rebuilds_config() {
         .unwrap();
     assert_eq!(t.description, "strict read-only reviewer");
 }
+
+#[test]
+fn config_cache_rebuilds_on_peer_template_change() {
+    let (cfg_dir, work, env) = fixture("peersfp", "true");
+    let peers = cfg_dir.join("peers");
+    std::fs::create_dir_all(&peers).unwrap();
+    let path = peers.join("deep.md");
+    std::fs::write(
+        &path,
+        "---\ntype: oir\ndescription: reviewer\nmodel: m/one\n---\nYou review.\n",
+    )
+    .unwrap();
+    let shared = Shared::default();
+    let cfg1 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(cfg1.peer_templates.iter().any(|t| t.name == "deep"));
+    // Editing the peer template alone must rebuild the cached Config.
+    std::fs::write(
+        &path,
+        "---\ntype: oir\ndescription: strict reviewer\nmodel: m/one\n---\nYou review strictly.\n",
+    )
+    .unwrap();
+    let cfg2 = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(
+        !Arc::ptr_eq(&cfg1, &cfg2),
+        "peer template edit must rebuild the cached Config"
+    );
+    let t = cfg2
+        .peer_templates
+        .iter()
+        .find(|t| t.name == "deep")
+        .unwrap();
+    assert_eq!(t.description, "strict reviewer");
+}

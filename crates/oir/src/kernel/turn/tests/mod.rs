@@ -249,6 +249,7 @@ fn params() -> TurnParams {
         append_system_prompt: None,
         system_prebuilt: None,
         steer: SteerQueue::default(),
+        oir_host: None,
     }
 }
 

@@ -35,6 +35,8 @@ pub struct TurnParams {
     pub system_prebuilt: Option<Arc<str>>,
     /// Daemon seam: pending steer messages drained at each step boundary.
     pub steer: SteerQueue,
+    /// Daemon seam: host that runs `type: oir` peer turns in this daemon.
+    pub oir_host: Option<Arc<dyn crate::kernel::peer::OirHost>>,
 }
 
 /// What a finished Turn produced.

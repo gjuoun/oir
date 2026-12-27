@@ -194,6 +194,7 @@ pub(super) async fn spawn_agent(
             append_system_prompt: None,
             system_prebuilt: None,
             steer: steer_handle.source(),
+            oir_host: None,
         },
         tool_ctx: ToolCtx {
             cwd: plan.cwd.clone(),

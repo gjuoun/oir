@@ -1,8 +1,8 @@
 //! Background peer jobs: process-wide registry, prompt/steer/kill
 //! entry points, per-job store records, step-boundary completion
 //! injection data, and daemon-shutdown child cleanup. A job owns one
-//! PeerSession; its turn task runs detached (tokio::spawn) and hands
-//! the session back to the registry when idle.
+//! JobSession (ACP harness or oir session); its turn task runs detached
+//! (tokio::spawn) and hands the session back to the registry when idle.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::session::PeerSession;
+use super::job_ops::{PeerCtx, ack, kill, steer, str_field};
+use super::job_session::{JobSession, OirHandle};
 use super::template::{PeerTemplate, lookup_peer};
-use crate::kernel::store::Store;
 
 /// Event kind recorded on the job session when it starts.
 pub const KIND_SPAWN: &str = "peer_spawn";
@@ -44,7 +44,9 @@ pub struct CompletedPeer {
 pub(super) struct JobEntry {
     pub(super) peer: String,
     pub(super) parent_sid: String,
-    pub(super) session: Option<PeerSession>,
+    pub(super) session: Option<JobSession>,
+    /// Host + oir session id for steering a `type: oir` job.
+    pub(super) oir: Option<OirHandle>,
     pub(super) running: bool,
     pub(super) cancel: Option<CancellationToken>,
     pub(super) queue: Vec<String>,
@@ -130,7 +132,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.cancel = Some(cancel.clone());
         (session, entry.peer.clone(), entry.parent_sid.clone())
     };
-    spawn_turn(
+    super::job_run::spawn_turn(
         ctx.store.clone(),
         job_id.to_owned(),
         peer.clone(),
@@ -150,7 +152,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
             .map_err(|e| format!("mint peer job id: {e}"))?
     };
     // Reserve the slot before spawning so parallel prompts cannot
-    // overshoot peer_max_parallel while session/new is in flight.
+    // overshoot peer_max_parallel while the session starts.
     let first_cancel = CancellationToken::new();
     {
         let mut reg = lock_registry();
@@ -167,6 +169,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 peer: template.name.clone(),
                 parent_sid: ctx.parent_sid.clone(),
                 session: None,
+                oir: None,
                 running: true,
                 cancel: Some(first_cancel.clone()),
                 queue: Vec::new(),
@@ -174,16 +177,17 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
             },
         );
     }
-    match super::job_ops::start_session_recorded(ctx, &job_id, &template).await {
+    match super::job_ops::start_session(ctx, &job_id, &template).await {
         Ok(session) => {
             let peer = template.name.clone();
             {
                 let mut reg = lock_registry();
                 if let Some(entry) = reg.jobs.get_mut(&job_id) {
-                    entry.child = Some(session.tokio_child_handle());
+                    entry.child = session.child_handle();
+                    entry.oir = session.oir_handle();
                 }
             }
-            spawn_turn(
+            super::job_run::spawn_turn(
                 ctx.store.clone(),
                 job_id.clone(),
                 peer.clone(),
@@ -200,93 +204,3 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
         }
     }
 }
-
-fn spawn_turn(
-    store: Store,
-    job_id: String,
-    peer: String,
-    parent_sid: String,
-    session: PeerSession,
-    first_task: String,
-    first_cancel: CancellationToken,
-) {
-    tokio::spawn(async move {
-        run_turns(
-            store,
-            job_id,
-            peer,
-            parent_sid,
-            session,
-            first_task,
-            first_cancel,
-        )
-        .await;
-    });
-}
-
-async fn run_turns(
-    store: Store,
-    job_id: String,
-    peer: String,
-    parent_sid: String,
-    session: PeerSession,
-    first_task: String,
-    first_cancel: CancellationToken,
-) {
-    let mut session_opt = Some(session);
-    let mut first_cancel = Some(first_cancel);
-    let mut task = first_task;
-    loop {
-        let Some(mut session) = session_opt.take() else {
-            break;
-        };
-        let cancel = first_cancel.take().unwrap_or_default();
-        {
-            let mut reg = lock_registry();
-            if let Some(entry) = reg.jobs.get_mut(&job_id) {
-                entry.cancel = Some(cancel.clone());
-                entry.child = Some(session.tokio_child_handle());
-            }
-        }
-        let outcome = session.prompt_task(&task, &cancel).await;
-        let (status, report, usage) = match outcome {
-            Ok(out) => (out.status, out.report, out.usage),
-            Err(e) => (
-                "error".to_owned(),
-                e,
-                json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
-            ),
-        };
-        super::job_ops::append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
-        let mut reg = lock_registry();
-        reg.completed.push(CompletedPeer {
-            parent_sid: parent_sid.clone(),
-            job_id: job_id.clone(),
-            peer: peer.clone(),
-            status,
-            report,
-            transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
-            usage,
-        });
-        super::job_ops::notify_completion();
-        let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
-            entry.cancel = None;
-            if entry.queue.is_empty() {
-                entry.session = Some(session);
-                entry.running = false;
-                None
-            } else {
-                session_opt = Some(session);
-                Some(entry.queue.remove(0))
-            }
-        });
-        match next {
-            Some(next_task) => {
-                task = next_task;
-            }
-            None => break,
-        }
-    }
-}
-
-use super::job_ops::{PeerCtx, ack, kill, steer, str_field};

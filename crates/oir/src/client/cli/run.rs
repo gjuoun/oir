@@ -104,11 +104,16 @@ pub(super) fn render_peers(cfg: &Config) -> String {
         cfg.peer_templates.iter().collect();
     templates.sort_by(|a, b| a.name.cmp(&b.name));
     for t in templates {
+        let command = if t.command.is_empty() {
+            "-".to_owned()
+        } else {
+            t.command.join(" ")
+        };
         out.push_str(&format!(
             "{} {} {} {} {}\n",
             t.name,
             t.kind.as_str(),
-            t.command.join(" "),
+            command,
             t.description,
             t.model.as_deref().unwrap_or("-")
         ));

@@ -7,7 +7,7 @@ use std::fs;
 use super::super::CliOverrides;
 use super::super::load::load_with;
 use super::{TempDir, env_with, write};
-use crate::kernel::peer::parse_peer_template;
+use crate::kernel::peer::{PeerKind, parse_peer_template};
 
 const AGY: &str = "---\ntype: acp\ncommand: [\"agy\", \"acp\", \"--dangerously-skip-permissions\"]\nmodel: gemini-helium-low\ndescription: agy via ACP\nenv: {SOME_FLAG: \"1\"}\n---\nyou are a reviewer\n";
 
@@ -23,6 +23,34 @@ fn peer_template_parses_valid_agy() {
     assert_eq!(t.description, "agy via ACP");
     assert_eq!(t.env.get("SOME_FLAG").map(String::as_str), Some("1"));
     assert_eq!(t.prompt, "you are a reviewer");
+}
+
+#[test]
+fn peer_template_parses_oir_type() {
+    let text = "---\ntype: oir\ndescription: a deep reviewer\nmodel: group/flash\neffort: high\n---\nyou review diffs\n";
+    let t = parse_peer_template("deep", text).unwrap();
+    assert_eq!(t.kind, PeerKind::Oir);
+    assert_eq!(t.kind.as_str(), "oir");
+    assert_eq!(t.model.as_deref(), Some("group/flash"));
+    assert_eq!(t.effort.as_deref(), Some("high"));
+    assert_eq!(t.command, Vec::<String>::new());
+    assert_eq!(t.description, "a deep reviewer");
+    assert_eq!(t.prompt, "you review diffs");
+}
+
+#[test]
+fn peer_template_oir_rejects_acp_only_keys() {
+    for key in ["command: [\"agy\"]", "mode: plan", "env: {A: \"1\"}"] {
+        let text = format!("---\ntype: oir\ndescription: x\n{key}\n---\nrole\n");
+        let err = parse_peer_template("deep", &text).unwrap_err();
+        assert!(err.contains("not allowed for type oir"), "{err}");
+    }
+    let missing_desc = "---\ntype: oir\nmodel: group/flash\n---\nrole\n";
+    assert!(
+        parse_peer_template("deep", missing_desc)
+            .unwrap_err()
+            .contains("description")
+    );
 }
 
 #[test]

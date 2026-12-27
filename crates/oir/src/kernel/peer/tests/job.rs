@@ -43,6 +43,7 @@ fn ctx_for(store: Store, parent: &str, template: PeerTemplate) -> PeerCtx {
         templates: Arc::new(vec![template]),
         errors: Arc::new(Vec::new()),
         max_parallel: 4,
+        oir_host: None,
     }
 }
 

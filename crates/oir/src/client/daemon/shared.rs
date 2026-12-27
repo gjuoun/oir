@@ -88,6 +88,13 @@ fn config_fp(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     fp.push_str(&super::bundle::agents_dir_fp(
         &cwd.join(".oir").join("agents"),
     ));
+    // Peer templates (global + project) are config too: peers/*.md rebuilds.
+    if let Some(dir) = &config_dir {
+        fp.push_str(&super::bundle::agents_dir_fp(&dir.join("peers")));
+    }
+    fp.push_str(&super::bundle::agents_dir_fp(
+        &cwd.join(".oir").join("peers"),
+    ));
     fp
 }
 

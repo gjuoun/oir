@@ -21,6 +21,7 @@ pub(super) fn peer_ctx(store: &Store, sid: &str, cwd: &Path, setup: &TurnSetup) 
         templates: setup.peer_templates.clone(),
         errors: setup.peer_errors.clone(),
         max_parallel: setup.peer_max_parallel,
+        oir_host: setup.oir_host.clone(),
     }
 }
 
