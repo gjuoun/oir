@@ -22,8 +22,13 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
     let names: Vec<String> = tool_defs_for(&setup).into_iter().map(|d| d.name).collect();
     assert_eq!(names, ["codemode"], "{names:?}");
     assert!(
-        setup.system.contains("mcp__echo__echo"),
-        "MCP declaration missing from section: {}",
+        setup.system.contains("- **MCP Servers**"),
+        "MCP server section missing: {}",
+        setup.system
+    );
+    assert!(
+        setup.system.contains("  mcp__echo\n"),
+        "MCP server line missing from section: {}",
         setup.system
     );
     // Worker child inherits parent's MCP supervisor, cwd, and project_context.
@@ -47,7 +52,7 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
             .any(|d| d.name == "mcp__echo__echo"),
         "worker reachable_defs should include inherited MCP tool"
     );
-    assert!(child.system.contains("mcp__echo__echo"));
+    assert!(child.system.contains("  mcp__echo\n"), "{}", child.system);
 }
 
 #[tokio::test]
@@ -111,8 +116,8 @@ async fn worker_child_inherits_mcp_and_calls_it() {
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 4, "parent + child(2) + parent");
     assert!(
-        seen[1].contains("mcp__slim__echo"),
-        "child prompt advertises mcp__slim__echo: {}",
+        seen[1].contains("mcp__slim"),
+        "child prompt advertises the mcp__slim server: {}",
         seen[1]
     );
     assert!(
@@ -188,8 +193,8 @@ async fn mcp_dispatch_turn_loop_calls_http_fixture() {
     assert_eq!(tools.len(), 1, "{tools:?}");
     assert_eq!(tools[0]["function"]["name"], "codemode");
     assert!(
-        seen[0].contains("mcp__echo__echo"),
-        "MCP declaration should be in the codemode section: {}",
+        seen[0].contains("  mcp__echo"),
+        "MCP server line should be in the codemode section: {}",
         seen[0]
     );
     assert!(
@@ -249,8 +254,8 @@ async fn codemode_inner_mcp_call_succeeds() {
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 2, "two model requests");
     assert!(
-        seen[0].contains("mcp__echo__echo"),
-        "MCP declaration should be in the codemode section: {}",
+        seen[0].contains("  mcp__echo"),
+        "MCP server line should be in the codemode section: {}",
         seen[0]
     );
     assert!(
