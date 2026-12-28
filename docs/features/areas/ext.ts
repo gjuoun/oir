@@ -1,4 +1,4 @@
-// docs/features/areas/ext.ts — 「扩展面」11 行（原 docs/feature-map.md 表）。
+// docs/features/areas/ext.ts — 「扩展面」13 行（原 docs/feature-map.md 表 + Host 模式）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
 
@@ -78,6 +78,43 @@ export const ext = area("扩展面", {
 		ui: ["crates/oir/src/kernel/peer/oir.rs", "crates/oir/src/client/daemon/peer_host.rs"],
 		api: "pub struct OirPeerSession",
 		expect: "cargo test -p oir peer::tests::oir → 同 daemon session 创建（agent=peer:<name>、id=job_id）、首轮拼 role prompt、原生 steer 无 fallback、kill 取消用例绿",
+	}),
+	"host-mode": feature({
+		status: "done",
+		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 注册 oir mcp-serve，续跑经 resume_with 走 session/load 并读取 host_session 事件；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<layerfs>、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 按程序名是否含 claude 选 agy/Claude Code 调用形态并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
+		entry: "crates/oir/src/client/daemon/host_run.rs",
+		ui: [
+			"crates/oir/src/client/daemon/host_run.rs",
+			"crates/oir/src/client/daemon/host_round.rs",
+			"crates/oir/src/client/daemon/host_report.rs",
+			"crates/oir/src/client/daemon/host_update.rs",
+			"crates/oir/src/client/daemon/host_agent.rs",
+			"crates/oir/src/client/daemon/session_run.rs",
+			"crates/oir/src/kernel/turn/mcp_prompt.rs",
+			"crates/oir/src/kernel/turn/host_agent.rs",
+			"crates/oir/src/kernel/turn/prompt_sections.rs",
+			"crates/oir/src/kernel/agent/mod.rs",
+			"crates/oir/src/kernel/peer/session.rs",
+			"crates/oir/src/kernel/types.rs",
+		],
+		api: "pub(crate) async fn run_host_turns",
+		expect: "cargo test -p oir host_ → host_run/host_report/host_update/host_agent/host_prompt 用例绿（首轮注入 <oir-mcp> 不含 <codemode>、续跑 session/load、报告回注、取消 cancelled）",
+		see: ["flags-host", "ext-host-mcp-shim", "ext-peer-acp"],
+	}),
+	"host-mcp-shim": feature({
+		status: "done",
+		does: "Host 模式 MCP shim：隐藏子命令 oir mcp-serve（stdio MCP server，处理 initialize、server/discover→{}、ping→{}、tools/list、tools/call），通过 OIR_DAEMON_SOCKET 把调用转成 daemon 的 HostTools / HostToolCall 请求，使用绑定 (session_id, cwd) 的 OIR_HOST_TOKEN 鉴权并缓存 HostAgentService；暴露六个委派工具（agent_prompt/agent_steer/agent_kill/peer_prompt/peer_steer/peer_kill），不暴露 shell/process 工具",
+		entry: "crates/oir/src/client/cli/mcp_serve.rs",
+		ui: [
+			"crates/oir/src/client/cli/mcp_serve.rs",
+			"crates/oir/src/client/daemon/host_tool.rs",
+			"crates/oir/src/client/daemon/host_tokens.rs",
+			"crates/oir/src/client/daemon/proto.rs",
+			"crates/oir/src/client/daemon/connection.rs",
+		],
+		api: "HostToolCall",
+		expect: "cargo test -p oir mcp_serve host_tool host_tokens → initialize/server/discover/tools/list/tools/call 与 token 绑定校验用例绿",
+		see: ["ext-host-mode"],
 	}),
 	"mcp-server": feature({
 		status: "done",

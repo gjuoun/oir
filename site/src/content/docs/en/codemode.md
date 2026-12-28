@@ -10,7 +10,7 @@ section: capabilities
 
 The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox: one script can orchestrate all the tool calls a step needs. The model's top-level tools array only declares `codemode`; every other tool is called from inside the script.
 
-The system prompt's `<codemode>` section lists the tools available in this session, with their parameters and return types (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist and the session is not a `type: oir` peer, and `mcp__<server>__<tool>`); write against those signatures.
+The system prompt's `<codemode>` section lists the tools available in this session, with their parameters and return types (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist and the session is not a `type: oir` peer, and `mcp__<server>__<tool>`); write against those signatures. Note: [Host mode](/docs/host/) (`--host <TEMPLATE>`) **does not render `<codemode>`**; it exposes the six delegation tools through `<oir-mcp>` over MCP instead.
 
 ## Calling tools
 

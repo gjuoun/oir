@@ -104,6 +104,7 @@ oir deliberately does not implement skills (`SKILL.md` discovery and system prom
 - All flags, output formats, and exit codes: [CLI reference](/docs/cli/)
 - Tool surface and background jobs: [Built-in tools](/docs/tools/) and [codemode sandbox](/docs/codemode/)
 - Parallel subagent orchestration: [Swarm](/docs/subagents/)
+- Running an external coding harness (`type: acp`) as the main Agent inside oir: [Host mode](/docs/host/)
 - Config directory, schema, and keys: [Config location and schema](/docs/config-location/) and [Configuration guide](/docs/configuration/)
 - Calling an external coding harness (`type: acp`) or another oir session in the same daemon (`type: oir`) as a colleague: [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/)
 - Planned directions: [Roadmap](/docs/roadmap/)

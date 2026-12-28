@@ -21,7 +21,7 @@ The template's `type` field selects the kind of peer:
 | `type: acp` | An external coding harness over ACP (stdio JSON-RPC)         | Supported                 |
 | `type: oir` | A new oir session in the same daemon, with a different model | Supported (first version) |
 
-Template location, fields, and examples are in [Peer templates](/docs/peer-templates/).
+Template location, fields, and examples are in [Peer templates](/docs/peer-templates/). A `type: acp` template can also be run with `--host <template>` to make that harness the main Agent (see [Host mode](/docs/host/)).
 
 ## The three tools
 

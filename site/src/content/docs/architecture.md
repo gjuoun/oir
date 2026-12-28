@@ -84,6 +84,16 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 阈值见上。token 估算以最近一次模型回复的 usage 为锚点；缓存式压缩复用系统提示、工具定义与历史并追加压缩指令（摘要预算 32,000 tokens），摘要请求溢出时自动回退到精简式压缩（空工具列表、裁剪后的纯文本对话记录，预算按 `request_bytes` 估算折半且封顶 120,000 tokens）；摘要写成 `compaction` 事件，回放时以 `<conversation-summary>` 与可见历史合并（保留预算取 20,000 tokens、阈值/8、估算值/4 中的最小值），并使增量 `MessageCache` 回退到全量回放。
 
+## Host 模式
+
+传入 `--host <TEMPLATE>`（需同时带 `-p`）时，`session_run` 改走 Host 循环（`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens`），不再驱动本地 LLM Turn 循环：
+
+- **启动与续跑**：新建会话记为 `sessions.agent = "host:<TEMPLATE>"` 并在 store 写入 `host_session` 元数据事件（记录 `harness_session_id`）；首次拉起 ACP harness 时在 `session/new` 注册隐藏子命令 `oir mcp-serve`（stdio MCP shim，通过绑定 `(session_id, cwd)` 的 token 把 `tools/list` / `tools/call` 转成 daemon 的 `HostTools` / `HostToolCall` 请求）；`-c` / `-s` 续跑走 ACP `session/load`（同样带上 `mcpServers`）。
+- **提示与工具面**：新会话首轮注入 `host_system_prompt`（含 `<oir-mcp>` 段，**不渲染 `<codemode>`**）；六个委派工具的 `peer_*` 复用既有 peer job 注册表，`agent_*` 走独立于 Turn 的 `HostAgentService`（每 job 一个工作线程）。
+- **回注、流式与记录**：`host_update` 把 ACP `session/update` 翻译为既有协议 `Line`（单飞排队）；每轮结算向 store 追加 `user`、`assistant` 与 `tool_result` 事件，并由 `host_report` 把新的 `peer_report` / `agent_report` 合并成下一轮 prompt（有 running job 时最多等待 30 分钟）。
+
+详细用法与限制见 [Host 模式](/zh/docs/host/)。
+
 ## codemode 沙箱
 
 执行模型与限额见 [codemode 沙箱](/zh/docs/codemode/)。
@@ -98,6 +108,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 扩展面与路线图
 
+- **Host 模式** 见 [Host 模式](/zh/docs/host/)。
 - **Swarm 蜂群** 见 [Swarm 蜂群](/zh/docs/subagents/)。
 - **Peer 同事** 见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
