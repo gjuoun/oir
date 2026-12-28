@@ -3,7 +3,8 @@ use super::*;
 
 #[tokio::test]
 async fn turn_agent_background_returns_ack_and_delivers_report() {
-    let agent_args = serde_json::to_string(&json!({"task": "bg work"})).unwrap();
+    let agent_args =
+        serde_json::to_string(&json!({"preset": "worker", "task": "bg work"})).unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         sse_resp(&text_sse("BG REPORT")),
@@ -67,7 +68,7 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
 
 #[tokio::test]
 async fn turn_agent_background_parallel_limit_queues() {
-    let args = serde_json::to_string(&json!({"task": "bg work"})).unwrap();
+    let args = serde_json::to_string(&json!({"preset": "worker", "task": "bg work"})).unwrap();
     let responses = vec![
         sse_resp(&two_agent_calls_sse(&args, &args)),
         sse_resp(&text_sse("BG ONE")),

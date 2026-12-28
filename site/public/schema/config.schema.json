@@ -263,7 +263,7 @@
       "description": "Prompt cache retention."
     },
     "subagents": {
-      "description": "Subagent availability: boolean true or on/explicit. Subagents cannot be disabled: the worker subagent is always available.",
+      "description": "Subagent availability: boolean true or on/explicit. Subagents cannot be disabled via this key (remove all agent templates to hide the agent tools); there is no built-in template.",
       "oneOf": [
         {
           "const": true

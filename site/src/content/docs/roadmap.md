@@ -22,4 +22,4 @@ section: internals
 
 ## 子 Agent 编排演进
 
-当前版本已实现单运行时内的 [子 Agent](/zh/docs/subagents/)（`agent_prompt` / `agent_steer` / `agent_kill`、内置 `worker` 与 `agents/*.md` preset、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20` 以及报告回传父会话）。后续演进会围绕多协作方的编排方向继续推进。
+当前版本已实现单运行时内的 [子 Agent](/zh/docs/subagents/)（`agent_prompt` / `agent_steer` / `agent_kill`、用户 `agents/*.md` preset（无内置模板）、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20` 以及报告回传父会话）。后续演进会围绕多协作方的编排方向继续推进。

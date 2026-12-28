@@ -1,3 +1,4 @@
+use super::agent_support::test_templates;
 use super::*;
 
 #[test]
@@ -56,7 +57,7 @@ async fn worker_child_inherits_mcp_and_calls_it() {
         crate::kernel::mcp::tests::http::start_http_mcp_mock(false, None, false).await;
     let cfg = crate::kernel::mcp::tests::http::http_config("slim", mcp_url);
     let sup = Arc::new(Supervisor::connect(&[cfg], &fx.dir).await);
-    let args = serde_json::to_string(&json!({"task": "call mcp"})).unwrap();
+    let args = serde_json::to_string(&json!({"preset": "worker", "task": "call mcp"})).unwrap();
     let parent_call = tool_call_sse("call_spawn", "agent_prompt", &args);
     let child_cm = codemode_sse(
         "call_child_cm",
@@ -94,7 +95,7 @@ async fn worker_child_inherits_mcp_and_calls_it() {
             Limits::default(),
             Subagents::On,
             Some(sup),
-            Arc::new(crate::kernel::subagent::default_templates()),
+            test_templates(),
             Arc::new(Vec::new()),
             Arc::new(Vec::new()),
             4,

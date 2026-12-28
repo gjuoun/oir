@@ -29,13 +29,25 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert!(!Arc::ptr_eq(&child.system, &child.base_system));
     assert!(!child.can_spawn);
     assert_eq!(names(&child), ["codemode"]);
-    // Explicit keeps the agent tools in the root section.
-    let explicit = TurnSetup::root(
+    // Explicit keeps the agent tools in the root section (with a template).
+    let mut explicit = TurnSetup::root(
         Limits::default(),
         Subagents::Explicit,
         None,
         None,
         Path::new("/work"),
+    );
+    explicit.set_templates(
+        Arc::new(vec![subagent::Template {
+            name: "finder".to_owned(),
+            description: "finds things".to_owned(),
+            model: None,
+            effort: None,
+            context: subagent::Context::Fresh,
+            tools: None,
+            prompt: "F".to_owned(),
+        }]),
+        true,
     );
     assert!(explicit.system.contains("  agent_prompt: (args: {"));
     // max_depth 0 hides agent from the root section.
@@ -49,12 +61,24 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(names(&depth0), ["codemode"]);
     assert!(!depth0.system.contains("agent("));
     // Root defaults show agent in the section and declare only codemode.
-    let root = TurnSetup::root(
+    let mut root = TurnSetup::root(
         Limits::default(),
         Subagents::On,
         Some(&Arc::from("BASE-WITH-SKILLS")),
         None,
         Path::new("/work"),
+    );
+    root.set_templates(
+        Arc::new(vec![subagent::Template {
+            name: "finder".to_owned(),
+            description: "finds things".to_owned(),
+            model: None,
+            effort: None,
+            context: subagent::Context::Fresh,
+            tools: None,
+            prompt: "F".to_owned(),
+        }]),
+        true,
     );
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert!(root.system.starts_with("BASE-WITH-SKILLS"));

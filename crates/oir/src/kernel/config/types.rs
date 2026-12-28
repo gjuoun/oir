@@ -72,9 +72,9 @@ pub struct Config {
     pub subagent_max_parallel: u32,
     /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
     pub subagent_max_depth: u8,
-    /// Loaded sub-agent templates: built-in `worker` (always present;
-    /// subagents cannot be disabled) plus `<config dir>/agents/*.md`
-    /// and `<cwd>/.oir/agents/*.md` (project wins on a name clash).
+    /// Loaded sub-agent templates from `<config dir>/agents/*.md`
+    /// and `<cwd>/.oir/agents/*.md` (project wins on a name clash; no
+    /// built-in template — empty hides the `agent_*` tools).
     pub subagent_templates: Arc<Vec<Template>>,
     /// Loaded peer templates (valid only; see `peer_errors`):
     /// `<config dir>/peers/*.md` plus `<cwd>/.oir/peers/*.md`

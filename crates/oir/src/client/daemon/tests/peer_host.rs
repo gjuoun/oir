@@ -97,6 +97,13 @@ async fn oir_peer_turn_runs_with_model_override() {
         "---\ntype: oir\ndescription: deep\n---\nrole\n",
     )
     .expect("peer template");
+    let agents = tree.cfg().join("agents");
+    std::fs::create_dir_all(&agents).expect("agents dir");
+    std::fs::write(
+        agents.join("worker.md"),
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    )
+    .expect("subagent template");
     let env = BTreeMap::from([
         (
             "OIR_CONFIG_DIR".to_owned(),

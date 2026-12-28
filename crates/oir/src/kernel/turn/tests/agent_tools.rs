@@ -65,7 +65,8 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
         prompt: "Read only.".to_owned(),
     };
     let templates = Arc::new(vec![worker_tpl]);
-    let spawn_args = serde_json::to_string(&json!({"task": "try write"})).unwrap();
+    let spawn_args =
+        serde_json::to_string(&json!({"preset": "worker", "task": "try write"})).unwrap();
     let cm_script = format!(
         "const r = await tools.write({{ path: {:?}, content: 'nope' }}); return r;",
         target.to_string_lossy()

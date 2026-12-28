@@ -6,7 +6,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent_prompt({ task: 'fresh child work' });",
+            "return await tools.agent_prompt({ preset: 'worker', task: 'fresh child work' });",
         ),
         sse_resp(&text_sse("CHILD REPORT")),
         sse_resp(&text_sse("PARENT DONE")),
@@ -71,7 +71,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
 
 #[tokio::test]
 async fn codemode_agent_depth_error_string_in_js() {
-    let script = "return await tools.agent_prompt({ task: 'x' });";
+    let script = "return await tools.agent_prompt({ preset: 'worker', task: 'x' });";
     for (tag, limits, mode, needle) in [(
         "cm-agent-depth",
         Limits::from_parts(6, 0),
@@ -111,8 +111,9 @@ async fn codemode_agent_depth_error_string_in_js() {
 
 #[tokio::test]
 async fn codemode_agent_worker_child_cannot_spawn() {
-    let agent_args = serde_json::to_string(&json!({ "task": "child work" })).unwrap();
-    let script = "return await tools.agent_prompt({ task: 'nested' });";
+    let agent_args =
+        serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
+    let script = "return await tools.agent_prompt({ preset: 'worker', task: 'nested' });";
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         codemode_sse("call_cm", script),

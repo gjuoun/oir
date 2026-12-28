@@ -1,8 +1,5 @@
-/// Name of the built-in default sub-agent template: the `worker`
-/// template (see template.rs), which inherits the parent's tools and
-/// permissions, never spawns children, and starts fresh by default.
-pub const NAME: &str = "worker";
-/// Default context for a worker child.
+/// Default context for a sub-agent job started without an explicit
+/// `context` (a template's own context wins when set).
 pub const DEFAULT_CONTEXT: Context = Context::Fresh;
 
 /// How much conversation a child starts with.

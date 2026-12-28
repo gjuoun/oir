@@ -233,14 +233,14 @@ export const config = area("配置键", {
 		api: "pub peer_max_parallel: u32",
 		expect: "cargo test -p oir config::tests::peers → 默认 4、覆盖为 2、0 报错用例绿；cargo test -p oir peer_job → 满额立即报错不排队用例绿",
 	}),
-	"builtin-worker": feature({
+	"subagent-templates": feature({
 		status: "done",
-		does: "内置 worker subagent 模板：始终可用、不可 disable；Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md preset 文件（同名项目覆盖全局与内置 worker）",
+		does: "无内置 subagent 模板：Config 加载时合并 <配置目录>/agents/*.md 与 <cwd>/.oir/agents/*.md preset 文件（同名项目覆盖全局）；没有任何模板文件时三个 agent_* 工具不声明、agent_prompt 新起 job 必须带 preset（缺失报错列可用名）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/template.rs"],
-		api: 'pub const WORKER_NAME: &str = "worker"',
+		api: "pub fn load_templates(",
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config → worker 默认模板/模板加载覆盖用例绿",
+		expect: "cargo test -p oir config → 无模板时注册表为空/模板加载覆盖用例绿",
 	}),
 	"swarm-workflow": feature({
 		status: "done",

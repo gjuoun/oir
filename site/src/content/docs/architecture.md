@@ -104,7 +104,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 工具执行
 
-工具调用没有权限 gate：解析后的调用直接执行。system prompt 组装顺序见 [codemode 沙箱](/zh/docs/codemode/)（子 agent 拿到 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`，不含 root 专有的 `<rules>` 与 `append_system_prompt*`）。
+工具调用没有权限 gate：解析后的调用直接执行。子 Agent 没有内置模板：preset 全部来自全局与项目 `agents/*.md`，新起 job 的 `agent_prompt` 必须带 `preset`；没有任何模板（或当前 turn 无权派生）时三个 `agent_*` 工具不声明。system prompt 组装顺序见 [codemode 沙箱](/zh/docs/codemode/)（子 agent 拿到 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`，不含 root 专有的 `<rules>` 与 `append_system_prompt*`）。
 
 ## 扩展面与路线图
 

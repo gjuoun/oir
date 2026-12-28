@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::error::SubagentError;
 use super::profile::{Context, DEFAULT_CONTEXT};
-use super::template::{Template, WORKER_NAME, default_templates, lookup_template, template_names};
+use super::template::{Template, lookup_template, template_names};
 use super::{LEGACY_TOOL_NAME, action_for_tool};
 
 /// The verb of one agent-tool call (ACP-aligned vocabulary: one verb
@@ -43,7 +43,8 @@ impl AgentAction {
 pub struct AgentRequest {
     pub action: AgentAction,
     pub task: String,
-    /// Preset (template) name (omitted preset defaults to `worker`).
+    /// Preset (template) name. Required when starting a new job (no
+    /// `job_id`); empty when omitted for a resume/steer/kill call.
     pub preset: String,
     /// True when the caller named `preset` explicitly.
     pub preset_explicit: bool,
@@ -85,6 +86,24 @@ pub fn parse_agent_request_for(
     parse_with_action(action, input, templates)
 }
 
+/// True when raw input looks like starting a new job (prompt action
+/// without any job-id alias), before full preset parsing.
+pub fn input_starts_new_job(tool_name: &str, input: &Value) -> bool {
+    let action = if let Some(a) = action_for_tool(tool_name) {
+        a
+    } else {
+        let raw = str_field(input, "action").unwrap_or("prompt");
+        let Some(a) = AgentAction::parse(raw) else {
+            return false;
+        };
+        a
+    };
+    action == AgentAction::Prompt
+        && !["job_id", "session_id", "child_id", "child", "agent_id"]
+            .iter()
+            .any(|k| str_field(input, k).is_some())
+}
+
 /// Legacy parse: the `action` input field decides (default `prompt`).
 /// Kept for internal callers without a tool name (spawn preparation).
 pub fn parse_agent_request(
@@ -112,22 +131,29 @@ fn parse_with_action(
     }
     let preset_raw = str_field(input, "preset").or_else(|| str_field(input, "subagent"));
     let preset_explicit = preset_raw.is_some();
-    let preset = preset_raw.unwrap_or(WORKER_NAME).to_owned();
+    let preset = preset_raw.unwrap_or_default().to_owned();
     // With a job_id (or for steer/kill), preset/context do not apply.
     let template = if action == AgentAction::Prompt && job_id.is_none() {
         lookup_template(templates, &preset)
     } else {
         None
     };
-    if action == AgentAction::Prompt && job_id.is_none() && preset_explicit && template.is_none() {
+    if action == AgentAction::Prompt && job_id.is_none() {
         let mut known = template_names(templates);
         if known.is_empty() {
             known.push("none".to_owned());
         }
-        return Err(SubagentError::UnknownPreset {
-            found: preset_raw.unwrap_or_default().to_owned(),
-            known: known.join(", "),
-        });
+        if !preset_explicit {
+            return Err(SubagentError::MissingPreset {
+                known: known.join(", "),
+            });
+        }
+        if template.is_none() {
+            return Err(SubagentError::UnknownPreset {
+                found: preset_raw.unwrap_or_default().to_owned(),
+                known: known.join(", "),
+            });
+        }
     }
     let task_raw = match action {
         AgentAction::Prompt | AgentAction::Steer => str_field(input, "task")
@@ -161,8 +187,9 @@ fn parse_with_action(
     })
 }
 
-/// Parse agent input against the built-in `worker` registry only
-/// (kept for callers without a loaded registry).
+/// Parse agent input against the empty registry (kept for callers
+/// without a loaded registry; a new job then always fails for lack
+/// of a preset, while resume/steer/kill still parse).
 pub fn parse_spawn_request(input: &Value) -> Result<SpawnRequest, SubagentError> {
-    parse_agent_request(input, &default_templates())
+    parse_agent_request(input, &[])
 }

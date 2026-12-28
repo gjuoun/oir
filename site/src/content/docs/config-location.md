@@ -26,7 +26,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 - `oir.db`：SQLite 事件库。表结构与迁移见 [工作原理](/zh/docs/architecture/)。
 - `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志（启动时若 `daemon.log` 超过 1 MiB 会先截断清空）。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。Windows 上没有 socket 文件：端点是命名管道 `\\.\pipe\oir-<hash>`（同一 hash），`oir serve status` 的 `socket=` 打印管道名，daemon 退出后管道名随进程释放。macOS、Linux 与 Windows 均不启用 OS 级 sandbox。
 - `daemon.lock`：daemon 启动锁（flock，常驻不删）。并发首调时各 daemon 进程在锁内依次做 connect 检查与 bind，只有一个能绑定 socket，其余发现已有 daemon 后直接退出。
-- `agents/*.md`：全局 subagent 模板目录（与项目层 `<cwd>/.oir/agents/*.md` 一并加载，同名时项目模板覆盖全局与内置 `worker`；两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存，见 [子 Agent](/zh/docs/subagents/)）。
+- `agents/*.md`：全局 subagent 模板目录（与项目层 `<cwd>/.oir/agents/*.md` 一并加载，同名时项目模板覆盖全局；没有内置模板，目录里没有文件就没有可用 preset；两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存，见 [子 Agent](/zh/docs/subagents/)）。
 - `peers/*.md`：全局 peer 模板目录（与项目层 `<cwd>/.oir/peers/*.md` 一并加载，同名时项目模板覆盖全局且项目解析失败 fail-closed；两个目录都纳入 daemon 的配置缓存指纹，与 `agents/*.md` 一样，扩展名大小写不敏感、跟随 symlink、悬空 symlink 也进指纹，见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)）。
 - 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 `<project_context>`。
 - 配置目录同时是数据目录：超长工具输出落在 `tool-output/<session>/`。

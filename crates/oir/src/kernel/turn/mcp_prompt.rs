@@ -103,8 +103,8 @@ change the call instead of resending it verbatim.
 
 - Start/continue a subagent job:
   {prompt_call}
-  Arguments: task (required string), preset (optional, default worker;
-  only for a new job — available presets: {presets}), job_id
+  Arguments: task (required string), preset (required for a new job;
+  available presets: {presets}; omit when continuing via job_id), job_id
   (optional: continue that finished job's session), context
   (\"fresh\" default | \"fork\", new jobs only).
   Always runs in the background: returns an ack with job_id at once; the

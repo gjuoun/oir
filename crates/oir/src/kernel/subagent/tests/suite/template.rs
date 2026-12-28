@@ -99,17 +99,28 @@ mod suite {
     }
 
     #[test]
-    fn template_worker_builtin() {
-        let w = Template::worker();
+    fn template_lookup_by_name() {
+        let w = parse_template(
+            "worker",
+            "---\ndescription: a user worker\n---\nWorker body.\n",
+        )
+        .unwrap();
         assert_eq!(w.name, "worker");
         assert_eq!(w.context, Context::Fresh);
         assert_eq!(w.tools, None);
-        assert_eq!(w.prompt, crate::kernel::subagent::WORKER_PROMPT);
-        assert_eq!(w.description, crate::kernel::subagent::WORKER_DESCRIPTION);
+        assert_eq!(w.prompt, "Worker body.");
         let registry = vec![w];
         assert!(lookup_template(&registry, "worker").is_some());
         assert!(lookup_template(&registry, "general").is_none());
         assert!(lookup_template(&registry, "bogus").is_none());
+    }
+
+    #[test]
+    fn template_no_builtin_default() {
+        assert_eq!(
+            crate::kernel::subagent::default_templates(),
+            Vec::<Template>::new()
+        );
     }
 
     #[test]
@@ -158,7 +169,10 @@ mod suite {
 
         let enabled = load_templates(Some(&global), &project);
         let names: Vec<&str> = enabled.iter().map(|t| t.name.as_str()).collect();
-        assert!(names.contains(&"worker"), "{names:?}");
+        assert!(
+            !names.contains(&"worker"),
+            "no built-in template: {names:?}"
+        );
         assert!(names.contains(&"notes"), "{names:?}");
         assert!(
             !names.contains(&"broken"),
@@ -171,9 +185,8 @@ mod suite {
         );
         assert_eq!(finder.prompt, "Project body.");
 
-        let only_worker = load_templates(None, &root.join("nowhere"));
-        assert_eq!(only_worker, vec![Template::worker()]);
-        let _: &Template = &only_worker[0];
+        let empty = load_templates(None, &root.join("nowhere"));
+        assert_eq!(empty, Vec::<Template>::new(), "no files, no templates");
         let _ = fs::remove_dir_all(&root);
     }
 }

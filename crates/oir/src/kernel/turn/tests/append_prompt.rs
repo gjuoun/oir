@@ -1,4 +1,4 @@
-use super::agent_support::job_id_from_spawn;
+use super::agent_support::{TEST_WORKER_PROMPT, job_id_from_spawn, test_templates};
 use super::*;
 
 /// The system message (`system` or `developer` role) of a captured
@@ -42,7 +42,7 @@ async fn run_with_params(
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
-        run_turn_with_limits(
+        run_turn_with_events_mcp(
             &mut fx.store,
             &fx.sid,
             prompt,
@@ -52,7 +52,13 @@ async fn run_with_params(
             &cancel,
             Limits::default(),
             Subagents::On,
+            None,
+            test_templates(),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
             &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
         ),
     )
     .await
@@ -72,7 +78,7 @@ fn text_resp(text: &str) -> Vec<u8> {
 
 #[tokio::test]
 async fn turn_root_system_prompt_gets_append_child_does_not() {
-    let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
+    let agent_args = serde_json::to_string(&json!({"task": "find x", "preset": "worker"})).unwrap();
     let responses = vec![
         http_response(
             "200 OK",
@@ -89,13 +95,14 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
     let seen = bodies.lock().expect("bodies");
     assert_eq!(seen.len(), 3, "parent + child + parent requests");
     let base: Arc<str> = Arc::from("BASE-WITH-SKILLS");
-    let root_setup = TurnSetup::root(
+    let mut root_setup = TurnSetup::root(
         Limits::default(),
         Subagents::On,
         Some(&base),
         Some(&Arc::from("ROOT-APPEND-MARKER")),
         &fx.dir,
     );
+    root_setup.set_templates(test_templates(), true);
     let child_setup = TurnSetup::worker(
         1,
         Subagents::On,
@@ -137,7 +144,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
     assert!(
         system_of(&seen[1]).starts_with(&format!(
             "BASE-WITH-SKILLS\n\n<active_agent name=\"worker\"/>\n\n{}\n\n<codemode>",
-            crate::kernel::subagent::WORKER_PROMPT.trim()
+            TEST_WORKER_PROMPT.trim()
         )),
         "child request: base + active_agent tag + worker body + codemode, no append"
     );
@@ -180,8 +187,10 @@ async fn turn_root_system_prompt_section_stable_without_append() {
         ),
     ] {
         let (fx, bodies, _outcome) = run_with_params(tag, vec![text_resp("OK")], "hi", &p).await;
-        let expected =
-            TurnSetup::root(Limits::default(), Subagents::On, base, append, &fx.dir).system;
+        let mut expected_setup =
+            TurnSetup::root(Limits::default(), Subagents::On, base, append, &fx.dir);
+        expected_setup.set_templates(test_templates(), true);
+        let expected = expected_setup.system;
         if base.is_none() {
             assert!(expected.starts_with(&default));
         }

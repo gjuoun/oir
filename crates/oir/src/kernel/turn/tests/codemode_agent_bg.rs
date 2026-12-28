@@ -6,7 +6,7 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent_prompt({ task: 'bg work' });",
+            "return await tools.agent_prompt({ preset: 'worker', task: 'bg work' });",
         ),
         sse_resp(&text_sse("BG REPORT")),
         sse_resp(&text_sse("FINAL")),
@@ -75,7 +75,7 @@ async fn codemode_agent_default_background_returns_ack_and_reports_later() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent_prompt({ task: 'default bg work' });",
+            "return await tools.agent_prompt({ preset: 'worker', task: 'default bg work' });",
         ),
         sse_resp(&text_sse("DEFAULT BG REPORT")),
         sse_resp(&text_sse("FINAL")),

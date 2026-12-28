@@ -26,13 +26,14 @@ where
     let (base, bodies, server) = start_mock_async(handler);
     let tctx = tool_ctx(&fx.dir);
     let p = params();
-    let setup = TurnSetup::root(
+    let mut setup = TurnSetup::root(
         Limits::default(),
         Subagents::On,
         None,
         None,
         Path::new("/work"),
     );
+    setup.set_templates(test_templates(), true);
     let opts = opts_for(base);
     let slots = AgentSlots::new(1);
     let mut pending = Vec::new();
@@ -68,7 +69,7 @@ where
 async fn codemode_timeout_slow_child_no_longer_blocks_script() {
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-slow",
-        "return await tools.agent_prompt({ task: 'slow child' });",
+        "return await tools.agent_prompt({ preset: 'worker', task: 'slow child' });",
         50,
         |_body| {
             Box::pin(async {
@@ -100,7 +101,7 @@ async fn codemode_timeout_slow_child_no_longer_blocks_script() {
 async fn codemode_timeout_cpu_spin_after_child_still_times_out() {
     let (payload, elapsed, _requests) = run_script(
         "cm-timeout-spin",
-        "await tools.agent_prompt({ task: 'job' }); while (true) {}",
+        "await tools.agent_prompt({ preset: 'worker', task: 'job' }); while (true) {}",
         50,
         |_body| Box::pin(async { sse_resp(&text_sse("CHILD OK")) }),
         CancellationToken::new(),
@@ -121,7 +122,7 @@ async fn codemode_timeout_cancelled_before_child_returns_cancelled() {
     cancel.cancel();
     let (payload, elapsed, requests) = run_script(
         "cm-timeout-cancel",
-        "return await tools.agent_prompt({ task: 'slow child' });",
+        "return await tools.agent_prompt({ preset: 'worker', task: 'slow child' });",
         5_000,
         |_body| Box::pin(async { sse_resp(&text_sse("NEVER")) }),
         cancel,

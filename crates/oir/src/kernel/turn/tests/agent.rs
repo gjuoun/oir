@@ -3,7 +3,7 @@ use super::*;
 
 #[tokio::test]
 async fn turn_agent_tool_runs_child_session_fresh() {
-    let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
+    let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         sse_resp(&text_sse("CHILD REPORT")),
@@ -74,7 +74,8 @@ async fn turn_agent_tool_rejects_depth() {
         Subagents::On,
         "subagent_max_depth",
     )] {
-        let agent_args = serde_json::to_string(&json!({"task": "find x"})).unwrap();
+        let agent_args =
+            serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
         let responses = vec![
             sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
             sse_resp(&text_sse("FINAL")),
@@ -108,9 +109,10 @@ async fn turn_agent_tool_rejects_depth() {
 async fn turn_agent_worker_inherits_parent_read_only() {
     let fx_probe = fixture("agent-readonly-probe");
     let target = fx_probe.dir.join("nope.txt");
-    let agent_args =
-        serde_json::to_string(&json!({"task": "search", "type": "explore", "background": false}))
-            .unwrap();
+    let agent_args = serde_json::to_string(
+        &json!({"preset": "worker", "task": "search", "type": "explore", "background": false}),
+    )
+    .unwrap();
     let write_args =
         serde_json::to_string(&json!({"path": target.to_string_lossy(), "content": "bad"}))
             .unwrap();
@@ -155,7 +157,8 @@ async fn turn_agent_worker_inherits_parent_read_only() {
 #[tokio::test]
 async fn turn_agent_fork_inherits_parent_history() {
     let agent_args =
-        serde_json::to_string(&json!({"task": "continue", "context": "fork"})).unwrap();
+        serde_json::to_string(&json!({"preset": "worker", "task": "continue", "context": "fork"}))
+            .unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         sse_resp(&text_sse("FORK REPORT")),
@@ -221,10 +224,13 @@ async fn turn_agent_always_background_ack() {
     // inline (a legacy background field is ignored); the call acks at
     // once and the report lands as agent_report at the step-boundary drain.
     for (tag, input) in [
-        ("agent-default-bg", json!({"task": "find x"})),
+        (
+            "agent-default-bg",
+            json!({"preset": "worker", "task": "find x"}),
+        ),
         (
             "agent-legacy-bg-field",
-            json!({"task": "find x", "background": false}),
+            json!({"preset": "worker", "task": "find x", "background": false}),
         ),
     ] {
         let agent_args = serde_json::to_string(&input).unwrap();
@@ -258,8 +264,7 @@ async fn turn_agent_always_background_ack() {
         assert!(spawn.get("background").is_none(), "{tag}: {spawn}");
         assert_eq!(spawn["preset"], "worker", "{tag}: {spawn}");
         assert_eq!(
-            spawn["description"],
-            "General-purpose worker with full tools and permissions \u{2014} completes a delegated task in an isolated context",
+            spawn["description"], "test worker",
             "{tag}: spawn description is the preset description: {spawn}"
         );
         assert!(

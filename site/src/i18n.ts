@@ -92,7 +92,7 @@ const zhHighlights: HomeHighlight[] = [
   },
   {
     title: "子 Agent",
-    body: "`agent_prompt` / `agent_steer` / `agent_kill` 调度后台子 agent：内置 `worker` 与 `agents/*.md` 模板、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20`，报告回到父会话。",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` 调度后台子 agent：preset 全部来自用户 `agents/*.md` 模板（无内置模板；没有模板就不声明这三个工具）、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20`，报告回到父会话。",
     links: [
       { label: "子 Agent", href: "/docs/subagents/" },
       { label: "Swarm 工作流", href: "/docs/workflows/" },
@@ -126,7 +126,7 @@ const enHighlights: HomeHighlight[] = [
   },
   {
     title: "Subagents",
-    body: "`agent_prompt` / `agent_steer` / `agent_kill` orchestrate background subagents: built-in `worker` plus `agents/*.md` presets, `fresh` / `fork` context, `subagent_max_parallel` (default 20), and reports back to the parent session.",
+    body: "`agent_prompt` / `agent_steer` / `agent_kill` orchestrate background subagents: presets come only from user `agents/*.md` templates (no built-in template; without templates these tools are not declared), `fresh` / `fork` context, `subagent_max_parallel` (default 20), and reports back to the parent session.",
     links: [
       { label: "Subagents", href: "/docs/subagents/" },
       { label: "Swarm workflow", href: "/docs/workflows/" },

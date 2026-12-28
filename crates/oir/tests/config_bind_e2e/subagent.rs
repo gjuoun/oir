@@ -15,8 +15,16 @@ fn assert_ok_result(out: &super::mock::RunOutcome) {
 fn config_bind_subagent_worker_spawn_e2e() {
     let tree = TempTree::new("subagent-spawn");
     tree.write("work/hello.txt", "hi\n");
+    tree.write(
+        "work/.oir/agents/worker.md",
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    );
     let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call("call_a", "agent_prompt", &json!({"task": "find x"})),
+        1 => completions_tool_call(
+            "call_a",
+            "agent_prompt",
+            &json!({"preset": "worker", "task": "find x"}),
+        ),
         2 => completions_text("CHILD REPORT"),
         _ => completions_text("FINAL"),
     });
@@ -57,11 +65,15 @@ fn config_bind_subagent_worker_spawn_e2e() {
 #[test]
 fn config_bind_subagent_fork_e2e() {
     let tree = TempTree::new("subagent-fork");
+    tree.write(
+        "work/.oir/agents/worker.md",
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    );
     let server = MockServer::start(|n, _, _| match n {
         1 => completions_tool_call(
             "call_f",
             "agent_prompt",
-            &json!({"task": "continue", "context": "fork"}),
+            &json!({"preset": "worker", "task": "continue", "context": "fork"}),
         ),
         2 => completions_text("FORK CHILD REPORT"),
         _ => completions_text("PARENT FINAL"),
@@ -94,8 +106,16 @@ fn config_bind_subagent_fork_e2e() {
 #[test]
 fn config_bind_subagent_background_e2e() {
     let tree = TempTree::new("subagent-bg");
+    tree.write(
+        "work/.oir/agents/worker.md",
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    );
     let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call("call_bg", "agent_prompt", &json!({"task": "bg work"})),
+        1 => completions_tool_call(
+            "call_bg",
+            "agent_prompt",
+            &json!({"preset": "worker", "task": "bg work"}),
+        ),
         2 => completions_text("BG WORKER REPORT"),
         _ => completions_text("PARENT FINAL"),
     });

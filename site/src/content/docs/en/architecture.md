@@ -104,7 +104,7 @@ The four wire APIs, credentials and retry policy are in [Models and providers](/
 
 ## Tool execution
 
-Tool calls have no permission gate: parsed calls execute directly. System prompt assembly order is in [codemode sandbox](/docs/codemode/) (subagents get `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`, without root-only `<rules>` or `append_system_prompt*`).
+Tool calls have no permission gate: parsed calls execute directly. Subagents have no built-in template: presets come only from global and project `agents/*.md`, and `agent_prompt` for a new job must name a `preset`; with no templates (or when the current turn may not spawn) the three `agent_*` tools are not declared. System prompt assembly order is in [codemode sandbox](/docs/codemode/) (subagents get `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`, without root-only `<rules>` or `append_system_prompt*`).
 
 ## Extension surfaces and roadmap
 

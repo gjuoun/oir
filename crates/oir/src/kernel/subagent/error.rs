@@ -7,6 +7,7 @@ pub enum SubagentError {
     DepthReached,
     NotAllowedToSpawn,
     UnknownPreset { found: String, known: String },
+    MissingPreset { known: String },
     InvalidContext(String),
     InvalidAction(String),
     EmptyTask,
@@ -31,6 +32,9 @@ impl fmt::Display for SubagentError {
             }
             SubagentError::UnknownPreset { found, known } => {
                 write!(f, "unknown preset {found:?} (available: {known})")
+            }
+            SubagentError::MissingPreset { known } => {
+                write!(f, "preset is required for a new job (available: {known})")
             }
             SubagentError::InvalidContext(s) => {
                 if s.is_empty() {

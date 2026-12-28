@@ -133,7 +133,8 @@ async fn turn_resume_steer_and_kill_queued_child() {
             responses[idx].clone()
         }
     });
-    let setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &fx.dir);
+    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &fx.dir);
+    setup.set_templates(test_templates(), true);
     let params = params();
     let tctx = tool_ctx(&fx.dir);
     let cancel = CancellationToken::new();
@@ -145,7 +146,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         &fx.sid,
         "call_1",
         subagent::PROMPT_NAME,
-        &json!({"task": "first job", "background": false}),
+        &json!({"preset": "worker", "task": "first job", "background": false}),
         &tctx,
         &params,
         &cancel,
@@ -196,7 +197,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         &fx.sid,
         "call_3",
         subagent::PROMPT_NAME,
-        &json!({"task": "queued job"}),
+        &json!({"preset": "worker", "task": "queued job"}),
         &tctx,
         &params,
         &cancel,

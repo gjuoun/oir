@@ -9,7 +9,7 @@ use crate::kernel::types::kind;
 use super::error::SubagentError;
 use super::limits::Limits;
 use super::payload::spawn_payload;
-use super::profile::{Context, NAME};
+use super::profile::Context;
 use super::request::{AgentAction, AgentRequest, parse_agent_request};
 use super::template::{Template, lookup_template, template_names};
 use super::{KIND_SPAWN, PROMPT_NAME};
@@ -116,7 +116,7 @@ fn resolve_template(
         // Resume inherits the preset the job was started with, even
         // if that template file has since been removed.
         let agent = if info.agent.is_empty() {
-            NAME
+            &request.preset
         } else {
             &info.agent
         };

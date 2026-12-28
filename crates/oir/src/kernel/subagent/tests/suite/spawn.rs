@@ -3,15 +3,25 @@ mod suite {
 
     use super::super::spawn_fixture;
     use crate::kernel::config::Subagents;
-    use crate::kernel::subagent::{
-        Context, KIND_SPAWN, Limits, Template, default_templates, prepare_spawn,
-    };
+    use crate::kernel::subagent::{Context, KIND_SPAWN, Limits, Template, prepare_spawn};
+
+    fn worker_templates() -> Vec<Template> {
+        vec![Template {
+            name: "worker".to_owned(),
+            description: "test worker".to_owned(),
+            model: None,
+            effort: None,
+            context: Context::Fresh,
+            tools: None,
+            prompt: "WORKER BODY".to_owned(),
+        }]
+    }
 
     #[test]
     fn subagent_spawn_fresh_creates_child_session() {
         let (dir, mut store, sid, _assistant) = spawn_fixture("fresh");
         let parent_head = store.head_path(&sid).unwrap();
-        let input = json!({"task": "find the thing"});
+        let input = json!({"task": "find the thing", "preset": "worker"});
         let plan = prepare_spawn(
             &mut store,
             &sid,
@@ -23,7 +33,7 @@ mod suite {
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap();
         assert_eq!(plan.job_id.len(), 8, "{}", plan.job_id);
@@ -63,7 +73,7 @@ mod suite {
     fn subagent_spawn_fork_anchors_on_parent_assistant() {
         let (dir, mut store, sid, assistant) = spawn_fixture("fork");
         let parent_head = store.head_path(&sid).unwrap();
-        let input = json!({"task": "continue research", "type": "explore", "context": "fork"});
+        let input = json!({"task": "continue research", "preset": "worker", "context": "fork"});
         let plan = prepare_spawn(
             &mut store,
             &sid,
@@ -75,7 +85,7 @@ mod suite {
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap();
         let child = store
@@ -140,13 +150,13 @@ mod suite {
             &sid,
             &dir,
             "call_1",
-            &json!({"task": "find the thing"}),
+            &json!({"task": "find the thing", "preset": "worker"}),
             &parent_head,
             Subagents::On,
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap();
         let resumed = prepare_spawn(
@@ -160,7 +170,7 @@ mod suite {
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap();
         assert!(resumed.resumed);
@@ -184,7 +194,7 @@ mod suite {
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap_err()
         .to_string();
@@ -206,7 +216,7 @@ mod suite {
             0,
             &Limits::default(),
             "group/flash",
-            &default_templates(),
+            &worker_templates(),
         )
         .unwrap_err()
         .to_string();

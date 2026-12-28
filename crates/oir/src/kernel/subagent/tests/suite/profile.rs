@@ -3,39 +3,54 @@ mod suite {
 
     use crate::kernel::config::Subagents;
     use crate::kernel::subagent::{
-        AgentAction, Context, DEFAULT_CONTEXT, Limits, NAME, PROMPT_NAME, STEER_NAME,
-        SubagentError, TOOL_NAMES, default_templates, kill_description, kill_schema,
+        AgentAction, Context, DEFAULT_CONTEXT, Limits, PROMPT_NAME, STEER_NAME, SubagentError,
+        TOOL_NAMES, Template, default_templates, kill_description, kill_schema,
         parse_agent_request, parse_agent_request_for, parse_spawn_request, prompt_description,
         prompt_schema, steer_description, steer_schema,
     };
 
+    fn finder_templates() -> Vec<Template> {
+        vec![
+            crate::kernel::subagent::parse_template(
+                "finder",
+                "---\ndescription: finds things\n---\nFINDER BODY\n",
+            )
+            .unwrap(),
+        ]
+    }
+
     #[test]
-    fn subagent_worker_single_default_type() {
-        assert_eq!(NAME, "worker");
+    fn subagent_no_default_preset() {
         assert_eq!(DEFAULT_CONTEXT, Context::Fresh);
-        let req = parse_spawn_request(&json!({"task": "find x"})).unwrap();
+        assert!(default_templates().is_empty(), "no built-in template");
+        // A new job without `preset` is an error listing available presets.
+        let err = parse_spawn_request(&json!({"task": "find x"})).unwrap_err();
+        assert!(matches!(err, SubagentError::MissingPreset { .. }), "{err}");
+        let templates = finder_templates();
+        let err = parse_agent_request(&json!({"task": "find x"}), &templates).unwrap_err();
+        assert!(matches!(err, SubagentError::MissingPreset { .. }), "{err}");
+        assert!(err.to_string().contains("available: finder"), "{err}");
+        // The legacy `type` input does not select a preset either.
+        let err =
+            parse_agent_request(&json!({"task": "t", "type": "worker"}), &templates).unwrap_err();
+        assert!(matches!(err, SubagentError::MissingPreset { .. }), "{err}");
+        // Naming a known preset works; an unknown one errors.
+        let req =
+            parse_agent_request(&json!({"task": "t", "preset": "finder"}), &templates).unwrap();
+        assert_eq!(req.preset, "finder");
         assert_eq!(req.context, Context::Fresh);
-        assert_eq!(req.preset, "worker");
-        assert_eq!(req.action, AgentAction::Prompt);
-        assert_eq!(req.job_id, None);
-        // The legacy `type` input is ignored; `preset` selects templates.
-        for legacy in ["general", "explore", "worker", "bogus"] {
-            let req = parse_spawn_request(&json!({"task": "t", "type": legacy})).unwrap();
-            assert_eq!(req.task, "t", "{legacy}");
-            assert_eq!(req.preset, "worker", "{legacy}");
-        }
-        // `worker` as a preset name resolves to the worker template.
-        let req = parse_agent_request(
-            &json!({"task": "t", "preset": "worker"}),
-            &default_templates(),
-        )
-        .unwrap();
-        assert_eq!(req.preset, "worker");
+        let err =
+            parse_agent_request(&json!({"task": "t", "preset": "worker"}), &templates).unwrap_err();
+        assert!(err.to_string().contains("available: finder"), "{err}");
+        // With a job_id (resume), preset may be omitted.
+        let req = parse_agent_request(&json!({"task": "t", "job_id": "s_1"}), &templates).unwrap();
+        assert_eq!(req.preset, "");
+        assert!(!req.preset_explicit);
     }
 
     #[test]
     fn subagent_request_actions_and_job_aliases() {
-        let templates = default_templates();
+        let templates = finder_templates();
         assert_eq!(AgentAction::Prompt.as_str(), "prompt");
         assert_eq!(AgentAction::Steer.as_str(), "steer");
         assert_eq!(AgentAction::Kill.as_str(), "kill");
@@ -67,10 +82,18 @@ mod suite {
             "job_id wins over aliases"
         );
         // Tool name fixes the action (legacy `action` field ignored for the new names).
-        let req =
-            parse_agent_request_for(PROMPT_NAME, &json!({"task": "new work"}), &templates).unwrap();
+        let req = parse_agent_request_for(
+            PROMPT_NAME,
+            &json!({"task": "new work", "preset": "finder"}),
+            &templates,
+        )
+        .unwrap();
         assert_eq!(req.action, AgentAction::Prompt);
         assert_eq!(req.job_id, None);
+        // Missing preset on a new job errors and lists available presets.
+        let err = parse_agent_request_for(PROMPT_NAME, &json!({"task": "new work"}), &templates)
+            .unwrap_err();
+        assert!(matches!(err, SubagentError::MissingPreset { .. }), "{err}");
         let req = parse_agent_request_for(
             PROMPT_NAME,
             &json!({"action": "kill", "job_id": "s_1", "task": "continue it"}),
@@ -137,14 +160,14 @@ mod suite {
             .unwrap_err()
             .to_string();
         assert!(
-            unknown.contains("bogus") && unknown.contains("available: worker"),
+            unknown.contains("bogus") && unknown.contains("available: finder"),
             "{unknown}"
         );
     }
 
     #[test]
     fn subagent_schema_actions_and_description_matches_specs() {
-        let templates = default_templates();
+        let templates = finder_templates();
         let schema = prompt_schema(&templates);
         assert!(schema["properties"].get("type").is_none(), "{schema}");
         let props = schema["properties"].as_object().unwrap();
@@ -156,17 +179,26 @@ mod suite {
         assert_eq!(kill_schema()["required"], json!(["job_id"]));
         assert!(steer_description().contains("running or queued"));
         assert!(kill_description().contains("agent_prompt"));
-        assert_eq!(schema["properties"]["preset"]["enum"], json!(["worker"]));
+        assert_eq!(schema["properties"]["preset"]["enum"], json!(["finder"]));
+        let preset_desc = schema["properties"]["preset"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(
+            preset_desc.contains("required for a new job"),
+            "{preset_desc}"
+        );
         let desc = prompt_description(Subagents::On, &templates);
         assert!(desc.contains("Available presets:"), "{desc}");
-        assert!(desc.contains("- worker \u{2014}"), "{desc}");
+        assert!(desc.contains("- finder \u{2014}"), "{desc}");
+        assert!(!desc.contains("default worker"), "{desc}");
         assert!(!desc.contains("Types:"), "{desc}");
+        // The static spec uses the empty registry; live descriptions render per-turn.
         let specs = crate::tools::specs();
-        let agent = specs
-            .iter()
-            .find(|s| s.name == PROMPT_NAME)
-            .expect("agent_prompt spec");
-        assert_eq!(agent.description, desc);
+        let agent = specs.iter().find(|s| s.name == PROMPT_NAME).expect("spec");
+        assert_eq!(
+            agent.description,
+            prompt_description(Subagents::On, &default_templates())
+        );
         for name in TOOL_NAMES {
             assert!(specs.iter().any(|s| s.name == name), "{name} spec");
         }
@@ -214,12 +246,20 @@ mod suite {
         );
         let unknown = SubagentError::UnknownPreset {
             found: "bogus".to_owned(),
-            known: "worker".to_owned(),
+            known: "finder".to_owned(),
         }
         .to_string();
         assert!(
-            unknown.contains("bogus") && unknown.contains("available: worker"),
+            unknown.contains("bogus") && unknown.contains("available: finder"),
             "{unknown}"
+        );
+        let missing = SubagentError::MissingPreset {
+            known: "finder".to_owned(),
+        }
+        .to_string();
+        assert!(
+            missing.contains("preset is required") && missing.contains("available: finder"),
+            "{missing}"
         );
         assert_eq!(
             SubagentError::InvalidContext(String::new()).to_string(),

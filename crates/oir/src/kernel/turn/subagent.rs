@@ -46,20 +46,22 @@ pub(super) fn validate_agent_call(
     input: &Value,
     setup: &TurnSetup,
 ) -> Result<(), String> {
+    // Spawn rights come first: a caller that may not start jobs (a
+    // worker child, depth reached, or no templates loaded) gets the
+    // rights error even if the request would also fail preset parsing.
+    if !setup.can_spawn && subagent::input_starts_new_job(tool_name, input) {
+        let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
+            Err(e) => e,
+            Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
+        };
+        return Err(err.to_string());
+    }
     let request = subagent::parse_agent_request_for(tool_name, input, &setup.templates)
         .map_err(|e| e.to_string())?;
     // Only starting a new job needs spawn rights and limits; prompt
     // with `job_id` (continue), steer and kill allocate no new session.
-    // The template registry always holds at least the built-in worker.
     let is_new_run = request.action == subagent::AgentAction::Prompt && request.job_id.is_none();
     if is_new_run {
-        if !setup.can_spawn {
-            let err = match setup.limits.check_spawn(setup.subagents, setup.depth, true) {
-                Err(e) => e,
-                Ok(()) => subagent::SubagentError::NotAllowedToSpawn,
-            };
-            return Err(err.to_string());
-        }
         setup
             .limits
             .check_spawn(setup.subagents, setup.depth, true)

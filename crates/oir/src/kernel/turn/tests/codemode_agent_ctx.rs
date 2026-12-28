@@ -6,7 +6,7 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let responses = vec![
         codemode_sse(
             "call_cm",
-            "return await tools.agent_prompt({ task: 'forked task marker', context: 'fork' });",
+            "return await tools.agent_prompt({ preset: 'worker', task: 'forked task marker', context: 'fork' });",
         ),
         sse_resp(&text_sse("FORK REPORT")),
         sse_resp(&text_sse("DONE")),

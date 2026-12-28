@@ -5,6 +5,10 @@ fn codemode_only_request_declares_codemode() {
     let tree = TempTree::new("codemode-default");
     tree.write("cfg/config.json", r#"{"model":"group/flash"}"#);
     tree.write("work/hello.txt", "hi\n");
+    tree.write(
+        "work/.oir/agents/worker.md",
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    );
     let server = MockServer::start(|_, _, _| completions_text("DONE"));
     let out = run_oir(
         &tree,

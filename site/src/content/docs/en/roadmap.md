@@ -22,4 +22,4 @@ section: internals
 
 ## Subagent orchestration evolution
 
-Single-runtime [Subagents](/docs/subagents/) ship today (`agent_prompt` / `agent_steer` / `agent_kill`, built-in `worker` plus `agents/*.md` presets, `fresh` / `fork` context, `subagent_max_parallel` defaulting to 20, and reports back to the parent session). Further evolution will build toward multi-collaborator orchestration.
+Single-runtime [Subagents](/docs/subagents/) ship today (`agent_prompt` / `agent_steer` / `agent_kill`, user `agents/*.md` presets (no built-in template), `fresh` / `fork` context, `subagent_max_parallel` defaulting to 20, and reports back to the parent session). Further evolution will build toward multi-collaborator orchestration.

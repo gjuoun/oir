@@ -1,6 +1,6 @@
 //! Subagent-job preset templates, limits, spawn preparation and report delivery
-//! (owner: OIR-23 / M2-T5, OIR-74, W-5): markdown templates plus the
-//! built-in `worker` template, the depth/parallel limits, the agent
+//! (owner: OIR-23 / M2-T5, OIR-74, W-5): user-supplied markdown
+//! templates (no built-in template), the depth/parallel limits, the agent
 //! tool schemas (prompt / steer / kill), and the agent_spawn /
 //! agent_report event payload shapes. Spawn execution lives in the turn
 //! loop, which owns the mutable Store and the model stream.
@@ -54,14 +54,13 @@ pub use payload::{
     kill_description, kill_schema, last_report, prompt_description, prompt_schema, report_payload,
     spawn_payload, steer_description, steer_schema,
 };
-pub use profile::{Context, DEFAULT_CONTEXT, NAME};
+pub use profile::{Context, DEFAULT_CONTEXT};
 pub use report_file::write_report;
 pub use request::{
-    AgentAction, AgentRequest, SpawnRequest, parse_agent_request, parse_agent_request_for,
-    parse_spawn_request,
+    AgentAction, AgentRequest, SpawnRequest, input_starts_new_job, parse_agent_request,
+    parse_agent_request_for, parse_spawn_request,
 };
 pub use spawn::{SpawnPlan, prepare_spawn, prepare_spawn_detached};
 pub use template::{
-    Template, WORKER_DESCRIPTION, WORKER_NAME, WORKER_PROMPT, default_templates, load_templates,
-    lookup_template, parse_template, template_names,
+    Template, default_templates, load_templates, lookup_template, parse_template, template_names,
 };

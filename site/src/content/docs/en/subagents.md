@@ -1,7 +1,7 @@
 ---
 
 title: Subagents
-description: Background subagents — agent_prompt / agent_steer / agent_kill, preset templates (built-in worker and agents/*.md), fresh / fork context, and concurrency limits.
+description: Background subagents — agent_prompt / agent_steer / agent_kill, preset templates (agents/*.md only, no built-in template), fresh / fork context, and concurrency limits.
 order: 4
 section: capabilities
 ---
@@ -12,17 +12,17 @@ oir ships built-in subagents: three tools — `agent_prompt`, `agent_steer`, and
 
 ## The three tools
 
-| Tool           | Fields                                                                                                                       | What it does                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `agent_prompt` | `task` (required), `job_id` (optional), `preset` (optional, default `worker`), `context` (`fresh` / `fork`, default `fresh`) | Without `job_id`: start a new job. With `job_id`: run another round on a finished job (context kept). |
-| `agent_steer`  | `task`, `job_id` (both required)                                                                                             | Add instructions to a running or queued job.                                                          |
-| `agent_kill`   | `job_id` (required)                                                                                                          | Cancel the job's current turn; it can still be continued with `agent_prompt`.                         |
+| Tool           | Fields                                                                                                                                                           | What it does                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `agent_prompt` | `task` (required), `job_id` (optional), `preset` (required to start a new job; omit when continuing via `job_id`), `context` (`fresh` / `fork`, default `fresh`) | Without `job_id`: start a new job. With `job_id`: run another round on a finished job (context kept). |
+| `agent_steer`  | `task`, `job_id` (both required)                                                                                                                                 | Add instructions to a running or queued job.                                                          |
+| `agent_kill`   | `job_id` (required)                                                                                                                                              | Cancel the job's current turn; it can still be continued with `agent_prompt`.                         |
 
 - A new job always runs in the background: the call enqueues the job and immediately returns an ack with a `job_id`. Use `Promise.all` to fan out a batch at once:
 
 ```ts
 const acks = await Promise.all([
-  tools.agent_prompt({ task: "Check build scripts and dependencies" }),
+  tools.agent_prompt({ task: "Check build scripts and dependencies", preset: "finder" }),
   tools.agent_prompt({ task: "Audit CLI flags and exit codes", preset: "finder" }),
 ]);
 log({ acks });
@@ -36,7 +36,8 @@ log({ acks });
 
 Each job's role and constraints come from its **preset** (template): a markdown file with frontmatter. The file name without `.md` is the preset name, and the body becomes the subagent's system prompt.
 
-- Locations: global `<config dir>/agents/*.md` and project `<cwd>/.oir/agents/*.md` (a project template overrides a same-named global one, including the built-in `worker`). Both directories are included in the daemon config cache fingerprint so edits invalidate the cache automatically.
+- Locations: global `<config dir>/agents/*.md` and project `<cwd>/.oir/agents/*.md` (a project template overrides a same-named global one). Both directories are included in the daemon config cache fingerprint so edits invalidate the cache automatically.
+- No built-in template: presets come only from your own files in these two directories. Starting a new job requires `preset` (omitting it without a `job_id` errors and lists the available preset names); continuing a finished job via `job_id` may omit it.
 - Frontmatter:
   - `description` (required): one-line summary listed under `agent_prompt`'s available presets.
   - `model` (optional): model id override; defaults to the parent session's model.
@@ -56,9 +57,9 @@ tools: [read, bash]
 Search and report evidence only (paths, line numbers, command output); do not edit any file.
 ```
 
-## Built-in worker
+## No templates, no subagent tools
 
-A built-in preset `worker` is always available: a neutral, general-purpose worker that inherits the main agent's tools (no permission gate) and completes the delegated task in an isolated context with a concise report. It cannot be disabled by config (setting `subagents` to `false` or `"off"` is a config error; `"explicit"` appends a hint asking to use it only on explicit request), and a same-named `worker.md` file template overrides it.
+There is no built-in default preset: to use subagents, write template files yourself in `<config dir>/agents/*.md` or `<cwd>/.oir/agents/*.md` in the format above (see `finder.md`; for a general-purpose worker, drop in your own `worker.md` describing the role). When the current turn may not spawn (depth limit reached), or when there are no template files at all, the `agent_prompt` / `agent_steer` / `agent_kill` tools are not declared at all. Setting `subagents` to `false` or `"off"` is still a config error, and `"explicit"` appends a hint asking to use subagents only on explicit request.
 
 A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `<rules>` and `append_system_prompt*` are never passed to subagents.
 

@@ -1,5 +1,21 @@
 use super::*;
 
+/// Body of the user template named `worker` these tests install
+/// explicitly (there is no built-in template any more).
+pub(super) const TEST_WORKER_PROMPT: &str = "<role>\n\nYou are a worker agent: an isolated-context subagent that completes the task you were given.\n\nWhen finished, reply with a concise report.\n\n</role>";
+
+pub(super) fn test_templates() -> Arc<Vec<subagent::Template>> {
+    Arc::new(vec![subagent::Template {
+        name: "worker".to_owned(),
+        description: "test worker".to_owned(),
+        model: None,
+        effort: None,
+        context: subagent::Context::Fresh,
+        tools: None,
+        prompt: TEST_WORKER_PROMPT.to_owned(),
+    }])
+}
+
 pub(super) async fn run_with_responses(
     tag: &str,
     responses: Vec<Vec<u8>>,
@@ -26,7 +42,7 @@ pub(super) async fn run_with_responses_gate(
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
         Duration::from_secs(15),
-        run_turn_with_limits(
+        run_turn_with_events_mcp(
             &mut fx.store,
             &fx.sid,
             prompt,
@@ -36,7 +52,13 @@ pub(super) async fn run_with_responses_gate(
             &cancel,
             limits,
             mode,
+            None,
+            test_templates(),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
             &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
         ),
     )
     .await

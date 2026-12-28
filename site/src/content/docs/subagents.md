@@ -1,7 +1,7 @@
 ---
 
 title: 子 Agent
-description: 后台子 Agent：agent_prompt / agent_steer / agent_kill、preset 模板（内置 worker 与 agents/*.md）、fresh / fork 与并行上限。
+description: 后台子 Agent：agent_prompt / agent_steer / agent_kill、preset 模板（仅 agents/*.md，无内置模板）、fresh / fork 与并行上限。
 order: 4
 section: capabilities
 ---
@@ -12,17 +12,17 @@ oir 内置子 Agent：通过 `agent_prompt` / `agent_steer` / `agent_kill` 三�
 
 ## 三个工具
 
-| 工具           | 字段                                                                                                           | 作用                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（可选，默认 `worker`）、`context`（`fresh` / `fork`，默认 `fresh`） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
-| `agent_steer`  | `task`、`job_id`（都必填）                                                                                     | 给运行中或排队中的 job 追加指令                                               |
-| `agent_kill`   | `job_id`（必填）                                                                                               | 取消 job 的当前 turn；之后仍可用 `agent_prompt` 续跑                          |
+| 工具           | 字段                                                                                                                               | 作用                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（新建 job 时必填；带 `job_id` 续跑时省略）、`context`（`fresh` / `fork`，默认 `fresh`） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
+| `agent_steer`  | `task`、`job_id`（都必填）                                                                                                         | 给运行中或排队中的 job 追加指令                                               |
+| `agent_kill`   | `job_id`（必填）                                                                                                                   | 取消 job 的当前 turn；之后仍可用 `agent_prompt` 续跑                          |
 
 - 新起的 job 始终在后台运行：调用只准备并入队，立即返回带 `job_id` 的 ack。用 `Promise.all` 可以一次派出一批子 agent：
 
 ```ts
 const acks = await Promise.all([
-  tools.agent_prompt({ task: "检查构建脚本与依赖" }),
+  tools.agent_prompt({ task: "梳理构建脚本与依赖", preset: "finder" }),
   tools.agent_prompt({ task: "梳理 CLI 参数与退出码", preset: "finder" }),
 ]);
 log({ acks });
@@ -36,7 +36,8 @@ log({ acks });
 
 每个 job 的角色与约束由 **preset**（模板）决定：一个带 frontmatter 的 markdown 文件，文件名去掉 `.md` 就是 preset 名，正文作为子 agent 的 system prompt。
 
-- 位置：全局 `<配置目录>/agents/*.md` 与项目 `<cwd>/.oir/agents/*.md`（同名时项目覆盖全局，也可以覆盖内置的 `worker`）。两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存。
+- 位置：全局 `<配置目录>/agents/*.md` 与项目 `<cwd>/.oir/agents/*.md`（同名时项目覆盖全局）。两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存。
+- 没有内置模板：preset 全部来自这两个目录的用户文件。新建 job 必须带 `preset`（不带且不带 `job_id` 时报错，错误里会列出可用 preset 名）；带 `job_id` 续跑已结束的 job 时可以省略 `preset`。
 - frontmatter：
   - `description`（必填）：一行简介，会列在 `agent_prompt` 的可用 preset 列表里。
   - `model`（可选）：覆盖模型 id，默认继承父会话模型。
@@ -56,9 +57,9 @@ tools: [read, bash]
 你只负责搜索并报告证据（路径、行号、命令输出），不要编辑任何文件。
 ```
 
-## 内置 worker
+## 没有模板就没有 subagent 工具
 
-默认始终提供一个内置 preset `worker`：中性、通用的 worker——继承主 agent 的工具（无权限 gate），在隔离 context 里完成被派的任务并结束时给出简短报告。它不能用配置关闭（把 `subagents` 设为 `false` 或 `"off"` 会报配置错误；`"explicit"` 会在工具描述里提示仅在用户明确要求时使用）；同名 `worker.md` 文件模板可以覆盖它。
+没有内置的默认 preset：想用子 Agent，就按上面的格式在 `<配置目录>/agents/*.md` 或 `<cwd>/.oir/agents/*.md` 里自己写模板文件（如上例的 `finder.md`；想要通用 worker，就自己放一个 `worker.md`，并在正文里写清角色）。当前 turn 无权派生（深度达上限）时，或者压根没有任何模板文件时，`agent_prompt` / `agent_steer` / `agent_kill` 三个工具都不会出现在工具面里。`subagents` 设为 `false` 或 `"off"` 仍是配置错误，`"explicit"` 会在工具描述里提示仅在用户明确要求时使用。
 
 子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `<rules>` 与 `append_system_prompt*` 不会传给子 agent。
 

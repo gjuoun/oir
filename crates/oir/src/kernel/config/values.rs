@@ -45,14 +45,15 @@ pub(super) fn positive_i64_value(
 }
 
 pub(super) fn subagents_value(path: &Path, value: &Value) -> Result<Subagents, ConfigError> {
-    // The built-in worker subagent is always available: disabling
-    // subagents in config is an explicit error, never a silent mode.
+    // Disabling subagents in config is an explicit error, never a
+    // silent mode (with no templates the agent tools are hidden anyway).
     if matches!(value, Value::Bool(false)) || value.as_str() == Some("off") {
         return Err(ConfigError::InvalidValue {
             path: path.to_path_buf(),
             key: "subagents".to_string(),
-            message: "subagents cannot be disabled: the worker subagent is always available"
-                .to_string(),
+            message:
+                "subagents cannot be disabled: remove all agent templates to hide the agent tools"
+                    .to_string(),
         });
     }
     match value {

@@ -2,28 +2,13 @@ use std::path::Path;
 
 use super::profile::{Context, DEFAULT_CONTEXT};
 
-/// Name of the built-in default sub-agent template.
-pub const WORKER_NAME: &str = "worker";
-/// Description advertised for the built-in `worker` template.
-pub const WORKER_DESCRIPTION: &str = "General-purpose worker with full tools and permissions — completes a delegated task in an isolated context";
-/// Body of the built-in `worker` template: a neutral worker that follows
-/// the task instructions and reports back.
-pub const WORKER_PROMPT: &str = r"<role>
-
-You are a worker agent: an isolated-context subagent that completes the task you were given.
-
-Follow the task instructions. Work autonomously with the tools available; you cannot ask questions, so make reasonable decisions and say what you chose. Stay within the task's scope.
-
-When finished, reply with a concise report: what you did, what you found or changed (paths), and anything the parent agent still needs to know. If you are blocked, say what blocked you and what you tried.
-
-</role>
-";
-
 /// One sub-agent template: a markdown file (frontmatter + system-prompt
-/// body) or the built-in `worker` template.
+/// body) in a user agents directory. There is no built-in template:
+/// with no template files the registry is empty and the `agent_*`
+/// tools are not declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Template {
-    /// Template name (file stem without `.md`, or `worker`).
+    /// Template name (file stem without `.md`).
     pub name: String,
     /// One-line description listed in the agent_prompt preset list
     /// (required in files).
@@ -40,26 +25,11 @@ pub struct Template {
     pub prompt: String,
 }
 
-impl Template {
-    /// The built-in default template.
-    #[must_use]
-    pub fn worker() -> Template {
-        Template {
-            name: WORKER_NAME.to_owned(),
-            description: WORKER_DESCRIPTION.to_owned(),
-            model: None,
-            effort: None,
-            context: DEFAULT_CONTEXT,
-            tools: None,
-            prompt: WORKER_PROMPT.to_owned(),
-        }
-    }
-}
-
-/// Registry holding only the built-in `worker` template.
+/// The empty registry: no built-in templates. Callers without a
+/// loaded registry start (and stay) with no sub-agent templates.
 #[must_use]
 pub fn default_templates() -> Vec<Template> {
-    vec![Template::worker()]
+    Vec::new()
 }
 
 /// Look a template up by exact name.
@@ -193,17 +163,16 @@ fn load_dir(templates: &mut Vec<Template>, dir: &Path) {
     }
 }
 
-/// Load the template registry: the built-in `worker` template first
-/// (always present; it cannot be disabled), then `*.md` files from the
-/// global agents dir, then from the project agents dir (same-name
-/// templates in a later dir replace earlier ones, so a `worker.md` file
-/// template overrides the built-in). Invalid files are skipped.
+/// Load the template registry from `*.md` files in the global agents
+/// dir, then from the project agents dir (same-name templates in a
+/// later dir replace earlier ones). Invalid files are skipped; with
+/// no valid files the registry is empty.
 #[must_use]
 pub fn load_templates(
     global_agents_dir: Option<&Path>,
     project_agents_dir: &Path,
 ) -> Vec<Template> {
-    let mut templates = vec![Template::worker()];
+    let mut templates = Vec::new();
     if let Some(dir) = global_agents_dir {
         load_dir(&mut templates, dir);
     }

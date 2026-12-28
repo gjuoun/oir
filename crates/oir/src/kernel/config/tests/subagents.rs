@@ -156,7 +156,7 @@ fn config_subagents_cannot_be_disabled() {
         write(&cwd.join(".oir").join("config.json"), body);
         let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
         assert!(
-            err.contains("subagents cannot be disabled: the worker subagent is always available"),
+            err.contains("subagents cannot be disabled: remove all agent templates"),
             "{body}: {err}"
         );
     }
@@ -179,9 +179,9 @@ fn config_worker_template_loading() {
             .collect::<Vec<String>>()
     };
 
-    // Defaults: the built-in worker is present as the only template.
+    // Defaults: no templates (there is no built-in template).
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(names(&cfg), ["worker"]);
+    assert_eq!(names(&cfg), Vec::<String>::new());
 
     // Global and project templates load; project wins on a name clash.
     let global_agents = xdg_config.join("oir").join("agents");
@@ -207,7 +207,7 @@ Project body.
     )
     .unwrap();
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(names(&cfg), ["worker", "finder"]);
+    assert_eq!(names(&cfg), ["finder"]);
     let finder = cfg
         .subagent_templates
         .iter()

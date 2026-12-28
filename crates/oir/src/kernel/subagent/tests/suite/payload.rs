@@ -47,6 +47,14 @@ mod suite {
         assert_eq!(schema["required"], json!(["task"]));
         assert!(schema["properties"].get("type").is_none(), "{schema}");
         assert!(
+            schema["properties"]["preset"]["description"]
+                .as_str()
+                .is_some_and(
+                    |d| d.contains("required for a new job") && !d.contains("default worker")
+                ),
+            "{schema}"
+        );
+        assert!(
             prompt_description(
                 Subagents::Explicit,
                 &crate::kernel::subagent::default_templates()
@@ -56,6 +64,10 @@ mod suite {
         assert!(
             !prompt_description(Subagents::On, &crate::kernel::subagent::default_templates())
                 .contains("Types:")
+        );
+        assert!(
+            prompt_description(Subagents::On, &crate::kernel::subagent::default_templates())
+                .contains("No presets are available.")
         );
     }
 }

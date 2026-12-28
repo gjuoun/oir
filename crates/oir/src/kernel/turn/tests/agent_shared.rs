@@ -1,3 +1,4 @@
+use super::agent_support::{TEST_WORKER_PROMPT, test_templates};
 use super::hooks_support::hook;
 use super::*;
 use crate::kernel::hooks::HookEvent;
@@ -7,15 +8,16 @@ use crate::kernel::turn::turn_subagent::prepare_agent_call;
 async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     let mut fx = fixture("agent-shared-setup");
     let base: Arc<str> = Arc::from("BASE-SHARED");
-    let parent_setup =
+    let mut parent_setup =
         TurnSetup::root(Limits::default(), Subagents::On, Some(&base), None, &fx.dir);
+    parent_setup.set_templates(test_templates(), true);
     let hooks = Arc::new(vec![hook(HookEvent::SessionStart, "true".to_owned())]);
     let mut p = params();
     p.hooks = hooks.clone();
     let tctx = tool_ctx(&fx.dir);
     let cancel = CancellationToken::new();
 
-    let input = json!({"task": "inherits"});
+    let input = json!({"task": "inherits", "preset": "worker"});
     let prep = prepare_agent_call(
         &mut fx.store,
         &fx.sid,
@@ -38,7 +40,7 @@ async fn turn_worker_setup_inherits_base_prompt_and_hooks() {
     );
     assert!(prep.setup.system.starts_with(&format!(
         "BASE-SHARED\n\n<active_agent name=\"worker\"/>\n\n{}",
-        subagent::WORKER_PROMPT.trim()
+        TEST_WORKER_PROMPT.trim()
     )));
     assert!(prep.setup.system.contains("\n\n<codemode>"));
     assert!(

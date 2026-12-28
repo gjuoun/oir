@@ -38,6 +38,13 @@ fn harness_kind_from_command_picks_the_calling_form() {
 fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
     let (root, mut cfg) = host_cfg("host-prompt-agy");
     cfg.peer_templates = Arc::new(vec![peer("reviewer")]);
+    cfg.subagent_templates = Arc::new(vec![
+        crate::kernel::subagent::parse_template(
+            "finder",
+            "---\ndescription: finds things\n---\nFINDER BODY\n",
+        )
+        .expect("subagent template"),
+    ]);
     let text = host_system_prompt(&cfg, HarnessKind::from_command(&["agy".to_owned()]));
     assert!(text.contains("executed by the host harness"), "{text}");
     assert!(text.contains("<oir-mcp>"), "{text}");
@@ -48,7 +55,7 @@ fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
     );
     assert!(text.contains("ToolName: \"agent_prompt\""), "{text}");
     assert!(text.contains("ToolName: \"peer_prompt\""), "{text}");
-    assert!(text.contains("available presets: worker"), "{text}");
+    assert!(text.contains("available presets: finder"), "{text}");
     assert!(text.contains("available peers: reviewer"), "{text}");
     assert!(text.contains("<rules>"), "{text}");
     assert!(
