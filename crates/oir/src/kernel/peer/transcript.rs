@@ -171,7 +171,7 @@ pub(super) fn stderr_tail_note(path: Option<&Path>, offset: u64) -> String {
     if limited.read_to_end(&mut buf).is_err() {
         return String::new();
     }
-    let text = String::from_utf8_lossy(&buf);
+    let text = clean_controls(&String::from_utf8_lossy(&buf));
     let mut lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
     if start > offset && lines.len() > 1 {
         lines.remove(0);
@@ -184,7 +184,7 @@ pub(super) fn stderr_tail_note(path: Option<&Path>, offset: u64) -> String {
         .copied()
         .collect::<Vec<_>>()
         .join("\n");
-    let tail = clean_controls(tail.trim());
+    let tail = tail.trim();
     if tail.is_empty() {
         return String::new();
     }
