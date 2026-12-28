@@ -7,21 +7,17 @@ use super::defaults::{ApiKind, KINDS};
 use super::models::{parse_model_ids, select_models};
 use crate::kernel::catalog::Credential;
 
-/// Line reader for prompts: `Ok(None)` means EOF (cancel).
-pub(crate) type LineReader<'a> = dyn FnMut(bool) -> Result<Option<String>, String> + 'a;
+/// Line reader for prompts: `Ok(None)` means EOF (cancel). Receives
+/// the prompt text so a TTY reader can redraw it while editing; the
+/// cooked fallback prints it itself.
+pub(crate) type LineReader<'a> = dyn FnMut(&str, bool) -> Result<Option<String>, String> + 'a;
 pub(crate) type LineWriter<'a> = dyn FnMut(&str) + 'a;
 /// Fetches model ids for (api kind, base_url, credential).
 pub(crate) type ModelFetcher<'a> =
     dyn FnMut(&ApiKind, &str, &Credential) -> Result<Vec<String>, String> + 'a;
 
-fn ask(
-    read: &mut LineReader,
-    write: &mut LineWriter,
-    prompt: &str,
-    hidden: bool,
-) -> Result<String, String> {
-    write(prompt);
-    match read(hidden)? {
+fn ask(read: &mut LineReader, prompt: &str, hidden: bool) -> Result<String, String> {
+    match read(prompt, hidden)? {
         Some(line) => Ok(line),
         None => Err("cancelled: end of input, no config written".to_owned()),
     }
@@ -58,7 +54,6 @@ fn existing_provider(existing: &Map<String, Value>, name: &str) -> bool {
 
 fn prompt_provider(
     read: &mut LineReader,
-    write: &mut LineWriter,
     existing: &Map<String, Value>,
     kind: &ApiKind,
 ) -> Result<String, String> {
@@ -67,7 +62,6 @@ fn prompt_provider(
         let raw = if let Some(name) = &conflict {
             ask(
                 read,
-                write,
                 &format!(
                     "provider '{name}' already exists; enter a new name or 'overwrite' to replace it: "
                 ),
@@ -76,7 +70,6 @@ fn prompt_provider(
         } else {
             ask(
                 read,
-                write,
                 &format!("[2/5] provider name [{}]: ", kind.provider),
                 false,
             )?
@@ -121,7 +114,6 @@ fn prompt_models(
             loop {
                 let raw = ask(
                     read,
-                    write,
                     "[5/5] select models (e.g. 1,3,5; at least one): ",
                     false,
                 )?;
@@ -143,7 +135,7 @@ fn prompt_manual_models(
 ) -> Result<Vec<String>, String> {
     write(&format!("could not fetch models: {reason}\n"));
     loop {
-        let raw = ask(read, write, "Enter model id(s) (comma-separated): ", false)?;
+        let raw = ask(read, "Enter model id(s) (comma-separated): ", false)?;
         match parse_model_ids(&raw) {
             Ok(ids) => return Ok(ids),
             Err(msg) => write(&format!("{msg}\n")),
@@ -162,30 +154,27 @@ pub(crate) fn prompt_answers(
         "Select an API type:\n  1) openai-compatible (default)\n  2) anthropic\n  3) responses\n  4) gemini\n",
     );
     let kind = loop {
-        let raw = ask(read, write, "[1/5] API type [1]: ", false)?;
+        let raw = ask(read, "[1/5] API type [1]: ", false)?;
         match parse_kind(&raw) {
             Some(kind) => break kind,
             None => write("unknown API type, enter 1-4 or an api name from the list\n"),
         }
     };
-    let provider = prompt_provider(read, write, existing, kind)?;
+    let provider = prompt_provider(read, existing, kind)?;
     let base_raw = ask(
         read,
-        write,
         &format!("[3/5] base_url [{}]: ", kind.base_url),
         false,
     )?;
     let base_url = default_or(&base_raw, kind.base_url);
     let key_raw = ask(
         read,
-        write,
         "[4/5] API key (hidden; Enter to use an env var instead): ",
         true,
     )?;
     let credential = if key_raw.trim().is_empty() {
         let env_raw = ask(
             read,
-            write,
             &format!("env var name holding the API key [{}]: ", kind.env),
             false,
         )?;

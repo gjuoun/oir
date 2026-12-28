@@ -228,6 +228,32 @@ fn kitty_control_letters_and_backspace() {
 }
 
 #[test]
+fn single_line_enter_submits_and_backspace_edits_long_line() {
+    let mut ed = LineEditor::new(Vec::new());
+    ed.set_single_line(true);
+    feed(&mut ed, b"https://example.test/a/very/long/path");
+    feed(&mut ed, &[0x7f, 0x7f]);
+    assert_eq!(ed.text(), "https://example.test/a/very/long/pa");
+    assert_eq!(
+        feed(&mut ed, b"\n"),
+        Feed::Submit,
+        "LF submits in single-line"
+    );
+    let mut ed = LineEditor::new(Vec::new());
+    ed.set_single_line(true);
+    feed(&mut ed, b"ab");
+    assert_eq!(
+        feed(&mut ed, b"\x1b[106;5u"),
+        Feed::Submit,
+        "ctrl-j submits"
+    );
+    let mut ed = LineEditor::new(Vec::new());
+    ed.set_single_line(true);
+    feed(&mut ed, b"\x1b[200~a\r\nb\x1b[201~");
+    assert_eq!(ed.text(), "ab", "pasted newlines dropped");
+}
+
+#[test]
 fn unknown_sequences_ignored_and_utf8_typed() {
     let mut ed = LineEditor::new(Vec::new());
     feed(&mut ed, b"\x1b[9;9z");

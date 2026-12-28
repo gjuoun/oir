@@ -8,6 +8,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use super::args::Cli;
+use super::tty_read::{ReadOutcome, read_setup_line};
 use crate::kernel::catalog::Credential;
 use crate::kernel::config::{Config, config_dir_from};
 use defaults::ApiKind;
@@ -100,13 +101,33 @@ fn read_line_stdin(hidden: bool) -> Result<Option<String>, String> {
     }
 }
 
+/// Real-terminal line read: the wrap-aware raw-mode editor on a TTY
+/// (hidden input stays hidden), cooked read_line otherwise.
+fn read_line_real(prompt: &str, hidden: bool) -> Result<Option<String>, String> {
+    if std::io::stdin().is_terminal()
+        && std::io::stderr().is_terminal()
+        && let Some(outcome) = read_setup_line(prompt, hidden)
+    {
+        return Ok(match outcome {
+            ReadOutcome::Line(text) => Some(text),
+            ReadOutcome::Cancelled | ReadOutcome::Eof => None,
+        });
+    }
+    {
+        let mut err = std::io::stderr().lock();
+        let _ = write!(err, "{prompt}");
+        let _ = err.flush();
+    }
+    read_line_stdin(hidden)
+}
+
 /// Real-terminal interactive flow; prompts go to stderr.
 pub(super) fn run_real(path: &Path) -> Result<Answers, String> {
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let mut fetch = |kind: &ApiKind, base_url: &str, credential: &Credential| {
         models::fetch_models(kind.api, base_url, credential, &env)
     };
-    let mut read = |hidden: bool| read_line_stdin(hidden);
+    let mut read = |prompt: &str, hidden: bool| read_line_real(prompt, hidden);
     let mut write = |text: &str| {
         let _ = write!(std::io::stderr(), "{text}");
         let _ = std::io::stderr().flush();

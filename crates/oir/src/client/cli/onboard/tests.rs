@@ -35,14 +35,17 @@ pub(super) fn drive(
     let mut queue: VecDeque<Option<String>> = lines.iter().map(|s| Some((*s).to_owned())).collect();
     let mut hidden = Vec::new();
     let mut out = String::new();
+    let mut prompts = String::new();
     let answers = {
-        let mut read = |h: bool| {
+        let mut read = |p: &str, h: bool| {
+            prompts.push_str(p);
             hidden.push(h);
             Ok(queue.pop_front().unwrap_or(None))
         };
         let mut write = |t: &str| out.push_str(t);
         prompt_answers(&mut read, &mut write, fetch, existing)
     };
+    out.push_str(&prompts);
     Flow {
         answers,
         hidden,
@@ -244,7 +247,7 @@ fn write_then_reload_and_mode_0600() {
         .collect();
     let mut out = String::new();
     let answers = {
-        let mut read = |_h: bool| Ok(queue.pop_front().unwrap_or(None));
+        let mut read = |_p: &str, _h: bool| Ok(queue.pop_front().unwrap_or(None));
         let mut write = |t: &str| out.push_str(t);
         run_interactive(&path, &mut read, &mut write, &mut fetch).expect("onboarding writes config")
     };

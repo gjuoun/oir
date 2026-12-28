@@ -95,6 +95,7 @@ mkdir -p "$DIR"
 chmod 755 "$tmp/$asset"
 mv -f "$tmp/$asset" "$DIR/oir"
 printf 'Installed %s to %s\n' "$("$DIR/oir" --version 2>/dev/null || echo oir)" "$DIR/oir"
+printf 'Next: run `oir setup` to add a provider and models, or `oir init` to write a template config.\n'
 
 case ":$PATH:" in
   *":$DIR:"*) ;;

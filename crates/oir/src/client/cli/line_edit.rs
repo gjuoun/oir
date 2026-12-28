@@ -57,6 +57,7 @@ pub(super) struct LineEditor {
     utf8_need: usize,
     armed: bool,
     pasting: Option<Vec<u8>>,
+    single_line: bool,
 }
 
 mod key_parse;
@@ -75,7 +76,14 @@ impl LineEditor {
             utf8_need: 0,
             armed: false,
             pasting: None,
+            single_line: false,
         }
+    }
+
+    /// Single-line mode (setup prompts): Enter submits instead of
+    /// inserting a newline, and pasted newlines are dropped.
+    pub(super) fn set_single_line(&mut self, single_line: bool) {
+        self.single_line = single_line;
     }
 
     pub(super) fn into_history(self) -> Vec<String> {
@@ -118,6 +126,7 @@ impl LineEditor {
         }
         match byte {
             0x1b => self.escape = Escape::GotEsc,
+            0x0a if self.single_line => return self.submit(),
             0x0a => self.apply(Key::Char('\n')),
             0x0d => return self.submit(),
             0x03 => return self.ctrl_c(),

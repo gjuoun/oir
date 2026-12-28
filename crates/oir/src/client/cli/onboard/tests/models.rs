@@ -15,7 +15,7 @@ fn seed_two_provider_config(dir: &Path) {
 fn run_lines(path: &Path, lines: &[&str], fetch: &mut Fetch) -> Result<Answers, String> {
     let mut queue: VecDeque<Option<String>> = lines.iter().map(|s| Some((*s).to_owned())).collect();
     let mut out = String::new();
-    let mut read = |_h: bool| Ok(queue.pop_front().unwrap_or(None));
+    let mut read = |_p: &str, _h: bool| Ok(queue.pop_front().unwrap_or(None));
     let mut write = |t: &str| out.push_str(t);
     run_interactive(path, &mut read, &mut write, fetch.as_mut())
 }
@@ -95,7 +95,7 @@ fn interactive_eof_writes_no_file() {
     let root = temp_dir("eof");
     let path = root.join("config.json");
     let mut fetch = ok_fetch(&["m1"]);
-    let mut read = |_h: bool| Ok(None);
+    let mut read = |_p: &str, _h: bool| Ok(None);
     let mut write = |_t: &str| {};
     let err = run_interactive(&path, &mut read, &mut write, &mut fetch).expect_err("EOF cancels");
     assert!(err.contains("cancelled"), "{err}");

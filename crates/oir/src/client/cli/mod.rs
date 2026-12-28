@@ -21,6 +21,7 @@ mod session_local;
 #[cfg(test)]
 mod tests;
 mod tool_display;
+mod tty_layout;
 mod tty_read;
 mod turn;
 mod user_block;

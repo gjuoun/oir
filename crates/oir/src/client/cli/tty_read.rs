@@ -1,15 +1,15 @@
 //! Raw-mode IO glue for the interactive line editor. No unsafe code:
-//! raw mode is entered and restored by invoking \`stty\` (saving with
-//! \`-g\`) from safe Rust. When setup fails, the caller falls back to
-//! the cooked read_line path.
-
+//! raw mode is entered and restored by invoking `stty` (saving with
+//! `-g`) from safe Rust. When setup fails, the caller falls back to
+//! the cooked read_line path. Rendering goes through the wrap-aware
+//! layout in tty_layout.rs, so long lines that wrap on the terminal
+//! still redraw and backspace across the wrap boundary correctly.
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 
 use super::line_edit::{Feed, LineEditor};
+use super::tty_layout::{display_text, move_below_block, render, terminal_columns};
 
-/// Prefix drawn before every buffer line after the first one.
-const CONTINUATION: &str = "  ";
 /// Hint printed on the first Ctrl-C at an empty prompt.
 const EXIT_HINT: &str = "Press Ctrl-C again to exit";
 
@@ -27,7 +27,7 @@ struct RawGuard {
 }
 
 impl RawGuard {
-    fn enable() -> Option<Self> {
+    fn enable(out: &mut impl Write) -> Option<Self> {
         let saved = stty_capture("-g")?;
         let mut guard = RawGuard {
             saved: Some(saved),
@@ -36,21 +36,17 @@ impl RawGuard {
         if !stty_apply(&[
             "-echo", "-icanon", "-isig", "-opost", "-icrnl", "min", "1", "time", "0",
         ]) {
-            guard.restore();
+            guard.restore(out);
             return None;
         }
-        {
-            let mut out = std::io::stdout();
-            let _ = out.write_all(b"\x1b[>1u\x1b[?2004h");
-            let _ = out.flush();
-        }
+        let _ = out.write_all(b"\x1b[>1u\x1b[?2004h");
+        let _ = out.flush();
         guard.seqs = true;
         Some(guard)
     }
 
-    fn restore(&mut self) {
+    fn restore(&mut self, out: &mut impl Write) {
         if self.seqs {
-            let mut out = std::io::stdout();
             let _ = out.write_all(b"\x1b[<u\x1b[?2004l");
             let _ = out.flush();
             self.seqs = false;
@@ -68,7 +64,8 @@ impl RawGuard {
 
 impl Drop for RawGuard {
     fn drop(&mut self) {
-        self.restore();
+        let mut out = std::io::stdout().lock();
+        self.restore(&mut out);
     }
 }
 
@@ -95,46 +92,6 @@ fn stty_apply(args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Row/column of the editor cursor inside the rendered prompt block.
-fn cursor_at(prompt: &str, text: &str, cursor: usize) -> (usize, usize) {
-    let before: String = text.chars().take(cursor).collect();
-    let row = before.matches('\n').count();
-    let line_len = before.rsplit('\n').next().map_or(0, |s| s.chars().count());
-    let offset = if row == 0 {
-        prompt.chars().count()
-    } else {
-        CONTINUATION.len()
-    };
-    (row, offset + line_len)
-}
-
-fn render(out: &mut impl Write, prompt: &str, editor: &LineEditor, last_row: &mut usize) {
-    if *last_row > 0 {
-        let _ = write!(out, "\u{1b}[{}A", *last_row);
-    }
-    let _ = write!(out, "\r\u{1b}[J{prompt}");
-    let text = editor.text();
-    let mut rows = 1usize;
-    for (i, line) in text.split('\n').enumerate() {
-        if i > 0 {
-            let _ = write!(out, "\r\n{CONTINUATION}");
-            rows += 1;
-        }
-        let _ = out.write_all(line.as_bytes());
-    }
-    let (row, col) = cursor_at(prompt, &text, editor.cursor());
-    let up = rows - 1 - row;
-    if up > 0 {
-        let _ = write!(out, "\u{1b}[{up}A");
-    }
-    let _ = out.write_all(b"\r");
-    if col > 0 {
-        let _ = write!(out, "\u{1b}[{col}C");
-    }
-    let _ = out.flush();
-    *last_row = row;
-}
-
 fn write_exit_hint(out: &mut impl Write) {
     let _ = write!(out, "\r\n{EXIT_HINT}\r\n");
 }
@@ -149,32 +106,36 @@ fn erase_prompt(out: &mut impl Write, last_row: usize) {
     let _ = write!(out, "\u{1b}[J");
 }
 
-/// Reads one line in raw mode. \`None\` when raw setup fails (caller falls
+/// Reads one line in raw mode. `None` when raw setup fails (caller falls
 /// back to the cooked path). The terminal is always restored before this
-/// returns, and \`history\` is updated with the submitted line. When \`ansi\`
+/// returns, and `history` is updated with the submitted line. When `ansi`
 /// is on, a submitted prompt block is erased instead of left in scrollback.
-pub(super) fn read_line_tty(
+fn read_line_raw<W: Write>(
     prompt: &str,
     history: &mut Vec<String>,
     ansi: bool,
+    hidden: bool,
+    single_line: bool,
+    out: &mut W,
 ) -> Option<ReadOutcome> {
-    let mut guard = RawGuard::enable()?;
+    let mut guard = RawGuard::enable(out)?;
+    let columns = terminal_columns();
     let mut editor = LineEditor::new(std::mem::take(history));
+    editor.set_single_line(single_line);
     let mut input = std::io::stdin().lock().bytes();
-    let mut out = std::io::stdout().lock();
     let mut last_row = 0usize;
-    render(&mut out, prompt, &editor, &mut last_row);
+    render(out, prompt, &editor, &mut last_row, columns, hidden);
     let outcome = loop {
         match input.next() {
             None | Some(Err(_)) => break ReadOutcome::Eof,
             Some(Ok(byte)) => match editor.feed_byte(byte) {
                 Feed::Continue | Feed::Cleared => {
-                    render(&mut out, prompt, &editor, &mut last_row);
+                    render(out, prompt, &editor, &mut last_row, columns, hidden);
                 }
                 Feed::Armed => {
-                    write_exit_hint(&mut out);
+                    write_exit_hint(out);
                     last_row = 0;
-                    render(&mut out, prompt, &editor, &mut last_row);
+                    render(out, prompt, &editor, &mut last_row, columns, hidden);
                 }
                 Feed::Submit => break ReadOutcome::Line(editor.text()),
                 Feed::Cancelled => break ReadOutcome::Cancelled,
@@ -183,25 +144,51 @@ pub(super) fn read_line_tty(
         }
     };
     if ansi && matches!(&outcome, ReadOutcome::Line(_)) {
-        erase_prompt(&mut out, last_row);
+        erase_prompt(out, last_row);
     } else {
-        let rows = 1 + editor.text().matches('\n').count();
-        let down = rows.saturating_sub(1 + last_row);
-        if down > 0 {
-            let _ = write!(out, "\u{1b}[{down}B");
-        }
-        let _ = write!(out, "\r\n");
+        let (text, cursor) = display_text(&editor, hidden);
+        move_below_block(out, prompt, &text, cursor, columns, last_row);
     }
     let _ = out.flush();
-    drop(out);
-    guard.restore();
+    guard.restore(out);
     *history = editor.into_history();
     Some(outcome)
+}
+
+/// Interactive-loop read: multiline editor on stdout, with history.
+pub(super) fn read_line_tty(
+    prompt: &str,
+    history: &mut Vec<String>,
+    ansi: bool,
+) -> Option<ReadOutcome> {
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    read_line_raw(prompt, history, ansi, false, false, &mut out)
+}
+
+/// Setup-prompt read: single-line editor on stderr (the setup stream),
+/// hidden input never echoed. Returns `None` when raw setup fails so
+/// the caller can fall back to the cooked path.
+pub(super) fn read_setup_line(prompt: &str, hidden: bool) -> Option<ReadOutcome> {
+    let stderr = std::io::stderr();
+    let mut out = stderr.lock();
+    read_line_raw(prompt, &mut Vec::new(), false, hidden, true, &mut out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn render_str(
+        editor: &LineEditor,
+        last_row: &mut usize,
+        columns: usize,
+        hidden: bool,
+    ) -> String {
+        let mut out = Vec::new();
+        render(&mut out, "P: ", editor, last_row, columns, hidden);
+        String::from_utf8(out).unwrap_or_default()
+    }
 
     #[test]
     fn render_multiline_uses_continuation_prefix_and_cursor() {
@@ -209,19 +196,53 @@ mod tests {
         for b in b"ab\ncd" {
             editor.feed_byte(*b);
         }
-        let mut out = Vec::new();
         let mut last_row = 0;
-        render(&mut out, "\u{203a} ", &editor, &mut last_row);
-        let s = String::from_utf8(out).unwrap_or_default();
-        assert!(s.contains("\u{203a} ab\r\n  cd"), "{s:?}");
+        let s = render_str(&editor, &mut last_row, 80, false);
+        assert!(s.contains("P: ab\r\n  cd"), "{s:?}");
         assert!(s.ends_with("\r\u{1b}[4C"), "{s:?}");
         assert_eq!(last_row, 1);
         editor.feed_byte(0x01);
-        let mut out = Vec::new();
-        render(&mut out, "\u{203a} ", &editor, &mut last_row);
-        let s = String::from_utf8(out).unwrap_or_default();
+        let s = render_str(&editor, &mut last_row, 80, false);
         assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
-        assert!(s.ends_with("\r\u{1b}[2C"), "{s:?}");
+        assert!(s.ends_with("\r\u{1b}[3C"), "{s:?}");
+        assert_eq!(last_row, 0);
+    }
+
+    #[test]
+    fn backspace_across_wrap_boundary_unsticks_cursor() {
+        let mut editor = LineEditor::new(Vec::new());
+        for b in b"abcdefghij" {
+            editor.feed_byte(*b);
+        }
+        let mut last_row = 0;
+        let s = render_str(&editor, &mut last_row, 10, false);
+        assert!(s.contains("P: abcdefg\r\nhij"), "{s:?}");
+        assert!(s.ends_with("\r\u{1b}[3C"), "{s:?}");
+        assert_eq!(last_row, 1);
+        for _ in 0..3 {
+            editor.feed_byte(0x7f);
+        }
+        assert_eq!(editor.text(), "abcdefg");
+        let s = render_str(&editor, &mut last_row, 10, false);
+        assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
+        assert!(s.ends_with("\r\n\r"), "{s:?}");
+        assert_eq!(last_row, 1, "cursor on phantom row past full row");
+        editor.feed_byte(0x7f);
+        let s = render_str(&editor, &mut last_row, 10, false);
+        assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
+        assert!(s.ends_with("\r\u{1b}[9C"), "{s:?}");
+        assert_eq!(last_row, 0);
+    }
+
+    #[test]
+    fn render_hidden_never_echoes_text() {
+        let mut editor = LineEditor::new(Vec::new());
+        for b in b"secret" {
+            editor.feed_byte(*b);
+        }
+        let mut last_row = 0;
+        let s = render_str(&editor, &mut last_row, 80, true);
+        assert_eq!(s, "\r\u{1b}[JP: \r\u{1b}[3C", "{s:?}");
         assert_eq!(last_row, 0);
     }
 
@@ -231,15 +252,12 @@ mod tests {
         for b in b"x\ny" {
             editor.feed_byte(*b);
         }
-        let mut out = Vec::new();
         let mut last_row = 0;
-        render(&mut out, "\u{203a} ", &editor, &mut last_row);
+        let _ = render_str(&editor, &mut last_row, 80, false);
         assert_eq!(last_row, 1);
         assert_eq!(editor.feed_byte(0x03), Feed::Cleared);
-        out.clear();
-        render(&mut out, "\u{203a} ", &editor, &mut last_row);
-        let s = String::from_utf8(out).unwrap_or_default();
-        assert!(s.contains("\u{203a} "), "{s:?}");
+        let s = render_str(&editor, &mut last_row, 80, false);
+        assert!(s.contains("P: "), "{s:?}");
         assert!(!s.contains("\r\n"), "no continuation line left: {s:?}");
         assert_eq!(last_row, 0);
     }

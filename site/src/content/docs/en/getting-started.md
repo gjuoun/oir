@@ -26,7 +26,7 @@ Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.7` to pick a ver
 | Linux x64   | 4.2 MB                |
 | Windows x64 | 3.8 MB                |
 
-After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.7`.
+After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.7`. The install script also prints a next-step hint on success: run `oir setup` to add a provider and models interactively, or `oir init` first to write a template config with placeholders.
 
 Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first and then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`), leaving config and session data in `~/.config/oir` for you to delete yourself.
 

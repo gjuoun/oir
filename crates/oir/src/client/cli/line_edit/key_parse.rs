@@ -160,6 +160,9 @@ impl LineEditor {
     }
 
     pub(super) fn insert_newline(&mut self) -> super::Feed {
+        if self.single_line {
+            return self.submit();
+        }
         self.armed = false;
         self.apply(Key::Char('\n'));
         super::Feed::Continue
@@ -182,7 +185,10 @@ impl LineEditor {
     fn insert_paste(&mut self, payload: &[u8]) {
         let text = String::from_utf8_lossy(payload);
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        let chars: Vec<char> = normalized.chars().collect();
+        let chars: Vec<char> = normalized
+            .chars()
+            .filter(|c| !self.single_line || *c != '\n')
+            .collect();
         let n = chars.len();
         self.chars.splice(self.cursor..self.cursor, chars);
         self.cursor += n;

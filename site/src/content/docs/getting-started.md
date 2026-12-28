@@ -26,7 +26,7 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 | Linux x64   | 4.2 MB            |
 | Windows x64 | 3.8 MB            |
 
-安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.7`。
+安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.7`。安装脚本成功后还会打印下一步提示：先跑 `oir setup` 新增 provider 与模型（交互式引导），或先跑 `oir init` 写一份带占位符的模板配置。
 
 卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon 再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录），配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
 
