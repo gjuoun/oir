@@ -22,9 +22,9 @@ Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.6` to pick a ver
 
 | Platform    | v0.0.6 size (approx.) |
 | ----------- | --------------------- |
-| macOS arm64 | 2.8 MB                |
-| Linux x64   | 4.1 MB                |
-| Windows x64 | 3.6 MB                |
+| macOS arm64 | 2.9 MB                |
+| Linux x64   | 4.2 MB                |
+| Windows x64 | 3.8 MB                |
 
 After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.6`.
 
