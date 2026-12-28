@@ -36,17 +36,18 @@ fn non_empty(v: &Value) -> bool {
 }
 
 fn bounded_text(v: &Value) -> String {
-    let out = if let Some(s) = v.as_str() {
-        s.to_owned()
-    } else {
-        let mut sink = BoundedBuf {
-            buf: Vec::new(),
-            limit: MAX_ERROR_CHARS,
-        };
-        let _ = serde_json::to_writer(&mut sink, v);
-        String::from_utf8_lossy(&sink.buf).into_owned()
+    if let Some(s) = v.as_str() {
+        return s.trim().chars().take(MAX_ERROR_CHARS).collect();
+    }
+    let mut sink = BoundedBuf {
+        buf: Vec::new(),
+        limit: MAX_ERROR_CHARS * 4,
     };
-    out.chars().take(MAX_ERROR_CHARS).collect()
+    let _ = serde_json::to_writer(&mut sink, v);
+    String::from_utf8_lossy(&sink.buf)
+        .chars()
+        .take(MAX_ERROR_CHARS)
+        .collect()
 }
 
 fn data_has_other(d: &Value) -> bool {
@@ -66,8 +67,13 @@ pub(super) fn response_error(err: &Value) -> String {
     let msg = err
         .get("message")
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
         .unwrap_or("peer request failed");
-    let msg: String = msg.chars().take(MAX_ERROR_CHARS).collect();
+    let msg: String = super::transcript::clean_controls(msg)
+        .chars()
+        .take(MAX_ERROR_CHARS)
+        .collect();
     let data = err.get("data").filter(|v| !v.is_null());
     let detail = match data {
         None => None,
@@ -81,8 +87,7 @@ pub(super) fn response_error(err: &Value) -> String {
     let Some(detail) = detail else {
         return msg;
     };
-    let text = bounded_text(detail);
-    let text = text.trim();
+    let text = super::transcript::clean_controls(bounded_text(detail).trim());
     if text.is_empty() {
         msg
     } else {
