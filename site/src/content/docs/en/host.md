@@ -48,9 +48,9 @@ On a fresh Host session, `oir` drives the external harness in this order:
 
 1. Spawn the harness subprocess (template `command` in the session `cwd`, inheriting the daemon environment with template `env` layered on top).
 2. Run the ACP `initialize` handshake.
-3. Call `session/new`, registering the `oir` MCP shim:
-   `mcpServers: [{ name: "oir", command: <oir executable>, args: ["mcp-serve"], env: { OIR_DAEMON_SOCKET, OIR_HOST_TOKEN, OIR_HOST_SESSION } }]`.
-   Exception: kiro (v3) drops stdio `mcpServers` entries passed over ACP (its `mcpCapabilities` are only http/sse), so the same shim entry is instead merged into the workspace config `<cwd>/.kiro/settings/mcp.json` under `mcpServers.oir` before the session starts, and `session/new` (and `session/load` on resume) passes `mcpServers: []`; the original file bytes are restored when the run ends (a file oir created is removed). Within one daemon only one kiro host run may be active per cwd (a second one errors; separate daemons are not mutexed). An existing `mcp.json` that is not valid JSON or whose `mcpServers` is not an object is refused; new directories are 0700 and the file is written as 0600 via an atomic sibling temp file + rename; `.kiro` / `.kiro/settings` / `mcp.json` symlinks and non-regular or >1 MiB `mcp.json` files are rejected. If the template `command` carries `--workspace-trust untrusted`, kiro will not load the workspace config and `oir` errors explicitly instead of silently running tool-less.
+3. Call `session/new`, registering the `oir` HTTP MCP endpoint:
+   `mcpServers: [{ type: "http", name: "oir", url: "http://127.0.0.1:<port>/mcp", headers: [{ name: "Authorization", value: "Bearer <token>" }] }]`.
+   The URL is the loopback HTTP MCP endpoint the daemon binds at startup (`127.0.0.1` random port, logged to the daemon log); `<token>` is a random token bound to this host session's `(session_id, cwd)`. Every harness (agy, kiro v3, Claude Code, ...) uses the same form; there is no stdio shim and no workspace `mcp.json`.
 4. Apply `model`, `effort`, and `mode` via the config options exposed by the harness.
 5. Send the first prompt as `host system prompt` + blank line + user prompt; subsequent rounds send only the task text (no role prompt is sent; Host mode uses the host system prompt).
 
@@ -75,14 +75,16 @@ Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `to
 | Claude Code  | `mcp__oir__<tool>` (arguments object passed directly as the tool input)       |
 | kiro         | `tool::oir::<tool>` (deferred: load the schema first with the built-in `load_resource` using `id` set to `tool::oir::<tool>`, then call with the arguments object) |
 
-## MCP shim and the six delegation tools
+## HTTP MCP endpoint and the six delegation tools
 
-`oir mcp-serve` is a hidden stdio MCP server subcommand spawned by the harness (not intended to be run directly by users). It handles:
+At startup the daemon binds a loopback HTTP MCP endpoint on `127.0.0.1:0` (`http://127.0.0.1:<port>/mcp`, logged to the daemon log) and authenticates it with the `Authorization: Bearer <token>` header from the host session's `mcpServers` entry (the token is bound to that session's `(session_id, cwd)`; missing or unknown tokens get a 401 JSON reply). It speaks minimal HTTP/1.1 with `Connection: close` and supports:
 
-- `initialize`: returns the protocol version, `tools` capability, and `serverInfo` (`oir`).
-- `server/discover` / `ping`: returns `{}` (supports non-standard discovery probes from some harnesses).
-- `tools/list`: forwards a `HostTools` request over the daemon socket and returns the six tool definitions.
-- `tools/call`: forwards a `HostToolCall` request over the daemon socket, authenticated by `OIR_HOST_TOKEN` bound to `(session_id, cwd)`, and returns the ack or error as an MCP tool result.
+| Method and path | Behaviour |
+| --- | --- |
+| `POST /mcp` | JSON-RPC 2.0 (single object or batch array); `initialize` → protocol version (echoes the request `protocolVersion`, default `2025-11-25`), `tools` capability, and `serverInfo` (`oir`); `server/discover` / `ping` / unknown methods → `{}`; `tools/list` → the six delegation tool definitions; `tools/call` → an MCP tool result (`isError: true` on failure); pure notifications (no `id`) return 202 with an empty body; responses carry a stable `Mcp-Session-Id` header (echoed back by clients, ignored) |
+| `GET /mcp` | 405 (`Allow: POST, DELETE`) |
+| `DELETE /mcp` | 200 `{}` |
+| Other paths | 404 |
 
 The six tools match main-agent semantics (background jobs, immediate ack with `job_id`, report delivered later):
 
@@ -125,7 +127,7 @@ Because ACP frames carry no turn id, turns on a single Host session run single-f
 - Each settled round appends `user`, `assistant` (text + `tool_use` blocks, usage, `stop_reason`, model), and one `tool_result` event per completed tool call.
 - Transcripts stay at `<temp_dir>/oir/peer-<session_id>-transcript.jsonl` (private file, same as peers); harness stderr stays in the sibling `peer-<session_id>-stderr.log` (private `0600`; request errors only echo the tail appended by that spawn).
 - `--continue` / `-c` or `--session <id>` hitting a Host session requires the same template (otherwise it errors and hints using `--host <name>` on a new session); `--host` pointing at an existing non-Host session also errors.
-- Resuming runs ACP `session/load` (passing the same `mcpServers`; kiro exception: `mcpServers: []`, reusing the workspace `mcp.json`) to continue the harness history without re-sending the host system prompt; if the harness refuses `session/load`, oir errors and asks you to start a new session.
+- Resuming runs ACP `session/load` (passing the same http `mcpServers` entry with a fresh token) to continue the harness history without re-sending the host system prompt; if the harness refuses `session/load`, oir errors and asks you to start a new session.
 
 ## Cancellation
 
@@ -136,7 +138,6 @@ Cancelling a running round via `oir session stop <id>` (or Ctrl-C / cancel signa
 - Global-layer `type: acp` templates only (the project layer allows `type: oir` only); must be paired with `-p` / `--print` (no interactive Host REPL yet).
 - Single-flight queueing per session (ACP frames carry no turn id).
 - No `shell` / `process` tools exposed over MCP (file and shell work uses the harness's native tools).
-- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of other harnesses (agy is verified live; kiro v3 handshake, config options, workspace stdio MCP and `load_resource` are tested live, while the full delegation-call approval loop awaits testing due to rate limits; Claude Code only has its calling form rendered).
-- A hard daemon kill or crash skips restoration, so `<cwd>/.kiro/settings/mcp.json` may retain a stale `oir` entry (its old token is unusable after restart); clean it up manually.
+- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of other harnesses (agy 1.6.4 and kiro v3 are both verified to reach `/mcp` with the `Authorization` header from the ACP `session/new` http entry; Claude Code only has its calling form rendered).
 
 Related pages: [Peers](/docs/peers/), [Peer templates](/docs/peer-templates/), [Subagents](/docs/subagents/), [CLI reference](/docs/cli/).
