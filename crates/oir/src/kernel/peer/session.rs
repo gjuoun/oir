@@ -51,7 +51,7 @@ pub struct PeerSession {
     template: PeerTemplate,
     cwd: PathBuf,
     transcript_path: PathBuf,
-    /// MCP servers handed to session/new and session/load (host: shim).
+    /// MCP servers handed to session/new and session/load (host: HTTP MCP entry).
     mcp_servers: Vec<Value>,
     greeted: bool,
 }
