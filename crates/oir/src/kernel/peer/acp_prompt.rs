@@ -1,6 +1,6 @@
 //! Prompt turns and notification draining for AcpConn (split from
 //! acp.rs for the 300-line gate): session/prompt collects updates
-//! under the same count/byte caps as the reader; host mode streams them.
+//! under the same count/byte caps as the reader.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
