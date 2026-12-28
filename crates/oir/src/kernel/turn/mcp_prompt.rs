@@ -20,18 +20,24 @@ pub(crate) enum HarnessKind {
     Agy,
     /// Claude Code: the tool `mcp__<server>__<tool>` with its input object.
     Claude,
+    /// kiro (v3): the deferred resource-v2 tool `tool::<server>::<tool>`,
+    /// schema loaded via `load_resource` first; ACP title `@<server>/<tool>`.
+    Kiro,
 }
 
 impl HarnessKind {
     /// Picks the calling form from the harness argv's program name:
-    /// `claude` → Claude Code, anything else → agy.
+    /// `kiro` → kiro, `claude` → Claude Code, anything else → agy.
     pub(crate) fn from_command(command: &[String]) -> Self {
         let prog = command.first().map_or("", String::as_str);
         let stem = Path::new(prog)
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or(prog);
-        if stem.to_ascii_lowercase().contains("claude") {
+            .unwrap_or(prog)
+            .to_ascii_lowercase();
+        if stem.contains("kiro") {
+            Self::Kiro
+        } else if stem.contains("claude") {
             Self::Claude
         } else {
             Self::Agy
@@ -46,6 +52,7 @@ fn call(harness: HarnessKind, tool: &str, args: &str) -> String {
             "call_mcp_tool {{ ServerName: \"{SERVER_NAME}\", ToolName: \"{tool}\", Arguments: {args} }}"
         ),
         HarnessKind::Claude => format!("mcp__{SERVER_NAME}__{tool} {args}"),
+        HarnessKind::Kiro => format!("tool::{SERVER_NAME}::{tool} {args}"),
     }
 }
 
@@ -67,6 +74,9 @@ pub(crate) fn section(harness: HarnessKind, presets: &[String], peers: &[String]
         ),
         HarnessKind::Claude => format!(
             "Calling form (harness: Claude Code): the tool `mcp__{SERVER_NAME}__<tool>` with the arguments object as its input."
+        ),
+        HarnessKind::Kiro => format!(
+            "Calling form (harness: kiro): the MCP tool `tool::{SERVER_NAME}::<tool>` from server `{SERVER_NAME}` (ACP title `@{SERVER_NAME}/<tool>`); it is deferred \u{2014} if its schema is not in context, first call the built-in `load_resource` with tool_id `tool::{SERVER_NAME}::<tool>` to load the schema, then call the tool with the arguments object as its input."
         ),
     };
     let prompt_call = call(
