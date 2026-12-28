@@ -50,6 +50,7 @@ oir -p --host harness --session my-host "补充单元测试"
 2. 发送 ACP `initialize` 握手。
 3. 发送 `session/new`，注册 `oir` 的 MCP shim：
    `mcpServers: [{ name: "oir", command: <oir 可执行文件>, args: ["mcp-serve"], env: { OIR_DAEMON_SOCKET, OIR_HOST_TOKEN, OIR_HOST_SESSION } }]`。
+   例外：kiro（v3）会丢弃 ACP 直传的 stdio `mcpServers` 条目（其 `mcpCapabilities` 只有 http/sse），改为在会话开始前把同一份 shim 条目合并写入 workspace 配置 `<cwd>/.kiro/settings/mcp.json` 的 `mcpServers.oir`，`session/new`（及续跑的 `session/load`）传 `mcpServers: []`；运行结束时原文件字节会被恢复（原本不存在则删除新建文件）。同一 cwd 同时只能跑一个 kiro host 会话（第二个直接报错）。模板 `command` 带 `--workspace-trust untrusted` 时 kiro 不会加载 workspace 配置，`oir` 会明确报错而不是静默无工具。
 4. 按模板与 harness 暴露的配置项应用 `model` / `effort` / `mode`。
 5. 首轮发送 `host system prompt` + 空行 + 用户 prompt；后续每轮只发送任务文本（不发 role prompt；Host 模式使用 `host system prompt`）。
 
@@ -66,12 +67,13 @@ ACP 协议没有独立的 system prompt 字段，因此 `oir` 只在新会话首
 
 Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有 `tools.<name>()` 代理。
 
-`<oir-mcp>` 段列出六个 MCP 委派工具，注入当前可用的 `presets` 与 `peers` 列表，并按模板 `command` 的程序名是否包含 `claude` 二选一渲染调用形态（默认 `call_mcp_tool`）：
+`<oir-mcp>` 段列出六个 MCP 委派工具，注入当前可用的 `presets` 与 `peers` 列表，并按模板 `command` 的程序名渲染调用形态（默认 `call_mcp_tool`）：
 
 | harness 形态 | 调用形式                                                                      |
 | ------------ | ----------------------------------------------------------------------------- |
 | 默认形态     | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
 | Claude Code  | `mcp__oir__<tool>`（输入参数对象直接作为工具入参）                            |
+| kiro         | `tool::oir::<tool>`（deferred：先用内置 `load_resource` 带该 tool_id 加载 schema，再以参数对象调用） |
 
 ## MCP shim 与六个委派工具
 
