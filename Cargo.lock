@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "oir"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "image",
  "libc",
