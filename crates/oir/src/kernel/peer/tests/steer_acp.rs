@@ -25,6 +25,7 @@ async fn start(record: &Path, mode: &str, delay_ms: &str) -> (AcpConn, String) {
         &fixture_command(),
         &env(record, mode, delay_ms),
         &std::env::temp_dir(),
+        None,
     )
     .expect("spawn fixture");
     conn.initialize().await.expect("initialize");
