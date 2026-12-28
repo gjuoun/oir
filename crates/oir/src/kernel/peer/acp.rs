@@ -77,8 +77,7 @@ impl AcpConn {
             Some(path) => match super::job::open_private_append(path) {
                 Some(file) => {
                     let mut offset = file.metadata().map_or(0, |m| m.len());
-                    if offset > super::transcript::MAX_STDERR_LOG_BYTES {
-                        let _ = file.set_len(0);
+                    if offset > super::transcript::MAX_STDERR_LOG_BYTES && file.set_len(0).is_ok() {
                         offset = 0;
                     }
                     (Some(file), offset, Some(path.to_path_buf()))
