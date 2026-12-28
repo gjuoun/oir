@@ -14,7 +14,6 @@ section: config
 
 ```text
 oir -p [OPTIONS] [PROMPT...]
-oir -p --host <TEMPLATE> [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
 oir session list
 oir session show <ID>
@@ -31,7 +30,7 @@ oir peers
 - `oir -p`（print mode）：核心用法，跑一个 turn 后退出，不进入循环。支持 `--output-format text|json|stream-json` 与 `--prompt-file`。
 - `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按 [配置指南](/zh/docs/configuration/) 填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
 
-默认每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。传 `--host <TEMPLATE>` 时会话标记为 `host:<TEMPLATE>`，`-c` / `-s` 命中该会话要求同一模板并通过 harness 的 `session/load` 续跑（见 [Host 模式](/zh/docs/host/)）。
+默认每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。
 
 ## print mode 示例
 
@@ -86,7 +85,6 @@ echo "修复编译错误" | oir -p --prompt-file -
 | `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                           |
 | `--fast`                       | fast 模式。                                                                                                                       |
-| `--host <TEMPLATE>`            | Host 模式：必须带 `-p`；复用全局 `type: acp` peer 模板把外部 harness 当主 Agent（见 [Host 模式](/zh/docs/host/)）。               |
 | `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.10`）。                                                                                                  |
 
 已移除的 flags（传入任一都会以参数错误退出，退出码 2）：`-g` / `--global`、`--new`、`--interactive` / `-i`（不传 `-p` 默认进交互，每次新建 session，继续用 `-c`/`--continue`，指定用 `-s`/`--session <ID>`）；`--file`、`--no-save`（prompt 为位置参数，读文件用 `--prompt-file`）；`--db`、`--image`；以及权限 flags `--read-only` / `-y` / `--yes` / `--yolo`（工具调用不再设 gate）。
