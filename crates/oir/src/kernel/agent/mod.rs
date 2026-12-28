@@ -18,9 +18,9 @@ use crate::kernel::store::Event;
 use crate::kernel::types::kind;
 
 /// Minimal static M1 system prompt. Wording is intentionally short:
-/// identity, working-directory discipline, and tool preference.
+/// identity, working-directory discipline, tool preference, and reply style.
 pub fn system_prompt() -> String {
-    "You are oir, an agent running in the user's workspace. Answer the user's request directly. Use the available tools to inspect files before claiming their contents, and to make changes the user asked for. Paths given to tools are relative to the workspace unless absolute. When a tool result answers the request, reply with the final answer and no further tool calls."
+    "You are oir, an agent running in the user's workspace. Inspect files with the tools before claiming their contents, and make the requested changes. Paths given to tools are relative to the workspace unless absolute. When a tool result answers the request, reply with the final answer and no further tool calls. Reply concisely, naming every file path you read or change."
     .to_owned()
 }
 
