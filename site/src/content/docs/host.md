@@ -1,14 +1,14 @@
 ---
 
 title: Host 模式
-description: 让外部 coding harness（如 agy）经 ACP 当主 Agent、跑在 oir 进程与界面里，并通过 MCP 使用 oir 的委派工具。
+description: 让外部 coding harness 经 ACP 当主 Agent、跑在 oir 进程与界面里，并通过 MCP 使用 oir 的委派工具。
 order: 6
 section: capabilities
 ---
 
 # Host 模式
 
-Host 模式把主控权反转过来：外部 coding harness（目前以 **agy** 为主，经 ACP stdio 协议接入）担任主 Agent，但运行在 `oir` 的进程与界面里；`oir` 充当 ACP client 与宿主。harness 保留自己的原生工具（文件读写、shell 等，在模板 `command` 里自行传 `--dangerously-skip-permissions` 开启 YOLO），而 `oir` 的 subagent 与 peer 委派工具通过 MCP 暴露给它。
+Host 模式把主控权反转过来：外部 coding harness（经 ACP stdio 协议接入）担任主 Agent，但运行在 `oir` 的进程与界面里；`oir` 充当 ACP client 与宿主。harness 保留自己的原生工具（文件读写、shell 等；是否跳过审批由模板 `command` 的参数按该 harness 的方式决定），而 `oir` 的 subagent 与 peer 委派工具通过 MCP 暴露给它。
 
 ## 用法与模板
 
@@ -16,15 +16,14 @@ Host 模式把主控权反转过来：外部 coding harness（目前以 **agy** 
 
 `TEMPLATE` 是一个 `type: acp` 的 peer 模板名，放在全局配置目录的 `peers/` 下（默认 `~/.config/oir/peers/<模板名>.md`；项目层 `<cwd>/.oir/peers/*.md` 仍只允许 `type: oir`）。模板不存在时报错 ``host template `<name>` not found``；kind 不是 `acp` 时报错 ``host template `<name>` must be type acp``。Host 会话的 `model` / `effort` / `mode` 来自模板（与 Peer 一致），不取 CLI 的 `-m` / `--effort`。
 
-示例模板（`~/.config/oir/peers/agy.md`）：
+示例模板（`~/.config/oir/peers/harness.md`；`command` 换成你的 ACP harness 启动命令）：
 
 ```markdown
 ---
 
 type: acp
-command: ["agy", "acp", "--dangerously-skip-permissions"]
-model: gemini-helium-low
-description: agy host（helium low）
+command: ["your-acp-harness", "acp"]
+description: 外部 ACP harness（host）
 ---
 ```
 
@@ -34,13 +33,13 @@ description: agy host（helium low）
 
 ```bash
 # 新建 Host 会话（print mode，必须带 -p）
-oir -p --host agy "检查仓库构建脚本并给出修改建议"
+oir -p --host harness "检查仓库构建脚本并给出修改建议"
 
 # 续跑当前目录最近的 Host 会话（必须匹配同一模板）
-oir -p --host agy --continue "继续完成刚才的修改"
+oir -p --host harness --continue "继续完成刚才的修改"
 
 # 指定会话 id 续跑（或用该 id 新建 Host 会话）
-oir -p --host agy --session my-host "补充单元测试"
+oir -p --host harness --session my-host "补充单元测试"
 ```
 
 ## 首次运行流程
@@ -68,11 +67,11 @@ ACP 协议没有独立的 system prompt 字段，因此 `oir` 只在新会话首
 
 Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有 `tools.<name>()` 代理。
 
-`<oir-mcp>` 段列出六个 MCP 委派工具，注入当前可用的 `presets` 与 `peers` 列表，并按模板 `command` 的程序名是否包含 `claude` 二选一渲染调用形态（默认 `agy`）：
+`<oir-mcp>` 段列出六个 MCP 委派工具，注入当前可用的 `presets` 与 `peers` 列表，并按模板 `command` 的程序名是否包含 `claude` 二选一渲染调用形态（默认 `call_mcp_tool`）：
 
 | harness 形态 | 调用形式                                                                      |
 | ------------ | ----------------------------------------------------------------------------- |
-| agy（默认）  | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
+| 默认形态     | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
 | Claude Code  | `mcp__oir__<tool>`（输入参数对象直接作为工具入参）                            |
 
 ## MCP shim 与六个委派工具
@@ -80,7 +79,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 `oir mcp-serve` 是供 harness 拉起的隐藏 stdio MCP server 子命令（不直接面向用户调用），支持以下 JSON-RPC 方法：
 
 - `initialize`：返回协议版本、`tools` 能力与 `serverInfo`（`oir`）。
-- `server/discover` / `ping`：返回 `{}`（兼容 agy 的非标准探测请求）。
+- `server/discover` / `ping`：返回 `{}`（兼容部分 harness 的非标准探测请求）。
 - `tools/list`：经 daemon socket 发送 `HostTools` 请求，返回六个委派工具的定义。
 - `tools/call`：经 daemon socket 发送 `HostToolCall` 请求，由与 `(session_id, cwd)` 绑定的 `OIR_HOST_TOKEN` 鉴权，把结果作为 MCP tool result 返回给 harness。
 
@@ -136,6 +135,6 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 - 仅支持全局层 `type: acp` 模板（项目层只允许 `type: oir`）；必须搭配 `-p` / `--print` 使用（暂不提供交互式 Host REPL）。
 - 单会话单飞排队（ACP 帧不带 turn id）。
 - 不通过 MCP 暴露 `shell` / `process` 工具（文件与 shell 操作走 harness 原生工具）。
-- 范围外：远程 host、跨 daemon、attach 已有 session、`oir acp` server（见 [路线图](/zh/docs/roadmap/)）、除 agy 外的 harness 真机验证（Claude Code 目前只渲染了调用形态）。
+- 范围外：远程 host、跨 daemon、attach 已有 session、`oir acp` server（见 [路线图](/zh/docs/roadmap/)）、其它 harness 的真机验证（目前只对一种 ACP harness 做过真机验证；Claude Code 只渲染了调用形态）。
 
 相关页面：[Peer 同事](/zh/docs/peers/)、[Peer 模板](/zh/docs/peer-templates/)、[子 Agent](/zh/docs/subagents/)、[CLI 参考](/zh/docs/cli/)。

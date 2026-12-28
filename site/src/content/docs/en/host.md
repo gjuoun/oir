@@ -1,14 +1,14 @@
 ---
 
 title: Host mode
-description: Run an external coding harness (such as agy) as the main Agent inside the oir process and UI over ACP, with oir delegation tools exposed via MCP.
+description: Run an external coding harness as the main Agent inside the oir process and UI over ACP, with oir delegation tools exposed via MCP.
 order: 6
 section: capabilities
 ---
 
 # Host mode
 
-Host mode inverts control: an external coding harness (starting with **agy** over ACP stdio) acts as the main Agent while running inside the `oir` process and UI, with `oir` acting as the ACP client and host. The harness keeps its own native tools (file read/write, shell, etc. — opt into YOLO by passing `--dangerously-skip-permissions` in the template's `command`), while `oir` exposes its subagent and peer delegation tools over MCP.
+Host mode inverts control: an external coding harness (connected over ACP stdio) acts as the main Agent while running inside the `oir` process and UI, with `oir` acting as the ACP client and host. The harness keeps its own native tools (file read/write, shell, etc. — whether approvals are skipped is decided by the template's `command` arguments in that harness's own way), while `oir` exposes its subagent and peer delegation tools over MCP.
 
 ## Usage and templates
 
@@ -16,15 +16,14 @@ Enable Host mode with `--host <TEMPLATE>`. It **must be used with `-p` / `--prin
 
 `TEMPLATE` names a `type: acp` peer template in the global config dir's `peers/` directory (default `~/.config/oir/peers/<template>.md`; the project layer `<cwd>/.oir/peers/*.md` still allows `type: oir` only). A missing template errors with ``host template `<name>` not found``; a non-`acp` template errors with ``host template `<name>` must be type acp``. The host session's `model`, `effort`, and `mode` come from the template (same as peers), not from CLI `-m` / `--effort`.
 
-Example template (`~/.config/oir/peers/agy.md`):
+Example template (`~/.config/oir/peers/harness.md`; replace `command` with your ACP harness's launch command):
 
 ```markdown
 ---
 
 type: acp
-command: ["agy", "acp", "--dangerously-skip-permissions"]
-model: gemini-helium-low
-description: agy host (helium low)
+command: ["your-acp-harness", "acp"]
+description: external ACP harness (host)
 ---
 ```
 
@@ -34,13 +33,13 @@ Starting and resuming a Host session:
 
 ```bash
 # Start a new Host session (print mode; -p is required)
-oir -p --host agy "Inspect the build scripts and suggest improvements"
+oir -p --host harness "Inspect the build scripts and suggest improvements"
 
 # Continue the most recent Host session for this directory (same template required)
-oir -p --host agy --continue "Apply the change you suggested"
+oir -p --host harness --continue "Apply the change you suggested"
 
 # Resume a named Host session (or create it with that id)
-oir -p --host agy --session my-host "Add unit tests"
+oir -p --host harness --session my-host "Add unit tests"
 ```
 
 ## First-run flow
@@ -68,19 +67,19 @@ Because ACP has no dedicated system prompt field, `oir` prepends the host system
 
 Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `tools.<name>()` proxy.
 
-`<oir-mcp>` documents the six MCP delegation tools, injects the available `presets` and `peers` lists, and chooses one of two calling forms based on whether the template `command` program name contains `claude` (defaulting to `agy`):
+`<oir-mcp>` documents the six MCP delegation tools, injects the available `presets` and `peers` lists, and chooses one of two calling forms based on whether the template `command` program name contains `claude` (defaulting to `call_mcp_tool`):
 
-| Harness form  | Call syntax                                                                   |
-| ------------- | ----------------------------------------------------------------------------- |
-| agy (default) | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
-| Claude Code   | `mcp__oir__<tool>` (arguments object passed directly as the tool input)       |
+| Harness form | Call syntax                                                                   |
+| ------------ | ----------------------------------------------------------------------------- |
+| Default form | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
+| Claude Code  | `mcp__oir__<tool>` (arguments object passed directly as the tool input)       |
 
 ## MCP shim and the six delegation tools
 
 `oir mcp-serve` is a hidden stdio MCP server subcommand spawned by the harness (not intended to be run directly by users). It handles:
 
 - `initialize`: returns the protocol version, `tools` capability, and `serverInfo` (`oir`).
-- `server/discover` / `ping`: returns `{}` (supports agy's non-standard discovery probe).
+- `server/discover` / `ping`: returns `{}` (supports non-standard discovery probes from some harnesses).
 - `tools/list`: forwards a `HostTools` request over the daemon socket and returns the six tool definitions.
 - `tools/call`: forwards a `HostToolCall` request over the daemon socket, authenticated by `OIR_HOST_TOKEN` bound to `(session_id, cwd)`, and returns the ack or error as an MCP tool result.
 
@@ -136,6 +135,6 @@ Cancelling a running round via `oir session stop <id>` (or Ctrl-C / cancel signa
 - Global-layer `type: acp` templates only (the project layer allows `type: oir` only); must be paired with `-p` / `--print` (no interactive Host REPL yet).
 - Single-flight queueing per session (ACP frames carry no turn id).
 - No `shell` / `process` tools exposed over MCP (file and shell work uses the harness's native tools).
-- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of harnesses other than agy (Claude Code only has its calling form rendered).
+- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of other harnesses (only one ACP harness has been verified live; Claude Code only has its calling form rendered).
 
 Related pages: [Peers](/docs/peers/), [Peer templates](/docs/peer-templates/), [Subagents](/docs/subagents/), [CLI reference](/docs/cli/).
