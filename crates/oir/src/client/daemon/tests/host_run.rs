@@ -41,6 +41,7 @@ fn fixture(tag: &str, mode: &str, delay_ms: &str) -> Fixture {
         ("HOME".to_string(), tree.home().display().to_string()),
     ]);
     let shared = Arc::new(Shared::default());
+    shared.set_http_mcp_addr("127.0.0.1:9".parse().unwrap());
     let cfg = shared
         .config(tree.work(), &CliOverrides::default(), &env)
         .unwrap();
@@ -133,13 +134,15 @@ async fn host_loop_streams_updates_injects_prompt_and_persists() {
         .find(|f| f["method"] == "session/new")
         .expect("session/new");
     let mcp = &new["params"]["mcpServers"][0];
+    assert_eq!(mcp["type"], "http");
     assert_eq!(mcp["name"], "oir");
-    assert_eq!(mcp["args"][0], "mcp-serve");
-    assert_eq!(mcp["env"]["OIR_HOST_SESSION"], sid.as_str());
+    assert_eq!(mcp["url"], "http://127.0.0.1:9/mcp");
+    assert_eq!(mcp["headers"][0]["name"], "Authorization");
+    let auth = mcp["headers"][0]["value"].as_str().expect("auth value");
     assert!(
-        mcp["env"]["OIR_HOST_TOKEN"]
-            .as_str()
-            .is_some_and(|t| t.len() == 64)
+        auth.strip_prefix("Bearer ")
+            .is_some_and(|token| token.len() == 64),
+        "{auth}"
     );
     let prompts: Vec<Vec<String>> = frames
         .iter()
@@ -225,6 +228,7 @@ async fn host_loop_resumes_harness_session_without_reprefixing() {
         .expect("session/load");
     assert_eq!(load["params"]["sessionId"], "fake-acp-1");
     assert_eq!(load["params"]["mcpServers"][0]["name"], "oir");
+    assert_eq!(load["params"]["mcpServers"][0]["type"], "http");
     let prompts: Vec<Vec<String>> = frames
         .iter()
         .filter(|f| f["method"] == "session/prompt")
