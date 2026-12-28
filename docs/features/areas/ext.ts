@@ -113,7 +113,7 @@ export const ext = area("扩展面", {
 	}),
 	"host-mcp-shim": feature({
 		status: "done",
-		does: "Host 模式 HTTP MCP 端点：daemon 启动时在 127.0.0.1:0 绑定 loopback HTTP/1.1 服务（host_http 监听、host_http_rpc 处理 JSON-RPC），POST /mcp 用 Authorization: Bearer <token> 头鉴权（token 由 host_tokens 绑定 (session_id, cwd)；缺失或未知回 401 JSON）；initialize 返回协议版本（取请求 protocolVersion，默认 2025-11-25）、tools 能力与 serverInfo（oir），server/discover/ping/未知方法回 {}，tools/list 返回六个委派工具定义，tools/call 由 host_tool 分发并把结果/错误包成 MCP tool result（isError），通知无 id 不回、纯通知 202 空体，响应带稳定 Mcp-Session-Id；GET /mcp 回 405（Allow: POST, DELETE），DELETE /mcp 回 200 {}，其它路径 404；缓存 HostAgentService；暴露六个委派工具（agent_prompt/agent_steer/agent_kill/peer_prompt/peer_steer/peer_kill），不暴露 shell/process 工具",
+		does: "Host 模式 HTTP MCP 端点：daemon 启动时在 127.0.0.1:0 绑定 loopback HTTP/1.1 服务（host_http 监听、host_http_rpc 处理 JSON-RPC），POST /mcp 用 Authorization: Bearer <token> 头鉴权（token 由 host_tokens 绑定 (session_id, cwd)；缺失或未知回 401 JSON）；initialize 返回协议版本（取请求 protocolVersion，默认 2025-11-25）、tools 能力与 serverInfo（oir），server/discover/ping/未知方法回 {}，tools/list 返回六个静态委派工具定义（preset/peer 无 enum、不含会话的 presets/peers 列表，列表只在 <oir-mcp> prompt 里），tools/call 由 host_tool 分发并把结果/错误包成 MCP tool result（isError），通知无 id 不回、纯通知 202 空体，响应带稳定 Mcp-Session-Id；GET /mcp 回 405（Allow: POST, DELETE），DELETE /mcp 回 200 {}，其它路径 404；缓存 HostAgentService；暴露六个委派工具（agent_prompt/agent_steer/agent_kill/peer_prompt/peer_steer/peer_kill），不暴露 shell/process 工具",
 		entry: "crates/oir/src/client/daemon/host_http.rs",
 		ui: [
 			"crates/oir/src/client/daemon/host_http.rs",
