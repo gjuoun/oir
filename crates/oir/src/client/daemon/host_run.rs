@@ -10,13 +10,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::client::cli::ensure_session;
 use crate::kernel::config::Config;
 use crate::kernel::peer::{PeerSession, PeerTemplate, transcript_path_for};
 use crate::kernel::store::Store;
 use crate::kernel::turn::{HarnessKind, host_system_prompt};
 
-use super::host_kiro::prepare as prepare_kiro_mcp;
+use super::host_kiro::{KiroMcpGuard, prepare as prepare_kiro_mcp};
 use super::host_report::{
     append_round, collect_reports, path_len, record_harness_session, stored_harness_session,
 };
@@ -27,61 +26,7 @@ use super::session::RunLease;
 use super::session_run::runtime_error;
 use super::shared::Shared;
 
-/// Creates or resumes the oir session of a host run: a new host session
-/// is tagged `host:<template>` so later runs route back into host mode.
-pub(crate) fn ensure_host_session(
-    store: &mut Store,
-    cfg: &Config,
-    host: Option<&str>,
-) -> Result<String, String> {
-    let Some(name) = host else {
-        return ensure_session(store, cfg);
-    };
-    let cwd_s = cfg.cwd.to_string_lossy().into_owned();
-    let tag = format!("host:{name}");
-    if let Some(id) = &cfg.session {
-        if let Some(info) = store.get_session(id).map_err(|e| format!("{e:?}"))? {
-            if info.agent != tag {
-                return Err(format!(
-                    "session {id} is not a host session for {name} (use --host {name} on a new session)"
-                ));
-            }
-            return Ok(info.id);
-        }
-        return store
-            .create_session(
-                &cwd_s,
-                crate::kernel::store::SessionOptions {
-                    id: Some(id.clone()),
-                    agent: tag.clone(),
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| format!("{e:?}"));
-    }
-    if cfg.continue_last
-        && let Some(info) = store
-            .latest_session_for_cwd(&cwd_s)
-            .map_err(|e| format!("{e:?}"))?
-    {
-        if info.agent != tag {
-            return Err(format!(
-                "latest session {} is not a host session for {name}",
-                info.id
-            ));
-        }
-        return Ok(info.id);
-    }
-    store
-        .create_session(
-            &cwd_s,
-            crate::kernel::store::SessionOptions {
-                agent: tag,
-                ..Default::default()
-            },
-        )
-        .map_err(|e| format!("{e:?}"))
-}
+pub(crate) use super::host_session::ensure_host_session;
 
 /// Runs a host session: resumes the harness session via session/load when
 /// the store recorded one, otherwise spawns a fresh harness with the oir
@@ -111,7 +56,7 @@ pub(crate) async fn run_host_turns(
     // the workspace config instead and an empty mcpServers list; the
     // guard restores that file when this run ends. Other harnesses keep
     // the ACP stdio entry.
-    let mut _kiro_guard = None;
+    let mut kiro_guard: Option<Arc<KiroMcpGuard>> = None;
     let mcp = if harness == HarnessKind::Kiro {
         match prepare_kiro_mcp(
             shared,
@@ -122,7 +67,7 @@ pub(crate) async fn run_host_turns(
             &template.command,
         ) {
             Ok(guard) => {
-                _kiro_guard = Some(guard);
+                kiro_guard = Some(Arc::new(guard));
                 Vec::new()
             }
             Err(msg) => {
@@ -180,7 +125,16 @@ pub(crate) async fn run_host_turns(
         } else {
             text
         };
-        let round = host_round(session.take(), sid, &template, &prompt, &lease, emit).await;
+        let round = host_round(
+            session.take(),
+            kiro_guard.clone(),
+            sid,
+            &template,
+            &prompt,
+            &lease,
+            emit,
+        )
+        .await;
         session = round.session;
         if let Some(outcome) = &round.outcome {
             append_round(store, sid, &template, &prompt, &round.turn, outcome);
@@ -200,7 +154,7 @@ pub(crate) async fn run_host_turns(
         }
     }
     if let Some(session) = &session {
-        session.kill_child();
+        session.kill_child_wait().await;
     }
 }
 
