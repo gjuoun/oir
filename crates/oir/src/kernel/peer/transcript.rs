@@ -96,30 +96,70 @@ pub(super) fn stderr_path_for(transcript: &Path) -> PathBuf {
     }
 }
 
+/// Opens the stderr log read-only with the same private-parent,
+/// no-symlink, regular-file and owner checks as the append path.
+#[cfg(unix)]
+fn open_read_private(path: &Path) -> Option<std::fs::File> {
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+    let parent = path.parent()?;
+    let pmeta = std::fs::symlink_metadata(parent).ok()?;
+    if !pmeta.is_dir() || pmeta.uid() != current_uid() {
+        return None;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = opts.open(path).ok()?;
+    let fmeta = file.metadata().ok()?;
+    if !fmeta.is_file() || fmeta.uid() != current_uid() {
+        return None;
+    }
+    Some(file)
+}
+
+#[cfg(not(unix))]
+fn open_read_private(path: &Path) -> Option<std::fs::File> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    Some(file)
+}
+
 /// Note appended to request errors: the last stderr lines of the
-/// harness log (bounded), so spawn/handshake failures (bad flags,
-/// expired login) are diagnosable from the error alone. Empty when
-/// no log path is set or the log has no content yet.
-pub(super) fn stderr_tail_note(path: Option<&Path>) -> String {
+/// harness log written after `offset` (bounded, at most 4096 bytes),
+/// so spawn/handshake failures (bad flags, expired login) are
+/// diagnosable from the error alone without leaking stale lines from
+/// earlier resume runs. Empty when no log path is set or the log has
+/// no new content.
+pub(super) fn stderr_tail_note(path: Option<&Path>, offset: u64) -> String {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let Some(path) = path else {
         return String::new();
     };
-    let Ok(mut file) = std::fs::File::open(path) else {
+    let Some(mut file) = open_read_private(path) else {
         return String::new();
     };
     let len = file.metadata().map_or(0, |m| m.len());
-    let start = len.saturating_sub(4096);
+    if len <= offset {
+        return String::new();
+    }
+    let start = len.saturating_sub(4096).max(offset);
     if file.seek(SeekFrom::Start(start)).is_err() {
         return String::new();
     }
     let mut buf = Vec::new();
-    if file.read_to_end(&mut buf).is_err() {
+    let mut limited = file.take(4096);
+    if limited.read_to_end(&mut buf).is_err() {
         return String::new();
     }
     let text = String::from_utf8_lossy(&buf);
     let mut lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    if start > 0 && lines.len() > 1 {
+    if start > offset && lines.len() > 1 {
         lines.remove(0);
     }
     let tail = lines
