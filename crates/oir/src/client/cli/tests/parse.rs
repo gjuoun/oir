@@ -34,7 +34,7 @@ fn cli_parses_positional_prompt_and_flags() {
     ] {
         assert!(
             Cli::try_parse_from(["oir", flag]).is_err(),
-            "removed flag {flag} must not parse"
+            "removed flag {flag}"
         );
     }
 }
@@ -285,7 +285,7 @@ fn cli_defaults_to_interactive_and_print_flag_parses() {
     for flag in ["-i", "--interactive", "-g", "--global", "--new"] {
         assert!(
             Cli::try_parse_from(["oir", flag]).is_err(),
-            "removed flag {flag} must not parse"
+            "removed flag {flag}"
         );
     }
 }

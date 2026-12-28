@@ -58,3 +58,4 @@ pub use payload::{
 pub use session::{PeerSession, PeerTurnOutcome};
 pub use template::{PeerKind, PeerLoad, PeerLoadError, PeerTemplate, parse_peer_template};
 pub use template_load::{load_peer_templates, lookup_peer};
+pub use transcript::transcript_path_for;

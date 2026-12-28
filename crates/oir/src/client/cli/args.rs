@@ -51,6 +51,7 @@ pub struct Cli {
     pub output_format: Option<OutputFormat>,
     pub effort: Option<Effort>,
     pub fast: bool,
+    pub host: Option<String>,
 }
 
 impl Cli {
@@ -136,6 +137,7 @@ impl Cli {
                 )?);
             }
             "fast" => self.fast = true,
+            "host" => self.host = Some(take_inline(inline, argv, i, "--host")?),
             other => return Err(unexpected(&format!("--{other}"))),
         }
         Ok(())
@@ -278,6 +280,7 @@ impl Cli {
             fast: self.fast,
             output_format: self.output_format.map(|f| f.as_str().to_string()),
             interactive: self.command.is_none() && !self.print,
+            host: self.host.clone(),
         }
     }
 }

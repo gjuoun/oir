@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use crate::client::cli::{PromptParts, ensure_session};
+use crate::client::cli::PromptParts;
 use crate::kernel::config::Config;
 use crate::kernel::store::Store;
 
+use super::host_run::{ensure_host_session, run_host_turns};
 use super::proto::{ErrorKind, Line};
 use super::session::RunLease;
 use super::session_turn::{prepare_turn, run_one_turn};
@@ -17,6 +18,15 @@ pub(super) fn runtime_error(emit: &mut dyn FnMut(Line), message: String) {
         kind: ErrorKind::Runtime,
         message,
     });
+}
+
+/// Resolves host mode from the --host flag and the session agent tag.
+fn host_mode(host: Option<&str>, tag: &str) -> Option<String> {
+    match (host, tag.strip_prefix("host:")) {
+        (Some(name), Some(t)) if name == t => Some(name.to_owned()),
+        (None, Some(t)) => Some(t.to_owned()),
+        _ => None,
+    }
 }
 
 fn open_store(cfg: &Config, shared: &Shared, emit: &mut dyn FnMut(Line)) -> Option<Store> {
@@ -49,12 +59,13 @@ pub(crate) async fn run_session(
     cfg: &Config,
     shared: &Arc<Shared>,
     prompt: &PromptParts,
+    host: Option<&str>,
     emit: &mut dyn FnMut(Line),
 ) {
     let Some(mut store) = open_store(cfg, shared, emit) else {
         return;
     };
-    let sid = match ensure_session(&mut store, cfg) {
+    let sid = match ensure_host_session(&mut store, cfg, host) {
         Ok(sid) => sid,
         Err(msg) => {
             runtime_error(emit, msg);
@@ -68,6 +79,38 @@ pub(crate) async fn run_session(
             return;
         }
     };
+    let tag = store
+        .get_session(&sid)
+        .ok()
+        .flatten()
+        .map_or_default(|info| info.agent);
+    if let Some(name) = host_mode(host, &tag) {
+        let Some(template) = crate::kernel::peer::lookup_peer(&cfg.peer_templates, &name).cloned()
+        else {
+            runtime_error(emit, format!("host template `{name}` not found"));
+            return;
+        };
+        if template.kind != crate::kernel::peer::PeerKind::Acp {
+            runtime_error(emit, format!("host template `{name}` must be type acp"));
+            return;
+        }
+        run_host_turns(
+            cfg,
+            shared,
+            &sid,
+            lease,
+            template,
+            Some(prompt.joined()),
+            store,
+            emit,
+        )
+        .await;
+        return;
+    }
+    if host.is_some() {
+        runtime_error(emit, format!("session {sid} is not a host session"));
+        return;
+    }
     // A resumed type: oir peer session keeps its cleared peer surface.
     let owned = store
         .get_session(&sid)

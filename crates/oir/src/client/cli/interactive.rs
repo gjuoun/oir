@@ -23,7 +23,7 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
     match prompt_parts(cli) {
         Ok(Some(parts)) => {
             write_user_block(&parts.joined(), columns, ansi, had_output);
-            let (_, session_id) = run_turn(&current, &parts, Some(columns));
+            let (_, session_id) = run_turn(&current, &parts, Some(columns), None);
             pin(&mut current, session_id);
             had_output = true;
         }
@@ -47,7 +47,7 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
             base: text.to_owned(),
         };
         write_user_block(&parts.base, columns, ansi, had_output);
-        let (_, session_id) = run_turn(&current, &parts, Some(columns));
+        let (_, session_id) = run_turn(&current, &parts, Some(columns), None);
         pin(&mut current, session_id);
         had_output = true;
     }

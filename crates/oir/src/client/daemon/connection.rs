@@ -212,6 +212,7 @@ pub(crate) async fn handle_connection<S>(
             return;
         }
     };
+    let host = overrides.host.clone();
     drop(env);
     drop(version);
     drop(cwd);
@@ -246,7 +247,7 @@ pub(crate) async fn handle_connection<S>(
             }
         };
         let fut = async move {
-            run_session(&cfg, &shared, &prompt, &mut emit).await;
+            run_session(&cfg, &shared, &prompt, host.as_deref(), &mut emit).await;
         };
         tokio::task::spawn_local(fut)
     };

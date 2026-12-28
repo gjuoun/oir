@@ -27,6 +27,15 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
             return Err("--work-dir can only be used with a prompt run".to_string());
         }
     }
+    if cli.host.is_some() && !prompt_run {
+        return Err("--host can only be used with a prompt run".to_string());
+    }
+    if cli.host.is_some() && !cli.print {
+        return Err("--host requires --print".to_string());
+    }
+    if cli.host.as_deref() == Some("") {
+        return Err("--host needs a peer template name".to_string());
+    }
     if cli.continue_last && cli.session_flag {
         return Err("--continue cannot be used with --session".to_string());
     }

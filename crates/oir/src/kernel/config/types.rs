@@ -139,6 +139,7 @@ pub struct CliOverrides {
     pub fast: bool,
     pub output_format: Option<String>,
     pub interactive: bool,
+    pub host: Option<String>,
 }
 
 /// Configuration loading error. File-related errors carry the offending path.

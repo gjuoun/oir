@@ -4,6 +4,8 @@ pub mod bundle;
 pub mod client;
 pub mod connection;
 mod host_agent;
+mod host_report;
+mod host_run;
 mod host_tokens;
 mod host_tool;
 mod host_update;

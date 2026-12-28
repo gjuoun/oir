@@ -89,11 +89,11 @@ pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> Exit
             return ExitCode::from(2);
         }
     };
-    run_prompt(cfg, &prompt)
+    run_prompt(cfg, &prompt, cli.host.as_deref())
 }
 
-fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
-    let (exit, _) = run_turn(cfg, prompt, None);
+fn run_prompt(cfg: &Config, prompt: &PromptParts, host: Option<&str>) -> ExitCode {
+    let (exit, _) = run_turn(cfg, prompt, None, host);
     ExitCode::from(exit)
 }
 
@@ -103,6 +103,7 @@ pub(super) fn run_turn(
     cfg: &Config,
     prompt: &PromptParts,
     interactive: Option<usize>,
+    host: Option<&str>,
 ) -> (u8, Option<String>) {
     let overrides = CliOverrides {
         model: cfg.model.clone(),
@@ -112,6 +113,7 @@ pub(super) fn run_turn(
         fast: cfg.fast,
         output_format: Some(cfg.output_format.clone()),
         interactive: cfg.interactive,
+        host: host.map(str::to_owned),
     };
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()

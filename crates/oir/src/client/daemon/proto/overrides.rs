@@ -20,6 +20,8 @@ pub struct RunOverrides {
     pub output_format: Option<String>,
     #[serde(default)]
     pub interactive: bool,
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 impl RunOverrides {
@@ -33,6 +35,7 @@ impl RunOverrides {
             fast: o.fast,
             output_format: o.output_format.clone(),
             interactive: o.interactive,
+            host: o.host.clone(),
         }
     }
 
@@ -46,6 +49,7 @@ impl RunOverrides {
             fast: self.fast,
             output_format: self.output_format.clone(),
             interactive: self.interactive,
+            host: self.host.clone(),
         }
     }
 }
