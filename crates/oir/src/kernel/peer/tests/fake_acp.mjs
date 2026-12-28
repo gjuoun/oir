@@ -2,7 +2,7 @@
 // request per prompt, emits interleaved session/update notifications,
 // and answers session/prompt with {stopReason, usage}.
 // Env: FAKE_ACP_RECORD (append JSONL), FAKE_ACP_PIDFILE,
-// FAKE_ACP_MODE (set_model | config_options | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel | steer | busy),
+// FAKE_ACP_MODE (set_model | config_options | config_options_id | error_details | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel | steer | busy),
 //   steer: a second session/prompt hands the turn over (earlier prompt ends
 //   end_turn at once, like agy); busy: a second session/prompt is refused
 //   with -32603 while a prompt runs.
@@ -31,8 +31,11 @@ function send(obj) {
 function respond(id, result) {
   send({ jsonrpc: "2.0", id, result });
 }
-function respondError(id, code, message) {
-  send({ jsonrpc: "2.0", id, error: { code, message } });
+process.stderr.write("fake-acp stderr ready\n");
+function respondError(id, code, message, data) {
+  const error = { code, message };
+  if (data) error.data = data;
+  send({ jsonrpc: "2.0", id, error });
 }
 function update(params) {
   send({ jsonrpc: "2.0", method: "session/update", params });
@@ -191,19 +194,32 @@ for await (const line of rl) {
       respond(id, { protocolVersion: 1, agentInfo: { name: "fake-acp", version: "0" } });
       break;
     case "session/new": {
-      const configOptions =
-        mode === "config_options"
-          ? [
-              { configId: "model", type: "select", options: [{ value: "fake-model" }] },
-              { configId: "effort", type: "select", options: [{ value: "low" }] },
-              { configId: "mode", type: "select", options: [{ value: "build" }] },
-            ]
-          : [];
+      let configOptions = [];
+      if (mode === "config_options") {
+        configOptions = [
+          { configId: "model", type: "select", options: [{ value: "fake-model" }] },
+          { configId: "effort", type: "select", options: [{ value: "low" }] },
+          { configId: "mode", type: "select", options: [{ value: "build" }] },
+        ];
+      } else if (mode === "config_options_id") {
+        // kiro v3 shape: identifier field is `id`, effort is `effortLevel`.
+        configOptions = [
+          { id: "model", type: "select", options: [{ value: "fake-model" }] },
+          { id: "effortLevel", type: "select", options: [{ value: "low" }] },
+          { id: "mode", type: "select", options: [{ value: "build" }] },
+        ];
+      }
       respond(id, { sessionId: "fake-acp-1", configOptions });
       break;
     }
     case "session/set_model":
-      respond(id, {});
+      if (mode === "error_details") {
+        respondError(id, -32603, "Internal error", {
+          details: "Ext method session/set_model has no persistence classification.",
+        });
+      } else {
+        respond(id, {});
+      }
       break;
     case "session/set_config_option":
       respond(id, {});
