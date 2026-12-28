@@ -76,7 +76,7 @@ pub(crate) fn section(harness: HarnessKind, presets: &[String], peers: &[String]
             "Calling form (harness: Claude Code): the tool `mcp__{SERVER_NAME}__<tool>` with the arguments object as its input."
         ),
         HarnessKind::Kiro => format!(
-            "Calling form (harness: kiro): the MCP tool `tool::{SERVER_NAME}::<tool>` from server `{SERVER_NAME}` (ACP title `@{SERVER_NAME}/<tool>`); it is deferred \u{2014} if its schema is not in context, first call the built-in `load_resource` with tool_id `tool::{SERVER_NAME}::<tool>` to load the schema, then call the tool with the arguments object as its input."
+            "Calling form (harness: kiro): the MCP tool `tool::{SERVER_NAME}::<tool>` from server `{SERVER_NAME}` (ACP title `@{SERVER_NAME}/<tool>`); it is deferred \u{2014} if its schema is not in context, first call the built-in `load_resource` with id `tool::{SERVER_NAME}::<tool>` to load the schema, then call the tool with the arguments object as its input."
         ),
     };
     let prompt_call = call(
