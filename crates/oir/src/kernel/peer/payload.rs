@@ -44,7 +44,7 @@ pub fn prompt_schema(templates: &[PeerTemplate]) -> Value {
 /// peer_steer description.
 #[must_use]
 pub fn steer_description() -> &'static str {
-    "Steer a running peer job. For type oir peers the task is injected into the running session and takes effect at its next step boundary (the ack has no fallback field). For type acp peers, and when the oir session is between turns or being cancelled, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
+    "Steer a running peer job. type oir peers inject the task into the running session at its next step boundary; type acp peers send it as a second session/prompt on the same session (a harness that refuses it while busy gets the text as the next prompt of the same round). The ack has no fallback field when the text reached the running round. When the job is between turns, still starting, or being cancelled, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
 }
 
 /// peer_steer input schema.
@@ -53,7 +53,7 @@ pub fn steer_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "task": { "type": "string", "description": "steering task to queue for the peer" },
+            "task": { "type": "string", "description": "steering task for the running peer" },
             "job_id": { "type": "string", "description": "running peer job id" }
         },
         "required": ["task", "job_id"]

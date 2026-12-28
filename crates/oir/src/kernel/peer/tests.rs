@@ -21,6 +21,8 @@ mod oir_tests;
 mod real_agy;
 #[path = "tests/registry.rs"]
 mod registry;
+#[path = "tests/steer_acp.rs"]
+mod steer_acp;
 #[path = "tests/steer_race.rs"]
 mod steer_race;
 #[path = "tests/template.rs"]

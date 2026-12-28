@@ -19,7 +19,7 @@ fn entry(parent: &str, running: bool, touched: u64) -> JobEntry {
         peer: "deep".to_owned(),
         parent_sid: parent.to_owned(),
         session: None,
-        oir: None,
+        steer: None,
         running,
         cancel: None,
         queue: Vec::new(),

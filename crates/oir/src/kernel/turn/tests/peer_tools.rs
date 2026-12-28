@@ -94,9 +94,26 @@ async fn wait_peer_reports(store: &Store, parent: &str, count: usize) -> Vec<Val
     Vec::new()
 }
 
+fn peer_tpl_mode(record: &std::path::Path, delay_ms: &str, mode: &str) -> PeerTemplate {
+    let mut tpl = peer_tpl(record, delay_ms);
+    tpl.env.insert("FAKE_ACP_MODE".to_owned(), mode.to_owned());
+    tpl
+}
+
+/// Wait until the harness record has at least `count` prompt frames.
+async fn wait_prompts(record: &std::path::Path, count: usize) {
+    for _ in 0..200 {
+        let log = std::fs::read_to_string(record).unwrap_or_default();
+        if log.matches("\"prompt_texts\"").count() >= count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
-async fn peer_tools_steer_fallback_and_kill_flow() {
+async fn peer_tools_steer_and_kill_flow() {
     let _gate = crate::kernel::peer::job_test_gate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -106,7 +123,8 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
         .create_session("/tmp", SessionOptions::default())
         .expect("parent session");
     let cwd = std::env::temp_dir();
-    let setup = peer_setup(&cwd, peer_tpl(&tmp_path("flow"), "1500"));
+    let record = tmp_path("flow");
+    let setup = peer_setup(&cwd, peer_tpl_mode(&record, "1500", "steer"));
     let ctx = super::super::peer_host::peer_ctx(&store, &parent, &cwd, &setup);
     let ack = crate::kernel::peer::call_tool(
         &ctx,
@@ -119,8 +137,7 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
         .as_str()
         .expect("job_id")
         .to_owned();
-    // Running job: prompt again errors toward steer; steer queues
-    // with fallback:true; kill cancels the current turn.
+    // Running job: prompt again errors toward steer.
     let err = crate::kernel::peer::call_tool(
         &ctx,
         "peer_prompt",
@@ -129,6 +146,9 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
     .await
     .expect_err("running prompt must error");
     assert!(err.contains("peer_steer"), "{err}");
+    // ACP steer is a second session/prompt: the ack has no fallback and
+    // the steer text owns the rest of the turn.
+    wait_prompts(&record, 1).await;
     let steer_ack = crate::kernel::peer::call_tool(
         &ctx,
         "peer_steer",
@@ -136,7 +156,27 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
     )
     .await
     .expect("steer ack");
-    assert!(steer_ack.contains("\"fallback\":true"), "{steer_ack}");
+    assert!(!steer_ack.contains("fallback"), "{steer_ack}");
+    let reports = wait_peer_reports(&store, &parent, 1).await;
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert_eq!(reports[0]["status"], "completed");
+    assert!(
+        reports[0]["report"]
+            .as_str()
+            .expect("steer report")
+            .contains("steered task"),
+        "{reports:?}"
+    );
+    // Kill cancels the running turn (session kept).
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "long task", "job_id": job_id }),
+    )
+    .await
+    .expect("continue ack");
+    assert!(ack.contains("running"), "{ack}");
+    wait_prompts(&record, 3).await;
     let kill_out = super::super::peer_host::dispatch_peer(
         &store,
         &parent,
@@ -152,18 +192,9 @@ async fn peer_tools_steer_fallback_and_kill_flow() {
         "{}",
         kill_out.content
     );
-    // Cancelled first turn, then the queued steer runs as next turn.
     let reports = wait_peer_reports(&store, &parent, 2).await;
     assert_eq!(reports.len(), 2, "{reports:?}");
-    assert_eq!(reports[0]["status"], "cancelled");
-    assert_eq!(reports[1]["status"], "completed");
-    assert!(
-        reports[1]["report"]
-            .as_str()
-            .expect("steer report")
-            .contains("steered task"),
-        "{reports:?}"
-    );
+    assert_eq!(reports[1]["status"], "cancelled");
     // Idle now: steer errors toward peer_prompt; prompt continues.
     let err = crate::kernel::peer::call_tool(
         &ctx,

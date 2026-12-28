@@ -134,6 +134,12 @@ impl PeerSession {
         &self.session_id
     }
 
+    /// Handle to this session's ACP connection (the steer mailbox).
+    #[must_use]
+    pub fn conn(&self) -> AcpConn {
+        self.conn.clone()
+    }
+
     /// Template this session was started from.
     #[must_use]
     pub fn template(&self) -> &PeerTemplate {

@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::job_session::{JobSession, OirHandle};
+use super::job_session::{JobSession, SteerHandle};
 pub(super) use super::transcript::{open_private_append, transcript_path_for};
 
 /// Peer event kinds, re-exported from the shared vocabulary.
@@ -47,8 +47,8 @@ pub(super) struct JobEntry {
     pub(super) peer: String,
     pub(super) parent_sid: String,
     pub(super) session: Option<JobSession>,
-    /// Host + oir session id for steering a `type: oir` job.
-    pub(super) oir: Option<OirHandle>,
+    /// Native steer handle while the job is running.
+    pub(super) steer: Option<SteerHandle>,
     pub(super) running: bool,
     pub(super) cancel: Option<CancellationToken>,
     pub(super) queue: Vec<String>,

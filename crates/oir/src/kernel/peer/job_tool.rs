@@ -102,7 +102,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.queue.clear();
         entry.running = true;
         entry.cancel = Some(cancel.clone());
-        entry.oir = session.oir_handle();
+        entry.steer = Some(session.steer_handle());
         entry.touched = seq;
         (session, entry.peer.clone(), entry.parent_sid.clone())
     };
@@ -195,7 +195,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 peer: template.name.clone(),
                 parent_sid: ctx.parent_sid.clone(),
                 session: None,
-                oir: None,
+                steer: None,
                 running: true,
                 cancel: Some(first_cancel.clone()),
                 queue: Vec::new(),
@@ -253,7 +253,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 !first_cancel.is_cancelled()
                     && match reg.jobs.get_mut(&job_id) {
                         Some(entry) if entry.generation == generation_now => {
-                            entry.oir = session.oir_handle();
+                            entry.steer = Some(session.steer_handle());
                             true
                         }
                         _ => false,

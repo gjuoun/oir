@@ -19,7 +19,6 @@ section: internals
 - **Multi-agent orchestration**: higher-level multi-peer task dispatch and aggregation (concurrent peer jobs up to `peer_max_parallel` already ship today).
 - **`oir acp` server**: make oir itself an ACP agent that external clients can connect to (the reverse of [Host mode](/docs/host/), which already ships with oir acting as the ACP client).
 - **Permissions and progress**: permission approval UI, and live progress streams (today only the final report).
-- **Native steer**: mid-turn injection for `type: acp` (such as an agy native steer hook spool) instead of its current queue fallback (`type: oir` already steers natively).
 
 ## Subagent orchestration evolution
 

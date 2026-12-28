@@ -15,6 +15,8 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 
 pub(super) type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>;
 pub(super) type Updates = Arc<AsyncMutex<mpsc::Receiver<(Value, usize)>>>;
+/// Steer mailbox: Some while a prompt round is active on this connection.
+pub(super) type SteerSlot = Arc<Mutex<Option<mpsc::UnboundedSender<String>>>>;
 
 /// Per-request timeout for handshake and config calls.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -31,6 +33,7 @@ pub(super) struct Inner {
     pub(super) alive: Arc<AtomicBool>,
     pub(super) next_id: Arc<AtomicI64>,
     pub(super) queued: Arc<AtomicUsize>,
+    pub(super) steer: SteerSlot,
 }
 
 impl Drop for Inner {
@@ -140,6 +143,7 @@ impl AcpConn {
                 alive,
                 next_id: Arc::new(AtomicI64::new(1)),
                 queued,
+                steer: Arc::new(Mutex::new(None)),
             }),
         })
     }
@@ -150,6 +154,16 @@ impl AcpConn {
             return false;
         }
         super::acp_live::child_running(&self.inner.child)
+    }
+
+    /// Hand `text` to the prompt round active on this connection as a
+    /// steer (a second session/prompt on the same session). False when
+    /// no round is active, so the caller can queue the text instead.
+    pub fn steer(&self, text: String) -> bool {
+        self.inner
+            .steer
+            .lock()
+            .is_ok_and(|slot| slot.as_ref().is_some_and(|tx| tx.send(text).is_ok()))
     }
 
     /// Force-kill the child process (and its process group).

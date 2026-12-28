@@ -91,7 +91,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 | `agent_steer`  | 给运行中或排队中的 subagent job 追加指令                                                                          |
 | `agent_kill`   | 取消 subagent job 的当前 turn（会话保留，空闲时幂等）                                                             |
 | `peer_prompt`  | 启动或续跑后台 peer job（支持 `type: acp` 与 `type: oir` 模板）                                                   |
-| `peer_steer`   | 给运行中的 peer job 追加指令（`type: oir` 原生注入，`type: acp` 排队 fallback）                                   |
+| `peer_steer`   | 给运行中的 peer job 追加指令（`type: oir` 原生注入；`type: acp` 以同一 session 的第二条 `session/prompt` 送达）   |
 | `peer_kill`    | 取消 peer job 的当前 turn（会话保留，空闲时幂等）                                                                 |
 
 详细参数与模板规则见 [子 Agent](/zh/docs/subagents/) 与 [Peer 同事](/zh/docs/peers/)。

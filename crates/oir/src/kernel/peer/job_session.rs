@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
+use super::acp::AcpConn;
 use super::oir::{OirHost, OirPeerSession};
 use super::session::{PeerSession, PeerTurnOutcome};
 
@@ -12,6 +13,16 @@ use super::session::{PeerSession, PeerTurnOutcome};
 pub(super) struct OirHandle {
     pub(super) host: Arc<dyn OirHost>,
     pub(super) session_id: String,
+}
+
+/// Native steer handle for a running peer job.
+#[derive(Clone)]
+pub(super) enum SteerHandle {
+    /// `type: oir`: daemon host + oir session id.
+    Oir(OirHandle),
+    /// `type: acp`: the connection whose active prompt round takes a
+    /// second session/prompt as a steer.
+    Acp(AcpConn),
 }
 
 /// One peer job's live session, dispatched by template kind.
@@ -32,12 +43,12 @@ impl JobSession {
         }
     }
 
-    pub(super) fn oir_handle(&self) -> Option<OirHandle> {
+    pub(super) fn steer_handle(&self) -> SteerHandle {
         match self {
-            JobSession::Acp(_) => None,
+            JobSession::Acp(session) => SteerHandle::Acp(session.conn()),
             JobSession::Oir(session) => {
                 let (host, session_id) = session.handle();
-                Some(OirHandle { host, session_id })
+                SteerHandle::Oir(OirHandle { host, session_id })
             }
         }
     }

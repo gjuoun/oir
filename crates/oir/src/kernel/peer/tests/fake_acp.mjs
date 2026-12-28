@@ -2,7 +2,10 @@
 // request per prompt, emits interleaved session/update notifications,
 // and answers session/prompt with {stopReason, usage}.
 // Env: FAKE_ACP_RECORD (append JSONL), FAKE_ACP_PIDFILE,
-// FAKE_ACP_MODE (set_model | config_options | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel),
+// FAKE_ACP_MODE (set_model | config_options | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel | steer | busy),
+//   steer: a second session/prompt hands the turn over (earlier prompt ends
+//   end_turn at once, like agy); busy: a second session/prompt is refused
+//   with -32603 while a prompt runs.
 // FAKE_ACP_DELAY_MS, FAKE_ACP_STOP.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -13,6 +16,8 @@ const delayMs = Number(process.env.FAKE_ACP_DELAY_MS || 0);
 const stopReason = process.env.FAKE_ACP_STOP || "end_turn";
 let cancelled = false;
 let permResolve = null;
+let promptBusy = false;
+let steerTurn = null;
 
 function record(obj) {
   if (recordPath) appendFileSync(recordPath, JSON.stringify(obj) + "\n");
@@ -125,6 +130,39 @@ async function handlePrompt(id, params) {
   });
 }
 
+async function handleSteerPrompt(id, params) {
+  cancelled = false;
+  const texts = (params.prompt || [])
+    .filter((p) => p.type === "text")
+    .map((p) => p.text);
+  record({ prompt_texts: texts });
+  const text = texts[texts.length - 1] || "";
+  if (steerTurn) {
+    respond(steerTurn.id, { stopReason: "end_turn", usage: {} });
+  }
+  const turn = { id, text };
+  steerTurn = turn;
+  let waited = 0;
+  while (waited < delayMs && !cancelled) {
+    await sleep(10);
+    waited += 10;
+  }
+  if (steerTurn !== turn) return;
+  steerTurn = null;
+  if (cancelled) {
+    respond(id, { stopReason: "cancelled", usage: { inputTokens: 11, outputTokens: 7 } });
+    return;
+  }
+  update({
+    sessionId: params.sessionId,
+    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+  });
+  respond(id, {
+    stopReason,
+    usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 3, cacheWriteTokens: 0 },
+  });
+}
+
 const rl = createInterface({ input: process.stdin });
 for await (const line of rl) {
   if (!line.trim()) continue;
@@ -178,7 +216,17 @@ for await (const line of rl) {
       }
       break;
     case "session/prompt":
-      void handlePrompt(id, params);
+      if (mode === "steer") {
+        void handleSteerPrompt(id, params);
+      } else if (mode === "busy" && promptBusy) {
+        record({ rejected_prompt: true });
+        respondError(id, -32603, "prompt already in progress");
+      } else {
+        if (mode === "busy") promptBusy = true;
+        void handlePrompt(id, params).finally(() => {
+          promptBusy = false;
+        });
+      }
       break;
     default:
       respondError(id, -32601, "unknown method " + frame.method);

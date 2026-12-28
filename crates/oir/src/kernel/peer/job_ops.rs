@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::job::{KIND_TURN, lock_registry, transcript_path_for};
-use super::job_session::JobSession;
+use super::job_session::{JobSession, SteerHandle};
 use super::template::{PeerLoadError, PeerTemplate};
 use crate::kernel::store::{AppendOptions, Store};
 
@@ -120,16 +120,24 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         .cancel
         .as_ref()
         .is_some_and(CancellationToken::is_cancelled);
-    let oir = if cancelling { None } else { entry.oir.clone() };
-    if let Some(oir) = oir {
-        // Call the host outside the registry lock: the host takes the
-        // sessions lock, and holding REGISTRY across it invites lock
-        // order cycles for future hosts.
+    let handle = if cancelling {
+        None
+    } else {
+        entry.steer.clone()
+    };
+    if let Some(handle) = handle {
+        // Steer outside the registry lock: the oir host takes the
+        // sessions lock, and the ACP mailbox is polled by the turn task,
+        // so holding REGISTRY across it invites lock order cycles.
         drop(reg);
-        if oir.host.steer(&oir.session_id, &task)? {
+        let injected = match &handle {
+            SteerHandle::Oir(oir) => oir.host.steer(&oir.session_id, &task)?,
+            SteerHandle::Acp(conn) => conn.steer(task.clone()),
+        };
+        if injected {
             return Ok(ack(&job_id, &peer, "running", json!({})));
         }
-        // The lock was released across host.steer: re-check the entry
+        // The lock was released across the steer call: re-check the entry
         // before queueing a fallback (the turn may have ended, or a
         // shutdown may have bumped the generation meanwhile).
         reg = lock_registry();
@@ -219,7 +227,7 @@ pub fn kill_all_children() {
         // Drop queued fallback steers so a cancelled turn cannot start
         // the next one (and respawn a child) during shutdown.
         entry.queue.clear();
-        entry.oir = None;
+        entry.steer = None;
         if let Some(session) = entry.session.take() {
             idle_sessions.push(session);
         }

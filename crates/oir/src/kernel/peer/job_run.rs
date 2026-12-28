@@ -50,7 +50,7 @@ impl Drop for SettleGuard {
                 token.cancel();
             }
             entry.queue.clear();
-            entry.oir = None;
+            entry.steer = None;
             entry.running = false;
         }
         drop(reg);
@@ -125,7 +125,7 @@ async fn run_turns(
                     entry.running = false;
                     entry.cancel = None;
                     entry.queue.clear();
-                    entry.oir = None;
+                    entry.steer = None;
                     stale = true;
                     CancellationToken::new()
                 }
@@ -168,11 +168,11 @@ async fn run_turns(
                 entry.cancel = None;
                 entry.running = false;
                 entry.queue.clear();
-                entry.oir = None;
+                entry.steer = None;
                 None
             } else if entry.queue.is_empty() {
                 entry.cancel = None;
-                entry.oir = None;
+                entry.steer = None;
                 entry.session = Some(session);
                 entry.running = false;
                 None

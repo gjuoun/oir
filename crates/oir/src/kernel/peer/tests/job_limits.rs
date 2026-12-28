@@ -151,7 +151,7 @@ async fn peer_steer_rejects_job_stopped_by_shutdown() {
         reg.generation += 1;
         if let Some(entry) = reg.jobs.get_mut(&job) {
             entry.cancel = None;
-            entry.oir = None;
+            entry.steer = None;
             entry.queue.clear();
         }
     }

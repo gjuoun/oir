@@ -85,14 +85,14 @@ Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `to
 
 The six tools match main-agent semantics (background jobs, immediate ack with `job_id`, report delivered later):
 
-| Tool           | What it does                                                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent_prompt` | Start or continue a background subagent job (preset, `fresh` or `fork`); runs on worker threads via turn-independent `HostAgentService` |
-| `agent_steer`  | Send extra instructions to a running or queued subagent job                                                                             |
-| `agent_kill`   | Cancel a subagent job's current turn (session kept; idempotent when idle)                                                               |
-| `peer_prompt`  | Start or continue a background peer job (supports `type: acp` and `type: oir` templates)                                                |
-| `peer_steer`   | Send extra instructions to a running peer job (native inject for `type: oir`, queued fallback for `type: acp`)                          |
-| `peer_kill`    | Cancel a peer job's current turn (session kept; idempotent when idle)                                                                   |
+| Tool           | What it does                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agent_prompt` | Start or continue a background subagent job (preset, `fresh` or `fork`); runs on worker threads via turn-independent `HostAgentService`    |
+| `agent_steer`  | Send extra instructions to a running or queued subagent job                                                                                |
+| `agent_kill`   | Cancel a subagent job's current turn (session kept; idempotent when idle)                                                                  |
+| `peer_prompt`  | Start or continue a background peer job (supports `type: acp` and `type: oir` templates)                                                   |
+| `peer_steer`   | Send extra instructions to a running peer job (native inject for `type: oir`; second `session/prompt` on the same session for `type: acp`) |
+| `peer_kill`    | Cancel a peer job's current turn (session kept; idempotent when idle)                                                                      |
 
 See [Subagents](/docs/subagents/) and [Peers](/docs/peers/) for detailed arguments and template rules.
 

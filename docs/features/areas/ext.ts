@@ -59,17 +59,18 @@ export const ext = area("扩展面", {
 	}),
 	"peer-acp": feature({
 		status: "done",
-		does: "扩展面 peer（ACP）：两种 peer 模板（type: acp 外部 harness 与 type: oir 同 daemon 新 session）——strict frontmatter 解析（须以 --- 开头并闭合、正文为 role prompt、description 必填、未知 key/非空无冒号行/重复 key 报错、env 须为 flow map {KEY: \"value\"} 或 {} 且空值/块式报错、command 须为 flow list 且首元素非空、支持 \\\" 转义与 \"\" 空 argv 元素）；项目层 <cwd>/.oir/peers/*.md 覆盖同名全局模板（项目解析失败 fail-closed 报错不回退全局，全局失败但项目合法则以项目为准；项目层只允许 type: oir，type: acp 只在用户层配置目录允许、项目层出现报 ERROR）；解析错误收集为 per-file 错误、列入 oir peers ERROR 行并排除出工具面、不致命；ACP stdio client（initialize/session/new/configOptions 驱动 set_model 或 set_config_option/session/prompt 收集 session/update/session/cancel，permission 自动选 allow 选项（优先 allow_always，其次任意 allow*，否则回 cancelled），通知队列 16 MiB 字节预算，子进程继承 daemon env 再叠加模板 env），首轮 session/prompt 发两个 text block（role prompt + task，正文为空只发 task）；report 为本轮 agent_message_chunk 拼接；respawn 后 session/load 续用（不支持则报错提示新开）；transcript 存 temp_dir/oir/peer-<job>-transcript.jsonl，usage external 记账不进父会话 token/费用合计（仍出现在 peer-result 文本），daemon 退出 kill 所有 child；idle job 保留续跑，注册表 512 条上限按 LRU 逐出最旧 idle；daemon 配置缓存指纹覆盖全局与项目 peers/*.md（扩展名大小写不敏感、跟随 symlink、悬空 symlink 回退 symlink_metadata 也进指纹）",
+		does: "扩展面 peer（ACP）：两种 peer 模板（type: acp 外部 harness 与 type: oir 同 daemon 新 session）——strict frontmatter 解析（须以 --- 开头并闭合、正文为 role prompt、description 必填、未知 key/非空无冒号行/重复 key 报错、env 须为 flow map {KEY: \"value\"} 或 {} 且空值/块式报错、command 须为 flow list 且首元素非空、支持 \\\" 转义与 \"\" 空 argv 元素）；项目层 <cwd>/.oir/peers/*.md 覆盖同名全局模板（项目解析失败 fail-closed 报错不回退全局，全局失败但项目合法则以项目为准；项目层只允许 type: oir，type: acp 只在用户层配置目录允许、项目层出现报 ERROR）；解析错误收集为 per-file 错误、列入 oir peers ERROR 行并排除出工具面、不致命；ACP stdio client（initialize/session/new/configOptions 驱动 set_model 或 set_config_option/session/prompt 收集 session/update/session/cancel，permission 自动选 allow 选项（优先 allow_always，其次任意 allow*，否则回 cancelled），通知队列 16 MiB 字节预算，子进程继承 daemon env 再叠加模板 env），首轮 session/prompt 发两个 text block（role prompt + task，正文为空只发 task）；report 为本轮 agent_message_chunk 拼接；respawn 后 session/load 续用（不支持则报错提示新开）；peer_steer 对运行中的 type: acp job 以同一 session 的第二条 session/prompt 送达（harness 把当前 turn 交给它：前一条 prompt 以 end_turn 结束、本轮等 steer prompt 的响应再结算；harness 忙时拒绝则在当前 prompt 结束后把文本作为同一轮的下一条 prompt 重发），无活动轮次/启动中/取消中回退排队（ack 带 fallback:true）；transcript 存 temp_dir/oir/peer-<job>-transcript.jsonl，usage external 记账不进父会话 token/费用合计（仍出现在 peer-result 文本），daemon 退出 kill 所有 child；idle job 保留续跑，注册表 512 条上限按 LRU 逐出最旧 idle；daemon 配置缓存指纹覆盖全局与项目 peers/*.md（扩展名大小写不敏感、跟随 symlink、悬空 symlink 回退 symlink_metadata 也进指纹）",
 		entry: "crates/oir/src/kernel/peer/mod.rs",
 		ui: [
 			"crates/oir/src/kernel/peer/mod.rs",
 			"crates/oir/src/kernel/peer/template.rs",
 			"crates/oir/src/kernel/peer/template_parse.rs",
 			"crates/oir/src/kernel/peer/acp.rs",
+			"crates/oir/src/kernel/peer/acp_prompt.rs",
 			"crates/oir/src/kernel/peer/session.rs",
 		],
 		api: "pub fn parse_peer_template",
-		expect: "cargo test -p oir peer::tests::template → 严格解析/无冒号行/重复 key/flow map env 空值拒绝/引号与尾随垃圾/首元素非空/fail-closed 覆盖/项目层 type acp 拒绝用例绿；cargo test -p oir peer_lifecycle → set_model 与 set_config_option 应用、首轮双 text block、respawn+load、load 拒绝用例绿；cargo test -p oir peer::tests::hardening → 取消宽限强杀/坏帧/超长帧/transcript 权限用例绿",
+		expect: "cargo test -p oir peer::tests::template → 严格解析/无冒号行/重复 key/flow map env 空值拒绝/引号与尾随垃圾/首元素非空/fail-closed 覆盖/项目层 type acp 拒绝用例绿；cargo test -p oir peer_lifecycle → set_model 与 set_config_option 应用、首轮双 text block、respawn+load、load 拒绝用例绿；cargo test -p oir peer::tests::hardening → 取消宽限强杀/坏帧/超长帧/transcript 权限用例绿；cargo test -p oir peer::tests::steer_acp → 第二条 session/prompt 交权与忙时拒绝后同轮重发用例绿",
 	}),
 	"peer-oir": feature({
 		status: "done",
