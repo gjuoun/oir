@@ -42,14 +42,15 @@ fn config_bind_subagent_worker_spawn_e2e() {
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
-        parent_system.contains("  agent_prompt: (args: {"),
+        parent_system
+            .contains("  agent_prompt — Delegate a self-contained task to a subagent job."),
         "parent section advertises agent_prompt: {parent_system}"
     );
     assert!(child_system.contains("<codemode>"), "{child_system}");
     assert!(
-        !child_system.contains("  agent_prompt: (args: {")
-            && !child_system.contains("  agent_steer: (args: {")
-            && !child_system.contains("  agent_kill: (args: {"),
+        !child_system.contains("  agent_prompt —")
+            && !child_system.contains("  agent_steer —")
+            && !child_system.contains("  agent_kill —"),
         "child section omits agent tools: {child_system}"
     );
     assert_eq!(tool_names(parent1), ["codemode"]);
