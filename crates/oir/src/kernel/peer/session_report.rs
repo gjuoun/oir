@@ -8,6 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::acp::AcpConn;
+use super::session::PeerTurnOutcome;
 use super::template::PeerTemplate;
 
 /// Apply template model/effort/mode per the harness's advertised
@@ -123,4 +124,15 @@ pub(super) fn normalize_usage(result: &Value, updates: &[Value]) -> Value {
         "external": true,
         "raw": raw,
     })
+}
+
+/// Settled outcome for a turn cancelled before or during the round.
+pub(super) fn cancelled_outcome(path: &Path) -> PeerTurnOutcome {
+    PeerTurnOutcome {
+        status: "cancelled".to_owned(),
+        report: String::new(),
+        usage: normalize_usage(&json!({}), &[]),
+        stop_reason: "cancelled".to_owned(),
+        transcript_path: path.to_path_buf(),
+    }
 }

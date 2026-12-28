@@ -55,6 +55,24 @@ fn response_error_surfaces_details_and_skips_missing_or_blank() {
 }
 
 #[test]
+fn response_error_strips_controls_and_blank_message_falls_back() {
+    let err = json!({
+        "message": " \u{1b}[31mboom\u{7} ",
+        "data": { "details": "line1\rline2\u{0}" }
+    });
+    assert_eq!(response_error(&err), "[31mboom: line1line2");
+    assert_eq!(
+        response_error(&json!({ "message": "   " })),
+        "peer request failed"
+    );
+    let long =
+        json!({ "message": "m", "data": { "details": format!("{}\u{1b}", "D".repeat(1200)) } });
+    let out = response_error(&long);
+    assert_eq!(out.chars().filter(|c| *c == 'D').count(), 1000);
+    assert!(!out.contains('\u{1b}'));
+}
+
+#[test]
 fn response_error_bounds_message_and_detail_serialization() {
     let err = json!({
         "message": "M".repeat(5000),

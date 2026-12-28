@@ -83,7 +83,7 @@ async function handlePrompt(id, params) {
       sessionId: params.sessionId,
       options: [
         { optionId: "allow_always", kind: "allow_always", name: "Allow always" },
-        { optionId: "reject", kind: "reject", name: "Reject" },
+        { optionId: "reject", kind: "reject_once", name: "Reject" },
       ],
     },
   });
@@ -221,7 +221,7 @@ for await (const line of rl) {
         ];
       } else if (mode === "config_dynamic") {
         // Default model "auto": effortLevel only appears after set_config_option.
-        configOptions = [{ configId: "model", type: "select", options: [{ value: "auto" }] }];
+        configOptions = [{ id: "model", type: "select", options: [{ value: "auto" }] }];
       } else if (mode === "config_null_id") {
         configOptions = [
           { configId: null, id: "model", type: "select", options: [{ value: "fake-model" }] },
@@ -245,9 +245,9 @@ for await (const line of rl) {
       if (mode === "config_dynamic" && params.configId === "model") {
         respond(id, {
           configOptions: [
-            { configId: "model", type: "select", options: [{ value: "claude-haiku-5.5" }] },
-            { configId: "effortLevel", type: "select", options: [{ value: "low" }] },
-            { configId: "mode", type: "select", options: [{ value: "build" }] },
+            { id: "model", type: "select", options: [{ value: "claude-haiku-5.5" }] },
+            { id: "effortLevel", type: "select", options: [{ value: "low" }] },
+            { id: "mode", type: "select", options: [{ value: "build" }] },
           ],
         });
       } else {

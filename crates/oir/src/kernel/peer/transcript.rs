@@ -3,6 +3,20 @@
 
 use std::path::{Path, PathBuf};
 
+/// Cap for one harness stderr log; a larger log is truncated to zero
+/// at the next spawn so long-lived resumed sessions cannot grow it
+/// without bound.
+pub(super) const MAX_STDERR_LOG_BYTES: u64 = 1024 * 1024;
+
+/// Drop C0/DEL/C1 control characters (ESC, CR, BEL, NUL…) from text
+/// that came from an external harness so it cannot rewrite the
+/// terminal; newlines and tabs survive.
+pub(super) fn clean_controls(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect()
+}
+
 /// Transcript path for a job: temp_dir/oir/peer-<job>-transcript.jsonl
 /// (same root as subagent report files). The job id is reduced to safe
 /// path characters before use.
@@ -170,7 +184,7 @@ pub(super) fn stderr_tail_note(path: Option<&Path>, offset: u64) -> String {
         .copied()
         .collect::<Vec<_>>()
         .join("\n");
-    let tail = tail.trim();
+    let tail = clean_controls(tail.trim());
     if tail.is_empty() {
         return String::new();
     }
