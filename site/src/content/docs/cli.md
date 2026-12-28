@@ -87,7 +87,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                           |
 | `--fast`                       | fast 模式。                                                                                                                       |
 | `--host <TEMPLATE>`            | Host 模式：必须带 `-p`；复用全局 `type: acp` peer 模板把外部 harness 当主 Agent（见 [Host 模式](/zh/docs/host/)）。               |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.7`）。                                                                                                  |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.8`）。                                                                                                  |
 
 已移除的 flags（传入任一都会以参数错误退出，退出码 2）：`-g` / `--global`、`--new`、`--interactive` / `-i`（不传 `-p` 默认进交互，每次新建 session，继续用 `-c`/`--continue`，指定用 `-s`/`--session <ID>`）；`--file`、`--no-save`（prompt 为位置参数，读文件用 `--prompt-file`）；`--db`、`--image`；以及权限 flags `--read-only` / `-y` / `--yes` / `--yolo`（工具调用不再设 gate）。
 
