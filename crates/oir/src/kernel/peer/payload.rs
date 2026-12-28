@@ -5,8 +5,7 @@ use serde_json::{Value, json};
 
 use super::template::PeerTemplate;
 
-/// Static lead of the `peer_prompt` description (shared by the codemode
-/// tool definitions and the host MCP tool definitions).
+/// Static lead of the `peer_prompt` description.
 const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template picks the kind: type acp runs an external harness in its own process (its own loop, model, and tools, over ACP); type oir runs another oir session in the same daemon, optionally with a different model or effort. Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments.";
 
 /// peer_prompt description listing the available peer templates.
@@ -24,14 +23,6 @@ pub fn prompt_description(templates: &[PeerTemplate]) -> String {
     desc
 }
 
-/// Host-mode `peer_prompt` description: static, no per-session peer list
-/// (host mode lists the peers in its prompt instead) so every host
-/// session reports the same MCP tool schema.
-#[must_use]
-pub fn host_prompt_description() -> String {
-    format!("{PROMPT_DESCRIPTION} The available peers are listed in the <oir-mcp> prompt.")
-}
-
 /// peer_prompt input schema: task required, job_id optional, peer
 /// (enum of template names) required only for a new job.
 #[must_use]
@@ -43,16 +34,6 @@ pub fn prompt_schema(templates: &[PeerTemplate]) -> Value {
         json!({ "type": "string", "enum": names, "description": "peer template name (required for a new job); see the tool description for the available peers" })
     };
     prompt_schema_with(&peer_prop)
-}
-
-/// Host-mode `peer_prompt` input schema: static (the peer is a free string;
-/// the names come from the <oir-mcp> prompt).
-#[must_use]
-pub fn host_prompt_schema() -> Value {
-    prompt_schema_with(&json!({
-        "type": "string",
-        "description": "peer template name (required for a new job); see the <oir-mcp> prompt for the available peers"
-    }))
 }
 
 fn prompt_schema_with(peer_prop: &Value) -> Value {
