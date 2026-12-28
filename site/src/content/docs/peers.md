@@ -21,7 +21,7 @@ peer 是具有独立循环、上下文、工具与模型的 coding agent（外�
 | `type: acp` | 外部 coding harness，经 ACP（stdio JSON-RPC）接入 | 已支持           |
 | `type: oir` | 同一个 daemon 里、不同模型的新 oir session        | 已支持（第一版） |
 
-模板的位置、字段与示例见 [Peer 模板](/zh/docs/peer-templates/)。`type: acp` 模板也可用 `--host <模板>` 把该 harness 当主 Agent（见 [Host 模式](/zh/docs/host/)）。
+模板的位置、字段与示例见 [Peer 模板](/zh/docs/peer-templates/)。
 
 ## 三个工具
 
