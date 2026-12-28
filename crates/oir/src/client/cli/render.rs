@@ -174,8 +174,6 @@ impl<'a> Renderer<'a> {
             | Line::InnerToolCall { .. }
             | Line::ToolResult { .. }
             | Line::TurnEnd { .. }
-            | Line::HostToolAck { .. }
-            | Line::HostTools { .. }
             | Line::Shutdown => {
                 if self.is_stream() {
                     self.write_encoded(line)?;
