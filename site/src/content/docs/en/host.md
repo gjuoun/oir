@@ -99,6 +99,8 @@ The six tools match main-agent semantics (background jobs, immediate ack with `j
 
 See [Subagents](/docs/subagents/) and [Peers](/docs/peers/) for detailed arguments and template rules.
 
+The six tool definitions are static (`preset` / `peer` are plain strings, with no enum and no per-session preset / peer list): those lists appear only in the `<oir-mcp>` prompt for each session. Every host session therefore gets an identical `tools/list` schema, so a harness's MCP tool cache (shared per server name, e.g. agy's `~/.gemini/antigravity-cli/mcp/<server>/`) stays consistent across concurrent sessions.
+
 ## Report re-injection and streaming
 
 After each `session/prompt` round settles, the daemon checks for newly appended reports and queued messages on the session:
