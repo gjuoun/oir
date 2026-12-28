@@ -16,6 +16,7 @@ use crate::kernel::peer::{PeerSession, PeerTemplate, transcript_path_for};
 use crate::kernel::store::Store;
 use crate::kernel::turn::{HarnessKind, host_system_prompt};
 
+use super::host_kiro::prepare as prepare_kiro_mcp;
 use super::host_report::{
     append_round, collect_reports, path_len, record_harness_session, stored_harness_session,
 };
@@ -105,11 +106,37 @@ pub(crate) async fn run_host_turns(
         shared,
         token: token.clone(),
     };
-    let mcp = match mcp_entry(shared, &token, sid) {
-        Ok(entry) => vec![entry],
-        Err(msg) => {
-            runtime_error(emit, msg);
-            return;
+    let harness = HarnessKind::from_command(&template.command);
+    // kiro v3 drops ACP-passed stdio mcpServers, so it gets the shim via
+    // the workspace config instead and an empty mcpServers list; the
+    // guard restores that file when this run ends. Other harnesses keep
+    // the ACP stdio entry.
+    let mut _kiro_guard = None;
+    let mcp = if harness == HarnessKind::Kiro {
+        match prepare_kiro_mcp(
+            shared,
+            &token,
+            sid,
+            &cfg.cwd,
+            &template.name,
+            &template.command,
+        ) {
+            Ok(guard) => {
+                _kiro_guard = Some(guard);
+                Vec::new()
+            }
+            Err(msg) => {
+                runtime_error(emit, msg);
+                return;
+            }
+        }
+    } else {
+        match mcp_entry(shared, &token, sid) {
+            Ok(entry) => vec![entry],
+            Err(msg) => {
+                runtime_error(emit, msg);
+                return;
+            }
         }
     };
     let resumed = stored_harness_session(store, sid);
@@ -144,7 +171,6 @@ pub(crate) async fn run_host_turns(
             },
         };
         let prompt = if std::mem::take(&mut fresh) {
-            let harness = HarnessKind::from_command(&template.command);
             let system = host_system_prompt(cfg, harness);
             format!(
                 "{system}
