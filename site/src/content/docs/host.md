@@ -101,7 +101,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 
 - **peer 报告**（`peer_report`）：渲染为 `<peer-result job-id="…">` 包裹的 JSON（含 `status`、`report`、`transcript_path`、`usage`）。
 - **subagent 报告**（`agent_report`）：渲染为 `[subagent job <preset> · <status> · job_id <id>]`（存在报告文件时附带 `report: <path>` 行）加报告正文。
-- **排队文本**：经 `oir session queue` / `steer` 排队的文本也会作为下一轮 prompt 投递。
+- **排队文本**：经 `oir session queue` / `steer` 排队的文本也会作为下一轮 prompt 投递；空闲 Host 会话被它们唤醒时同样按 `host:<模板名>` 标签回到 Host 循环（而不是普通 turn 循环）。
 
 本轮新增的报告会被合并成下一条 prompt 发给 harness。若队列为空但本会话仍有 running 的 peer 或 subagent job，host 循环会等待它们完成（最长 **30 分钟**）后再回注。
 

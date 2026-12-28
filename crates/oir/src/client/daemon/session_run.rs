@@ -29,6 +29,16 @@ fn host_mode(host: Option<&str>, tag: &str) -> Option<String> {
     }
 }
 
+fn host_template(cfg: &Config, name: &str) -> Result<crate::kernel::peer::PeerTemplate, String> {
+    let template = crate::kernel::peer::lookup_peer(&cfg.peer_templates, name)
+        .cloned()
+        .ok_or_else(|| format!("host template `{name}` not found"))?;
+    if template.kind != crate::kernel::peer::PeerKind::Acp {
+        return Err(format!("host template `{name}` must be type acp"));
+    }
+    Ok(template)
+}
+
 fn open_store(cfg: &Config, shared: &Shared, emit: &mut dyn FnMut(Line)) -> Option<Store> {
     if let Some(parent) = cfg.db.parent()
         && !parent.as_os_str().is_empty()
@@ -85,15 +95,13 @@ pub(crate) async fn run_session(
         .flatten()
         .map_or_default(|info| info.agent);
     if let Some(name) = host_mode(host, &tag) {
-        let Some(template) = crate::kernel::peer::lookup_peer(&cfg.peer_templates, &name).cloned()
-        else {
-            runtime_error(emit, format!("host template `{name}` not found"));
-            return;
+        let template = match host_template(cfg, &name) {
+            Ok(template) => template,
+            Err(msg) => {
+                runtime_error(emit, msg);
+                return;
+            }
         };
-        if template.kind != crate::kernel::peer::PeerKind::Acp {
-            runtime_error(emit, format!("host template `{name}` must be type acp"));
-            return;
-        }
         run_host_turns(
             cfg,
             shared,
@@ -127,6 +135,7 @@ pub(crate) async fn run_session(
 }
 
 /// Runs a detached turn loop started by an idle steer/queue control request.
+/// A `host:<name>` session routes back into the host loop by its agent tag.
 pub(crate) async fn run_detached(
     cfg: Arc<Config>,
     shared: Arc<Shared>,
@@ -134,6 +143,30 @@ pub(crate) async fn run_detached(
     lease: RunLease,
 ) {
     let mut emit = |_line: Line| {};
+    let Some(mut store) = open_store(&cfg, &shared, &mut emit) else {
+        return;
+    };
+    let tag = store
+        .get_session(&sid)
+        .ok()
+        .flatten()
+        .map_or_default(|info| info.agent);
+    if let Some(name) = host_mode(None, &tag) {
+        let template = match host_template(&cfg, &name) {
+            Ok(template) => template,
+            Err(msg) => {
+                runtime_error(&mut emit, msg);
+                return;
+            }
+        };
+        // Queued/steered text is picked up by next_or_finish in the loop.
+        run_host_turns(
+            &cfg, &shared, &sid, lease, template, None, &mut store, &mut emit,
+        )
+        .await;
+        return;
+    }
+    drop(store);
     run_turns(&cfg, &shared, &sid, lease, None, &mut emit).await;
 }
 

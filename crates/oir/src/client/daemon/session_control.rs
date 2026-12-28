@@ -198,3 +198,7 @@ fn control_message(
         session_id: info.id,
     }
 }
+
+#[cfg(test)]
+#[path = "tests/session_control.rs"]
+mod tests;

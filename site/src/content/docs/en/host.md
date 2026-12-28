@@ -101,7 +101,7 @@ After each `session/prompt` round settles, the daemon checks for newly appended 
 
 - **Peer reports** (`peer_report`): formatted as `<peer-result job-id="…">` wrapping JSON (`status`, `report`, `transcript_path`, `usage`).
 - **Subagent reports** (`agent_report`): formatted as `[subagent job <preset> · <status> · job_id <id>]` (plus `report: <path>` when a report file was written) followed by the report text.
-- **Queued text**: text queued through `oir session queue` or `steer` is also sent as the next round's prompt.
+- **Queued text**: text queued through `oir session queue` or `steer` is also sent as the next round's prompt; an idle Host session woken this way routes back into the Host loop by its `host:<template>` tag instead of a plain turn loop.
 
 New reports from the round are merged into the next prompt sent to the harness. When the queue is empty but peer or subagent jobs are still running, the host loop waits up to **30 minutes** for them to complete before giving up.
 
