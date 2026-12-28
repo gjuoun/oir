@@ -225,7 +225,7 @@ pub(super) fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), S
     Ok(())
 }
 
-fn real_dir(dir: &Path) -> bool {
+pub(super) fn real_dir(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
 }
 
