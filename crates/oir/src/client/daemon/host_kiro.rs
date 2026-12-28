@@ -81,7 +81,9 @@ pub(crate) fn prepare(
             "host {template_name}: --workspace-trust untrusted prevents kiro from loading <cwd>/.kiro/settings/mcp.json, so the oir MCP delegation tools would be unavailable; remove that flag from the template command"
         ));
     }
-    install(cwd, server_entry(shared, token, sid)?)
+    let mut guard = install(cwd, server_entry(shared, token, sid)?)?;
+    guard.log_path = Some(DaemonPaths::from_env(shared.process_env()).log);
+    Ok(guard)
 }
 
 /// Restores `<cwd>/.kiro/settings/mcp.json` and frees the cwd on drop.
@@ -91,15 +93,22 @@ pub(crate) struct KiroMcpGuard {
     backup: Option<Existing>,
     settings_existed: bool,
     kiro_existed: bool,
+    /// Daemon log file for restore failures (the daemon runs with
+    /// stderr on /dev/null, so eprintln would be lost).
+    log_path: Option<PathBuf>,
 }
 
 impl Drop for KiroMcpGuard {
     fn drop(&mut self) {
         if let Err(e) = restore(&self.path, self.backup.as_ref()) {
-            eprintln!(
+            let message = format!(
                 "oir: failed to restore kiro MCP config {}: {e}",
                 self.path.display()
             );
+            match &self.log_path {
+                Some(log) => super::server::append_log(log, &message),
+                None => eprintln!("{message}"),
+            }
         }
         fs::cleanup_dirs(&self.path, self.settings_existed, self.kiro_existed);
         release(&self.key);
@@ -167,10 +176,6 @@ fn merge(backup: Option<&[u8]>, server: Value, path: &Path) -> Result<Value, Str
     Ok(root)
 }
 
-fn is_real_dir(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
-}
-
 /// Merges the `oir` server into `<cwd>/.kiro/settings/mcp.json`,
 /// keeping the guard that restores the original file on drop. Fails
 /// when another kiro host run is active in the same cwd.
@@ -194,8 +199,8 @@ pub(crate) fn install(cwd: &Path, server: Value) -> Result<KiroMcpGuard, String>
     let kiro_dir = cwd.join(".kiro");
     let settings_dir = kiro_dir.join("settings");
     let path = settings_dir.join("mcp.json");
-    let settings_existed = is_real_dir(&settings_dir);
-    let kiro_existed = is_real_dir(&kiro_dir);
+    let settings_existed = fs::real_dir(&settings_dir);
+    let kiro_existed = fs::real_dir(&kiro_dir);
     // Before any directory is created only the cwd lock must be freed:
     // a symlinked .kiro must never be touched by cleanup.
     let early = |msg: String| -> String {
@@ -230,6 +235,7 @@ pub(crate) fn install(cwd: &Path, server: Value) -> Result<KiroMcpGuard, String>
         backup,
         settings_existed,
         kiro_existed,
+        log_path: None,
     })
 }
 
