@@ -27,12 +27,15 @@ impl std::io::Write for BoundedBuf {
     }
 }
 
-/// Drop C0/DEL/C1 control characters (newlines and tabs survive) and
-/// keep at most [MAX_ERROR_CHARS] chars in one pass, so cleaning runs
-/// before any trim/empty check and never allocates the whole input.
+/// Drop C0/DEL/C1 control characters (newlines and tabs survive), skip
+/// leading whitespace and keep at most [MAX_ERROR_CHARS] chars in one
+/// pass, so cleaning runs before any trim/empty check, leading blanks
+/// cannot crowd out the real message, and the whole input is never
+/// allocated.
 fn clean_bounded(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .skip_while(|c| c.is_whitespace())
         .take(MAX_ERROR_CHARS)
         .collect()
 }

@@ -75,6 +75,18 @@ fn stderr_tail_note_takes_last_five_lines_and_respects_offset() {
     assert_eq!(stderr_tail_note(Some(&dir.file("missing.log")), 0), "");
 }
 
+#[test]
+fn stderr_tail_note_cleans_controls_before_filtering_lines() {
+    let dir = TempDir::new("controls");
+    let path = dir.file("ctl.log");
+    std::fs::write(&path, "real-1\n\u{1b}\n\u{0}\n\u{0}   \u{0}\nreal-2\n").unwrap();
+    let note = stderr_tail_note(Some(&path), 0);
+    assert!(note.contains("real-1"), "{note}");
+    assert!(note.contains("real-2"), "{note}");
+    assert!(!note.contains('\u{1b}'), "{note}");
+    assert!(!note.contains('\u{0}'), "{note}");
+}
+
 #[cfg(unix)]
 #[test]
 fn stderr_tail_note_refuses_symlink_and_fifo_without_blocking() {

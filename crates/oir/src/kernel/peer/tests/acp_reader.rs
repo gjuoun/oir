@@ -84,6 +84,23 @@ fn response_error_strips_controls_and_blank_message_falls_back() {
         response_error(&json!({ "message": "m", "data": { "details": "\u{1b}", "code": 7 } })),
         "m: {\"code\":7,\"details\":\"\\u001b\"}"
     );
+    // Leading whitespace is skipped before the 1000-char cap, so a
+    // whitespace-padded error still surfaces its real message.
+    let padded = format!("{}{}", " ".repeat(1200), "boom");
+    assert_eq!(response_error(&json!({ "message": padded })), "boom");
+    assert_eq!(
+        response_error(&json!({
+            "message": "m",
+            "data": { "details": padded, "code": 7 }
+        })),
+        "m: boom"
+    );
+    // C1 controls are dropped like C0.
+    assert_eq!(response_error(&json!({ "message": "a\u{9b}b" })), "ab");
+    assert_eq!(
+        response_error(&json!({ "message": "m", "data": { "details": "x\u{9b}y" } })),
+        "m: xy"
+    );
 }
 
 #[test]
