@@ -120,29 +120,40 @@ fn single_line(text: &str) -> String {
 }
 
 /// Render the oir peers listing: one row per valid template
-/// (name, type, command, description, model), then one ERROR row per
-/// template file that failed strict parsing. Invalid templates are
-/// listed explicitly here and excluded from the peer tools; listing
-/// never fails the listing itself.
+/// (`name | kind | [cmd: … | ]desc: … | model: … | effort: …`), then one
+/// ERROR row per template file that failed strict parsing. A `type: oir`
+/// template that omits model or effort runs with the config default, so
+/// the row shows that default; segments with no value are omitted.
+/// Invalid templates are listed explicitly here and excluded from the
+/// peer tools; listing never fails the listing itself.
 pub(super) fn render_peers(cfg: &Config) -> String {
     let mut out = String::new();
     let mut templates: Vec<&crate::kernel::peer::PeerTemplate> =
         cfg.peer_templates.iter().collect();
     templates.sort_by(|a, b| a.name.cmp(&b.name));
     for t in templates {
-        let command = if t.command.is_empty() {
-            "-".to_owned()
-        } else {
-            t.command.join(" ")
-        };
-        out.push_str(&format!(
-            "{} {} {} {} {}\n",
-            single_line(&t.name),
-            t.kind.as_str(),
-            single_line(&command),
-            single_line(&t.description),
-            single_line(t.model.as_deref().unwrap_or("-"))
-        ));
+        let mut row = format!("{} | {}", single_line(&t.name), t.kind.as_str());
+        if !t.command.is_empty() {
+            row.push_str(&format!(" | cmd: {}", single_line(&t.command.join(" "))));
+        }
+        row.push_str(&format!(" | desc: {}", single_line(&t.description)));
+        let oir = matches!(t.kind, crate::kernel::peer::PeerKind::Oir);
+        let model = t
+            .model
+            .as_deref()
+            .or(if oir { cfg.model.as_deref() } else { None });
+        if let Some(model) = model {
+            row.push_str(&format!(" | model: {}", single_line(model)));
+        }
+        let effort = t
+            .effort
+            .as_deref()
+            .or(if oir { Some(cfg.effort.as_str()) } else { None });
+        if let Some(effort) = effort {
+            row.push_str(&format!(" | effort: {}", single_line(effort)));
+        }
+        out.push_str(&row);
+        out.push('\n');
     }
     let mut errors: Vec<&crate::kernel::peer::PeerLoadError> = cfg.peer_errors.iter().collect();
     errors.sort_by(|a, b| a.name.cmp(&b.name));

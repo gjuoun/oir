@@ -73,7 +73,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 
 ## Peer subcommands
 
-- `oir peers`: list every effective peer template, one per line (name, type, command, description, model, space-separated; `-` in the command column for `type: oir`, `-` when no model), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` only when both templates and error rows are empty; template parse errors do not change the exit code (still 0; only failing to load the config itself exits 2). See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
+- `oir peers`: list every effective peer template, one per line with `|`-separated fields (`name | kind | [cmd: … | ]desc: … | [model: … | ][effort: …]`; `type: oir` has no cmd segment and shows the config's global defaults for model / effort when the template omits them, while `type: acp` leaves those segments out when omitted), plus an error row (`<name> ERROR <message>`) for each template file that failed to parse; prints `(no peers configured)` only when both templates and error rows are empty; template parse errors do not change the exit code (still 0; only failing to load the config itself exits 2). See [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 
 ## Flags
 

@@ -74,7 +74,7 @@ export const ext = area("扩展面", {
 	}),
 	"peer-oir": feature({
 		status: "done",
-		does: "扩展面 peer（OIR）：type: oir 在同一 daemon 内启动普通 root oir session 当同事（只允许 type/description/model/effort，command/mode/env 报错）；model/effort 按模板覆盖，cwd 继承父会话，job id 即 session id（数据库 sessions.agent 列为 peer:<模板名>，oir session list 可见、标题 peer <模板名>，不会被 oir -c 当作该目录最近会话）；首轮将 role prompt 与 task 拼成单条 prompt（role + 空行 + task，正文为空只发 task），之后只发 task；peer_steer 运行中原生注入（下一步边界生效、ack 无 fallback，未在跑则回退排队并带 fallback:true）；内部不能再开 peer（不声明 peer 工具）",
+		does: "扩展面 peer（OIR）：type: oir 在同一 daemon 内启动普通 root oir session 当同事（只允许 type/description/model/effort，command/mode/env 报错）；model/effort 按模板覆盖、缺省用配置全局默认（oir peers 列表显示生效值），cwd 继承父会话，job id 即 session id（数据库 sessions.agent 列为 peer:<模板名>，oir session list 可见、标题 peer <模板名>，不会被 oir -c 当作该目录最近会话）；首轮将 role prompt 与 task 拼成单条 prompt（role + 空行 + task，正文为空只发 task），之后只发 task；peer_steer 运行中原生注入（下一步边界生效、ack 无 fallback，未在跑则回退排队并带 fallback:true）；内部不能再开 peer（不声明 peer 工具），也不注入 <layerfs> section（clear_peer_surface 一并关掉 experimental_layerfs）",
 		entry: "crates/oir/src/kernel/peer/oir.rs",
 		ui: ["crates/oir/src/kernel/peer/oir.rs", "crates/oir/src/client/daemon/peer_host.rs"],
 		api: "pub struct OirPeerSession",

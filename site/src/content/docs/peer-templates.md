@@ -78,7 +78,7 @@ description: opencode 写码/跑测试
 
 ## `type: oir`：另一个 oir session
 
-在同一个 daemon 里按模板的 `model` / `effort` 新开一个普通 root oir session 当 peer：cwd 继承父会话，job id 就是 peer session id（`oir session list` 可见，数据库 `sessions.agent` 列记为 `peer:<模板名>`（标题 `peer <模板名>`），不会被 `oir -c` 选中，内部不声明 peer 工具），正文（角色 prompt）与首条 `task` 拼成单条 prompt（`role` + 空行 + `task`；正文为空时只发 `task`）作为第一轮 prompt 发送，之后只发 `task`。`model` 与 `effort` 可选（不写就用默认模型）；`command` / `mode` / `env` 不允许出现，写了会判为解析错误。`oir peers` 列表里这类模板的 command 列显示 `-`。
+在同一个 daemon 里按模板的 `model` / `effort` 新开一个普通 root oir session 当 peer：cwd 继承父会话，job id 就是 peer session id（`oir session list` 可见，数据库 `sessions.agent` 列记为 `peer:<模板名>`（标题 `peer <模板名>`），不会被 `oir -c` 选中，内部不声明 peer 工具），正文（角色 prompt）与首条 `task` 拼成单条 prompt（`role` + 空行 + `task`；正文为空时只发 `task`）作为第一轮 prompt 发送，之后只发 `task`。`model` 与 `effort` 可选（不写就用配置里的全局默认 `model` / `effort`）；`command` / `mode` / `env` 不允许出现，写了会判为解析错误。`oir peers` 列表里这类模板没有 cmd 段。
 
 ```markdown
 ---

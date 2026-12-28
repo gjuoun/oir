@@ -78,7 +78,7 @@ You are an implementation engineer. Change the code directly and finish with a s
 
 ## `type: oir`: another oir session
 
-Starts a new normal root oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id (visible in `oir session list` with DB `sessions.agent` set to `peer:<template name>` (title `peer <template name>`), skipped by `oir -c`, and declaring no peer tools inside), and the body (role prompt) is joined with the first `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. `model` and `effort` are optional (the default model applies when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows `-` in the command column for these templates.
+Starts a new normal root oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id (visible in `oir session list` with DB `sessions.agent` set to `peer:<template name>` (title `peer <template name>`), skipped by `oir -c`, and declaring no peer tools inside), and the body (role prompt) is joined with the first `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. `model` and `effort` are optional (the config's global `model` / `effort` defaults apply when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows no cmd segment for these templates.
 
 ```markdown
 ---

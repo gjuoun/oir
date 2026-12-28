@@ -48,10 +48,11 @@ fn peers_cli_listing_rows_and_errors() {
         message: "peer template broken has unknown frontmatter key modle".to_owned(),
     }]);
     let rendered = super::super::run::render_peers(&cfg);
-    assert!(rendered.contains("agy"), "{rendered}");
-    assert!(rendered.contains("acp"), "{rendered}");
-    assert!(rendered.contains("gemini-helium-low"), "{rendered}");
-    assert!(rendered.contains("agy via ACP"), "{rendered}");
+    let row = rendered.lines().next().unwrap_or("");
+    assert_eq!(
+        row,
+        "agy | acp | cmd: agy acp | desc: agy via ACP | model: gemini-helium-low"
+    );
     assert!(rendered.contains("broken ERROR"), "{rendered}");
     assert!(rendered.contains("unknown frontmatter key"), "{rendered}");
 }
@@ -78,7 +79,10 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
     let rendered = super::super::run::render_peers(&cfg);
     assert_eq!(rendered.lines().count(), 1, "{rendered:?}");
     let row = rendered.lines().next().unwrap_or("");
-    assert!(row.starts_with("deep oir - "), "{rendered:?}");
+    assert_eq!(
+        row, "deep | oir | desc: line1 line2 tail | effort: high",
+        "{rendered:?}"
+    );
     assert!(!rendered.contains('\u{2028}'), "{rendered:?}");
     cfg.peer_errors = Arc::new(vec![PeerLoadError {
         name: "bad\u{1b}name".to_owned(),
@@ -88,6 +92,46 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
     let rendered = super::super::run::render_peers(&cfg);
     assert_eq!(rendered.lines().count(), 2, "{rendered:?}");
     assert!(!rendered.contains('\u{1b}'), "{rendered:?}");
+}
+
+#[test]
+fn peers_cli_oir_model_and_effort_fall_back_to_config() {
+    let mut cfg = cfg_for(
+        PathBuf::from("/tmp/peers-cli-defaults.db"),
+        PathBuf::from("/tmp"),
+        None,
+        false,
+    );
+    cfg.model = Some("group/flash".to_owned());
+    cfg.effort = "medium".to_owned();
+    let template =
+        |name: &str, kind: PeerKind, model: Option<&str>, effort: Option<&str>| PeerTemplate {
+            name: name.to_owned(),
+            kind,
+            command: if kind == PeerKind::Acp {
+                vec!["h".to_owned()]
+            } else {
+                Vec::new()
+            },
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+            mode: None,
+            description: "d".to_owned(),
+            env: BTreeMap::new(),
+            prompt: String::new(),
+        };
+    cfg.peer_templates = Arc::new(vec![
+        template("helper", PeerKind::Oir, None, None),
+        template("hard", PeerKind::Oir, Some("gpt-x"), Some("low")),
+        template("plain", PeerKind::Acp, None, None),
+    ]);
+    let rendered = super::super::run::render_peers(&cfg);
+    assert_eq!(
+        rendered,
+        "hard | oir | desc: d | model: gpt-x | effort: low\n\
+         helper | oir | desc: d | model: group/flash | effort: medium\n\
+         plain | acp | cmd: h | desc: d\n"
+    );
 }
 
 #[test]

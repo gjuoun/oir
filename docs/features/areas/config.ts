@@ -254,12 +254,12 @@ export const config = area("配置键", {
 	}),
 	"experimental-layerfs": feature({
 		status: "done",
-		does: "实验性配置键 experimental_layerfs（bool 或 on/off 字符串，默认 false）：开启后 root 会话 system prompt 在 <rules> 之后、<codemode> 之前加一段 <layerfs>（仅 root，subagent 不带）——PATH 上有 layerfs 且 <release>/skills/develop-in-layerfs/SKILL.md 存在时给 pointer（先读 SKILL.md、layerfs help）+ 推荐 workflow（fork → 改 → mount+exec 测 → commit → publish → cleanup）+ caller oir_<session id> + 一句「LayerFS 与 git worktree 互斥」；找不到则改成提示用户安装（官方 install.sh）。该配置不共用预构建 root prompt，section 按 session 渲染（带 session id）",
+		does: "实验性配置键 experimental_layerfs（bool 或 on/off 字符串，默认 false）：开启后 root 会话 system prompt 在 <rules> 之后、<codemode> 之前加一段 <layerfs>（仅 root，subagent 与 type: oir peer 会话都不带，peer 用 clear_peer_surface 清掉）——PATH 上有 layerfs 且 <release>/skills/develop-in-layerfs/SKILL.md 存在时给 pointer（先读 SKILL.md、layerfs help）+ 推荐 workflow（fork → 改 → mount+exec 测 → commit → publish → cleanup）+ caller oir_<session id> + 一句「LayerFS 与 git worktree 互斥」；找不到则改成提示用户安装（官方 install.sh）。该配置不共用预构建 root prompt，section 按 session 渲染（带 session id）",
 		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/layerfs.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/session_turn.rs", "crates/oir/src/client/daemon/bundle.rs"],
 		api: "pub experimental_layerfs: bool",
 		fields: ["oi: docs/configuration.md"],
-		expect: "cargo test -p oir layerfs → config_experimental_layerfs_* 与 layerfs_section_* / bundle_layerfs_config_skips_prebuilt_root_prompt 用例绿",
+		expect: "cargo test -p oir layerfs → config_experimental_layerfs_* 与 layerfs_section_* / bundle_layerfs_config_skips_prebuilt_root_prompt 用例绿；client::daemon::peer_host::tests::cleared_peer_config_hides_layerfs_section 绿",
 		see: ["append-system-prompt"],
 	}),
 	"context-window": feature({

@@ -85,8 +85,10 @@ async fn oir_peer_turn_runs_with_model_override() {
     let (port, bodies) = mock_sse("peer answer");
     let cfg = serde_json::json!({
         "model": "m/one",
+        "effort": "medium",
+        "experimental_layerfs": true,
         "providers": {"p": {"api": "openai-compatible", "base_url": format!("http://127.0.0.1:{port}/v1"), "api_key": "k"}},
-        "models": {"m/one": {"provider": "p"}, "m/two": {"provider": "p"}}
+        "models": {"m/one": {"provider": "p"}, "m/two": {"provider": "p", "reasoning": true}}
     });
     std::fs::write(tree.cfg().join("config.json"), cfg.to_string()).expect("config");
     let peers = tree.cfg().join("peers");
@@ -148,9 +150,35 @@ async fn oir_peer_turn_runs_with_model_override() {
         // A type: oir peer never sees peer_* tools (no recursive peers),
         // while its subagent tools stay available.
         assert!(body.contains("agent_prompt"), "{body}");
-        for hidden in ["peer_prompt", "peer_steer", "peer_kill"] {
+        for hidden in ["peer_prompt", "peer_steer", "peer_kill", "<layerfs>"] {
             assert!(!body.contains(hidden), "{hidden} leaked: {body}");
         }
+    }
+    // Request effort None (template omitted it): the config's global effort
+    // applies; a template effort override wins on the next turn.
+    let second = OirTurnRequest {
+        cwd: tree.work().to_path_buf(),
+        session_id: "s_peer1".to_owned(),
+        model: Some("m/two".to_owned()),
+        effort: Some("low".to_owned()),
+        prompt: "second round".to_owned(),
+    };
+    host.run_turn(second, CancellationToken::new())
+        .await
+        .expect("second peer turn");
+    {
+        let bodies = bodies.lock().expect("bodies");
+        assert_eq!(bodies.len(), 2);
+        assert!(
+            bodies[0].contains("\"reasoning_effort\":\"medium\""),
+            "{}",
+            bodies[0]
+        );
+        assert!(
+            bodies[1].contains("\"reasoning_effort\":\"low\""),
+            "{}",
+            bodies[1]
+        );
     }
     let events = store.head_path("s_peer1").expect("events");
     assert!(events.iter().any(|e| e.kind == "assistant"), "{events:?}");
@@ -186,8 +214,7 @@ fn bundle_cache_distinguishes_cleared_peer_templates() {
         .expect("config");
     assert_eq!(with_peers.peer_templates.len(), 1);
     let mut cleared = (*with_peers).clone();
-    cleared.peer_templates = Arc::new(Vec::new());
-    cleared.peer_errors = Arc::new(Vec::new());
+    cleared.clear_peer_surface();
     // Parent turn caches first: the peer session's bundle must still be
     // distinct (no peer_* tools in its root system prompt).
     let parent = shared.bundle(&with_peers, &env);
@@ -218,4 +245,45 @@ fn bundle_cache_distinguishes_cleared_peer_templates() {
             .unwrap_or_else(|| "".into())
             .contains("peer_prompt")
     );
+}
+
+#[test]
+fn cleared_peer_config_hides_layerfs_section() {
+    let tree = TempTree::new("oir-peer-layerfs", "key");
+    let cfg = serde_json::json!({
+        "model": "m/one",
+        "experimental_layerfs": true,
+        "providers": {"p": {"api": "openai-compatible", "base_url": "http://127.0.0.1:1/v1", "api_key": "k"}},
+        "models": {"m/one": {"provider": "p"}}
+    });
+    std::fs::write(tree.cfg().join("config.json"), cfg.to_string()).expect("config");
+    let env = BTreeMap::from([
+        (
+            "OIR_CONFIG_DIR".to_owned(),
+            tree.cfg().display().to_string(),
+        ),
+        ("HOME".to_owned(), tree.home().display().to_string()),
+    ]);
+    let shared = Shared::default();
+    let parent_cfg = shared
+        .config(tree.work(), &CliOverrides::default(), &env)
+        .expect("config");
+    assert!(parent_cfg.experimental_layerfs);
+    assert!(
+        crate::kernel::turn::layerfs_config_section(&parent_cfg, &env, "s1").is_some(),
+        "the main session renders the <layerfs> section"
+    );
+    let mut peer_cfg = (*parent_cfg).clone();
+    peer_cfg.clear_peer_surface();
+    assert!(!peer_cfg.experimental_layerfs);
+    assert!(
+        crate::kernel::turn::layerfs_config_section(&peer_cfg, &env, "s1").is_none(),
+        "a type: oir peer never gets the <layerfs> section"
+    );
+    // Parent first (no prebuilt root prompt); the peer still gets its own
+    // prebuilt root prompt without the section.
+    assert!(shared.bundle(&parent_cfg, &env).root_system.is_none());
+    let peer = shared.bundle(&peer_cfg, &env);
+    let peer_sys = peer.root_system.clone().unwrap_or_default();
+    assert!(!peer_sys.contains("<layerfs>"), "{peer_sys}");
 }

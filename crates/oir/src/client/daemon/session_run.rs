@@ -119,8 +119,7 @@ pub(crate) async fn run_session(
         .filter(|info| info.agent.starts_with("peer:"))
         .map(|_| {
             let mut c = cfg.clone();
-            c.peer_templates = Arc::new(Vec::new());
-            c.peer_errors = Arc::new(Vec::new());
+            c.clear_peer_surface();
             c
         });
     let cfg = owned.as_ref().unwrap_or(cfg);

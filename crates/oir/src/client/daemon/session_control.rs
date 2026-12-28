@@ -186,8 +186,7 @@ fn control_message(
         // keeps its cleared peer surface (no recursive peers).
         let run_cfg = if info.agent.starts_with("peer:") {
             let mut c = (**cfg).clone();
-            c.peer_templates = Arc::new(Vec::new());
-            c.peer_errors = Arc::new(Vec::new());
+            c.clear_peer_surface();
             Arc::new(c)
         } else {
             Arc::clone(cfg)

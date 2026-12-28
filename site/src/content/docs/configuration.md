@@ -68,7 +68,7 @@ harness 可以把一段固定文本追加到 **root 会话** system prompt 的�
 
 带 `experimental_` 前缀的键控制实验性功能：默认关闭，行为可能随版本变动。
 
-- `experimental_layerfs`（布尔值，或 `on` / `true` / `off` / `false` 字符串；`default: false`）：开启后，root 会话的 system prompt 在 `<rules>` 之后、`<codemode>` 之前多一小段 `<layerfs>`（只进 root，不透传 subagent）。装了 LayerFS（`layerfs` 在 `PATH` 上，且安装目录 `bin/` 旁有 `skills/develop-in-layerfs/SKILL.md`）时，这段给出：先读该 skill 文档（`layerfs help <family> <call>` 查单条命令）、推荐 workflow（fork task branch → 改 → mount + `workspace exec` 测 → commit → publish → cleanup）、本会话的 caller（`oir_<session id>`），并说明 LayerFS 与 git worktree 互斥（用 LayerFS 就不要用 git worktree）。没找到 `layerfs` 时，这段改成让模型提示用户用官方安装命令安装 LayerFS（`curl -fsSL https://raw.githubusercontent.com/Ephemeral-AI-Lab/layerfs/main/install.sh | sh`）。用户层和项目层都可以设这个键；这段按会话渲染（带 session id），所以开启它的配置不共用 daemon 预构建的 root prompt。
+- `experimental_layerfs`（布尔值，或 `on` / `true` / `off` / `false` 字符串；`default: false`）：开启后，root 会话的 system prompt 在 `<rules>` 之后、`<codemode>` 之前多一小段 `<layerfs>`（只进主 root 会话，不透传 subagent，`type: oir` 的 peer 会话也不带）。装了 LayerFS（`layerfs` 在 `PATH` 上，且安装目录 `bin/` 旁有 `skills/develop-in-layerfs/SKILL.md`）时，这段给出：先读该 skill 文档（`layerfs help <family> <call>` 查单条命令）、推荐 workflow（fork task branch → 改 → mount + `workspace exec` 测 → commit → publish → cleanup）、本会话的 caller（`oir_<session id>`），并说明 LayerFS 与 git worktree 互斥（用 LayerFS 就不要用 git worktree）。没找到 `layerfs` 时，这段改成让模型提示用户用官方安装命令安装 LayerFS（`curl -fsSL https://raw.githubusercontent.com/Ephemeral-AI-Lab/layerfs/main/install.sh | sh`）。用户层和项目层都可以设这个键；这段按会话渲染（带 session id），所以开启它的配置不共用 daemon 预构建的 root prompt。
 
 ```json
 {
