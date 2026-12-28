@@ -10,7 +10,7 @@ section: capabilities
 
 The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox: one script can orchestrate all the tool calls a step needs. The model's top-level tools array only declares `codemode`; every other tool is called from inside the script.
 
-The system prompt's `<codemode>` section lists the tools available in this session, with their parameters and return types (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist and the session is not a `type: oir` peer, and `mcp__<server>__<tool>`); write against those signatures. Note: [Host mode](/docs/host/) (`--host <TEMPLATE>`) **does not render `<codemode>`**; it exposes the six delegation tools through `<oir-mcp>` over MCP instead.
+The system prompt's `<codemode>` section lists every reachable tool on one line as `name — short description` (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist and the session is not a `type: oir` peer) and no longer inlines TS signatures; MCP tools are grouped under `- **MCP Servers**` as `mcp__<server>`. Fetch a full signature with `api.get(name)` and list tools with `api.search(...)`. Note: [Host mode](/docs/host/) (`--host <TEMPLATE>`) **does not render `<codemode>`**; it exposes the six delegation tools through `<oir-mcp>` over MCP instead.
 
 ## Calling tools
 
@@ -25,6 +25,12 @@ log({ a, b });
 - Every tool call resolves to a string: the result on success, `error: …` on failure — the script keeps going; only a `throw` from the script itself fails the outer result. On an `error: ` prefix, try another way.
 - Top-level `await` and `return` work; each call gets a fresh JS context, so no state carries over.
 - Only the outer `codemode` result is stored in the session; inner tool results are returned to the script only.
+
+## Looking up tools (api.get / api.search)
+
+- `api.get("read")` returns the tool's full declaration (jsdoc + argument signature); pass several names at once with `api.get("read", "bash")`. An unknown name returns `unknown tool: <name>` plus the closest candidates.
+- `api.search("mcp__slim")` lists the tools under an `mcp__<server>` prefix with short descriptions; `api.search("web search")` searches every tool's name and description by keyword (name hits first).
+- Both return strings, so `return api.get("read")` shows the result in the script output. Each `ALL_TOOLS` entry has `name` / `description` / `input_schema` / `signature` (`signature` is the declaration text `api.get` returns), so you can also iterate it directly.
 
 ## Output
 
@@ -46,7 +52,7 @@ The raw lines never enter the script; they are written to a temp file instead. U
 
 ## System prompt assembly order
 
-The root session's system prompt is assembled in this order: `base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>` and `append_system_prompt*` are root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
+The root session's system prompt is assembled in this order: `base` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`append_system_prompt*` is root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
 
 ## Subagents and background jobs
 

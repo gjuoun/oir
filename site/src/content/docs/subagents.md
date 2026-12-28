@@ -61,7 +61,7 @@ tools: [read, bash]
 
 没有内置的默认 preset：想用子 Agent，就按上面的格式在 `<配置目录>/agents/*.md` 或 `<cwd>/.oir/agents/*.md` 里自己写模板文件（如上例的 `finder.md`；想要通用 worker，就自己放一个 `worker.md`，并在正文里写清角色）。当前 turn 无权派生（深度达上限）时，或者压根没有任何模板文件时，`agent_prompt` / `agent_steer` / `agent_kill` 三个工具都不会出现在工具面里。`subagents` 设为 `false` 或 `"off"` 仍是配置错误，`"explicit"` 会在工具描述里提示仅在用户明确要求时使用。
 
-子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `<rules>` 与 `append_system_prompt*` 不会传给子 agent。
+子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `append_system_prompt*` 不会传给子 agent。
 
 ## 并行、深度与报告
 

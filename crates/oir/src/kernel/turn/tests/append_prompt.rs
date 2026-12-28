@@ -125,8 +125,8 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         sys.find(needle)
             .unwrap_or_else(|| panic!("missing {needle}"))
     };
-    assert!(at("BASE-WITH-SKILLS") < at("<rules>"));
-    assert!(at("</rules>") < at("<codemode>"));
+    assert!(at("BASE-WITH-SKILLS") < at("<codemode>"));
+    assert!(!sys.contains("<rules>"));
     assert!(at("</codemode>") < at("ROOT-APPEND-MARKER"));
     assert!(at("ROOT-APPEND-MARKER") < at("<cwd>"));
     assert!(
@@ -219,7 +219,7 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
     assert!(
         with_append
             .system
-            .starts_with("BASE-WITH-SKILLS\n\n<rules>")
+            .starts_with("BASE-WITH-SKILLS\n\n<codemode>")
     );
     assert!(
         with_append
@@ -231,8 +231,8 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
         sys.find(needle)
             .unwrap_or_else(|| panic!("missing {needle}"))
     };
-    assert!(at("BASE-WITH-SKILLS") < at("<rules>"));
-    assert!(at("</rules>") < at("<codemode>"));
+    assert!(at("BASE-WITH-SKILLS") < at("<codemode>"));
+    assert!(!sys.contains("<rules>"));
     assert!(at("</codemode>") < at("APPEND"));
     assert!(at("APPEND") < at("<cwd>"));
     assert_eq!(with_append.base_system.as_ref(), "BASE-WITH-SKILLS");
@@ -248,7 +248,7 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
             Path::new("/work"),
         );
         assert_eq!(setup.base_system.as_ref(), "BASE-WITH-SKILLS");
-        assert!(setup.system.starts_with("BASE-WITH-SKILLS\n\n<rules>"));
+        assert!(setup.system.starts_with("BASE-WITH-SKILLS\n\n<codemode>"));
         assert!(!Arc::ptr_eq(&setup.system, &setup.base_system));
         empty_systems.push(setup.system);
     }
@@ -257,7 +257,7 @@ fn turn_setup_root_composes_append_and_keeps_base_for_children() {
         "None and empty append render the same bytes"
     );
 
-    // A worker inherits <project_context> and <cwd>, never <rules> or append.
+    // A worker inherits <project_context> and <cwd>, never append.
     let child_pc: Arc<str> = Arc::from("<project_context>\nPC-MARKER\n</project_context>");
     let child = TurnSetup::worker(
         1,

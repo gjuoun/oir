@@ -151,18 +151,16 @@ impl TurnSetup {
         }
     }
 
-    /// Rebuild the system prompt as base → <rules> → <codemode> section →
-    /// append → <project_context> → <cwd> (<rules> and append are root-only;
-    /// <cwd> goes last because the working directory may change).
+    /// Rebuild the system prompt as base → <codemode> section → append →
+    /// <project_context> → <cwd> (append is root-only; <cwd> goes last
+    /// because the working directory may change).
     pub(super) fn apply_codemode_section(&mut self) {
         let defs = self.reachable_defs();
         let section = codemode_prompt::section(&defs);
-        let rules = (self.depth == 0).then(prompt_sections::rules_section);
         let project_context = self.project_context.as_deref();
         let cwd = self.cwd.as_deref().map(prompt_sections::cwd_section);
         let mut system = String::with_capacity(
             self.base_system.len()
-                + rules.as_ref().map_or(0, |r| r.len() + 2)
                 + section.len()
                 + self.append.as_ref().map_or(0, |a| a.len() + 2)
                 + project_context.map_or(0, |p| p.len() + 2)
@@ -170,10 +168,6 @@ impl TurnSetup {
                 + 2,
         );
         system.push_str(&self.base_system);
-        if let Some(rules) = &rules {
-            system.push_str("\n\n");
-            system.push_str(rules);
-        }
         system.push_str("\n\n");
         system.push_str(&section);
         if let Some(append) = self.append.as_deref().filter(|a| !a.is_empty()) {

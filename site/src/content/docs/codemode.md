@@ -10,7 +10,7 @@ section: capabilities
 
 `codemode` 工具在独立的 JavaScript 沙箱里运行 async JavaScript：一个脚本就能把这一步要做的多次工具调用编排在一起。模型每次请求的顶层 tools 数组只声明 `codemode` 一个工具，其他工具都从脚本里调用。
 
-system prompt 的 `<codemode>` 段列出本次会话可用的全部工具、参数与返回类型（内建工具、三个 `agent_*`、有有效 peer 模板且非 `type: oir` peer session 时的三个 `peer_*`，以及 `mcp__<server>__<tool>`）；照那里的签名写即可。注：[Host 模式](/zh/docs/host/)（`--host <TEMPLATE>`）**不渲染 `<codemode>` 段**，改为通过 `<oir-mcp>` 经 MCP 暴露六个委派工具。
+system prompt 的 `<codemode>` 段每个可达工具一行 `name — 短描述`（内建工具、三个 `agent_*`、有有效 peer 模板且非 `type: oir` peer session 时的三个 `peer_*`），不再内联 TS 签名；MCP 工具按 `mcp__<server>` 收在 `- **MCP Servers**` 段里。写脚本前用 `api.get(name)` 拿完整签名，用 `api.search(...)` 列工具。注：[Host 模式](/zh/docs/host/)（`--host <TEMPLATE>`）**不渲染 `<codemode>` 段**，改为通过 `<oir-mcp>` 经 MCP 暴露六个委派工具。
 
 ## 调用工具
 
@@ -25,6 +25,12 @@ log({ a, b });
 - 每次工具调用都 resolve 成字符串：成功是结果，失败是 `error: …`，脚本不会因此中断；只有脚本自己 `throw` 才会让外层结果失败。看到 `error: ` 前缀就换条路。
 - 脚本里可以用 top-level `await` 与 `return`；每次调用都是新的 JS 上下文，不保留上次的状态。
 - 只有外层 `codemode` 的结果写入会话，内层工具调用的结果只回传给脚本。
+
+## 查工具（api.get / api.search）
+
+- `api.get("read")` 返回该工具的完整声明（jsdoc + 参数签名），可以一次传多个名字：`api.get("read", "bash")`。找不到工具时返回 `unknown tool: <name>` 和最接近的候选名字。
+- `api.search("mcp__slim")` 按 `mcp__<server>` 前缀列出该 server 下的工具和短描述；`api.search("web search")` 按关键词搜所有工具的名字与描述（名字命中优先）。
+- 两者都返回字符串，脚本里直接 `return api.get("read")` 看结果。`ALL_TOOLS` 每条含 `name` / `description` / `input_schema` / `signature`（`signature` 就是 `api.get` 返回的声明文本），也可以直接遍历。
 
 ## 输出
 
@@ -46,7 +52,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## system prompt 组装顺序
 
-root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>` 与 `append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [子 Agent](/zh/docs/subagents/)。
+root 会话的 system prompt 按以下顺序组装：`base` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [子 Agent](/zh/docs/subagents/)。
 
 ## 子 Agent 与后台任务
 

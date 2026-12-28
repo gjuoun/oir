@@ -71,7 +71,16 @@ fn only_declares_codemode_alone() {
     ])));
     with_mcp.apply_codemode_section();
     assert_eq!(names(&with_mcp), ["codemode"]);
-    assert!(with_mcp.system.contains("mcp__echo__echo"));
+    assert!(
+        with_mcp.system.contains("- **MCP Servers**"),
+        "{}",
+        with_mcp.system
+    );
+    assert!(
+        with_mcp.system.contains("  mcp__echo\n"),
+        "{}",
+        with_mcp.system
+    );
 }
 
 #[tokio::test]
@@ -114,7 +123,11 @@ async fn request_carries_section() {
         .as_str()
         .unwrap_or_default();
     assert!(
-        description.contains("Promise.all"),
+        description.contains("api.get(name)"),
+        "codemode description: {description}"
+    );
+    assert!(
+        description.contains("The <codemode> section lists the available tools"),
         "codemode description: {description}"
     );
     assert!(
@@ -124,26 +137,29 @@ async fn request_carries_section() {
     let system = system_text(&body);
     assert!(system.contains("<codemode>"), "{system}");
     assert!(
-        system.contains("  read: (args: {\n    path: string;"),
+        system
+            .contains("  read — Read a text file with line-numbered output, or list a directory."),
         "{system}"
     );
     assert!(
-        system.contains("  bash: (args: {\n    command: string;"),
+        system.contains("  bash — Run a shell command in the workspace; returns combined stdout/stderr and the exit code."),
         "{system}"
+    );
+    assert!(system.contains("- **Tool lookup**"), "{system}");
+    assert!(
+        !system.contains("  read: (args: {"),
+        "signatures must not be inlined: {system}"
     );
     let cwd_path = fx.dir.to_string_lossy();
     assert!(
         system.contains(&format!("<cwd>\n{cwd_path}\n</cwd>")),
         "cwd section missing working dir: {system}"
     );
-    assert!(system.contains("<rules>"), "{system}");
-    for rule in [
-        "- Run codemode to batch independent calls with Promise.all, chain dependent steps, and filter large output — one script per turn instead of many small calls.",
-        "- Answer concisely.",
-        "- Show the path of every file you read or change.",
-    ] {
-        assert!(system.contains(rule), "missing rule {rule:?}: {system}");
-    }
+    assert!(!system.contains("<rules>"), "{system}");
+    assert!(
+        system.contains("Reply concisely, naming every file path you read or change."),
+        "base preamble: {system}"
+    );
     assert!(
         !system.contains("instead of cat or sed"),
         "old read-vs-cat rule must be gone: {system}"
@@ -157,8 +173,7 @@ async fn request_carries_section() {
             .find(needle)
             .unwrap_or_else(|| panic!("missing {needle:?} in {system}"))
     };
-    assert!(pos("You are oir") < pos("<rules>"), "{system}");
-    assert!(pos("</rules>") < pos("<codemode>"), "{system}");
+    assert!(pos("You are oir") < pos("<codemode>"), "{system}");
     assert!(pos("</codemode>") < pos("<cwd>"), "{system}");
     assert!(
         system.ends_with(&format!("<cwd>\n{cwd_path}\n</cwd>")),
@@ -213,7 +228,7 @@ async fn system_stable_across_steps() {
         system.contains(&format!("<cwd>\n{cwd_path}\n</cwd>")),
         "{system}"
     );
-    assert!(system.contains("<rules>"), "{system}");
+    assert!(!system.contains("<rules>"), "{system}");
     assert_eq!(
         system,
         system_text(&second_body),

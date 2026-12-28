@@ -61,7 +61,7 @@ Search and report evidence only (paths, line numbers, command output); do not ed
 
 There is no built-in default preset: to use subagents, write template files yourself in `<config dir>/agents/*.md` or `<cwd>/.oir/agents/*.md` in the format above (see `finder.md`; for a general-purpose worker, drop in your own `worker.md` describing the role). When the current turn may not spawn (depth limit reached), or when there are no template files at all, the `agent_prompt` / `agent_steer` / `agent_kill` tools are not declared at all. Setting `subagents` to `false` or `"off"` is still a config error, and `"explicit"` appends a hint asking to use subagents only on explicit request.
 
-A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `<rules>` and `append_system_prompt*` are never passed to subagents.
+A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `append_system_prompt*` is never passed to subagents.
 
 ## Parallelism, depth, and reports
 

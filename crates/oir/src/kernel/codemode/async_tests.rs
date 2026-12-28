@@ -167,7 +167,6 @@ async fn all_tools_reflects_injected_set() {
         out.content
     );
 }
-
 #[tokio::test]
 async fn codemode_bare_string_argument_reaches_tool_as_object() {
     let seen: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));

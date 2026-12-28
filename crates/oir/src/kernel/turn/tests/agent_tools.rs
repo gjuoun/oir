@@ -36,10 +36,12 @@ fn worker_reachable_defs_filtered_by_template_tools() {
     );
     let names: Vec<String> = child.reachable_defs().into_iter().map(|d| d.name).collect();
     assert_eq!(names, ["read", "bash", "codemode", "mcp__slim__call"]);
-    assert!(!child.system.contains("  codemode: (args:"));
-    assert!(child.system.contains("mcp__slim__call"));
-    assert!(!child.system.contains("mcp__slim__tools_search"));
-    assert!(!child.system.contains("  edit: (args:"));
+    assert!(!child.system.contains("  codemode —"));
+    assert!(child.system.contains("- **MCP Servers**"));
+    assert!(child.system.contains("  mcp__slim\n"));
+    assert!(child.system.contains("  read — "));
+    assert!(child.system.contains("  bash — "));
+    assert!(!child.system.contains("  edit — "));
     assert!(
         child
             .system

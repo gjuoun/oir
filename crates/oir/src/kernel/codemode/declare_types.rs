@@ -13,18 +13,23 @@ use super::declare::jsdoc;
 /// Object and array nesting rendered before a type collapses to `any`.
 const MAX_DEPTH: usize = 3;
 
+#[cfg(test)]
 const PROSE: &str = "- **Tool types**";
 
+#[cfg(test)]
 const BLOCKS_DECL: &str =
     "declare const blocks: Record<string, { name: string; text: string; path: string }>;";
 
+#[cfg(test)]
 const LOG_DECL: &str = "declare function log(...values: unknown[]): void;";
 
+#[cfg(test)]
 const PRELUDE: &str = "declare const tools: {
 ";
 
 /// The prose line and one ts fence holding the blocks type and one member
-/// per tool in `defs` order.
+/// per tool in `defs` order (test-only; the prompt no longer inlines it).
+#[cfg(test)]
 pub(crate) fn types_block<'a>(defs: impl IntoIterator<Item = &'a ToolDef>) -> String {
     let members: Vec<String> = defs.into_iter().map(tool_line).collect();
     let mut out = format!("{PROSE}\n```ts\n{BLOCKS_DECL}\n{LOG_DECL}\n{PRELUDE}");
