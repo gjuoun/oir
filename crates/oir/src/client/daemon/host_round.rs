@@ -61,15 +61,15 @@ pub(crate) async fn host_round(
                 .prompt_task_stream(&text_s, &cancel, &mut on_update)
                 .await
         };
-        if let Some(guard) = guard.as_ref()
-            && Arc::strong_count(guard) == 1
+        // try_unwrap succeeds only when the host run that owned this
+        // round is gone (client disconnect abort): terminate the child
+        // before the guard restores mcp.json and releases the cwd.
+        if let Some(guard) = guard
+            && let Ok(inner) = Arc::try_unwrap(guard)
         {
-            // The host run that owned this round was aborted (client
-            // disconnect): terminate the child before the guard restores
-            // mcp.json and releases the cwd.
             owned.kill_child_wait().await;
+            drop(inner);
         }
-        drop(guard);
         (owned, turn, res)
     });
     while let Some(line) = rx.recv().await {
