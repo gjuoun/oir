@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::protocol::RequestError;
+use super::protocol::{INIT_TIMEOUT, PROTOCOL_VERSION, RequestError};
 use super::rpc::{http_status_error, rpc_outcome};
 use super::transport::notify_timeout;
 use crate::kernel::transport::{CollectError, Collected, post_buffered};
@@ -43,7 +43,38 @@ impl HttpConn {
         Ok(())
     }
 
+    /// One request; a 404 on our session id means the server forgot the session
+    /// (idle sweep, restart): re-initialize once and retry the same request.
     pub(super) async fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, RequestError> {
+        let had_session = self.session_id.is_some();
+        match self.request_once(method, params.clone(), timeout).await {
+            Err(RequestError::UnknownSession(_)) if had_session && method != "initialize" => {
+                self.reinitialize().await?;
+                self.request_once(method, params, timeout).await
+            }
+            other => other,
+        }
+    }
+
+    /// Fresh initialize without a session id (MCP: a 404 session is replaced by
+    /// starting a new session), then the initialized notification.
+    async fn reinitialize(&mut self) -> Result<(), RequestError> {
+        self.session_id = None;
+        let init = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "oir", "version": env!("CARGO_PKG_VERSION")},
+        });
+        self.request_once("initialize", init, INIT_TIMEOUT).await?;
+        self.notify("notifications/initialized").await
+    }
+
+    async fn request_once(
         &mut self,
         method: &str,
         params: Value,

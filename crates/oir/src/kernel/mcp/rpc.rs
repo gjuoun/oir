@@ -23,6 +23,9 @@ pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
                 .to_owned(),
         );
     }
+    if code == 404 {
+        return RequestError::UnknownSession(format!("HTTP 404: {}", first_line(text)));
+    }
     RequestError::Transport(format!("HTTP {code}: {}", first_line(text)))
 }
 

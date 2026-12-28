@@ -39,6 +39,8 @@ mod config;
 mod connect;
 #[cfg(feature = "tls")]
 pub(crate) mod http;
+#[cfg(feature = "tls")]
+mod http_reinit;
 #[cfg(not(feature = "tls"))]
 mod lite;
 #[cfg(feature = "tls")]

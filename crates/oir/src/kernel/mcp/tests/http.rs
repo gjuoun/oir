@@ -4,7 +4,7 @@ use super::super::rpc::connect_server;
 use super::*;
 use serde_json::{Value, json};
 
-async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {
+pub(crate) async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {
     use tokio::io::AsyncReadExt;
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 1024];
