@@ -166,3 +166,78 @@ async fn peer_lifecycle_load_refusal_errors() {
     assert!(err.contains("session/load"), "{err}");
     assert!(err.contains("new"), "{err}");
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_lifecycle_set_config_option_id_shape() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("lc-config-id");
+    let path = transcript("lc-config-id-t");
+    let session = PeerSession::start(
+        template(&record, "config_options_id"),
+        &std::env::temp_dir(),
+        path.clone(),
+    )
+    .await
+    .expect("start");
+    let log = read_record(&record);
+    assert!(!log.contains("\"session/set_model\""), "{log}");
+    let applied: Vec<serde_json::Value> = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| {
+            v.get("method").and_then(serde_json::Value::as_str) == Some("session/set_config_option")
+        })
+        .map(|v| v["params"].clone())
+        .collect();
+    let config_ids: Vec<&str> = applied
+        .iter()
+        .filter_map(|p| p.get("configId").and_then(serde_json::Value::as_str))
+        .collect();
+    assert_eq!(config_ids, vec!["model", "effortLevel", "mode"], "{log}");
+    let stderr_path = path.with_file_name(
+        path.file_name()
+            .expect("transcript name")
+            .to_string_lossy()
+            .replace(".transcript.jsonl", "-stderr.log"),
+    );
+    let mut stderr_text = String::new();
+    for _ in 0..50 {
+        stderr_text = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+        if stderr_text.contains("fake-acp stderr ready") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        stderr_text.contains("fake-acp stderr ready"),
+        "stderr log {stderr_path:?}: {stderr_text}"
+    );
+    session.kill_child();
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_lifecycle_error_details_surfaced() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("lc-error-details");
+    let err = match PeerSession::start(
+        template(&record, "error_details"),
+        &std::env::temp_dir(),
+        transcript("lc-error-details-t"),
+    )
+    .await
+    {
+        Ok(session) => {
+            session.kill_child();
+            panic!("set_model refusal must fail the start");
+        }
+        Err(e) => e,
+    };
+    assert!(err.contains("Internal error"), "{err}");
+    assert!(err.contains("no persistence classification"), "{err}");
+}

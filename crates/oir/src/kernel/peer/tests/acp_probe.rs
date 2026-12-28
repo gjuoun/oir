@@ -17,6 +17,7 @@ async fn peer_acp_probe_handshake() {
         &fixture_command(),
         &env_with("FAKE_ACP_RECORD", &record),
         &std::env::temp_dir(),
+        None,
     )
     .expect("spawn fixture");
     let init = tokio::time::timeout(Duration::from_secs(10), conn.initialize())

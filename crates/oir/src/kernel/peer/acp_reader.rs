@@ -76,6 +76,33 @@ fn allow_option_id(params: &Value) -> Option<String> {
     fallback
 }
 
+/// Render a JSON-RPC error frame for the awaiting request. Some
+/// harnesses (kiro) put the real cause in error.data.details behind a
+/// generic message ("Internal error"); keep it (bounded) instead of
+/// dropping it.
+fn response_error(err: &Value) -> String {
+    let msg = err
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("peer request failed");
+    let data = err.get("data").filter(|v| !v.is_null());
+    let detail = data
+        .and_then(|d| d.get("details").filter(|v| !v.is_null()))
+        .or(data);
+    let Some(detail) = detail else {
+        return msg.to_owned();
+    };
+    let text = detail
+        .as_str()
+        .map_or_else(|| detail.to_string(), ToOwned::to_owned);
+    let text: String = text.chars().take(1000).collect();
+    if text.is_empty() {
+        msg.to_owned()
+    } else {
+        format!("{msg}: {text}")
+    }
+}
+
 /// Frame reader: responses resolve pending requests; session/update
 /// notifications go to the bounded update channel; permission requests
 /// are answered by sending a reply frame to the writer task (never
@@ -196,11 +223,7 @@ pub(super) async fn read_frames(
                     continue;
                 };
                 let outcome = if let Some(err) = frame.get("error").filter(|v| !v.is_null()) {
-                    let msg = err
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("peer request failed");
-                    Err(msg.to_owned())
+                    Err(response_error(err))
                 } else {
                     Ok(frame.get("result").cloned().unwrap_or(Value::Null))
                 };

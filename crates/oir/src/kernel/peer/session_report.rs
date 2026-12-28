@@ -13,7 +13,10 @@ use super::template::PeerTemplate;
 /// Apply template model/effort/mode per the harness's advertised
 /// configOptions: present configIds go through set_config_option;
 /// a model without a model configId goes through set_model (agy);
-/// absent effort/mode configIds are not invented.
+/// absent effort/mode configIds are not invented. Harnesses differ
+/// in the option identifier field (`configId`, or kiro v3's `id`) and
+/// in the effort option name (`effort`, or kiro's `effortLevel`); both
+/// shapes are recognised, and the name that matched is sent back.
 pub(super) async fn apply_settings(
     conn: &AcpConn,
     session_id: &str,
@@ -22,23 +25,27 @@ pub(super) async fn apply_settings(
 ) -> Result<(), String> {
     let present = |config_id: &str| {
         config_options.as_array().is_some_and(|opts| {
-            opts.iter()
-                .any(|o| o.get("configId").and_then(Value::as_str) == Some(config_id))
+            opts.iter().any(|o| {
+                o.get("configId")
+                    .or_else(|| o.get("id"))
+                    .and_then(Value::as_str)
+                    == Some(config_id)
+            })
         })
     };
-    for (config_id, value) in [
-        ("model", &template.model),
-        ("effort", &template.effort),
-        ("mode", &template.mode),
+    for (kind, candidates, value) in [
+        ("model", &["model"][..], &template.model),
+        ("effort", &["effort", "effortLevel"][..], &template.effort),
+        ("mode", &["mode"][..], &template.mode),
     ] {
         let Some(value) = value else { continue };
-        if present(config_id) {
+        if let Some(config_id) = candidates.iter().find(|c| present(c)) {
             conn.request(
                 "session/set_config_option",
                 json!({ "sessionId": session_id, "configId": config_id, "value": value }),
             )
             .await?;
-        } else if config_id == "model" {
+        } else if kind == "model" {
             conn.request(
                 "session/set_model",
                 json!({ "sessionId": session_id, "modelId": value }),
