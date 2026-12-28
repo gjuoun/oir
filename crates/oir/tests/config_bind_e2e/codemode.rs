@@ -23,12 +23,16 @@ fn codemode_only_request_declares_codemode() {
     let system = system_text(&body);
     assert!(system.contains("<codemode>"), "{system}");
     assert!(
-        system.contains("  read: (args: {\n    path: string;"),
+        system
+            .contains("  read — Read a text file with line-numbered output, or list a directory."),
         "{system}"
     );
     assert!(
-        system.contains("  bash: (args: {\n    command: string;"),
+        system.contains("  bash — Run a shell command in the workspace; returns combined stdout/stderr and the exit code."),
         "{system}"
     );
-    assert!(system.contains("  agent_prompt: (args: {"), "{system}");
+    assert!(
+        system.contains("  agent_prompt — Delegate a self-contained task to a subagent job."),
+        "{system}"
+    );
 }
