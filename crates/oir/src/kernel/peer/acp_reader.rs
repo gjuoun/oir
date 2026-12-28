@@ -43,7 +43,7 @@ pub(super) fn push_update(updates: &mut Vec<Value>, bytes: &mut usize, update: V
 /// Pick the auto-allow option id by `kind` only: allow_always first,
 /// then any allow-kind option. None when the request offers no allow
 /// option (the reply is then "cancelled", never a blind first pick).
-fn allow_option_id(params: &Value) -> Option<String> {
+pub(super) fn allow_option_id(params: &Value) -> Option<String> {
     fn id_of(o: &Value) -> Option<String> {
         // Bound the id we echo back into the reply queue.
         o.get("optionId")
