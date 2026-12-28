@@ -89,6 +89,13 @@ async fn oir_peer_turn_runs_with_model_override() {
         "models": {"m/one": {"provider": "p"}, "m/two": {"provider": "p"}}
     });
     std::fs::write(tree.cfg().join("config.json"), cfg.to_string()).expect("config");
+    let peers = tree.cfg().join("peers");
+    std::fs::create_dir_all(&peers).expect("peers dir");
+    std::fs::write(
+        peers.join("deep.md"),
+        "---\ntype: oir\ndescription: deep\n---\nrole\n",
+    )
+    .expect("peer template");
     let env = BTreeMap::from([
         (
             "OIR_CONFIG_DIR".to_owned(),
@@ -136,7 +143,14 @@ async fn oir_peer_turn_runs_with_model_override() {
     {
         let bodies = bodies.lock().expect("bodies");
         assert_eq!(bodies.len(), 1);
-        assert!(bodies[0].contains("\"model\":\"m/two\""), "{}", bodies[0]);
+        let body = &bodies[0];
+        assert!(body.contains("\"model\":\"m/two\""), "{body}");
+        // A type: oir peer never sees peer_* tools (no recursive peers),
+        // while its subagent tools stay available.
+        assert!(body.contains("agent_prompt"), "{body}");
+        for hidden in ["peer_prompt", "peer_steer", "peer_kill"] {
+            assert!(!body.contains(hidden), "{hidden} leaked: {body}");
+        }
     }
     let events = store.head_path("s_peer1").expect("events");
     assert!(events.iter().any(|e| e.kind == "assistant"), "{events:?}");
