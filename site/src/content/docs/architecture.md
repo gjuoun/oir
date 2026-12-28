@@ -86,7 +86,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## Host 模式
 
-传入 `--host <TEMPLATE>`（需同时带 `-p`）时，`session_run` 改走 Host 循环（`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens`），不再驱动本地 LLM Turn 循环：
+传入 `--host <TEMPLATE>`（需同时带 `-p`）时，`session_run` 改走 Host 循环（`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens` / `host_kiro` / `host_kiro_fs` / `host_session`），不再驱动本地 LLM Turn 循环：
 
 - **启动与续跑**：新建会话记为 `sessions.agent = "host:<TEMPLATE>"` 并在 store 写入 `host_session` 元数据事件（记录 `harness_session_id`）；首次拉起 ACP harness 时在 `session/new` 注册隐藏子命令 `oir mcp-serve`（stdio MCP shim，通过绑定 `(session_id, cwd)` 的 token 把 `tools/list` / `tools/call` 转成 daemon 的 `HostTools` / `HostToolCall` 请求）；`-c` / `-s` 续跑走 ACP `session/load`（同样带上 `mcpServers`）；kiro（v3）例外，shim 改写入 workspace 的 `<cwd>/.kiro/settings/mcp.json` 并在 run 结束时恢复原文件，ACP 两处都传空 `mcpServers`（见 [Host 模式](/zh/docs/host/)）。
 - **提示与工具面**：新会话首轮注入 `host_system_prompt`（含 `<oir-mcp>` 段，**不渲染 `<codemode>`**）；六个委派工具的 `peer_*` 复用既有 peer job 注册表，`agent_*` 走独立于 Turn 的 `HostAgentService`（每 job 一个工作线程）。

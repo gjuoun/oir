@@ -16,12 +16,13 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde_json::{Value, json};
 
 use crate::kernel::turn::MCP_SERVER_NAME;
 
+use super::host_kiro_fs::{self as fs, Existing};
 use super::paths::DaemonPaths;
 use super::shared::Shared;
 
@@ -31,9 +32,10 @@ fn active_cwds() -> &'static Mutex<HashSet<PathBuf>> {
 }
 
 fn release(key: &Path) {
-    if let Ok(mut set) = active_cwds().lock() {
-        set.remove(key);
-    }
+    active_cwds()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(key);
 }
 
 /// True when the template command forces `--workspace-trust untrusted`,
@@ -86,36 +88,50 @@ pub(crate) fn prepare(
 pub(crate) struct KiroMcpGuard {
     key: PathBuf,
     path: PathBuf,
-    backup: Option<Vec<u8>>,
+    backup: Option<Existing>,
     settings_existed: bool,
     kiro_existed: bool,
 }
 
 impl Drop for KiroMcpGuard {
     fn drop(&mut self) {
-        restore(&self.path, self.backup.as_deref());
-        if !self.settings_existed
-            && let Some(dir) = self.path.parent()
-        {
-            let _ = std::fs::remove_dir(dir);
+        if let Err(e) = restore(&self.path, self.backup.as_ref()) {
+            eprintln!(
+                "oir: failed to restore kiro MCP config {}: {e}",
+                self.path.display()
+            );
         }
-        if !self.kiro_existed
-            && let Some(dir) = self.path.parent().and_then(Path::parent)
-        {
-            let _ = std::fs::remove_dir(dir);
-        }
+        fs::cleanup_dirs(&self.path, self.settings_existed, self.kiro_existed);
         release(&self.key);
     }
 }
 
-fn restore(path: &Path, backup: Option<&[u8]>) {
+fn restore(path: &Path, backup: Option<&Existing>) -> Result<(), String> {
+    let cwd = path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .ok_or_else(|| "config path has no workspace directory".to_owned())?;
+    // Refuse to write through a .kiro/settings directory swapped for a
+    // symlink while the run was active.
+    fs::check_parent_dirs(cwd)?;
     match backup {
-        Some(bytes) => {
-            let _ = std::fs::write(path, bytes);
+        Some(existing) => fs::write_atomic(path, &existing.bytes, existing.mode),
+        None => remove_created(path),
+    }
+}
+
+fn remove_created(path: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() || meta.file_type().is_symlink() => {
+            std::fs::remove_file(path).map_err(|e| format!("{e}"))
         }
-        None => {
-            let _ = std::fs::remove_file(path);
-        }
+        Ok(_) => Err(format!(
+            "{} is not a regular file; refusing to remove it",
+            path.display()
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{e}")),
     }
 }
 
@@ -151,15 +167,23 @@ fn merge(backup: Option<&[u8]>, server: Value, path: &Path) -> Result<Value, Str
     Ok(root)
 }
 
+fn is_real_dir(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+}
+
 /// Merges the `oir` server into `<cwd>/.kiro/settings/mcp.json`,
 /// keeping the guard that restores the original file on drop. Fails
 /// when another kiro host run is active in the same cwd.
 pub(crate) fn install(cwd: &Path, server: Value) -> Result<KiroMcpGuard, String> {
+    if !std::fs::metadata(cwd).is_ok_and(|meta| meta.is_dir()) {
+        return Err(format!(
+            "cannot install kiro MCP config: cwd {} does not exist or is not a directory",
+            cwd.display()
+        ));
+    }
     let key = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     {
-        let mut set = active_cwds()
-            .lock()
-            .map_err(|_| "kiro workspace registry is poisoned".to_owned())?;
+        let mut set = active_cwds().lock().unwrap_or_else(PoisonError::into_inner);
         if !set.insert(key.clone()) {
             return Err(format!(
                 "another kiro host run is already active in {}: refusing to overwrite its .kiro/settings/mcp.json",
@@ -167,44 +191,39 @@ pub(crate) fn install(cwd: &Path, server: Value) -> Result<KiroMcpGuard, String>
             ));
         }
     }
-    let settings_dir = cwd.join(".kiro").join("settings");
+    let kiro_dir = cwd.join(".kiro");
+    let settings_dir = kiro_dir.join("settings");
     let path = settings_dir.join("mcp.json");
-    let settings_existed = settings_dir.is_dir();
-    let kiro_existed = cwd.join(".kiro").is_dir();
-    let fail = |msg: String| {
+    let settings_existed = is_real_dir(&settings_dir);
+    let kiro_existed = is_real_dir(&kiro_dir);
+    // Before any directory is created only the cwd lock must be freed:
+    // a symlinked .kiro must never be touched by cleanup.
+    let early = |msg: String| -> String {
         release(&key);
         msg
     };
-    let backup = match std::fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            return Err(fail(format!(
-                "cannot read kiro MCP config {}: {e}",
-                path.display()
-            )));
-        }
-    };
-    let merged = merge(backup.as_deref(), server, &path).map_err(fail)?;
+    fs::check_parent_dirs(cwd).map_err(&early)?;
+    let backup = fs::read_existing(&path).map_err(&early)?;
+    let merged =
+        merge(backup.as_ref().map(|b| b.bytes.as_slice()), server, &path).map_err(&early)?;
     let text = serde_json::to_string_pretty(&merged).map_err(|e| {
-        fail(format!(
+        early(format!(
             "cannot encode kiro MCP config {}: {e}",
             path.display()
         ))
     })?;
-    if let Err(e) = std::fs::create_dir_all(&settings_dir) {
-        return Err(fail(format!(
-            "cannot create {} for kiro MCP config: {e}",
-            settings_dir.display()
-        )));
+    let late = |msg: String| -> String {
+        fs::cleanup_dirs(&path, settings_existed, kiro_existed);
+        release(&key);
+        msg
+    };
+    if !kiro_existed {
+        fs::create_private_dir(&kiro_dir).map_err(&late)?;
     }
-    if let Err(e) = std::fs::write(&path, format!("{text}\n")) {
-        restore(&path, backup.as_deref());
-        return Err(fail(format!(
-            "cannot write kiro MCP config {}: {e}",
-            path.display()
-        )));
+    if !settings_existed {
+        fs::create_private_dir(&settings_dir).map_err(&late)?;
     }
+    fs::write_atomic(&path, format!("{text}\n").as_bytes(), 0o600).map_err(&late)?;
     Ok(KiroMcpGuard {
         key,
         path,
@@ -217,3 +236,11 @@ pub(crate) fn install(cwd: &Path, server: Value) -> Result<KiroMcpGuard, String>
 #[cfg(test)]
 #[path = "tests/host_kiro.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/host_kiro_fs.rs"]
+mod tests_fs;
+
+#[cfg(test)]
+#[path = "tests/host_kiro_guard.rs"]
+mod tests_guard;

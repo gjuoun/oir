@@ -2,7 +2,7 @@
 // request per prompt, emits interleaved session/update notifications,
 // and answers session/prompt with {stopReason, usage}.
 // Env: FAKE_ACP_RECORD (append JSONL), FAKE_ACP_PIDFILE,
-// FAKE_ACP_MODE (set_model | config_options | config_options_id | error_details | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel | steer | busy),
+// FAKE_ACP_MODE (set_model | config_options | config_options_id | config_dynamic | config_null_id | error_details | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel | steer | busy),
 //   steer: a second session/prompt hands the turn over (earlier prompt ends
 //   end_turn at once, like agy); busy: a second session/prompt is refused
 //   with -32603 while a prompt runs.
@@ -219,6 +219,15 @@ for await (const line of rl) {
           { id: "effortLevel", type: "select", options: [{ value: "low" }] },
           { id: "mode", type: "select", options: [{ value: "build" }] },
         ];
+      } else if (mode === "config_dynamic") {
+        // Default model "auto": effortLevel only appears after set_config_option.
+        configOptions = [{ configId: "model", type: "select", options: [{ value: "auto" }] }];
+      } else if (mode === "config_null_id") {
+        configOptions = [
+          { configId: null, id: "model", type: "select", options: [{ value: "fake-model" }] },
+          { configId: null, id: "effortLevel", type: "select", options: [{ value: "low" }] },
+          { configId: null, id: "mode", type: "select", options: [{ value: "build" }] },
+        ];
       }
       respond(id, { sessionId: "fake-acp-1", configOptions });
       break;
@@ -233,7 +242,17 @@ for await (const line of rl) {
       }
       break;
     case "session/set_config_option":
-      respond(id, {});
+      if (mode === "config_dynamic" && params.configId === "model") {
+        respond(id, {
+          configOptions: [
+            { configId: "model", type: "select", options: [{ value: "claude-haiku-5.5" }] },
+            { configId: "effortLevel", type: "select", options: [{ value: "low" }] },
+            { configId: "mode", type: "select", options: [{ value: "build" }] },
+          ],
+        });
+      } else {
+        respond(id, {});
+      }
       break;
     case "session/load":
       probeKiroMcp(params);

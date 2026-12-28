@@ -35,6 +35,10 @@ pub(super) struct Inner {
     pub(super) queued: Arc<AtomicUsize>,
     pub(super) steer: SteerSlot,
     pub(super) stderr_path: Option<PathBuf>,
+    /// File size before this spawn appended anything: stderr notes only
+    /// show bytes written by this child, not stale lines from earlier
+    /// resume/respawn runs.
+    pub(super) stderr_offset: u64,
 }
 
 impl Drop for Inner {
@@ -66,6 +70,19 @@ impl AcpConn {
         let program = command
             .first()
             .ok_or_else(|| "peer command is empty".to_owned())?;
+        // Only remember the path when the private append open succeeded:
+        // if it was refused (symlink/FIFO/foreign owner) the child's stderr
+        // is discarded and no tail note may touch that path later.
+        let (stderr_file, stderr_offset, stderr_saved) = match stderr_path {
+            Some(path) => match super::job::open_private_append(path) {
+                Some(file) => {
+                    let offset = file.metadata().map_or(0, |m| m.len());
+                    (Some(file), offset, Some(path.to_path_buf()))
+                }
+                None => (None, 0, None),
+            },
+            None => (None, 0, None),
+        };
         let mut std_cmd = std::process::Command::new(program);
         std_cmd
             .args(&command[1..])
@@ -73,12 +90,7 @@ impl AcpConn {
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(
-                match stderr_path.and_then(super::job::open_private_append) {
-                    Some(file) => Stdio::from(file),
-                    None => Stdio::null(),
-                },
-            );
+            .stderr(stderr_file.map_or_else(Stdio::null, Stdio::from));
         // Own process group so registry kill-all can take down any
         // grandchildren a harness wrapper spawns (e.g. bun run).
         #[cfg(unix)]
@@ -153,7 +165,8 @@ impl AcpConn {
                 next_id: Arc::new(AtomicI64::new(1)),
                 queued,
                 steer: Arc::new(Mutex::new(None)),
-                stderr_path: stderr_path.map(Path::to_path_buf),
+                stderr_path: stderr_saved,
+                stderr_offset,
             }),
         })
     }
@@ -184,6 +197,19 @@ impl AcpConn {
         super::acp_live::kill_child_handle(&self.inner.child);
     }
 
+    /// Force-kill the child and wait (bounded) until the process exited,
+    /// so callers that restore workspace files afterwards cannot race a
+    /// still-running harness.
+    pub async fn kill_child_wait(&self) {
+        self.kill_child();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while super::acp_live::child_running(&self.inner.child)
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     pub(super) async fn write_frame(&self, frame: Value) -> Result<(), String> {
         let result = super::acp_reader::write_frame_locked(&self.inner.writer, &frame).await;
         if result.is_err() {
@@ -198,6 +224,16 @@ impl AcpConn {
     /// surface as Err with the server message; handshake/config calls
     /// time out instead of hanging forever).
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.request_with_timeout(method, params, REQUEST_TIMEOUT)
+            .await
+    }
+
+    pub(super) async fn request_with_timeout(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, String> {
         let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.inner
@@ -214,85 +250,25 @@ impl AcpConn {
                 Err(_) => Err("peer connection closed awaiting response".to_owned()),
             }
         };
-        match tokio::time::timeout(REQUEST_TIMEOUT, exchange).await {
-            Ok(result) => result.map_err(|e| {
-                format!(
-                    "{e}{}",
-                    super::transcript::stderr_tail_note(self.inner.stderr_path.as_deref())
-                )
-            }),
-            Err(_) => Err(format!("peer request {method} timed out")),
+        match tokio::time::timeout(timeout, exchange).await {
+            Ok(result) => result.map_err(|e| format!("{e}{}", self.stderr_note())),
+            Err(_) => Err(format!(
+                "peer request {method} timed out{}",
+                self.stderr_note()
+            )),
         }
+    }
+
+    fn stderr_note(&self) -> String {
+        super::transcript::stderr_tail_note(
+            self.inner.stderr_path.as_deref(),
+            self.inner.stderr_offset,
+        )
     }
 
     /// Send a JSON-RPC notification (no id, no response).
     pub async fn notify(&self, method: &str, params: Value) -> Result<(), String> {
         self.write_frame(json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-            .await
-    }
-
-    /// initialize handshake (protocolVersion 1).
-    pub async fn initialize(&self) -> Result<Value, String> {
-        self.request(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientInfo": { "name": "oir", "version": env!("CARGO_PKG_VERSION") },
-                "clientCapabilities": {}
-            }),
-        )
-        .await
-    }
-
-    /// session/new {cwd, mcpServers}; returns (sessionId, configOptions).
-    /// Peers pass `&[]`; host mode passes the oir MCP shim entry.
-    pub async fn new_session(
-        &self,
-        cwd: &Path,
-        mcp_servers: &[Value],
-    ) -> Result<(String, Value), String> {
-        let result = self
-            .request(
-                "session/new",
-                json!({ "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
-            )
-            .await?;
-        let session_id = result
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("session/new result missing sessionId: {result}"))?
-            .to_owned();
-        let config_options = result
-            .get("configOptions")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        self.drain_updates().await;
-        Ok((session_id, config_options))
-    }
-
-    /// session/load {sessionId, cwd, mcpServers}; Err when the harness
-    /// refuses. Host mode reloads with the same shim entry as session/new.
-    pub async fn load_session(
-        &self,
-        session_id: &str,
-        cwd: &Path,
-        mcp_servers: &[Value],
-    ) -> Result<Value, String> {
-        let result = self
-            .request(
-                "session/load",
-                json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
-            )
-            .await?;
-        // session/load replays history as notifications; drop them so
-        // they cannot leak into the next prompt's report/usage.
-        self.drain_updates().await;
-        Ok(result)
-    }
-
-    /// session/cancel notification for the session's current turn.
-    pub async fn cancel(&self, session_id: &str) -> Result<(), String> {
-        self.notify("session/cancel", json!({ "sessionId": session_id }))
             .await
     }
 }

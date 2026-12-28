@@ -7,6 +7,8 @@ use std::path::PathBuf;
 mod acp_probe;
 #[path = "tests/acp_reader.rs"]
 mod acp_reader;
+#[path = "tests/config_options.rs"]
+mod config_options;
 #[path = "tests/hardening.rs"]
 mod hardening;
 #[path = "tests/job_cross.rs"]
@@ -23,6 +25,8 @@ mod oir_tests;
 mod real_agy;
 #[path = "tests/registry.rs"]
 mod registry;
+#[path = "tests/stderr.rs"]
+mod stderr;
 #[path = "tests/steer_acp.rs"]
 mod steer_acp;
 #[path = "tests/steer_race.rs"]

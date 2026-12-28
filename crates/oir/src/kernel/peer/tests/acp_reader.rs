@@ -1,5 +1,6 @@
 use serde_json::json;
 
+use super::super::acp_error::response_error;
 use super::super::acp_reader::allow_option_id;
 
 #[test]
@@ -10,7 +11,7 @@ fn allow_option_id_picks_kiro_allow_always_over_allow_once() {
         "options": [
             { "optionId": "accept", "kind": "allow_once" },
             { "optionId": "always-accept", "kind": "allow_always" },
-            { "optionId": "reject", "kind": "reject" },
+            { "optionId": "reject", "kind": "reject_once" },
         ]
     });
     assert_eq!(allow_option_id(&params).as_deref(), Some("always-accept"));
@@ -20,7 +21,53 @@ fn allow_option_id_picks_kiro_allow_always_over_allow_once() {
 fn allow_option_id_falls_back_to_allow_once_and_none_without_allow() {
     let once = json!({ "options": [{ "optionId": "accept", "kind": "allow_once" }] });
     assert_eq!(allow_option_id(&once).as_deref(), Some("accept"));
-    let deny = json!({ "options": [{ "optionId": "reject", "kind": "reject" }] });
+    let deny = json!({ "options": [{ "optionId": "reject", "kind": "reject_once" }] });
     assert_eq!(allow_option_id(&deny), None);
     assert_eq!(allow_option_id(&json!({})), None);
+}
+
+#[test]
+fn response_error_surfaces_details_and_skips_missing_or_blank() {
+    let details = json!({
+        "message": "Internal error",
+        "data": { "details": "no persistence classification" }
+    });
+    assert_eq!(
+        response_error(&details),
+        "Internal error: no persistence classification"
+    );
+    assert_eq!(response_error(&json!({ "message": "plain" })), "plain");
+    assert_eq!(
+        response_error(&json!({ "message": "plain", "data": null })),
+        "plain"
+    );
+    assert_eq!(
+        response_error(&json!({ "message": "m", "data": { "details": "" } })),
+        "m"
+    );
+    assert_eq!(
+        response_error(&json!({ "message": "m", "data": { "details": "  \n " } })),
+        "m"
+    );
+    // Non-string, non-details data is still rendered (bounded).
+    let coded = json!({ "message": "m", "data": { "code": 7 } });
+    assert_eq!(response_error(&coded), "m: {\"code\":7}");
+}
+
+#[test]
+fn response_error_bounds_message_and_detail_serialization() {
+    let err = json!({
+        "message": "M".repeat(5000),
+        "data": { "details": "D".repeat(5000) }
+    });
+    let out = response_error(&err);
+    assert_eq!(out.chars().filter(|c| *c == 'M').count(), 1000);
+    assert_eq!(out.chars().filter(|c| *c == 'D').count(), 1000);
+    let non_string = json!({
+        "message": "m",
+        "data": { "details": { "blob": "X".repeat(100_000) } }
+    });
+    let out = response_error(&non_string);
+    assert!(out.len() <= 1100, "{}", out.len());
+    assert!(out.starts_with("m: {"), "{out}");
 }

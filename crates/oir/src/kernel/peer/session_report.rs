@@ -23,28 +23,26 @@ pub(super) async fn apply_settings(
     template: &PeerTemplate,
     config_options: &Value,
 ) -> Result<(), String> {
-    let present = |config_id: &str| {
-        config_options.as_array().is_some_and(|opts| {
-            opts.iter().any(|o| {
-                o.get("configId")
-                    .or_else(|| o.get("id"))
-                    .and_then(Value::as_str)
-                    == Some(config_id)
-            })
-        })
-    };
+    // kiro exposes effortLevel only after switching to a model that
+    // supports it, returning the new full configOptions from
+    // session/set_config_option; keep the live snapshot updated.
+    let mut current = config_options.clone();
     for (kind, candidates, value) in [
         ("model", &["model"][..], &template.model),
         ("effort", &["effort", "effortLevel"][..], &template.effort),
         ("mode", &["mode"][..], &template.mode),
     ] {
         let Some(value) = value else { continue };
-        if let Some(config_id) = candidates.iter().find(|c| present(c)) {
-            conn.request(
-                "session/set_config_option",
-                json!({ "sessionId": session_id, "configId": config_id, "value": value }),
-            )
-            .await?;
+        if let Some(config_id) = candidates.iter().find(|c| config_present(&current, c)) {
+            let response = conn
+                .request(
+                    "session/set_config_option",
+                    json!({ "sessionId": session_id, "configId": config_id, "value": value }),
+                )
+                .await?;
+            if let Some(options) = response.get("configOptions").and_then(Value::as_array) {
+                current = Value::Array(options.clone());
+            }
         } else if kind == "model" {
             conn.request(
                 "session/set_model",
@@ -54,6 +52,20 @@ pub(super) async fn apply_settings(
         }
     }
     Ok(())
+}
+
+/// True when `options` advertises `config_id`; kiro v3 uses `id` and
+/// some frames set `configId: null`, so fall back to `id` unless
+/// `configId` is a string.
+pub(super) fn config_present(options: &Value, config_id: &str) -> bool {
+    options.as_array().is_some_and(|opts| {
+        opts.iter().any(|o| {
+            o.get("configId")
+                .and_then(Value::as_str)
+                .or_else(|| o.get("id").and_then(Value::as_str))
+                == Some(config_id)
+        })
+    })
 }
 
 pub(super) fn append_transcript(path: &Path, updates: &[Value]) {

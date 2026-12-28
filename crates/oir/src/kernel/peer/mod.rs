@@ -2,9 +2,11 @@
 //! the same daemon, and background peer jobs.
 
 mod acp;
+mod acp_error;
 mod acp_live;
 mod acp_prompt;
 mod acp_reader;
+mod acp_session;
 mod job;
 mod job_ops;
 mod job_report;

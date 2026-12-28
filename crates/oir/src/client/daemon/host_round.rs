@@ -2,11 +2,14 @@
 //! the harness, streams the translated Lines, and hands the turn state
 //! plus the settled outcome back for store persistence.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::kernel::peer::{PeerSession, PeerTemplate, PeerTurnOutcome};
 
+use super::host_kiro::KiroMcpGuard;
 use super::host_update::HostTurn;
 use super::proto::Line;
 use super::session::RunLease;
@@ -25,6 +28,7 @@ pub(crate) struct RoundEnd {
 /// final Result line. `stop` ends the loop on cancel or error.
 pub(crate) async fn host_round(
     session: Option<PeerSession>,
+    kiro_guard: Option<Arc<KiroMcpGuard>>,
     sid: &str,
     template: &PeerTemplate,
     text: &str,
@@ -44,6 +48,7 @@ pub(crate) async fn host_round(
     let sid_s = sid.to_owned();
     let text_s = text.to_owned();
     let handle = tokio::spawn(async move {
+        let guard = kiro_guard;
         let mut turn = HostTurn::default();
         let sender = tx;
         let res = {
@@ -56,6 +61,15 @@ pub(crate) async fn host_round(
                 .prompt_task_stream(&text_s, &cancel, &mut on_update)
                 .await
         };
+        if let Some(guard) = guard.as_ref()
+            && Arc::strong_count(guard) == 1
+        {
+            // The host run that owned this round was aborted (client
+            // disconnect): terminate the child before the guard restores
+            // mcp.json and releases the cwd.
+            owned.kill_child_wait().await;
+        }
+        drop(guard);
         (owned, turn, res)
     });
     while let Some(line) = rx.recv().await {

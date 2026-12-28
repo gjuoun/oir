@@ -50,7 +50,7 @@ On a fresh Host session, `oir` drives the external harness in this order:
 2. Run the ACP `initialize` handshake.
 3. Call `session/new`, registering the `oir` MCP shim:
    `mcpServers: [{ name: "oir", command: <oir executable>, args: ["mcp-serve"], env: { OIR_DAEMON_SOCKET, OIR_HOST_TOKEN, OIR_HOST_SESSION } }]`.
-   Exception: kiro (v3) drops stdio `mcpServers` entries passed over ACP (its `mcpCapabilities` are only http/sse), so the same shim entry is instead merged into the workspace config `<cwd>/.kiro/settings/mcp.json` under `mcpServers.oir` before the session starts, and `session/new` (and `session/load` on resume) passes `mcpServers: []`; the original file bytes are restored when the run ends (a file oir created is removed). Only one kiro host run may be active per cwd (a second one errors). If the template `command` carries `--workspace-trust untrusted`, kiro will not load the workspace config and `oir` errors explicitly instead of silently running tool-less.
+   Exception: kiro (v3) drops stdio `mcpServers` entries passed over ACP (its `mcpCapabilities` are only http/sse), so the same shim entry is instead merged into the workspace config `<cwd>/.kiro/settings/mcp.json` under `mcpServers.oir` before the session starts, and `session/new` (and `session/load` on resume) passes `mcpServers: []`; the original file bytes are restored when the run ends (a file oir created is removed). Within one daemon only one kiro host run may be active per cwd (a second one errors; separate daemons are not mutexed). An existing `mcp.json` that is not valid JSON or whose `mcpServers` is not an object is refused; new directories are 0700 and the file is written as 0600 via an atomic sibling temp file + rename; `.kiro` / `.kiro/settings` / `mcp.json` symlinks and non-regular or >1 MiB `mcp.json` files are rejected. If the template `command` carries `--workspace-trust untrusted`, kiro will not load the workspace config and `oir` errors explicitly instead of silently running tool-less.
 4. Apply `model`, `effort`, and `mode` via the config options exposed by the harness.
 5. Send the first prompt as `host system prompt` + blank line + user prompt; subsequent rounds send only the task text (no role prompt is sent; Host mode uses the host system prompt).
 
@@ -73,7 +73,7 @@ Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `to
 | ------------ | ----------------------------------------------------------------------------- |
 | Default form | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
 | Claude Code  | `mcp__oir__<tool>` (arguments object passed directly as the tool input)       |
-| kiro         | `tool::oir::<tool>` (deferred: load the schema first with the built-in `load_resource` using that tool_id, then call with the arguments object) |
+| kiro         | `tool::oir::<tool>` (deferred: load the schema first with the built-in `load_resource` using `id` set to `tool::oir::<tool>`, then call with the arguments object) |
 
 ## MCP shim and the six delegation tools
 
@@ -123,9 +123,9 @@ Because ACP frames carry no turn id, turns on a single Host session run single-f
 - A Host session is a normal root oir session with DB `sessions.agent = "host:<template>"`, visible in `oir session list` (`idle` / `running` like regular sessions).
 - Starting a fresh harness session appends a `host_session` event recording the template name and `harness_session_id`.
 - Each settled round appends `user`, `assistant` (text + `tool_use` blocks, usage, `stop_reason`, model), and one `tool_result` event per completed tool call.
-- Transcripts stay at `<temp_dir>/oir/peer-<session_id>-transcript.jsonl` (private file, same as peers).
+- Transcripts stay at `<temp_dir>/oir/peer-<session_id>-transcript.jsonl` (private file, same as peers); harness stderr stays in the sibling `peer-<session_id>-stderr.log` (private `0600`; request errors only echo the tail appended by that spawn).
 - `--continue` / `-c` or `--session <id>` hitting a Host session requires the same template (otherwise it errors and hints using `--host <name>` on a new session); `--host` pointing at an existing non-Host session also errors.
-- Resuming runs ACP `session/load` (passing the same `mcpServers`) to continue the harness history without re-sending the host system prompt; if the harness refuses `session/load`, oir errors and asks you to start a new session.
+- Resuming runs ACP `session/load` (passing the same `mcpServers`; kiro exception: `mcpServers: []`, reusing the workspace `mcp.json`) to continue the harness history without re-sending the host system prompt; if the harness refuses `session/load`, oir errors and asks you to start a new session.
 
 ## Cancellation
 
@@ -136,6 +136,7 @@ Cancelling a running round via `oir session stop <id>` (or Ctrl-C / cancel signa
 - Global-layer `type: acp` templates only (the project layer allows `type: oir` only); must be paired with `-p` / `--print` (no interactive Host REPL yet).
 - Single-flight queueing per session (ACP frames carry no turn id).
 - No `shell` / `process` tools exposed over MCP (file and shell work uses the harness's native tools).
-- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of other harnesses (only one ACP harness has been verified live; Claude Code only has its calling form rendered).
+- Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of other harnesses (agy is verified live; kiro v3 handshake, config options, workspace stdio MCP and `load_resource` are tested live, while the full delegation-call approval loop awaits testing due to rate limits; Claude Code only has its calling form rendered).
+- A hard daemon kill or crash skips restoration, so `<cwd>/.kiro/settings/mcp.json` may retain a stale `oir` entry (its old token is unusable after restart); clean it up manually.
 
 Related pages: [Peers](/docs/peers/), [Peer templates](/docs/peer-templates/), [Subagents](/docs/subagents/), [CLI reference](/docs/cli/).
