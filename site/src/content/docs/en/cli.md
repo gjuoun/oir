@@ -89,7 +89,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                             |
 | `--fast`                       | Fast mode.                                                                                                                                                 |
 | `--host <TEMPLATE>`            | Host mode: requires `-p`; reuses a global `type: acp` peer template to run an external harness as the main Agent (see [Host mode](/docs/host/)).           |
-| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.5`).                                                                                                                       |
+| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.6`).                                                                                                                       |
 
 Removed flags (passing any exits 2 with an argument error): `-g` / `--global`, `--new`, `--interactive` / `-i` (omitting `-p` enters interactive mode by default and every run starts a new session; use `-c`/`--continue` to resume the latest or `-s`/`--session <ID>` to name one); `--file`, `--no-save` (prompts are positional; use `--prompt-file` for files); `--db`, `--image`; and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` (tool calls have no permission gate).
 

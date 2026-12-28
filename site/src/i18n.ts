@@ -77,7 +77,7 @@ export interface UiCopy {
 const zhHighlights: HomeHighlight[] = [
   {
     title: "轻量单二进制",
-    body: "Rust 单二进制，无运行时依赖。v0.0.5 体积：macOS arm64 约 2.8 MB、Linux x64 约 4.1 MB、Windows x64 约 3.6 MB；空闲 RSS 约 2 MB，启动快。",
+    body: "Rust 单二进制，无运行时依赖。v0.0.6 体积：macOS arm64 约 2.8 MB、Linux x64 约 4.1 MB、Windows x64 约 3.6 MB；空闲 RSS 约 2 MB，启动快。",
     links: [{ label: "快速开始", href: "/docs/getting-started/" }],
   },
   {
@@ -108,7 +108,7 @@ const zhHighlights: HomeHighlight[] = [
 const enHighlights: HomeHighlight[] = [
   {
     title: "Lightweight single binary",
-    body: "A single Rust binary with no runtime dependencies. v0.0.5 sizes: macOS arm64 ~2.8 MB, Linux x64 ~4.1 MB, Windows x64 ~3.6 MB; idle RSS ~2 MB and fast startup.",
+    body: "A single Rust binary with no runtime dependencies. v0.0.6 sizes: macOS arm64 ~2.8 MB, Linux x64 ~4.1 MB, Windows x64 ~3.6 MB; idle RSS ~2 MB and fast startup.",
     links: [{ label: "Quick start", href: "/docs/getting-started/" }],
   },
   {
