@@ -134,7 +134,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "codemode",
-            description: "Run async JavaScript that chains tool calls in one step. The code field is the body of an async function: top-level await and return work; call other tools with tools.<name>(args) and show results with log({...}) — one XML tag per key inside a <log> block, arrays repeat <item>. Batch independent calls with Promise.all. A script with exactly one tools.* call wastes a step — batch or chain calls inside the script instead of ending the turn between them. ALL_TOOLS lists the callable tools. Raw text blocks between `// __block.<name>` and `// __end__` are lifted into files and exposed as blocks.<name>.path.",
+            description: "Run async JavaScript in one step: the code field is the body of an async function (top-level await/return work). Call tools as tools.<name>(args), show results with log({...}). The <codemode> section lists the available tools; api.get(name) returns a tool's full signature.",
             schema: json!({
                 "type": "object",
                 "properties": {
