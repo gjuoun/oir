@@ -76,7 +76,8 @@ impl PeerSession {
         transcript_path: PathBuf,
         mcp_servers: Vec<Value>,
     ) -> Result<PeerSession, String> {
-        let conn = AcpConn::spawn(&template.command, &template.env, cwd)?;
+        let stderr_path = super::transcript::stderr_path_for(&transcript_path);
+        let conn = AcpConn::spawn(&template.command, &template.env, cwd, Some(&stderr_path))?;
         conn.initialize().await?;
         let (session_id, config_options) = conn.new_session(cwd, &mcp_servers).await?;
         apply_settings(&conn, &session_id, &template, &config_options).await?;
@@ -102,7 +103,8 @@ impl PeerSession {
         mcp_servers: Vec<Value>,
         session_id: &str,
     ) -> Result<PeerSession, String> {
-        let conn = AcpConn::spawn(&template.command, &template.env, cwd)?;
+        let stderr_path = super::transcript::stderr_path_for(&transcript_path);
+        let conn = AcpConn::spawn(&template.command, &template.env, cwd, Some(&stderr_path))?;
         conn.initialize().await?;
         let loaded = conn
             .load_session(session_id, cwd, &mcp_servers)
@@ -165,7 +167,13 @@ impl PeerSession {
         // protocol error while the process kept running): kill it
         // before spawning a replacement.
         self.conn.kill_child();
-        let conn = AcpConn::spawn(&self.template.command, &self.template.env, &self.cwd)?;
+        let stderr_path = super::transcript::stderr_path_for(&self.transcript_path);
+        let conn = AcpConn::spawn(
+            &self.template.command,
+            &self.template.env,
+            &self.cwd,
+            Some(&stderr_path),
+        )?;
         conn.initialize().await?;
         let loaded = conn
             .load_session(&self.session_id, &self.cwd, &self.mcp_servers)
