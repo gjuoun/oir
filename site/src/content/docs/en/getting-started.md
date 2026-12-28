@@ -26,7 +26,7 @@ Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.7` to pick a ver
 | Linux x64   | 4.2 MB                |
 | Windows x64 | 3.8 MB                |
 
-After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.7`. The install script also prints a next-step hint on success: run `oir setup` to add a provider and models interactively, or `oir init` first to write a template config with placeholders.
+After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.7`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
 
 Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first and then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`), leaving config and session data in `~/.config/oir` for you to delete yourself.
 
@@ -52,10 +52,10 @@ Declare providers, models, and credentials in `config.json`; see [Config locatio
 }
 ```
 
-On the first run, with no provider or model configured yet, a prompt command does not drop into interactive setup — it errors and points you at configuration instead. Pick either path:
+On the first run, with no provider or model configured yet, a prompt command does not drop into interactive setup — it errors and points you at configuration instead:
 
-- **For humans — `oir setup`**: repeatable interactive wizard that asks for API type, provider name (if it already exists, rename or type `overwrite`), `base_url`, and API key or env var name, then fetches the provider's model list and asks you to select at least one (e.g. `1,3,5`; if fetching fails or returns empty, falls back to comma-separated model ids). The chosen provider and models merge into `config.json` (mode 0600) while preserving existing entries.
-- **For scripts and agents — `oir init`**: non-interactively writes a template config with placeholder values to the same path and prints it (changes nothing when a provider or model is already configured). Fill in your API key and model per the [Configuration guide](/docs/configuration/).
+- **Use `oir init`**: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (changes nothing when a provider or model is already configured). Fill in your API key and model per the [Configuration guide](/docs/configuration/).
+- **Write `config.json` yourself**: write the provider, model, and credential directly per the [Configuration guide](/docs/configuration/) or the example above (the env var named by `api_key_env` must be set).
 
 ## First prompt (print mode)
 

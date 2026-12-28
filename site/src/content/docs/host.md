@@ -2,7 +2,7 @@
 
 title: Host 模式
 description: 让外部 coding harness 经 ACP 当主 Agent、跑在 oir 进程与界面里，并通过 MCP 使用 oir 的委派工具。
-order: 6
+order: 7
 section: capabilities
 ---
 

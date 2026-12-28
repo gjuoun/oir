@@ -23,7 +23,6 @@ oir session queue <ID> <TEXT...>
 oir session stop <ID>
 oir serve <start|stop|restart|status>
 oir init
-oir setup
 oir peers
 ```
 
@@ -31,7 +30,6 @@ oir peers
 
 - `oir -p` (print mode): the core workflow — run one turn and exit instead of entering the loop. Supports `--output-format text|json|stream-json` and `--prompt-file`.
 - `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per the [Configuration guide](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
-- `oir setup`: repeatable; in a terminal, interactively appends a provider (API type, provider name — an existing name prompts you to rename it or type `overwrite` — `base_url`, API key or env var name), then fetches that provider's model list and requires selecting at least one model (indices such as `1,3,5`; on a failed or empty fetch it falls back to comma-separated model ids), merging the provider and chosen models back into `config.json` (0600, for humans) while keeping other providers, models, and keys; without a terminal it only prints guidance and exits 2.
 
 Every run starts a new session by default. `-c` / `--continue` continues the most recent session for the current directory (creating one when there is none); `-s/--session <id>` resumes that session or creates it with that id, and `--session` without an id starts a new session; `--work-dir <path>` sets the cwd for the run (session cwd and prompt/tool cwd). Passing `--host <TEMPLATE>` tags the session as `host:<TEMPLATE>`, and `-c` / `-s` require the same template and resume via harness `session/load` (see [Host mode](/docs/host/)).
 

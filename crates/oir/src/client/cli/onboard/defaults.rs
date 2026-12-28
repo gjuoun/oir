@@ -1,62 +1,14 @@
-//! Default API kinds for onboarding prompts (W-23).
+//! Template config and first-run guidance for `oir init` (W-23).
 
 use std::path::Path;
 
-use crate::kernel::catalog::{Credential, WireApi};
+use crate::kernel::catalog::Credential;
 
 pub(super) const SCHEMA_URL: &str = "https://oir.qqntt.com/schema/config.schema.json";
 
-pub(crate) struct ApiKind {
-    pub(crate) api: WireApi,
-    pub(crate) provider: &'static str,
-    pub(crate) base_url: &'static str,
-    pub(crate) env: &'static str,
-}
-
-const fn kind(
-    api: WireApi,
-    provider: &'static str,
-    base_url: &'static str,
-    env: &'static str,
-) -> ApiKind {
-    ApiKind {
-        api,
-        provider,
-        base_url,
-        env,
-    }
-}
-
-pub(super) const KINDS: [ApiKind; 4] = [
-    kind(
-        WireApi::Completions,
-        "openai",
-        "https://api.openai.com/v1",
-        "OPENAI_API_KEY",
-    ),
-    kind(
-        WireApi::Anthropic,
-        "anthropic",
-        "https://api.anthropic.com/v1",
-        "ANTHROPIC_API_KEY",
-    ),
-    kind(
-        WireApi::Responses,
-        "openai",
-        "https://api.openai.com/v1",
-        "OPENAI_API_KEY",
-    ),
-    kind(
-        WireApi::Gemini,
-        "gemini",
-        "https://generativelanguage.googleapis.com/v1beta",
-        "GEMINI_API_KEY",
-    ),
-];
-
 pub(crate) const CONFIG_DOCS_URL: &str = "https://oir.qqntt.com/docs/configuration/";
 
-/// Guidance when nothing is configured: config path, example, both setup paths.
+/// Guidance when nothing is configured: config path, example, and next steps.
 pub(crate) fn guidance(path: &Path) -> String {
     let example = serde_json::to_string_pretty(&serde_json::json!({
         "$schema": SCHEMA_URL,
@@ -70,7 +22,7 @@ pub(crate) fn guidance(path: &Path) -> String {
     }))
     .unwrap_or_default();
     format!(
-        "oir: no provider or model is configured yet, so there is nothing to run.\nCreate {} with a provider, a model, and a credential, for example:\n\n{example}\n\nThe config directory is $OIR_CONFIG_DIR when set, else $XDG_CONFIG_HOME/oir, else ~/.config/oir.\nSet up your first provider: humans run `oir setup` in a terminal for guided setup; agents run `oir init` to generate a template config to fill in per {CONFIG_DOCS_URL}.\n",
+        "oir: no provider or model is configured yet, so there is nothing to run.\nCreate {} with a provider, a model, and a credential, for example:\n\n{example}\n\nThe config directory is $OIR_CONFIG_DIR when set, else $XDG_CONFIG_HOME/oir, else ~/.config/oir.\nRun `oir init` to generate a template config at that path, fill in your provider, model, and credential per {CONFIG_DOCS_URL}, or write config.json yourself.\n",
         path.display()
     )
 }

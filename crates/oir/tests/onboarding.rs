@@ -1,9 +1,7 @@
-//! Real-binary e2e for first-run onboarding (W-23): a non-TTY turn
+//! Real-binary e2e for first-run guidance (W-23): a non-TTY turn
 //! prints guidance and writes nothing; `oir init` writes the
-//! placeholder template non-interactively; `oir setup` non-TTY
-//! prints guidance; both with an existing provider+model are no-ops.
-//! The interactive TTY flow is covered by unit tests over the
-//! injectable prompt reader and a pty driver at build time.
+//! placeholder template non-interactively, and is a no-op when a
+//! provider+model already exist.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
@@ -56,8 +54,8 @@ fn assert_guidance(out: &Output, cfg: &Path) {
         "guidance names env var: {stderr}"
     );
     assert!(
-        stderr.contains("oir setup"),
-        "guidance mentions setup: {stderr}"
+        !stderr.contains("oir setup"),
+        "guidance omits setup: {stderr}"
     );
     assert!(
         stderr.contains("oir init"),
@@ -102,14 +100,7 @@ fn init_writes_template_non_interactively() {
 }
 
 #[test]
-fn non_tty_setup_prints_guidance_and_writes_nothing() {
-    let (cfg, work) = tree("setup");
-    let out = run_bin(&cfg, &work, &["setup"]);
-    assert_guidance(&out, &cfg);
-}
-
-#[test]
-fn init_with_existing_config_is_a_noop_and_setup_non_tty_guides() {
+fn init_with_existing_config_is_a_noop() {
     let (cfg, work) = tree("existing");
     let body = r#"{"model":"m1","providers":{"p":{"api":"openai-compatible","base_url":"http://127.0.0.1:9/v1","api_key":"k"}},"models":{"m1":{"provider":"p"}}}"#;
     fs::write(cfg.join("config.json"), body).unwrap();
@@ -126,26 +117,4 @@ fn init_with_existing_config_is_a_noop_and_setup_non_tty_guides() {
         "init stdout: {stdout}"
     );
     assert_eq!(fs::read(cfg.join("config.json")).unwrap(), before);
-
-    // setup is repeatable: non-TTY still guides and exits 2, bytes unchanged.
-    let out = run_bin(&cfg, &work, &["setup"]);
-    assert_guidance_body(&out);
-    assert_eq!(fs::read(cfg.join("config.json")).unwrap(), before);
-}
-
-fn assert_guidance_body(out: &Output) {
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("oir setup"), "{stderr}");
-    assert!(stderr.contains("oir init"), "{stderr}");
-    assert!(!cfg_has_file(out), "no config written");
-}
-
-fn cfg_has_file(_out: &Output) -> bool {
-    false
 }

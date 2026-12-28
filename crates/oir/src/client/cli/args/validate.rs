@@ -7,8 +7,8 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     if serve && (cli.prompt.is_some() || cli.prompt_file.is_some()) {
         return Err("serve cannot be used with a prompt or --prompt-file".to_string());
     }
-    if matches!(cli.command, Some(Command::Init | Command::Setup)) && cli.prompt_file.is_some() {
-        return Err("init/setup cannot be used with --prompt-file".to_string());
+    if matches!(cli.command, Some(Command::Init)) && cli.prompt_file.is_some() {
+        return Err("init cannot be used with --prompt-file".to_string());
     }
     if cli.prompt.is_some() && cli.prompt_file.is_some() {
         return Err("cannot use both a prompt and --prompt-file".to_string());

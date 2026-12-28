@@ -1,6 +1,6 @@
-// docs/features/areas/cli.ts — 「CLI 命令」32 行（原 docs/feature-map.md 表）：
-// daemon + 17 个子命令（cli-sub-*，含 init/setup）+ first-run 指引 + 12 个 slash 命令（cli-slash-*）。
-// oir 只有手写 flag 解析（无 clap，OIR-90）；done 的是 daemon / session / serve / init / setup，
+// docs/features/areas/cli.ts — 「CLI 命令」（原 docs/feature-map.md 表）：
+// daemon + 子命令（cli-sub-*，含 init）+ first-run 指引 + 12 个 slash 命令（cli-slash-*）。
+// oir 只有手写 flag 解析（无 clap，OIR-90）；done 的是 daemon / session / serve / init，
 // 其余子命令与全部 slash 命令是 todo（未做）或 gap（M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
@@ -49,16 +49,7 @@ export const cli = area("CLI 命令", {
 		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/onboard/defaults.rs"],
 		api: "already configured in",
 		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir --test onboarding → init_writes_template_non_interactively 与 init_with_existing_config_is_a_noop_and_setup_non_tty_guides 绿",
-	}),
-	"sub-setup": feature({
-		status: "done",
-		does: "子命令 setup：交互式添加 provider + models（人类用，可重复运行保留已有 providers/models 与其他设置）——五问：API 类型（openai-compatible/anthropic/responses/gemini）、provider 名（冲突可改名或 overwrite）、base_url、API key（TTY 隐藏输入，或改填环境变量名）、自动拉模型列表并选 ≥1 个（拉不到则手填 id）；EOF 取消不写盘；非 TTY 直接打印指引并退出 2",
-		entry: "crates/oir/src/client/cli/run.rs",
-		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/onboard/prompt.rs", "crates/oir/src/client/cli/onboard/models.rs", "crates/oir/src/client/cli/onboard/config.rs"],
-		api: "oir setup: writing",
-		fields: ["oi: src/config.zig", "oi: docs/getting-started.md"],
-		expect: "cargo test -p oir --test onboarding → non_tty_setup_prints_guidance_and_writes_nothing 绿；cargo test -p oir client::cli::onboard → 五问/模型选择/合并写盘用例绿",
+		expect: "cargo test -p oir --test onboarding → init_writes_template_non_interactively 与 init_with_existing_config_is_a_noop 绿",
 	}),
 	"sub-peers": feature({
 		status: "done",
@@ -70,7 +61,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"first-run": feature({
 		status: "done",
-		does: "首次运行门禁：要跑 turn（默认交互或 -p 带 prompt/--prompt-file）但 providers 与 models 都为空时打印指引（config 路径、示例 config、setup/init 两条路径）到 stderr 并以退出码 2 结束，不启动 daemon、不写任何文件",
+		does: "首次运行门禁：要跑 turn（默认交互或 -p 带 prompt/--prompt-file）但 providers 与 models 都为空时打印指引（config 路径、示例 config、`oir init` 与配置文档路径）到 stderr 并以退出码 2 结束，不启动 daemon、不写任何文件",
 		entry: "crates/oir/src/client/cli/onboard.rs",
 		ui: ["crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard/defaults.rs"],
 		api: "no provider or model is configured yet",

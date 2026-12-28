@@ -192,15 +192,11 @@ impl Cli {
             return Ok(());
         }
         match pos[0].as_str() {
-            "init" | "setup" => {
+            "init" => {
                 if pos.len() > 1 {
                     return Err(unexpected(&pos[1]));
                 }
-                self.command = Some(if pos[0] == "init" {
-                    Command::Init
-                } else {
-                    Command::Setup
-                });
+                self.command = Some(Command::Init);
                 Ok(())
             }
             "peers" => {

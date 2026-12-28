@@ -2,7 +2,7 @@
 
 title: Host mode
 description: Run an external coding harness as the main Agent inside the oir process and UI over ACP, with oir delegation tools exposed via MCP.
-order: 6
+order: 7
 section: capabilities
 ---
 

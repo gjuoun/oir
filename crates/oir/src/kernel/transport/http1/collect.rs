@@ -1,4 +1,4 @@
-//! Buffered request for non-streaming callers (MCP HTTP, model listing).
+//! Buffered request for non-streaming callers (MCP HTTP).
 
 use std::time::Duration;
 
@@ -43,15 +43,6 @@ pub(crate) async fn post(
     timeout: Duration,
 ) -> Result<Collected, CollectError> {
     request("POST", url, headers, body_bytes, timeout).await
-}
-
-/// GET and collect the whole response body (model listing).
-pub(crate) async fn get(
-    url: &str,
-    headers: &[(String, String)],
-    timeout: Duration,
-) -> Result<Collected, CollectError> {
-    request("GET", url, headers, &[], timeout).await
 }
 
 async fn request(

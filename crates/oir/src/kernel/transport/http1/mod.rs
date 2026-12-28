@@ -19,7 +19,6 @@ use super::error::TransportError;
 use super::sse::SseParser;
 use net::{read_head, write_all};
 
-pub(crate) use collect::get as get_buffered;
 #[cfg(feature = "tls")]
 pub(crate) use collect::post as post_buffered;
 pub(crate) use collect::{CollectError, Collected};

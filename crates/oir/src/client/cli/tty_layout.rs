@@ -77,14 +77,9 @@ pub(super) fn layout(prompt: &str, text: &str, cursor: usize, columns: usize) ->
     }
 }
 
-/// Text actually shown for the editor: hidden input (setup API key)
-/// renders nothing, mirroring the cooked `stty -echo` behaviour.
-pub(super) fn display_text(editor: &LineEditor, hidden: bool) -> (String, usize) {
-    if hidden {
-        (String::new(), 0)
-    } else {
-        (editor.text(), editor.cursor())
-    }
+/// Text actually shown for the editor.
+pub(super) fn display_text(editor: &LineEditor) -> (String, usize) {
+    (editor.text(), editor.cursor())
 }
 
 /// Redraws the prompt block at the wrap-aware layout: moves up from
@@ -97,12 +92,11 @@ pub(super) fn render(
     editor: &LineEditor,
     last_row: &mut usize,
     columns: usize,
-    hidden: bool,
 ) {
     if *last_row > 0 {
         let _ = write!(out, "\u{1b}[{}A", *last_row);
     }
-    let (text, cursor) = display_text(editor, hidden);
+    let (text, cursor) = display_text(editor);
     let lay = layout(prompt, &text, cursor, columns);
     let _ = write!(out, "\r\u{1b}[J");
     for (i, row) in lay.rows.iter().enumerate() {

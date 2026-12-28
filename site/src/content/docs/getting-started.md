@@ -26,7 +26,7 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 | Linux x64   | 4.2 MB            |
 | Windows x64 | 3.8 MB            |
 
-安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.7`。安装脚本成功后还会打印下一步提示：先跑 `oir setup` 新增 provider 与模型（交互式引导），或先跑 `oir init` 写一份带占位符的模板配置。
+安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.7`。安装脚本成功后还会打印下一步提示：跑 `oir init` 写一份带占位符的模板配置，再填好 provider、模型与 API key（或自己写 `config.json`）。
 
 卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon 再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录），配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
 
@@ -52,10 +52,10 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 }
 ```
 
-首次运行、还没有任何 provider/model 配置时，跑带 prompt 的命令不会自动进入交互引导，而是报错并指引你先配置。两种路径任选：
+首次运行、还没有任何 provider/model 配置时，跑带 prompt 的命令不会自动进入交互引导，而是报错并指引你先配置：
 
-- **给人用 — `oir setup`**：可反复运行的交互式引导，在终端里依次选 API 类型、provider 名字（与已有同名时提示改名或输入 `overwrite` 确认覆盖）、`base_url`、API key 或环境变量名，再自动拉取模型列表并让你至少选一个（如 `1,3,5`；拉取失败或列表为空时退化为手动输入逗号分隔的 model id）。选中的 provider 与 model 会合并写进配置目录的 `config.json`（0600），保留已有配置。
-- **给脚本与 agent 用 — `oir init`**：非交互地把带占位符的模板写到同一路径并打印路径，已有 provider 或 model 配置时不覆盖；之后按 [配置指南](/zh/docs/configuration/) 填好 API key 和 model。
+- **用 `oir init`**：非交互地把带占位符的模板写到配置目录的 `config.json` 并打印路径，已有 provider 或 model 配置时不覆盖；之后按 [配置指南](/zh/docs/configuration/) 填好 API key 和 model。
+- **自己写 `config.json`**：按 [配置指南](/zh/docs/configuration/) 或下方示例直接写好 provider、model 与凭据（`api_key_env` 引用的环境变量须已设置）。
 
 ## 第一个 prompt（print mode）
 

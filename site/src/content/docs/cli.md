@@ -23,7 +23,6 @@ oir session queue <ID> <TEXT...>
 oir session stop <ID>
 oir serve <start|stop|restart|status>
 oir init
-oir setup
 oir peers
 ```
 
@@ -31,7 +30,6 @@ oir peers
 
 - `oir -p`（print mode）：核心用法，跑一个 turn 后退出，不进入循环。支持 `--output-format text|json|stream-json` 与 `--prompt-file`。
 - `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按 [配置指南](/zh/docs/configuration/) 填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
-- `oir setup`：可反复运行，在终端里交互式追加配置 provider：选 API 类型、provider 名字（与已有同名时提示改名或输入 `overwrite` 确认覆盖）、`base_url`、API key 或环境变量名，然后自动拉取该 provider 的模型列表并让你至少选一个（输入序号如 `1,3,5`；拉取失败或列表为空时退化为手动输入逗号分隔的 model id），把 provider 与选中的 model 合并写回 `config.json`（0600，人用），保留已有的其它 provider、model 与配置键；非终端运行时只打印指引并以退出码 2 结束。
 
 默认每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。传 `--host <TEMPLATE>` 时会话标记为 `host:<TEMPLATE>`，`-c` / `-s` 命中该会话要求同一模板并通过 harness 的 `session/load` 续跑（见 [Host 模式](/zh/docs/host/)）。
 

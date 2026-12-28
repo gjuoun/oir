@@ -114,28 +114,25 @@ fn read_line_raw<W: Write>(
     prompt: &str,
     history: &mut Vec<String>,
     ansi: bool,
-    hidden: bool,
-    single_line: bool,
     out: &mut W,
 ) -> Option<ReadOutcome> {
     let mut guard = RawGuard::enable(out)?;
     let columns = terminal_columns();
     let mut editor = LineEditor::new(std::mem::take(history));
-    editor.set_single_line(single_line);
     let mut input = std::io::stdin().lock().bytes();
     let mut last_row = 0usize;
-    render(out, prompt, &editor, &mut last_row, columns, hidden);
+    render(out, prompt, &editor, &mut last_row, columns);
     let outcome = loop {
         match input.next() {
             None | Some(Err(_)) => break ReadOutcome::Eof,
             Some(Ok(byte)) => match editor.feed_byte(byte) {
                 Feed::Continue | Feed::Cleared => {
-                    render(out, prompt, &editor, &mut last_row, columns, hidden);
+                    render(out, prompt, &editor, &mut last_row, columns);
                 }
                 Feed::Armed => {
                     write_exit_hint(out);
                     last_row = 0;
-                    render(out, prompt, &editor, &mut last_row, columns, hidden);
+                    render(out, prompt, &editor, &mut last_row, columns);
                 }
                 Feed::Submit => break ReadOutcome::Line(editor.text()),
                 Feed::Cancelled => break ReadOutcome::Cancelled,
@@ -146,7 +143,7 @@ fn read_line_raw<W: Write>(
     if ansi && matches!(&outcome, ReadOutcome::Line(_)) {
         erase_prompt(out, last_row);
     } else {
-        let (text, cursor) = display_text(&editor, hidden);
+        let (text, cursor) = display_text(&editor);
         move_below_block(out, prompt, &text, cursor, columns, last_row);
     }
     let _ = out.flush();
@@ -163,30 +160,16 @@ pub(super) fn read_line_tty(
 ) -> Option<ReadOutcome> {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    read_line_raw(prompt, history, ansi, false, false, &mut out)
-}
-
-/// Setup-prompt read: single-line editor on stderr (the setup stream),
-/// hidden input never echoed. Returns `None` when raw setup fails so
-/// the caller can fall back to the cooked path.
-pub(super) fn read_setup_line(prompt: &str, hidden: bool) -> Option<ReadOutcome> {
-    let stderr = std::io::stderr();
-    let mut out = stderr.lock();
-    read_line_raw(prompt, &mut Vec::new(), false, hidden, true, &mut out)
+    read_line_raw(prompt, history, ansi, &mut out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn render_str(
-        editor: &LineEditor,
-        last_row: &mut usize,
-        columns: usize,
-        hidden: bool,
-    ) -> String {
+    fn render_str(editor: &LineEditor, last_row: &mut usize, columns: usize) -> String {
         let mut out = Vec::new();
-        render(&mut out, "P: ", editor, last_row, columns, hidden);
+        render(&mut out, "P: ", editor, last_row, columns);
         String::from_utf8(out).unwrap_or_default()
     }
 
@@ -197,12 +180,12 @@ mod tests {
             editor.feed_byte(*b);
         }
         let mut last_row = 0;
-        let s = render_str(&editor, &mut last_row, 80, false);
+        let s = render_str(&editor, &mut last_row, 80);
         assert!(s.contains("P: ab\r\n  cd"), "{s:?}");
         assert!(s.ends_with("\r\u{1b}[4C"), "{s:?}");
         assert_eq!(last_row, 1);
         editor.feed_byte(0x01);
-        let s = render_str(&editor, &mut last_row, 80, false);
+        let s = render_str(&editor, &mut last_row, 80);
         assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
         assert!(s.ends_with("\r\u{1b}[3C"), "{s:?}");
         assert_eq!(last_row, 0);
@@ -215,7 +198,7 @@ mod tests {
             editor.feed_byte(*b);
         }
         let mut last_row = 0;
-        let s = render_str(&editor, &mut last_row, 10, false);
+        let s = render_str(&editor, &mut last_row, 10);
         assert!(s.contains("P: abcdefg\r\nhij"), "{s:?}");
         assert!(s.ends_with("\r\u{1b}[3C"), "{s:?}");
         assert_eq!(last_row, 1);
@@ -223,26 +206,14 @@ mod tests {
             editor.feed_byte(0x7f);
         }
         assert_eq!(editor.text(), "abcdefg");
-        let s = render_str(&editor, &mut last_row, 10, false);
+        let s = render_str(&editor, &mut last_row, 10);
         assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
         assert!(s.ends_with("\r\n\r"), "{s:?}");
         assert_eq!(last_row, 1, "cursor on phantom row past full row");
         editor.feed_byte(0x7f);
-        let s = render_str(&editor, &mut last_row, 10, false);
+        let s = render_str(&editor, &mut last_row, 10);
         assert!(s.starts_with("\u{1b}[1A\r\u{1b}[J"), "{s:?}");
         assert!(s.ends_with("\r\u{1b}[9C"), "{s:?}");
-        assert_eq!(last_row, 0);
-    }
-
-    #[test]
-    fn render_hidden_never_echoes_text() {
-        let mut editor = LineEditor::new(Vec::new());
-        for b in b"secret" {
-            editor.feed_byte(*b);
-        }
-        let mut last_row = 0;
-        let s = render_str(&editor, &mut last_row, 80, true);
-        assert_eq!(s, "\r\u{1b}[JP: \r\u{1b}[3C", "{s:?}");
         assert_eq!(last_row, 0);
     }
 
@@ -253,10 +224,10 @@ mod tests {
             editor.feed_byte(*b);
         }
         let mut last_row = 0;
-        let _ = render_str(&editor, &mut last_row, 80, false);
+        let _ = render_str(&editor, &mut last_row, 80);
         assert_eq!(last_row, 1);
         assert_eq!(editor.feed_byte(0x03), Feed::Cleared);
-        let s = render_str(&editor, &mut last_row, 80, false);
+        let s = render_str(&editor, &mut last_row, 80);
         assert!(s.contains("P: "), "{s:?}");
         assert!(!s.contains("\r\n"), "no continuation line left: {s:?}");
         assert_eq!(last_row, 0);

@@ -49,8 +49,6 @@ impl Effort {
 pub enum Command {
     /// Non-interactive: generate a default config template (`oir init`).
     Init,
-    /// Interactive first-provider setup for humans (`oir setup`).
-    Setup,
     /// Control the local daemon (start, stop, restart, status)
     Serve { action: ServeAction },
     /// Session lifecycle and control subcommands.

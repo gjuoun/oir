@@ -93,7 +93,10 @@ const zhHighlights: HomeHighlight[] = [
   {
     title: "子 Agent",
     body: "`agent_prompt` / `agent_steer` / `agent_kill` 调度后台子 agent：内置 `worker` 与 `agents/*.md` 模板、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20`，报告回到父会话。",
-    links: [{ label: "子 Agent", href: "/docs/subagents/" }],
+    links: [
+      { label: "子 Agent", href: "/docs/subagents/" },
+      { label: "Swarm 工作流", href: "/docs/workflows/" },
+    ],
   },
   {
     title: "Peer 同事",
@@ -124,7 +127,10 @@ const enHighlights: HomeHighlight[] = [
   {
     title: "Subagents",
     body: "`agent_prompt` / `agent_steer` / `agent_kill` orchestrate background subagents: built-in `worker` plus `agents/*.md` presets, `fresh` / `fork` context, `subagent_max_parallel` (default 20), and reports back to the parent session.",
-    links: [{ label: "Subagents", href: "/docs/subagents/" }],
+    links: [
+      { label: "Subagents", href: "/docs/subagents/" },
+      { label: "Swarm workflow", href: "/docs/workflows/" },
+    ],
   },
   {
     title: "Peers",

@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -65,9 +64,6 @@ pub fn run() -> ExitCode {
     if matches!(cli.command, Some(Command::Init)) {
         return run_init(&cwd);
     }
-    if matches!(cli.command, Some(Command::Setup)) {
-        return run_setup(&cwd);
-    }
 
     let overrides = cli.overrides();
     let cfg = match config::load(&cwd, &overrides) {
@@ -87,9 +83,7 @@ pub fn run() -> ExitCode {
 
     match &cli.command {
         Some(Command::Session(cmd)) => session::run_session_command(cmd, &cfg),
-        Some(Command::Serve { .. } | Command::Init | Command::Setup | Command::Peers) => {
-            ExitCode::from(2)
-        }
+        Some(Command::Serve { .. } | Command::Init | Command::Peers) => ExitCode::from(2),
         None => session::run_top(&cli, &cfg),
     }
 }
@@ -202,7 +196,7 @@ fn config_path() -> Result<std::path::PathBuf, ExitCode> {
     })
 }
 
-fn load_for_setup(cwd: &Path, path: &Path) -> Result<Config, ExitCode> {
+fn load_for_init(cwd: &Path, path: &Path) -> Result<Config, ExitCode> {
     if let Some(parent) = path.parent()
         && let Err(err) = std::fs::create_dir_all(parent)
     {
@@ -232,7 +226,7 @@ fn run_init(cwd: &Path) -> ExitCode {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let cfg = match load_for_setup(cwd, &path) {
+    let cfg = match load_for_init(cwd, &path) {
         Ok(cfg) => cfg,
         Err(code) => return code,
     };
@@ -255,30 +249,8 @@ fn run_init(cwd: &Path) -> ExitCode {
     }
 }
 
-/// `oir setup` (human path): guided interactive first-provider setup.
-fn run_setup(cwd: &Path) -> ExitCode {
-    let path = match config_path() {
-        Ok(path) => path,
-        Err(code) => return code,
-    };
-    if let Err(code) = load_for_setup(cwd, &path) {
-        return code;
-    }
-    if !std::io::stdin().is_terminal() {
-        eprint!("{}", onboard::guidance(&path));
-        return ExitCode::from(2);
-    }
-    match onboard::run_real(&path) {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("oir: {err}");
-            ExitCode::from(2)
-        }
-    }
-}
-
 /// First-run gate for turn commands: guidance only, never interactive.
-/// Humans run `oir setup`; agents run `oir init` and read the docs.
+/// Point at `oir init` and the config docs; never prompt interactively.
 fn ensure_configured(cli: &Cli, cfg: &Config) -> Result<(), ExitCode> {
     if !onboard::will_run_turn(cli) || !onboard::needs_onboarding(cfg) {
         return Ok(());

@@ -230,12 +230,6 @@ fn cli_init_parses_rejects_extras_and_conflicts() {
     use super::super::args::help_text;
     let cli = Cli::try_parse_from(["oir", "init"]).unwrap();
     assert_eq!(cli.command, Some(Command::Init));
-    let cli = Cli::try_parse_from(["oir", "setup"]).unwrap();
-    assert_eq!(cli.command, Some(Command::Setup));
-    assert!(
-        Cli::try_parse_from(["oir", "setup", "extra"]).is_err(),
-        "setup takes no extra positionals"
-    );
     assert!(
         Cli::try_parse_from(["oir", "init", "extra"]).is_err(),
         "init takes no extra positionals"
@@ -248,6 +242,11 @@ fn cli_init_parses_rejects_extras_and_conflicts() {
         "help lists init: {}",
         help_text()
     );
+    assert!(!help_text().contains("setup"), "help omits setup");
+    // `setup` is no longer a subcommand: it parses as a plain prompt.
+    let cli = Cli::try_parse_from(["oir", "-p", "setup"]).unwrap();
+    assert_eq!(cli.command, None);
+    assert_eq!(cli.prompt.as_deref(), Some("setup"));
 }
 
 #[test]
@@ -273,7 +272,6 @@ fn cli_defaults_to_interactive_and_print_flag_parses() {
     assert!(validate_cli_conflicts(&cli).is_ok());
     for args in [
         vec!["oir", "-p", "init"],
-        vec!["oir", "-p", "setup"],
         vec!["oir", "-p", "serve", "status"],
         vec!["oir", "-p", "session", "list"],
     ] {

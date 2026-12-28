@@ -12,7 +12,6 @@ mod tests;
 #[cfg(feature = "tls")]
 pub use error::parse_retry_after_ms;
 pub use error::{StreamRequest, TransportError};
-pub(crate) use http1::get_buffered;
 #[cfg(feature = "tls")]
 pub(crate) use http1::post_buffered;
 pub(crate) use http1::post_stream;
