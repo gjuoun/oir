@@ -50,7 +50,7 @@ oir -p --host harness --session my-host "补充单元测试"
 2. 发送 ACP `initialize` 握手。
 3. 发送 `session/new`，注册 `oir` 的 MCP shim：
    `mcpServers: [{ name: "oir", command: <oir 可执行文件>, args: ["mcp-serve"], env: { OIR_DAEMON_SOCKET, OIR_HOST_TOKEN, OIR_HOST_SESSION } }]`。
-   例外：kiro（v3）会丢弃 ACP 直传的 stdio `mcpServers` 条目（其 `mcpCapabilities` 只有 http/sse），改为在会话开始前把同一份 shim 条目合并写入 workspace 配置 `<cwd>/.kiro/settings/mcp.json` 的 `mcpServers.oir`，`session/new`（及续跑的 `session/load`）传 `mcpServers: []`；运行结束时原文件字节会被恢复（原本不存在则删除新建文件）。同一 cwd 同时只能跑一个 kiro host 会话（第二个直接报错）。模板 `command` 带 `--workspace-trust untrusted` 时 kiro 不会加载 workspace 配置，`oir` 会明确报错而不是静默无工具。
+   例外：kiro（v3）会丢弃 ACP 直传的 stdio `mcpServers` 条目（其 `mcpCapabilities` 只有 http/sse），改为在会话开始前把同一份 shim 条目合并写入 workspace 配置 `<cwd>/.kiro/settings/mcp.json` 的 `mcpServers.oir`，`session/new`（及续跑的 `session/load`）传 `mcpServers: []`；运行结束时原文件字节会被恢复（原本不存在则删除新建文件）。同一 daemon 内同一 cwd 同时只能跑一个 kiro host 会话（第二个直接报错；不同 daemon 之间不互斥）。已有 `mcp.json` 不是合法 JSON 或 `mcpServers` 不是对象时拒绝覆盖；新建目录 0700、写入期间文件 0600（同目录临时文件原子替换），`.kiro` / `.kiro/settings` / `mcp.json` 为 symlink 或 `mcp.json` 不是普通文件/超过 1 MiB 时报错。模板 `command` 带 `--workspace-trust untrusted` 时 kiro 不会加载 workspace 配置，`oir` 会明确报错而不是静默无工具。
 4. 按模板与 harness 暴露的配置项应用 `model` / `effort` / `mode`。
 5. 首轮发送 `host system prompt` + 空行 + 用户 prompt；后续每轮只发送任务文本（不发 role prompt；Host 模式使用 `host system prompt`）。
 
@@ -73,7 +73,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 | ------------ | ----------------------------------------------------------------------------- |
 | 默认形态     | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
 | Claude Code  | `mcp__oir__<tool>`（输入参数对象直接作为工具入参）                            |
-| kiro         | `tool::oir::<tool>`（deferred：先用内置 `load_resource` 带该 tool_id 加载 schema，再以参数对象调用） |
+| kiro         | `tool::oir::<tool>`（deferred：先用内置 `load_resource` 以 `id` 参数（`tool::oir::<tool>`）加载 schema，再以参数对象调用） |
 
 ## MCP shim 与六个委派工具
 
@@ -123,9 +123,9 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 - Host 会话是普通 root oir session，数据库 `sessions.agent` 列为 `host:<模板名>`，`oir session list` 可见（状态为 `idle` / `running`，与普通会话一致）。
 - 启动新 harness 会话时，会在 store 里写入 `host_session` 事件记录模板名与 `harness_session_id`。
 - 每轮结束追加 `user`、`assistant`（含 text 与 `tool_use` blocks、usage、`stop_reason`、`model`）以及每个已完成工具调用的 `tool_result` 事件。
-- transcript 保存在 `<temp_dir>/oir/peer-<session_id>-transcript.jsonl`（私有文件，与 Peer 一致）。
+- transcript 保存在 `<temp_dir>/oir/peer-<session_id>-transcript.jsonl`（私有文件，与 Peer 一致）；harness stderr 保存在同目录的 `peer-<session_id>-stderr.log`（私有 `0600`，请求失败时只回显本次 spawn 追加的尾部）。
 - 使用 `--continue` / `-c` 或 `--session <id>` 命中已有 Host 会话时，要求与该会话记录的是同一个模板（否则报错，提示用 `--host <name>` 开新会话）；`--host` 指向已存在的非 Host 会话也会报错。
-- 续跑时走 ACP `session/load`（带上同一份 `mcpServers`），直接延续 harness 侧的历史上下文，不再重发 `host system prompt`；如果 harness 拒绝 `session/load`，`oir` 会报错并提示改开新会话。
+- 续跑时走 ACP `session/load`（带上同一份 `mcpServers`；kiro 例外：传 `mcpServers: []`，沿用 workspace 的 `mcp.json`），直接延续 harness 侧的历史上下文，不再重发 `host system prompt`；如果 harness 拒绝 `session/load`，`oir` 会报错并提示改开新会话。
 
 ## 取消
 
@@ -136,6 +136,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 - 仅支持全局层 `type: acp` 模板（项目层只允许 `type: oir`）；必须搭配 `-p` / `--print` 使用（暂不提供交互式 Host REPL）。
 - 单会话单飞排队（ACP 帧不带 turn id）。
 - 不通过 MCP 暴露 `shell` / `process` 工具（文件与 shell 操作走 harness 原生工具）。
-- 范围外：远程 host、跨 daemon、attach 已有 session、`oir acp` server（见 [路线图](/zh/docs/roadmap/)）、其它 harness 的真机验证（目前只对一种 ACP harness 做过真机验证；Claude Code 只渲染了调用形态）。
+- 范围外：远程 host、跨 daemon、attach 已有 session、`oir acp` server（见 [路线图](/zh/docs/roadmap/)）、其它 harness 的真机验证（agy 已做过真机验证；kiro v3 的握手、配置项、workspace stdio MCP 与 `load_resource` 已实测，完整委派调用审批闭环因限流待补测；Claude Code 只渲染了调用形态）。
+- daemon 被强杀或崩溃时不会执行恢复逻辑，`<cwd>/.kiro/settings/mcp.json` 可能残留已失效的 `oir` 条目（daemon 重启后旧 token 不可用），需手动清理。
 
 相关页面：[Peer 同事](/zh/docs/peers/)、[Peer 模板](/zh/docs/peer-templates/)、[子 Agent](/zh/docs/subagents/)、[CLI 参考](/zh/docs/cli/)。
