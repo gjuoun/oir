@@ -105,4 +105,4 @@ Gemini 的 `reasoning` 为 `true` 时发送 `thinkingConfig`：`efforts` 与 `th
 
 - 流式请求最多 8 次尝试，指数退避从 1 s 起、封顶 60 s，HTTP 408 / 429 / 5xx 视为可重试；优先解析 `Retry-After-Ms`，其次 `Retry-After`（封顶 300 s）；仅在尚未输出任何 delta 时重试。
 - 错误分类包含 retryable、overflow（匹配 `context` + `length`/`token` 或 wire 侧 `context` 错误）与 cutoff（SSE 流提前结束记在 `StreamResult.cutoff`，输出达上限 `stop_reason: "max_tokens"` 由 Turn 连续处理最多 3 次）；步骤循环在 `Err(overflow)` 时触发精简式压缩重试（最多 2 次），摘要回退则同时检查结果与错误 overflow。
-- 请求单次连接超时 30 s、请求与空闲超时 120 s，支持取消。`tls`（`rustls` + `ring` + `webpki-roots`）在默认 Cargo feature 中开启；关闭 `tls` 编译时，仅模型侧明文 `http://` 可用，`https://` 报错。
+- 连接超时 30 s、单次读写空闲超时 120 s（不是整个请求的时限），支持取消。`tls`（`rustls` + `ring` + `webpki-roots`）在默认 Cargo feature 中开启；关闭 `tls` 编译时，仅模型侧明文 `http://` 可用，`https://` 报错。

@@ -63,7 +63,7 @@ Every peer job gets its own session record in the store (template, per-turn stat
 
 ## Limitations
 
-- The first version of `type: oir` works only inside the same daemon: cwd is inherited from the parent session, and there is no remote host, other daemon, or attaching to an existing session; a parent turn running outside the daemon (no daemon) reports an error.
+- The first version of `type: oir` works only inside the same daemon: cwd is inherited from the parent session, and there is no remote host, other daemon, or attaching to an existing session; it can only be called from a parent session inside the daemon (every CLI prompt run goes through the daemon), and a parent without a daemon host reports an error.
 - `type: oir` peers cannot open nested peers (peer tools are not declared inside them).
 - Transports beyond `type: acp` (such as shadow-agent) are out of scope for this version.
 - For `type: acp` peers, `peer_steer` is delivered as a second `session/prompt` on the same session (ACP has no dedicated steer method): a harness that hands the turn over ends the earlier prompt with `end_turn` first and the round settles on the steer prompt's response; a harness that refuses the second prompt while busy gets the text re-sent as the next prompt of the same round. `peer_kill` cancels only the current turn, so already-queued fallback steers still run as the next turn (except a job cancelled while still starting).
