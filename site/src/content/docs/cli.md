@@ -13,7 +13,6 @@ section: config
 ## 用法
 
 ```text
-oir -p [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
 oir session list
 oir session show <ID>
@@ -85,7 +84,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 | `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
 | `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                           |
 | `--fast`                       | fast 模式。                                                                                                                       |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.11`）。                                                                                                  |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.11`）。                                                                                                 |
 
 已移除的 flags（传入任一都会以参数错误退出，退出码 2）：`-g` / `--global`、`--new`、`--interactive` / `-i`（不传 `-p` 默认进交互，每次新建 session，继续用 `-c`/`--continue`，指定用 `-s`/`--session <ID>`）；`--file`、`--no-save`（prompt 为位置参数，读文件用 `--prompt-file`）；`--db`、`--image`；以及权限 flags `--read-only` / `-y` / `--yes` / `--yolo`（工具调用不再设 gate）。
 
@@ -101,7 +100,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 0      | 成功（包括 `--help` / `--version`）。                                                                                                                                                      |
 | 1      | 运行错误：Turn 失败（非 text 格式仍先打印带 `is_error: true` 的 result JSON；但 Turn 开始前的失败如 `no model configured` 不打印 result 或 stderr，直接退出 1）、未知会话、无运行中 turn。 |
-| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、`-p` 未带 prompt。                                                                                                                 |
+| 2      | 配置 / 参数错误：参数解析失败、flag 冲突、配置加载失败、`-p` 未带 prompt、首次运行没有任何 provider/model 配置时打印配置指引并退出 2（此情形不进入 daemon）。                              |
 | 130    | turn 被 `oir session stop` 取消。                                                                                                                                                          |
 
 `-p` 未带 prompt（也无 `--prompt-file`）时打印 `oir: --print requires a prompt` 并以退出码 2 结束；不传 `-p` 且无 prompt 时直接进入交互循环。
