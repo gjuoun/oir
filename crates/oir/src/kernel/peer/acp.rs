@@ -215,12 +215,17 @@ impl AcpConn {
         .await
     }
 
-    /// session/new {cwd, mcpServers: []}; returns (sessionId, configOptions).
-    pub async fn new_session(&self, cwd: &Path) -> Result<(String, Value), String> {
+    /// session/new {cwd, mcpServers}; returns (sessionId, configOptions).
+    /// Peers pass `&[]`; host mode passes the oir MCP shim entry.
+    pub async fn new_session(
+        &self,
+        cwd: &Path,
+        mcp_servers: &[Value],
+    ) -> Result<(String, Value), String> {
         let result = self
             .request(
                 "session/new",
-                json!({ "cwd": cwd.to_string_lossy(), "mcpServers": [] }),
+                json!({ "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
             )
             .await?;
         let session_id = result
@@ -236,12 +241,18 @@ impl AcpConn {
         Ok((session_id, config_options))
     }
 
-    /// session/load {sessionId, cwd}; Err when the harness refuses.
-    pub async fn load_session(&self, session_id: &str, cwd: &Path) -> Result<Value, String> {
+    /// session/load {sessionId, cwd, mcpServers}; Err when the harness
+    /// refuses. Host mode reloads with the same shim entry as session/new.
+    pub async fn load_session(
+        &self,
+        session_id: &str,
+        cwd: &Path,
+        mcp_servers: &[Value],
+    ) -> Result<Value, String> {
         let result = self
             .request(
                 "session/load",
-                json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": [] }),
+                json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
             )
             .await?;
         // session/load replays history as notifications; drop them so

@@ -6,6 +6,7 @@ pub mod connection;
 mod host_agent;
 mod host_tokens;
 mod host_tool;
+mod host_update;
 pub mod paths;
 pub mod peer_host;
 mod peer_round;

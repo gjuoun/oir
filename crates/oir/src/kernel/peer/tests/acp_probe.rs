@@ -26,7 +26,7 @@ async fn peer_acp_probe_handshake() {
     assert_eq!(init["protocolVersion"], 1);
     let (sid, _opts) = tokio::time::timeout(
         Duration::from_secs(10),
-        conn.new_session(&std::env::temp_dir()),
+        conn.new_session(&std::env::temp_dir(), &[]),
     )
     .await
     .expect("session/new timed out")

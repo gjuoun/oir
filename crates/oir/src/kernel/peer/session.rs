@@ -63,7 +63,7 @@ impl PeerSession {
     ) -> Result<PeerSession, String> {
         let conn = AcpConn::spawn(&template.command, &template.env, cwd)?;
         conn.initialize().await?;
-        let (session_id, config_options) = conn.new_session(cwd).await?;
+        let (session_id, config_options) = conn.new_session(cwd, &[]).await?;
         apply_settings(&conn, &session_id, &template, &config_options).await?;
         Ok(PeerSession {
             conn,
@@ -109,7 +109,7 @@ impl PeerSession {
         let conn = AcpConn::spawn(&self.template.command, &self.template.env, &self.cwd)?;
         conn.initialize().await?;
         let loaded = conn
-            .load_session(&self.session_id, &self.cwd)
+            .load_session(&self.session_id, &self.cwd, &[])
             .await
             .map_err(|e| {
                 format!(
