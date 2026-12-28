@@ -18,15 +18,15 @@ No Rust toolchain needed — install with one curl line:
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.11` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory, and `OIR_RELEASES_URL=...` to override the release base URL (default `https://github.com/gjuoun/oir/releases`). Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH (the daemon uses a named pipe on Windows and creates no socket file; shell tools need `sh` on PATH, e.g. Git Bash or MSYS2).
+Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.10` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory, and `OIR_RELEASES_URL=...` to override the release base URL (default `https://github.com/gjuoun/oir/releases`). Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH (the daemon uses a named pipe on Windows and creates no socket file; shell tools need `sh` on PATH, e.g. Git Bash or MSYS2).
 
-| Platform    | v0.0.11 size (approx.) |
+| Platform    | v0.0.10 size (approx.) |
 | ----------- | --------------------- |
 | macOS arm64 | 2.9 MB                |
 | Linux x64   | 4.2 MB                |
 | Windows x64 | 3.8 MB                |
 
-After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.11`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
+After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.10`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
 
 Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first and then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`), leaving config and session data in `~/.config/oir` for you to delete yourself.
 
