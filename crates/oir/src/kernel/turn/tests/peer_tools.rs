@@ -60,21 +60,21 @@ fn peer_setup(cwd: &std::path::Path, tpl: PeerTemplate) -> TurnSetup {
 fn peer_tools_declaration_gated_on_templates() {
     let cwd = std::env::temp_dir();
     let with_peers = peer_setup(&cwd, peer_tpl(&tmp_path("decl"), "0"));
-    assert!(
-        with_peers.system.contains("peer_prompt: (args:")
-            && with_peers.system.contains("peer_steer: (args:")
-            && with_peers.system.contains("peer_kill: (args:"),
-        "peer tools must be declared when templates exist: {}",
-        with_peers.system
-    );
-    assert!(
-        with_peers.system.contains("fake agy peer"),
-        "description listed"
-    );
+    for line in [
+        "  peer_prompt — Delegate a self-contained task to a peer job.",
+        "  peer_steer — Steer a running peer job.",
+        "  peer_kill — Cancel a running peer job's current turn.",
+    ] {
+        assert!(
+            with_peers.system.contains(line),
+            "peer tool line {line:?} missing when templates exist: {}",
+            with_peers.system
+        );
+    }
     let without = TurnSetup::root(Limits::default(), Subagents::On, None, None, &cwd);
-    assert!(!without.system.contains("peer_prompt: (args:"));
-    assert!(!without.system.contains("peer_steer: (args:"));
-    assert!(!without.system.contains("peer_kill: (args:"));
+    assert!(!without.system.contains("  peer_prompt —"));
+    assert!(!without.system.contains("  peer_steer —"));
+    assert!(!without.system.contains("  peer_kill —"));
 }
 
 async fn wait_peer_reports(store: &Store, parent: &str, count: usize) -> Vec<Value> {
