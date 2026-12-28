@@ -122,4 +122,12 @@ async fn initialize_and_unknown_methods_answer() {
         .handle(&json!({ "id": 2, "method": "server/discover" }))
         .await;
     assert_eq!(out["result"], json!({}));
+    let out = shim(temp_socket("ping"))
+        .handle(&json!({ "id": 4, "method": "ping" }))
+        .await;
+    assert_eq!(out["result"], json!({}));
+    let out = shim(temp_socket("unknown"))
+        .handle(&json!({ "id": 5, "method": "resources/list" }))
+        .await;
+    assert_eq!(out["result"], json!({}));
 }

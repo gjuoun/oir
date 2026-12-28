@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::proto::{CostLine, Line, UsageLine};
 use crate::kernel::stats::SessionStats;
@@ -23,6 +23,8 @@ pub(crate) struct HostTurn {
     cache_read_tokens: u64,
     cache_write_tokens: u64,
     tool_names: HashMap<String, String>,
+    tool_uses: Vec<Value>,
+    tool_results: Vec<(String, String, String, bool)>,
 }
 
 #[allow(dead_code)] // used by the host turn loop (OIR-160)
@@ -71,6 +73,12 @@ impl HostTurn {
                     .get("rawInput")
                     .cloned()
                     .unwrap_or_else(|| update.clone());
+                self.tool_uses.push(json!({
+                    "type": "tool_use",
+                    "id": id,
+                    "name": name,
+                    "input": input.clone(),
+                }));
                 vec![Line::ToolCall {
                     session_id: session_id.to_owned(),
                     id,
@@ -103,12 +111,15 @@ impl HostTurn {
         let status = update.get("status").and_then(Value::as_str).unwrap_or("");
         if status == "completed" || status == "failed" {
             let content = content_text(update.get("content"));
+            let is_error = status == "failed";
+            self.tool_results
+                .push((id.clone(), name.clone(), content.clone(), is_error));
             vec![Line::ToolResult {
                 session_id: session_id.to_owned(),
                 id,
                 name,
                 content,
-                is_error: status == "failed",
+                is_error,
             }]
         } else {
             vec![Line::InnerToolCall {
@@ -143,6 +154,16 @@ impl HostTurn {
     /// The streamed assistant text so far.
     pub(crate) fn text(&self) -> &str {
         &self.text
+    }
+
+    /// tool_use blocks seen this round (store assistant payload).
+    pub(crate) fn tool_uses(&self) -> &[Value] {
+        &self.tool_uses
+    }
+
+    /// Finished tool calls: (toolCallId, name, content, is_error).
+    pub(crate) fn tool_results(&self) -> &[(String, String, String, bool)] {
+        &self.tool_results
     }
 
     /// Accumulated usage (including the prompt response's usage, if any).

@@ -2,7 +2,7 @@
 // request per prompt, emits interleaved session/update notifications,
 // and answers session/prompt with {stopReason, usage}.
 // Env: FAKE_ACP_RECORD (append JSONL), FAKE_ACP_PIDFILE,
-// FAKE_ACP_MODE (set_model | config_options | load_refuse),
+// FAKE_ACP_MODE (set_model | config_options | load_refuse | tool_calls | bad_json | oversize | oversize_open | ignore_cancel),
 // FAKE_ACP_DELAY_MS, FAKE_ACP_STOP.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -74,6 +74,30 @@ async function handlePrompt(id, params) {
     sessionId: params.sessionId,
     update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "FAKE-REPORT:" } },
   });
+  if (mode === "tool_calls") {
+    update({
+      sessionId: params.sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "tc-1",
+        title: "call_mcp_tool",
+        rawInput: { ServerName: "oir", ToolName: "peer_prompt", Arguments: { task: "x" } },
+      },
+    });
+    update({
+      sessionId: params.sessionId,
+      update: { sessionUpdate: "tool_call_update", toolCallId: "tc-1", status: "in_progress" },
+    });
+    update({
+      sessionId: params.sessionId,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tc-1",
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "ACK-1" } }],
+      },
+    });
+  }
   let waited = 0;
   while (waited < delayMs && !cancelled) {
     await sleep(10);

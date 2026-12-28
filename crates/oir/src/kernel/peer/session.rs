@@ -91,6 +91,43 @@ impl PeerSession {
         })
     }
 
+    /// Like [PeerSession::start_with], but resumes an existing harness
+    /// session via session/load instead of session/new (host mode
+    /// `--continue`). The template role prompt is not re-sent: the
+    /// harness history already carries it.
+    pub async fn resume_with(
+        template: PeerTemplate,
+        cwd: &Path,
+        transcript_path: PathBuf,
+        mcp_servers: Vec<Value>,
+        session_id: &str,
+    ) -> Result<PeerSession, String> {
+        let conn = AcpConn::spawn(&template.command, &template.env, cwd)?;
+        conn.initialize().await?;
+        let loaded = conn
+            .load_session(session_id, cwd, &mcp_servers)
+            .await
+            .map_err(|e| {
+                format!(
+                    "session {session_id} could not be resumed (session/load refused: {e});                      start a new session instead"
+                )
+            })?;
+        let config_options = loaded
+            .get("configOptions")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        apply_settings(&conn, session_id, &template, &config_options).await?;
+        Ok(PeerSession {
+            conn,
+            session_id: session_id.to_owned(),
+            template,
+            cwd: cwd.to_path_buf(),
+            transcript_path,
+            mcp_servers,
+            greeted: true,
+        })
+    }
+
     /// Session id assigned by the harness.
     #[must_use]
     pub fn session_id(&self) -> &str {

@@ -5,6 +5,7 @@ pub mod client;
 pub mod connection;
 mod host_agent;
 mod host_report;
+mod host_round;
 mod host_run;
 mod host_tokens;
 mod host_tool;

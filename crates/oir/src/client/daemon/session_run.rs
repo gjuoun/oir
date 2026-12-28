@@ -101,7 +101,7 @@ pub(crate) async fn run_session(
             lease,
             template,
             Some(prompt.joined()),
-            store,
+            &mut store,
             emit,
         )
         .await;

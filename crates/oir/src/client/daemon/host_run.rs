@@ -4,10 +4,11 @@
 //! the next prompt between rounds.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use crate::client::cli::ensure_session;
 use crate::kernel::config::Config;
@@ -15,8 +16,10 @@ use crate::kernel::peer::{PeerSession, PeerTemplate, transcript_path_for};
 use crate::kernel::store::Store;
 use crate::kernel::turn::{HarnessKind, host_system_prompt};
 
-use super::host_report::{collect_reports, path_len};
-use super::host_update::HostTurn;
+use super::host_report::{
+    append_round, collect_reports, path_len, record_harness_session, stored_harness_session,
+};
+use super::host_round::host_round;
 use super::paths::DaemonPaths;
 use super::proto::Line;
 use super::session::RunLease;
@@ -79,9 +82,10 @@ pub(crate) fn ensure_host_session(
         .map_err(|e| format!("{e:?}"))
 }
 
-/// Runs a host session: spawns the harness with the oir MCP shim
-/// registered, then loops prompt rounds until the queue is empty, the
-/// turn is cancelled, or a round fails.
+/// Runs a host session: resumes the harness session via session/load when
+/// the store recorded one, otherwise spawns a fresh harness with the oir
+/// MCP shim registered, then loops prompt rounds until the queue is empty,
+/// the turn is cancelled, or a round fails.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_host_turns(
     cfg: &Config,
@@ -90,7 +94,7 @@ pub(crate) async fn run_host_turns(
     lease: RunLease,
     template: PeerTemplate,
     initial: Option<String>,
-    store: Store,
+    store: &mut Store,
     emit: &mut dyn FnMut(Line),
 ) {
     let token = host_token(sid);
@@ -108,25 +112,29 @@ pub(crate) async fn run_host_turns(
             return;
         }
     };
-    let mut session =
-        match PeerSession::start_with(template.clone(), &cfg.cwd, transcript_path_for(sid), mcp)
-            .await
-        {
-            Ok(session) => Some(session),
-            Err(e) => {
-                runtime_error(emit, format!("host {}: {e}", template.name));
-                return;
-            }
-        };
-    let mut seen = path_len(&store, sid);
-    // Host system prompt prefixes the first prompt of a fresh session;
-    // a resumed host session already carries it.
-    let prefixed = |text: String| {
-        let harness = HarnessKind::from_command(&template.command);
-        let prompt = host_system_prompt(cfg, shared.process_env(), sid, harness);
-        format!("{prompt}\n\n{text}")
+    let resumed = stored_harness_session(store, sid);
+    let transcript = transcript_path_for(sid);
+    let started = match resumed.as_deref() {
+        Some(id) => PeerSession::resume_with(template.clone(), &cfg.cwd, transcript, mcp, id).await,
+        None => PeerSession::start_with(template.clone(), &cfg.cwd, transcript, mcp).await,
     };
-    let mut next = initial.map(|t| if seen == 0 { prefixed(t) } else { t });
+    let mut session = match started {
+        Ok(session) => Some(session),
+        Err(e) => {
+            runtime_error(emit, format!("host {}: {e}", template.name));
+            return;
+        }
+    };
+    if resumed.is_none()
+        && let Some(s) = &session
+    {
+        record_harness_session(store, sid, &template.name, s.session_id());
+    }
+    let mut seen = path_len(store, sid);
+    // The host system prompt prefixes the first prompt of a fresh
+    // session only; a resumed harness session already carries it.
+    let mut fresh = resumed.is_none();
+    let mut next = initial;
     loop {
         let text = match next.take() {
             Some(text) => text,
@@ -135,12 +143,30 @@ pub(crate) async fn run_host_turns(
                 None => break,
             },
         };
-        let round = host_round(session.take(), sid, &template, &text, &lease, emit).await;
+        let prompt = if std::mem::take(&mut fresh) {
+            let harness = HarnessKind::from_command(&template.command);
+            let system = host_system_prompt(cfg, shared.process_env(), sid, harness);
+            format!(
+                "{system}
+
+{text}"
+            )
+        } else {
+            text
+        };
+        let round = host_round(session.take(), sid, &template, &prompt, &lease, emit).await;
         session = round.session;
+        if let Some(outcome) = &round.outcome {
+            append_round(store, sid, &template, &prompt, &round.turn, outcome);
+        }
         if round.stop {
             break;
         }
-        if let Some(reports) = collect_reports(&store, sid, &mut seen) {
+        if let Some(reports) = collect_reports(store, sid, &mut seen) {
+            next = Some(reports);
+        } else if wait_jobs(shared, store, sid, &lease.token).await
+            && let Some(reports) = collect_reports(store, sid, &mut seen)
+        {
             next = Some(reports);
         }
         if lease.token.is_cancelled() {
@@ -152,6 +178,46 @@ pub(crate) async fn run_host_turns(
     }
 }
 
+/// How long the host loop waits for still-running peer/subagent jobs
+/// before giving up and ending the run.
+const JOB_WAIT_MAX: Duration = Duration::from_mins(30);
+
+/// Waits while host-mode peer/subagent jobs are still running so their
+/// reports can be re-injected as the next prompt. Returns true when a
+/// report may be ready to collect, false when idle, cancelled, or timed
+/// out.
+async fn wait_jobs(shared: &Shared, store: &Store, sid: &str, cancel: &CancellationToken) -> bool {
+    let started = tokio::time::Instant::now();
+    let mut saw_agent = false;
+    loop {
+        let notified = crate::kernel::peer::completion_notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        match crate::kernel::peer::peer_wait_state(sid) {
+            crate::kernel::peer::PeerWait::Ready => {
+                let _ = crate::kernel::peer::inject_completed_peer(store, sid);
+                return true;
+            }
+            crate::kernel::peer::PeerWait::Running => {}
+            crate::kernel::peer::PeerWait::Idle => {
+                if shared.host.agent(sid).is_some_and(|s| s.has_running()) {
+                    saw_agent = true;
+                } else {
+                    return saw_agent;
+                }
+            }
+        }
+        if started.elapsed() >= JOB_WAIT_MAX {
+            return false;
+        }
+        tokio::select! {
+            () = &mut notified => {}
+            () = tokio::time::sleep(Duration::from_millis(100)) => {}
+            () = cancel.cancelled() => return false,
+        }
+    }
+}
+
 struct TokenGuard<'a> {
     shared: &'a Shared,
     token: String,
@@ -160,101 +226,6 @@ struct TokenGuard<'a> {
 impl Drop for TokenGuard<'_> {
     fn drop(&mut self) {
         self.shared.host.remove(&self.token);
-    }
-}
-
-struct RoundEnd {
-    session: Option<PeerSession>,
-    stop: bool,
-}
-
-/// One host round: streams the harness updates as Lines, then emits the
-/// final Result line. `stop` ends the loop on cancel or error.
-async fn host_round(
-    session: Option<PeerSession>,
-    sid: &str,
-    template: &PeerTemplate,
-    text: &str,
-    lease: &RunLease,
-    emit: &mut dyn FnMut(Line),
-) -> RoundEnd {
-    let Some(mut owned) = session else {
-        return RoundEnd {
-            session: None,
-            stop: true,
-        };
-    };
-    let (tx, mut rx) = mpsc::unbounded_channel::<Line>();
-    let cancel = lease.token.clone();
-    let sid_s = sid.to_owned();
-    let text_s = text.to_owned();
-    let handle = tokio::spawn(async move {
-        let mut turn = HostTurn::default();
-        let sender = tx;
-        let res = {
-            let mut on_update = |update: &Value| {
-                for line in turn.update(&sid_s, update) {
-                    let _ = sender.send(line);
-                }
-            };
-            owned
-                .prompt_task_stream(&text_s, &cancel, &mut on_update)
-                .await
-        };
-        (owned, turn, res)
-    });
-    while let Some(line) = rx.recv().await {
-        emit(line);
-    }
-    let Ok((session_back, mut turn, res)) = handle.await else {
-        runtime_error(emit, format!("host {}: turn task failed", template.name));
-        return RoundEnd {
-            session: None,
-            stop: true,
-        };
-    };
-    let outcome = match res {
-        Ok(outcome) => outcome,
-        Err(e) => {
-            runtime_error(emit, format!("host {}: {e}", template.name));
-            return RoundEnd {
-                session: Some(session_back),
-                stop: true,
-            };
-        }
-    };
-    let model = template
-        .model
-        .clone()
-        .unwrap_or_else(|| template.name.clone());
-    let raw = outcome
-        .usage
-        .get("raw")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let response = json!({ "stopReason": outcome.stop_reason, "usage": raw });
-    let mut line = turn.result_line(sid, &template.name, &model, &response);
-    if let Line::Result {
-        result,
-        is_error,
-        stop_reason,
-        ..
-    } = &mut line
-    {
-        if !outcome.report.is_empty() {
-            *result = outcome.report.clone();
-        }
-        *is_error = outcome.status == "error";
-        if outcome.status == "cancelled" {
-            *stop_reason = Some("cancelled".to_owned());
-        }
-    }
-    emit(line);
-    let stop =
-        outcome.status == "cancelled" || outcome.status == "error" || lease.token.is_cancelled();
-    RoundEnd {
-        session: Some(session_back),
-        stop,
     }
 }
 
@@ -295,3 +266,7 @@ fn host_token(sid: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "tests/host_run.rs"]
+mod tests;
