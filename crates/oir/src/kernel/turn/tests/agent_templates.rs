@@ -75,8 +75,8 @@ async fn turn_custom_template_child_gets_body_and_name() {
         &bodies[1][..400.min(bodies[1].len())]
     );
     assert!(
-        bodies[0].contains("- finder"),
-        "parent prompt lists the template"
+        bodies[0].contains("agent_prompt — Delegate a self-contained task to a subagent job."),
+        "parent prompt lists the agent_prompt tool"
     );
 }
 
