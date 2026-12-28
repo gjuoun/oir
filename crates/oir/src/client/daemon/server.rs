@@ -13,7 +13,6 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 use super::connection::handle_connection;
-use super::host_http;
 use super::paths::DaemonPaths;
 use super::proto::VERSION;
 use super::shared::Shared;
@@ -155,31 +154,6 @@ async fn run_daemon() -> ExitCode {
     // AGENTS.md project context build lazily on the first request, so an
     // idle daemon never retains a large AGENTS.md in RSS.
     let shared = Arc::new(Shared::default());
-    let http_listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
-        Ok(listener) => listener,
-        Err(e) => {
-            append_log(&paths.log, &format!("host http bind failed: {e}"));
-            transport::remove_socket_file(&paths.socket);
-            return ExitCode::from(1);
-        }
-    };
-    match http_listener.local_addr() {
-        Ok(addr) => {
-            shared.set_http_mcp_addr(addr);
-            append_log(
-                &paths.log,
-                &format!("host http MCP listening on http://{addr}/mcp"),
-            );
-        }
-        Err(e) => append_log(&paths.log, &format!("host http local_addr failed: {e}")),
-    }
-    {
-        let shared = shared.clone();
-        let log = paths.log.clone();
-        tokio::task::spawn_local(async move {
-            host_http::serve(http_listener, shared, log).await;
-        });
-    }
     if let Err(e) = std::fs::write(&paths.pid, format!("{}\n", std::process::id())) {
         append_log(&paths.log, &format!("pid write failed: {e}"));
         transport::remove_socket_file(&paths.socket);

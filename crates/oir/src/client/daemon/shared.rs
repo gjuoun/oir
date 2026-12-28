@@ -3,7 +3,6 @@
 //! as Arc across sessions; a changed fingerprint rebuilds the entry.
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
@@ -42,11 +41,8 @@ pub(crate) struct Shared {
     state: Mutex<State>,
     /// Per-session running state and pending steer/queue controls.
     pub(crate) sessions: Arc<Sessions>,
-    pub(crate) host: super::host_tokens::HostState,
     /// Process environment collected once (not per session/turn).
     env: OnceLock<Arc<BTreeMap<String, String>>>,
-    /// Loopback HTTP MCP endpoint address, set once the daemon binds it.
-    pub(crate) http_mcp_addr: OnceLock<SocketAddr>,
     /// Count of file-layer config parses (tests prove warm + first Run share one).
     #[cfg(test)]
     base_loads: std::sync::atomic::AtomicUsize,
@@ -149,11 +145,6 @@ fn applied_key(base: &str, o: &CliOverrides) -> String {
 }
 
 impl Shared {
-    #[cfg(test)]
-    pub(crate) fn set_process_env(&self, env: BTreeMap<String, String>) {
-        let _ = self.env.set(Arc::new(env));
-    }
-
     /// The daemon's process environment, collected once and shared.
     pub(crate) fn process_env(&self) -> &Arc<BTreeMap<String, String>> {
         self.env

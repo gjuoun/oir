@@ -54,8 +54,8 @@ pub use job_report::{
 pub use job_tool::call as call_tool;
 pub use oir::{OirHost, OirPeerSession, OirTurnFuture, OirTurnOutcome, OirTurnRequest};
 pub use payload::{
-    host_prompt_description, host_prompt_schema, kill_description, kill_schema, prompt_description,
-    prompt_schema, steer_description, steer_schema,
+    kill_description, kill_schema, prompt_description, prompt_schema, steer_description,
+    steer_schema,
 };
 pub use session::{PeerSession, PeerTurnOutcome};
 pub use template::{PeerKind, PeerLoad, PeerLoadError, PeerTemplate, parse_peer_template};

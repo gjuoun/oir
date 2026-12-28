@@ -1,4 +1,4 @@
-// docs/features/areas/ext.ts — 「扩展面」13 行（原 docs/feature-map.md 表 + Host 模式）。
+// docs/features/areas/ext.ts — 「扩展面」11 行（原 docs/feature-map.md 表）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
 
@@ -81,49 +81,6 @@ export const ext = area("扩展面", {
 		ui: ["crates/oir/src/kernel/peer/oir.rs", "crates/oir/src/client/daemon/peer_host.rs"],
 		api: "pub struct OirPeerSession",
 		expect: "cargo test -p oir peer::tests::oir → 同 daemon session 创建（agent=peer:<name>、id=job_id）、首轮拼 role prompt、原生 steer 无 fallback、kill 取消用例绿",
-	}),
-	"host-mode": feature({
-		status: "done",
-		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 的 mcpServers 传 http 条目 {type: http, name: oir, url: http://127.0.0.1:<port>/mcp, headers: [Authorization: Bearer <token>]}（指向 daemon 启动时绑定的 loopback HTTP MCP 端点），续跑经 resume_with 走 session/load（同型 http 条目）并读取 host_session 事件，所有 harness 同一形态；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 由 kernel/turn/host_harness/ 的 HostHarness trait 渲染调用形态（from_command 按程序名选 agy/claude/kiro）：call_mcp_tool（默认）/ Claude Code（mcp__oir__<tool>）/ kiro（tool::oir::<tool> deferred，先以 id 调 load_resource）并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
-		entry: "crates/oir/src/client/daemon/host_run.rs",
-		ui: [
-			"crates/oir/src/client/daemon/host_run.rs",
-			"crates/oir/src/client/daemon/host_http.rs",
-			"crates/oir/src/client/daemon/host_http_rpc.rs",
-			"crates/oir/src/client/daemon/host_round.rs",
-			"crates/oir/src/client/daemon/host_session.rs",
-			"crates/oir/src/client/daemon/host_report.rs",
-			"crates/oir/src/client/daemon/host_update.rs",
-			"crates/oir/src/client/daemon/host_agent.rs",
-			"crates/oir/src/client/daemon/session_run.rs",
-			"crates/oir/src/kernel/turn/mcp_prompt.rs",
-			"crates/oir/src/kernel/turn/host_harness/mod.rs",
-			"crates/oir/src/kernel/turn/host_harness/agy.rs",
-			"crates/oir/src/kernel/turn/host_harness/claude.rs",
-			"crates/oir/src/kernel/turn/host_harness/kiro.rs",
-			"crates/oir/src/kernel/turn/host_agent.rs",
-			"crates/oir/src/kernel/turn/prompt_sections.rs",
-			"crates/oir/src/kernel/agent/mod.rs",
-			"crates/oir/src/kernel/peer/session.rs",
-			"crates/oir/src/kernel/types.rs",
-		],
-		api: "pub(crate) async fn run_host_turns",
-		expect: "cargo test -p oir host_ → host_run/host_report/host_update/host_agent/host_prompt/host_http 用例绿（首轮注入 <oir-mcp> 不含 <codemode>、续跑 session/load、报告回注、取消 cancelled、http MCP 端点 401/initialize/tools/list/tools/call/405/200/404）",
-		see: ["flags-host", "ext-host-mcp-shim", "ext-peer-acp"],
-	}),
-	"host-mcp-shim": feature({
-		status: "done",
-		does: "Host 模式 HTTP MCP 端点：daemon 启动时在 127.0.0.1:0 绑定 loopback HTTP/1.1 服务（host_http 监听、host_http_rpc 处理 JSON-RPC），POST /mcp 用 Authorization: Bearer <token> 头鉴权（token 由 host_tokens 绑定 (session_id, cwd)；缺失或未知回 401 JSON）；initialize 返回协议版本（取请求 protocolVersion，默认 2025-11-25）、tools 能力与 serverInfo（oir），server/discover/ping/未知方法回 {}，tools/list 返回六个静态委派工具定义（preset/peer 无 enum、不含会话的 presets/peers 列表，列表只在 <oir-mcp> prompt 里），tools/call 由 host_tool 分发并把结果/错误包成 MCP tool result（isError），通知无 id 不回、纯通知 202 空体，响应带稳定 Mcp-Session-Id；GET /mcp 回 405（Allow: POST, DELETE），DELETE /mcp 回 200 {}，其它路径 404；缓存 HostAgentService；暴露六个委派工具（agent_prompt/agent_steer/agent_kill/peer_prompt/peer_steer/peer_kill），不暴露 shell/process 工具",
-		entry: "crates/oir/src/client/daemon/host_http.rs",
-		ui: [
-			"crates/oir/src/client/daemon/host_http.rs",
-			"crates/oir/src/client/daemon/host_http_rpc.rs",
-			"crates/oir/src/client/daemon/host_tool.rs",
-			"crates/oir/src/client/daemon/host_tokens.rs",
-		],
-		api: "pub(crate) async fn handle_tool",
-		expect: "cargo test -p oir host_http host_tool host_tokens → 401（无/错 token）/initialize/tools/list/tools/call 未知工具 isError/GET 405/DELETE 200/404 与 token 绑定校验用例绿",
-		see: ["ext-host-mode"],
 	}),
 	"mcp-server": feature({
 		status: "done",

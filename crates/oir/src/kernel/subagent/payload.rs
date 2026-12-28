@@ -7,8 +7,7 @@ use crate::kernel::types::kind;
 use super::profile::Context;
 use super::template::Template;
 
-/// Static lead of the `agent_prompt` description (shared by the codemode
-/// tool definitions and the host MCP tool definitions).
+/// Static lead of the `agent_prompt` description.
 const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a subagent job (the job sees only the task; parallel within a turn). Always runs in the background: the call returns an ack at once and the job report arrives later as a message. Use for broad searches or independent work; parallel writers need disjoint files. Without job_id it starts a new subagent job with the named preset (preset is required for a new job); with job_id it continues that finished job in the same subagent session (context kept). If that job is still running or queued, use agent_steer instead; to cancel its current turn use agent_kill. Acks and reports carry the job_id for follow-up calls.";
 
 /// Description for the `agent_prompt` tool, listing the templates.
@@ -33,14 +32,6 @@ pub fn prompt_description(mode: Subagents, templates: &[Template]) -> String {
     desc
 }
 
-/// Host-mode `agent_prompt` description: static, no per-session preset
-/// list (host mode lists the presets in its prompt instead) so every
-/// host session reports the same MCP tool schema.
-#[must_use]
-pub fn host_prompt_description() -> String {
-    format!("{PROMPT_DESCRIPTION} The available presets are listed in the <oir-mcp> prompt.")
-}
-
 /// Description for the `agent_steer` tool.
 pub fn steer_description() -> String {
     "Send instructions to a running or queued subagent job (by job_id from an earlier ack/report): the job sees them at its next step boundary, or when it starts if queued. For a finished job use agent_prompt with job_id to continue it instead.".to_owned()
@@ -60,16 +51,6 @@ pub fn prompt_schema(templates: &[Template]) -> Value {
         json!({"type": "string", "enum": names, "description": "preset (template) name (required for a new job; omit when job_id continues a finished job); see the tool description for the available presets"})
     };
     prompt_schema_with(&preset_prop)
-}
-
-/// Host-mode `agent_prompt` input schema: static (the preset is a free
-/// string; the names come from the <oir-mcp> prompt).
-#[must_use]
-pub fn host_prompt_schema() -> Value {
-    prompt_schema_with(&json!({
-        "type": "string",
-        "description": "preset (template) name (required for a new job; omit when job_id continues a finished job); see the <oir-mcp> prompt for the available presets"
-    }))
 }
 
 fn prompt_schema_with(preset_prop: &Value) -> Value {

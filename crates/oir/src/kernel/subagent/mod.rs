@@ -51,9 +51,8 @@ mod tests;
 pub use error::SubagentError;
 pub use limits::Limits;
 pub use payload::{
-    host_prompt_description, host_prompt_schema, kill_description, kill_schema, last_report,
-    prompt_description, prompt_schema, report_payload, spawn_payload, steer_description,
-    steer_schema,
+    kill_description, kill_schema, last_report, prompt_description, prompt_schema, report_payload,
+    spawn_payload, steer_description, steer_schema,
 };
 pub use profile::{Context, DEFAULT_CONTEXT};
 pub use report_file::write_report;

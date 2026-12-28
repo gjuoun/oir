@@ -17,7 +17,7 @@ section: internals
 - **`type: shadow`**: through the shadow-agent HTTP+SSE API.
 - **Remote and reuse**: oir on a remote host (`host:`), attach to an existing session (`session:`), another daemon (`config_dir:`).
 - **Multi-agent orchestration**: higher-level multi-peer task dispatch and aggregation (concurrent peer jobs up to `peer_max_parallel` already ship today).
-- **`oir acp` server**: make oir itself an ACP agent that external clients can connect to (the reverse of [Host mode](/docs/host/), which already ships with oir acting as the ACP client).
+- **`oir acp` server**: make oir itself an ACP agent that external clients can connect to.
 - **Permissions and progress**: permission approval UI, and live progress streams (today only the final report).
 
 ## Subagent orchestration evolution

@@ -1,4 +1,4 @@
-// docs/features/areas/flags.ts — 「flags」23 行（原 docs/feature-map.md 表 + --host）。
+// docs/features/areas/flags.ts — 「flags」22 行（原 docs/feature-map.md 表）。
 // flag 字面量不能当 api（`--` 前缀让 SDK drift 恒红），放 fields: ["flag: --x"]，由
 // scripts/feature-gate.ts 用 rg 在 docs 外校验；clap 从字段名派生 long、源码里没有字面量的
 // （--model / --help / --version）改绑定义处的真字面量。
@@ -126,16 +126,6 @@ export const flags = area("flags", {
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		fields: ["oi: src/main.zig", "flag: --fast"],
 		expect: "cargo test -p oir cli::tests::parse → --fast 解析断言绿",
-	}),
-	host: feature({
-		status: "done",
-		does: "flag --host <TEMPLATE>：Host 模式——必须与 -p/--print 一起使用（否则退出 2），缺值或空串报错退出 2；TEMPLATE 须为全局层 type: acp peer 模板（不存在或非 acp 报错），模型/effort/mode 来自模板；命中已有会话时要求与 sessions.agent = host:<TEMPLATE> 一致",
-		entry: CLI,
-		ui: [CLI, "crates/oir/src/client/cli/args/validate.rs", "crates/oir/src/client/daemon/host_run.rs", "crates/oir/src/client/daemon/session_run.rs"],
-		api: "host requires --print",
-		fields: ["flag: --host"],
-		expect: "cargo test -p oir host_flag_requires_print_and_round_trips → 缺 -p 报错、缺值报错与 --host 透传断言绿",
-		see: ["ext-host-mode", "ext-host-mcp-shim"],
 	}),
 	"no-net": feature({
 		status: "gap",

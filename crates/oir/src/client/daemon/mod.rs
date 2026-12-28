@@ -3,16 +3,6 @@
 pub mod bundle;
 pub mod client;
 pub mod connection;
-mod host_agent;
-mod host_http;
-mod host_http_rpc;
-mod host_report;
-mod host_round;
-mod host_run;
-mod host_session;
-mod host_tokens;
-mod host_tool;
-mod host_update;
 pub mod paths;
 pub mod peer_host;
 mod peer_round;

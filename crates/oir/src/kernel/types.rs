@@ -21,7 +21,4 @@ pub mod kind {
     pub const PEER_SPAWN: &str = "peer_spawn";
     pub const PEER_TURN: &str = "peer_turn";
     pub const PEER_REPORT: &str = "peer_report";
-    /// Host-mode session events: the harness ACP session id recorded on
-    /// start (resumed via session/load on later runs).
-    pub const HOST_SESSION: &str = "host_session";
 }

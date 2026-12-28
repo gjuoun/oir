@@ -37,7 +37,6 @@ mod project_context;
 mod retry;
 
 mod events;
-mod host_prompt;
 mod loops;
 
 mod agent_background;

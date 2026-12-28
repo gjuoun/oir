@@ -1,17 +1,12 @@
-//! Control-request detached wakes: idle queue/steer on a host session
-//! must route back into the host loop, while a plain session still runs
-//! a normal oir turn.
+//! Control-request detached wakes: an idle queue/steer on a plain
+//! session starts a normal oir turn on a detached task.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
-
-use crate::client::daemon::host_run::ensure_host_session;
 use crate::client::daemon::proto::{Line, Request};
 use crate::client::daemon::session_control::handle_control;
 use crate::client::daemon::shared::Shared;
@@ -24,23 +19,10 @@ struct Fixture {
     tree: TempTree,
     shared: Arc<Shared>,
     cfg: Arc<Config>,
-    record: PathBuf,
 }
 
 fn fixture(tag: &str, base_url: &str) -> Fixture {
-    let tree = TempTree::new("oir-control-host", tag);
-    let record = tree.cfg().join("record.jsonl");
-    let peers = tree.cfg().join("peers");
-    std::fs::create_dir_all(&peers).unwrap();
-    let fake = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/kernel/peer/tests/fake_acp.mjs"
-    );
-    let tpl = format!(
-        "---\ntype: acp\ncommand: [\"bun\", \"run\", \"{fake}\"]\nenv: {{FAKE_ACP_RECORD: \"{}\", FAKE_ACP_MODE: \"set_model\", FAKE_ACP_DELAY_MS: \"0\"}}\ndescription: fake host harness\n---\n",
-        record.display()
-    );
-    std::fs::write(peers.join("fake.md"), tpl).unwrap();
+    let tree = TempTree::new("oir-control", tag);
     let cfg_json = serde_json::json!({
         "model": "m/one",
         "providers": {"p": {"api": "openai-compatible", "base_url": base_url, "api_key": "k"}},
@@ -55,35 +37,10 @@ fn fixture(tag: &str, base_url: &str) -> Fixture {
         ("HOME".to_owned(), tree.home().display().to_string()),
     ]);
     let shared = Arc::new(Shared::default());
-    shared.set_http_mcp_addr("127.0.0.1:9".parse().unwrap());
     let cfg = shared
         .config(tree.work(), &CliOverrides::default(), &env)
         .unwrap();
-    Fixture {
-        tree,
-        shared,
-        cfg,
-        record,
-    }
-}
-
-fn frames(record: &Path) -> Vec<Value> {
-    std::fs::read_to_string(record)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
-}
-
-fn prompt_texts(frame: &Value) -> Vec<String> {
-    frame["params"]["prompt"]
-        .as_array()
-        .map_or_default(|items| {
-            items
-                .iter()
-                .filter_map(|p| p["text"].as_str().map(str::to_owned))
-                .collect()
-        })
+    Fixture { tree, shared, cfg }
 }
 
 async fn wait_idle(shared: &Shared, sid: &str) {
@@ -168,61 +125,6 @@ fn event_kinds(shared: &Shared, cfg: &Config, sid: &str) -> Vec<String> {
         .collect()
 }
 
-async fn wake_host(tag: &str, steer: bool, text: &str) {
-    let f = fixture(tag, "http://127.0.0.1:9/v1");
-    let mut store = f.shared.store(&f.cfg).unwrap();
-    let sid = ensure_host_session(&mut store, &f.cfg, Some("fake")).unwrap();
-    drop(store);
-    let request = if steer {
-        Request::Steer {
-            session_id: sid.clone(),
-            text: text.to_owned(),
-        }
-    } else {
-        Request::Queue {
-            session_id: sid.clone(),
-            text: text.to_owned(),
-        }
-    };
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let line = handle_control(&request, &f.cfg, &f.shared);
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
-            wait_idle(&f.shared, &sid).await;
-        })
-        .await;
-    let prompts: Vec<Vec<String>> = frames(&f.record)
-        .iter()
-        .filter(|frame| frame["method"] == "session/prompt")
-        .map(prompt_texts)
-        .collect();
-    assert_eq!(prompts.len(), 1, "{prompts:?}");
-    assert!(
-        prompts[0][0].ends_with(&format!("\n\n{text}")),
-        "{}",
-        prompts[0][0]
-    );
-    let kinds = event_kinds(&f.shared, &f.cfg, &sid);
-    for expected in [kind::HOST_SESSION, kind::USER, kind::ASSISTANT] {
-        assert!(
-            kinds.iter().any(|k| k == expected),
-            "missing {expected}: {kinds:?}"
-        );
-    }
-    drop(f.tree);
-}
-
-#[tokio::test]
-async fn idle_host_session_queue_wake_runs_host_loop() {
-    wake_host("queue", false, "queued text").await;
-}
-
-#[tokio::test]
-async fn idle_host_session_steer_wake_runs_host_loop() {
-    wake_host("steer", true, "steered text").await;
-}
-
 #[tokio::test]
 async fn idle_plain_session_queue_wake_runs_normal_turn() {
     let (port, bodies) = mock_sse("plain answer");
@@ -253,12 +155,7 @@ async fn idle_plain_session_queue_wake_runs_normal_turn() {
         assert!(bodies[0].contains("plain queued"), "{}", bodies[0]);
     }
     let kinds = event_kinds(&f.shared, &f.cfg, &sid);
-    assert!(!kinds.iter().any(|k| k == kind::HOST_SESSION), "{kinds:?}");
     assert!(kinds.iter().any(|k| k == kind::USER), "{kinds:?}");
     assert!(kinds.iter().any(|k| k == kind::ASSISTANT), "{kinds:?}");
-    assert!(
-        frames(&f.record).is_empty(),
-        "plain session must not start the host harness"
-    );
     drop(f.tree);
 }

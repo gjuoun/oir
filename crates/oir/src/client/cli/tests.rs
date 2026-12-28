@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use crate::kernel::config::Config;
 
 mod global;
-mod host;
 mod line_edit;
 mod markdown;
 mod output;
