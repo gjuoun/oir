@@ -22,7 +22,11 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(child.base_system.as_ref(), agent::system_prompt().as_str());
     assert!(child.system.contains("You are oir"));
     assert!(child.system.contains("<codemode>"));
-    assert!(child.system.contains("  read: (args: {\n    path: string;"));
+    assert!(
+        child
+            .system
+            .contains("  read — Read a text file with line-numbered output, or list a directory.")
+    );
     assert!(child.system.ends_with("<cwd>\n/work\n</cwd>"));
     assert!(!child.system.contains("<rules>"));
     assert!(!child.system.contains("agent("));
@@ -49,7 +53,11 @@ fn turn_tool_defs_filter_profile_and_spawn() {
         }]),
         true,
     );
-    assert!(explicit.system.contains("  agent_prompt: (args: {"));
+    assert!(
+        explicit
+            .system
+            .contains("  agent_prompt — Delegate a self-contained task to a subagent job.")
+    );
     // max_depth 0 hides agent from the root section.
     let depth0 = TurnSetup::root(
         Limits::from_parts(6, 0),
@@ -83,9 +91,18 @@ fn turn_tool_defs_filter_profile_and_spawn() {
     assert_eq!(root.base_system.as_ref(), "BASE-WITH-SKILLS");
     assert!(root.system.starts_with("BASE-WITH-SKILLS"));
     assert!(root.system.contains("<codemode>"));
-    assert!(root.system.contains("  agent_prompt: (args: {"));
-    assert!(root.system.contains("  agent_steer: (args: {"));
-    assert!(root.system.contains("  agent_kill: (args: {"));
+    assert!(
+        root.system
+            .contains("  agent_prompt — Delegate a self-contained task to a subagent job.")
+    );
+    assert!(
+        root.system
+            .contains("  agent_steer — Send instructions to a running or queued subagent job.")
+    );
+    assert!(
+        root.system
+            .contains("  agent_kill — Cancel a subagent job's current turn.")
+    );
     let root = TurnSetup::root(
         Limits::default(),
         Subagents::On,
