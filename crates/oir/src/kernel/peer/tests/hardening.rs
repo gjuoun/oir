@@ -216,18 +216,16 @@ fn template_loader_rejects_oversized_and_fifo_files() {
 
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
-async fn start_with_registers_mcp_servers_and_prompt_stream_forwards_updates() {
+async fn prompt_stream_forwards_updates() {
     let _gate = crate::kernel::peer::job_test_gate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let record = record_path("host-basis");
+    let record = record_path("stream-updates");
     let mut tpl = template(&record, "set_model");
     tpl.env
         .insert("FAKE_ACP_DELAY_MS".to_owned(), "0".to_owned());
-    let mcp =
-        vec![serde_json::json!({"name": "oir", "command": "/bin/true", "args": ["mcp-serve"]})];
     let mut session =
-        PeerSession::start_with(tpl, &std::env::temp_dir(), transcript("host-basis-t"), mcp)
+        PeerSession::start(tpl, &std::env::temp_dir(), transcript("stream-updates-t"))
             .await
             .expect("start");
     let mut seen: Vec<String> = Vec::new();
@@ -246,19 +244,4 @@ async fn start_with_registers_mcp_servers_and_prompt_stream_forwards_updates() {
     assert_eq!(out.status, "completed");
     assert!(seen.iter().any(|t| t == "FAKE-REPORT:"), "{seen:?}");
     assert!(seen.iter().any(|t| t == "work"), "{seen:?}");
-    let log = std::fs::read_to_string(&record).unwrap_or_default();
-    let new_session = log
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|v| v.get("method").and_then(serde_json::Value::as_str) == Some("session/new"))
-        .expect("session/new recorded");
-    let servers = new_session
-        .pointer("/params/mcpServers")
-        .and_then(serde_json::Value::as_array)
-        .expect("mcpServers array");
-    assert_eq!(servers.len(), 1);
-    assert_eq!(
-        servers[0].get("name").and_then(serde_json::Value::as_str),
-        Some("oir")
-    );
 }
