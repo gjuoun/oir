@@ -2,59 +2,15 @@
 //! external harness is the main agent, so the `<codemode>` section is not
 //! rendered at all — oir's delegation tools arrive over MCP instead.
 
-use std::path::Path;
-
 use crate::kernel::agent;
 use crate::kernel::config::Config;
 
+use super::host_harness::HostHarness;
 use super::project_context;
 use super::prompt_sections;
 
-/// Name of the MCP server registered with the harness (`oir mcp-serve`).
+/// Name of the MCP server registered with the harness (`oir`).
 pub(crate) const SERVER_NAME: &str = "oir";
-
-/// Calling convention of the host harness that receives the prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HarnessKind {
-    /// agy: `call_mcp_tool { ServerName, ToolName, Arguments }`.
-    Agy,
-    /// Claude Code: the tool `mcp__<server>__<tool>` with its input object.
-    Claude,
-    /// kiro (v3): the deferred resource-v2 tool `tool::<server>::<tool>`,
-    /// schema loaded via `load_resource` first; ACP title `@<server>/<tool>`.
-    Kiro,
-}
-
-impl HarnessKind {
-    /// Picks the calling form from the harness argv's program name:
-    /// `kiro` → kiro, `claude` → Claude Code, anything else → agy.
-    pub(crate) fn from_command(command: &[String]) -> Self {
-        let prog = command.first().map_or("", String::as_str);
-        let stem = Path::new(prog)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or(prog)
-            .to_ascii_lowercase();
-        if stem.contains("kiro") {
-            Self::Kiro
-        } else if stem.contains("claude") {
-            Self::Claude
-        } else {
-            Self::Agy
-        }
-    }
-}
-
-/// One tool call in the harness's calling form.
-fn call(harness: HarnessKind, tool: &str, args: &str) -> String {
-    match harness {
-        HarnessKind::Agy => format!(
-            "call_mcp_tool {{ ServerName: \"{SERVER_NAME}\", ToolName: \"{tool}\", Arguments: {args} }}"
-        ),
-        HarnessKind::Claude => format!("mcp__{SERVER_NAME}__{tool} {args}"),
-        HarnessKind::Kiro => format!("tool::{SERVER_NAME}::{tool} {args}"),
-    }
-}
 
 fn names(list: &[String]) -> String {
     if list.is_empty() {
@@ -66,41 +22,27 @@ fn names(list: &[String]) -> String {
 
 /// Renders `<oir-mcp>`: the six MCP delegation tools in the calling form
 /// of `harness`, with the available preset and peer names injected.
-pub(crate) fn section(harness: HarnessKind, presets: &[String], peers: &[String]) -> String {
+pub(crate) fn section(harness: &dyn HostHarness, presets: &[String], peers: &[String]) -> String {
     let (presets, peers) = (names(presets), names(peers));
-    let intro = match harness {
-        HarnessKind::Agy => format!(
-            "Calling form (harness: agy): `call_mcp_tool {{ ServerName: \"{SERVER_NAME}\", ToolName: \"<tool>\", Arguments: {{ ... }} }}`; the Arguments object is the tool's input."
-        ),
-        HarnessKind::Claude => format!(
-            "Calling form (harness: Claude Code): the tool `mcp__{SERVER_NAME}__<tool>` with the arguments object as its input."
-        ),
-        HarnessKind::Kiro => format!(
-            "Calling form (harness: kiro): the MCP tool `tool::{SERVER_NAME}::<tool>` from server `{SERVER_NAME}` (ACP title `@{SERVER_NAME}/<tool>`); it is deferred \u{2014} if its schema is not in context, first call the built-in `load_resource` with id `tool::{SERVER_NAME}::<tool>` to load the schema, then call the tool with the arguments object as its input."
-        ),
-    };
-    let prompt_call = call(
-        harness,
+    let intro = harness.intro();
+    let prompt_call = harness.call(
         "agent_prompt",
         "{ task: \"<complete instructions: goal, paths, constraints, what to report>\", preset: \"<preset>\", context: \"fresh\" }",
     );
-    let steer_call = call(
-        harness,
+    let steer_call = harness.call(
         "agent_steer",
         "{ task: \"<instructions>\", job_id: \"<id>\" }",
     );
-    let kill_call = call(harness, "agent_kill", "{ job_id: \"<id>\" }");
-    let peer_call = call(
-        harness,
+    let kill_call = harness.call("agent_kill", "{ job_id: \"<id>\" }");
+    let peer_call = harness.call(
         "peer_prompt",
         "{ task: \"<self-contained task>\", peer: \"<peer name>\" }",
     );
-    let peer_steer = call(
-        harness,
+    let peer_steer = harness.call(
         "peer_steer",
         "{ task: \"<instructions>\", job_id: \"<id>\" }",
     );
-    let peer_kill = call(harness, "peer_kill", "{ job_id: \"<id>\" }");
+    let peer_kill = harness.call("peer_kill", "{ job_id: \"<id>\" }");
     format!(
         "<oir-mcp>
 File and shell work uses the host's native tools (not described here).
@@ -148,7 +90,7 @@ feeding a running job a new agent_prompt is an error — steer it.
 /// preamble → host `<rules>` → `<oir-mcp>` → append →
 /// `<project_context>` → `<cwd>`. Mirrors the root oir order; the
 /// `<codemode>` section is never rendered.
-pub(crate) fn host_system_prompt(cfg: &Config, harness: HarnessKind) -> String {
+pub(crate) fn host_system_prompt(cfg: &Config, harness: &dyn HostHarness) -> String {
     let presets: Vec<String> = cfg
         .subagent_templates
         .iter()
