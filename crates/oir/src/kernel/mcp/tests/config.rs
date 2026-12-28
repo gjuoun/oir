@@ -42,14 +42,23 @@ fn mcp_config_parse_http_only() {
     assert_eq!(alias.len(), 1);
     assert_eq!(alias[0].name, "a");
 
-    // The stdio transport was removed (OIR-90): a command-based server
-    // fails loudly instead of being silently dropped.
-    let err = parse(
+    // A bare `command` (no `type`) infers the stdio transport.
+    let cfg = parse(
         r#"{"servers":{"echo":{"command":"python3","args":["srv.py"]}}}"#,
         &env(&[]),
     )
-    .unwrap_err();
-    assert!(err.contains("stdio"), "{err}");
+    .expect("parse inferred stdio server");
+    assert_eq!(
+        cfg,
+        vec![McpServerConfig {
+            name: "echo".into(),
+            transport: McpTransport::Stdio {
+                command: "python3".into(),
+                args: vec!["srv.py".into()],
+                env: vec![],
+            },
+        }]
+    );
 }
 
 #[test]
@@ -91,7 +100,7 @@ fn mcp_config_validation_errors() {
     let cases: &[(&str, &str)] = &[
         (
             r#"{"servers":{"a":{"command":"x","url":"http://127.0.0.1:1/mcp"}}}"#,
-            "stdio",
+            "not both",
         ),
         (r#"{"servers":{"a":{}}}"#, "url is required"),
         (
@@ -103,10 +112,6 @@ fn mcp_config_validation_errors() {
             "empty",
         ),
         (
-            r#"{"servers":{"a":{"url":"http://127.0.0.1:1/mcp","transport":"sse"}}}"#,
-            "sse",
-        ),
-        (
             r#"{"servers":{"a":{"url":"https://example.com/mcp","headers":{"K":{"keychain":"x"}}}}}"#,
             "keychain",
         ),
@@ -116,15 +121,57 @@ fn mcp_config_validation_errors() {
         ),
         (
             r#"{"servers":{"a":{"command":"x","headers":{"X":"y"}}}}"#,
-            "stdio",
+            "headers",
         ),
         (
             r#"{"servers":{"a":{"url":"https://example.com/mcp","env":{"K":"v"}}}}"#,
             "env",
         ),
         (
-            r#"{"servers":{"a":{"transport":"stdio","command":"x"}}}"#,
-            "stdio",
+            r#"{"servers":{"a":{"type":"stdio"}}}"#,
+            "command is required",
+        ),
+        (r#"{"servers":{"a":{"type":"sse"}}}"#, "url is required"),
+        (r#"{"servers":{"a":{"type":"http"}}}"#, "url is required"),
+        (
+            r#"{"servers":{"a":{"type":"websocket","url":"https://example.com/mcp"}}}"#,
+            "unknown",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","args":"-y"}}}"#,
+            "args must be an array of strings",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","args":[1]}}}"#,
+            "args must be an array of strings",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","env":{"A=B":"v"}}}}"#,
+            "invalid environment variable name",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","env":{"":"v"}}}}"#,
+            "invalid environment variable name",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","env":{"K":{"env":"MISSING_VAR"}}}}}"#,
+            "MISSING_VAR",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":"x","env":["K"]}}}"#,
+            "env must be an object",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"http","url":"https://example.com/mcp","args":["x"]}}}"#,
+            "args",
+        ),
+        (
+            r#"{"servers":{"a":{"type":42,"url":"https://example.com/mcp"}}}"#,
+            "type must be a string",
+        ),
+        (
+            r#"{"servers":{"a":{"type":"stdio","command":42}}}"#,
+            "command must be a string",
         ),
     ];
     for (body, needle) in cases {
@@ -154,4 +201,75 @@ fn mcp_config_empty_value_is_no_servers() {
     assert_eq!(cfg, []);
     let cfg = parse(r#"{"mcpServers":{}}"#, &env(&[])).expect("empty servers");
     assert_eq!(cfg, []);
+}
+
+#[test]
+fn mcp_config_transports() {
+    // Legacy SSE via `type`, headers resolved like HTTP.
+    let cfg = parse(
+        r#"{"servers":{"legacy":{"type":"sse","url":"http://127.0.0.1:9/sse","headers":{"X-Test":"literal"}}}}"#,
+        &env(&[]),
+    )
+    .expect("parse sse server");
+    assert_eq!(
+        cfg[0].transport,
+        McpTransport::Sse {
+            url: "http://127.0.0.1:9/sse".into(),
+            headers: vec![("X-Test".into(), "literal".into())],
+        }
+    );
+    // `transport` alias also selects SSE.
+    let cfg = parse(
+        r#"{"servers":{"legacy":{"transport":"sse","url":"https://example.com/sse"}}}"#,
+        &env(&[]),
+    )
+    .expect("parse sse via transport alias");
+    assert!(matches!(cfg[0].transport, McpTransport::Sse { .. }));
+
+    // All http spellings (and no type at all) mean streamable HTTP.
+    for body in [
+        r#"{"servers":{"a":{"url":"https://example.com/mcp"}}}"#,
+        r#"{"servers":{"a":{"type":"http","url":"https://example.com/mcp"}}}"#,
+        r#"{"servers":{"a":{"type":"streamable-http","url":"https://example.com/mcp"}}}"#,
+        r#"{"servers":{"a":{"type":"streamableHttp","url":"https://example.com/mcp"}}}"#,
+        r#"{"servers":{"a":{"transport":"streamableHttp","url":"https://example.com/mcp"}}}"#,
+    ] {
+        let cfg = parse(body, &env(&[])).unwrap_or_else(|e| panic!("{body}: {e}"));
+        assert!(
+            matches!(cfg[0].transport, McpTransport::Http { .. }),
+            "{body}"
+        );
+    }
+
+    // stdio: explicit type, args, literal + env-ref env values.
+    let cfg = parse(
+        r#"{"servers":{"echo":{"type":"stdio","command":"npx","args":["-y","srv"],"env":{"LIT":"v","REF":{"env":"MY_VAR"}}}}}"#,
+        &env(&[("MY_VAR", "resolved")]),
+    )
+    .expect("parse stdio server");
+    assert_eq!(
+        cfg[0].transport,
+        McpTransport::Stdio {
+            command: "npx".into(),
+            args: vec!["-y".into(), "srv".into()],
+            env: vec![
+                ("LIT".into(), "v".into()),
+                ("REF".into(), "resolved".into()),
+            ],
+        }
+    );
+    // stdio args/env default to empty when omitted.
+    let cfg = parse(
+        r#"{"servers":{"echo":{"type":"stdio","command":"srv"}}}"#,
+        &env(&[]),
+    )
+    .expect("parse bare stdio server");
+    assert_eq!(
+        cfg[0].transport,
+        McpTransport::Stdio {
+            command: "srv".into(),
+            args: vec![],
+            env: vec![],
+        }
+    );
 }

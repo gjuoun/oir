@@ -3,14 +3,17 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::config::{McpServerConfig, McpTransport};
-#[cfg(feature = "tls")]
 use super::protocol::RequestError;
 use super::protocol::{
     CONNECT_TIMEOUT, INIT_TIMEOUT, LEGACY_VERSIONS, LIST_TIMEOUT, McpToolDef, PROTOCOL_VERSION,
 };
+use super::transport::ServerConn;
+use super::transport::{McpCaps, Server};
 #[cfg(feature = "tls")]
-use super::transport::HttpConn;
-use super::transport::{McpCaps, Server, ServerConn};
+use super::transport_http::HttpConn;
+#[cfg(feature = "tls")]
+use super::transport_sse::SseConn;
+use super::transport_stdio::StdioConn;
 
 #[cfg(feature = "tls")]
 pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
@@ -28,7 +31,6 @@ pub(super) fn first_line(text: &str) -> String {
     line.chars().take(300).collect()
 }
 
-#[cfg(feature = "tls")]
 pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
     if let Some(err) = msg.get("error").filter(|v| !v.is_null()) {
         let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
@@ -58,12 +60,16 @@ pub(super) async fn connect_server(
     }
 }
 
-#[allow(unreachable_code)] // lite build: the match above always returns Err
 async fn connect_handshake(
     cfg: &McpServerConfig,
-    _cwd: &Path,
+    cwd: &Path,
 ) -> Result<(Server, Vec<McpToolDef>), String> {
     let mut conn: ServerConn = match &cfg.transport {
+        McpTransport::Stdio { command, args, env } => {
+            let conn = StdioConn::spawn(command, args, env, cwd)
+                .map_err(|err| format!("MCP server {}: {err}", cfg.name))?;
+            ServerConn::Stdio(conn)
+        }
         McpTransport::Http { url, headers } => {
             #[cfg(feature = "tls")]
             {
@@ -79,6 +85,20 @@ async fn connect_handshake(
                 let _ = headers;
                 return Err(format!(
                     "MCP server {}: HTTP transport ({url}) requires the `tls` feature (disabled in this build)",
+                    cfg.name
+                ));
+            }
+        }
+        McpTransport::Sse { url, headers } => {
+            #[cfg(feature = "tls")]
+            {
+                ServerConn::Sse(SseConn::new(url.clone(), headers.clone()))
+            }
+            #[cfg(not(feature = "tls"))]
+            {
+                let _ = headers;
+                return Err(format!(
+                    "MCP server {}: SSE transport ({url}) requires the `tls` feature (disabled in this build)",
                     cfg.name
                 ));
             }

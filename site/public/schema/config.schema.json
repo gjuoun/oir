@@ -339,33 +339,50 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "type": {
+          "enum": ["stdio", "http", "streamable-http", "streamableHttp", "sse"],
+          "description": "Transport selector: stdio, http (streamable HTTP) or sse (legacy HTTP+SSE). Omit to infer from command/url."
+        },
+        "transport": {
+          "enum": ["stdio", "http", "streamable-http", "streamableHttp", "sse"]
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Executable for a stdio server."
+        },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Arguments for a stdio server command."
+        },
+        "env": {
+          "$ref": "#/$defs/mcpRefs"
+        },
         "url": {
           "type": "string",
           "minLength": 1,
-          "description": "Endpoint URL for an HTTP server (streamable HTTP is the only MCP transport)."
+          "description": "Endpoint URL for an http (streamable HTTP) or sse (legacy HTTP+SSE) server."
         },
         "headers": {
           "$ref": "#/$defs/mcpRefs"
-        },
-        "type": {
-          "not": {
-            "const": "sse"
-          }
-        },
-        "transport": {
-          "not": {
-            "const": "sse"
-          }
         }
       },
       "oneOf": [
         {
+          "required": ["command"],
+          "properties": {
+            "command": { "type": "string", "minLength": 1 },
+            "url": false,
+            "headers": false
+          }
+        },
+        {
           "required": ["url"],
           "properties": {
-            "url": {
-              "type": "string",
-              "minLength": 1
-            },
+            "url": { "type": "string", "minLength": 1 },
+            "command": false,
+            "args": false,
             "env": false
           }
         }

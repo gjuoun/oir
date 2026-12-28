@@ -11,9 +11,22 @@ pub struct McpServerConfig {
 /// How to reach an MCP server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum McpTransport {
+    /// Streamable HTTP: JSON-RPC POSTed to `url`, responses returned inline.
     Http {
         url: String,
         headers: Vec<(String, String)>,
+    },
+    /// Legacy HTTP+SSE: GET opens the event stream, JSON-RPC POSTed to the
+    /// `endpoint` event URL, responses delivered back over the stream.
+    Sse {
+        url: String,
+        headers: Vec<(String, String)>,
+    },
+    /// Local process speaking newline-delimited JSON-RPC over stdio.
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
     },
 }
 
@@ -41,11 +54,33 @@ pub(crate) fn parse_mcp_value(
     Ok(out)
 }
 
-/// Validates one server definition (oi `addServer`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Http,
+    Sse,
+    Stdio,
+}
+
+/// A present, non-empty string field; a present non-string is an error.
+fn str_field(sv: &serde_json::Map<String, Value>, key: &str) -> Result<Option<String>, String> {
+    match sv.get(key) {
+        Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
+        None | Some(Value::Null | Value::String(_)) => Ok(None),
+        Some(_) => Err(format!("{key} must be a string")),
+    }
+}
+
+fn present(sv: &serde_json::Map<String, Value>, key: &str) -> bool {
+    sv.get(key).is_some_and(|v| !v.is_null())
+}
+
+/// Validates one server definition. `type` (or its `transport` alias)
+/// selects the transport; without it, `command` implies stdio and `url`
+/// implies streamable HTTP.
 fn add_server(
     name: &str,
     sv: &Value,
-    env: &BTreeMap<String, String>,
+    env_map: &BTreeMap<String, String>,
 ) -> Result<McpServerConfig, String> {
     if name.is_empty() {
         return Err("server names may not be empty".to_owned());
@@ -56,34 +91,97 @@ fn add_server(
     let Some(sv) = sv.as_object() else {
         return Err("each server must be an object".to_owned());
     };
-    let str_field = |key: &str| -> &str {
-        sv.get(key)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("")
+    let command = str_field(sv, "command")?;
+    let url = str_field(sv, "url")?;
+    let raw_kind = str_field(sv, "transport")?.or(str_field(sv, "type")?);
+    let kind = match raw_kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None => None,
+        Some("http" | "streamable-http" | "streamablehttp") => Some(Kind::Http),
+        Some("sse") => Some(Kind::Sse),
+        Some("stdio") => Some(Kind::Stdio),
+        Some(_) => {
+            return Err(format!(
+                "unknown transport type {:?} (expected \"stdio\", \"http\" or \"sse\")",
+                raw_kind.unwrap_or_default()
+            ));
+        }
     };
-    let command = str_field("command");
-    let url = str_field("url");
-    let kind = if str_field("transport").is_empty() {
-        str_field("type")
-    } else {
-        str_field("transport")
-    };
-    if kind == "sse" {
+    if command.is_some() && url.is_some() {
         return Err(
-            "the legacy HTTP+SSE transport is not supported; use the server's streamable HTTP endpoint"
-                .to_owned(),
+            "specify either `url` or `command`, not both (one transport per server)".to_owned(),
         );
     }
-    if kind == "stdio" || !command.is_empty() {
-        return Err(
-            "the stdio transport was removed (OIR-90): MCP servers must use streamable HTTP (set `url`)"
-                .to_owned(),
-        );
+    let kind = match kind {
+        Some(kind) => kind,
+        None if command.is_some() => Kind::Stdio,
+        None => Kind::Http,
+    };
+    let transport = match kind {
+        Kind::Stdio => {
+            if present(sv, "headers") {
+                return Err("headers is only supported for http/sse transports".to_owned());
+            }
+            let command =
+                command.ok_or_else(|| "command is required for the stdio transport".to_owned())?;
+            let args = parse_args(sv)?;
+            let env = parse_refs(sv.get("env"), "env", env_map)?;
+            for (key, _) in &env {
+                if key.is_empty() || key.contains('=') || key.contains('\0') {
+                    return Err(format!(
+                        "env {key:?}: invalid environment variable name (must be non-empty and contain no `=` or NUL)"
+                    ));
+                }
+            }
+            McpTransport::Stdio { command, args, env }
+        }
+        Kind::Http | Kind::Sse => {
+            if command.is_some() {
+                return Err("command is only supported for the stdio transport".to_owned());
+            }
+            if present(sv, "env") {
+                return Err("env is only supported for the stdio transport".to_owned());
+            }
+            if present(sv, "args") {
+                return Err("args is only supported for the stdio transport".to_owned());
+            }
+            let url = url.ok_or_else(|| match kind {
+                Kind::Http => "url is required (HTTP transport only)".to_owned(),
+                _ => "url is required for the sse transport".to_owned(),
+            })?;
+            validate_url(&url)?;
+            let headers = parse_refs(sv.get("headers"), "header", env_map)?;
+            if kind == Kind::Http {
+                McpTransport::Http { url, headers }
+            } else {
+                McpTransport::Sse { url, headers }
+            }
+        }
+    };
+    Ok(McpServerConfig {
+        name: name.to_owned(),
+        transport,
+    })
+}
+
+/// `args` is an optional array of strings (default empty).
+fn parse_args(sv: &serde_json::Map<String, Value>) -> Result<Vec<String>, String> {
+    match sv.get("args") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item.as_str() {
+                    Some(s) => out.push(s.to_owned()),
+                    None => return Err("args must be an array of strings".to_owned()),
+                }
+            }
+            Ok(out)
+        }
+        Some(_) => Err("args must be an array of strings".to_owned()),
     }
-    if url.is_empty() {
-        return Err("url is required (HTTP transport only)".to_owned());
-    }
+}
+
+fn validate_url(url: &str) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if !lower.starts_with("https://") && !lower.starts_with("http://") {
         return Err("url must be an http(s) URL".to_owned());
@@ -94,20 +192,7 @@ fn add_server(
                 .to_owned(),
         );
     }
-    if sv.get("env").is_some_and(|v| !v.is_null()) {
-        return Err(
-            "env is not supported (the stdio transport was removed); HTTP servers take headers"
-                .to_owned(),
-        );
-    }
-    let headers = parse_refs(sv.get("headers"), "header", env)?;
-    Ok(McpServerConfig {
-        name: name.to_owned(),
-        transport: McpTransport::Http {
-            url: url.to_owned(),
-            headers,
-        },
-    })
+    Ok(())
 }
 
 /// Parses an env / headers object: literal strings or `{"env": "VAR"}` refs.

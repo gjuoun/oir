@@ -13,7 +13,10 @@ mod tests;
 pub use error::parse_retry_after_ms;
 pub use error::{StreamRequest, TransportError};
 #[cfg(feature = "tls")]
+pub(crate) use http1::get_stream;
+#[cfg(feature = "tls")]
 pub(crate) use http1::post_buffered;
 pub(crate) use http1::post_stream;
+#[cfg(feature = "tls")]
 pub(crate) use http1::{CollectError, Collected};
 pub use sse::{SseEvent, SseParser};

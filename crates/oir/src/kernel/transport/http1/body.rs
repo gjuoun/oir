@@ -28,7 +28,8 @@ pub(super) async fn stream_body(
 }
 
 /// Collect the whole response body (bounded only by the peer) for a
-/// non-streaming request.
+/// non-streaming request. Only the buffered (`tls`-gated) caller uses it.
+#[cfg(feature = "tls")]
 pub(super) async fn collect_body(
     sock: &mut dyn Stream,
     rbuf: &mut [u8],

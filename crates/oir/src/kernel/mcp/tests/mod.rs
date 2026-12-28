@@ -43,3 +43,6 @@ pub(crate) mod http;
 mod lite;
 #[cfg(feature = "tls")]
 mod resources;
+#[cfg(feature = "tls")]
+mod sse;
+mod stdio;

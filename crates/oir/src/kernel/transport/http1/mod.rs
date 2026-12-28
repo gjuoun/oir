@@ -7,6 +7,7 @@
 //! rustls (ring provider, embedded webpki roots) when the `tls` feature is on.
 
 mod body;
+#[cfg(feature = "tls")]
 mod collect;
 mod net;
 #[cfg(feature = "tls")]
@@ -20,17 +21,39 @@ use super::sse::SseParser;
 use net::{read_head, write_all};
 
 #[cfg(feature = "tls")]
-pub(crate) use collect::post as post_buffered;
-pub(crate) use collect::{CollectError, Collected};
+pub(crate) use collect::{CollectError, Collected, post as post_buffered};
 
 /// POST req over HTTP/1.1, feeding SSE events into on_event.
 pub(crate) async fn post_stream(
     req: StreamRequest,
     cancel: &CancellationToken,
-    mut on_event: impl FnMut(&super::SseEvent),
+    on_event: impl FnMut(&super::SseEvent),
 ) -> Result<(), TransportError> {
     let StreamRequest { url, headers, body } = req;
-    let parsed = net::parse_url(&url)?;
+    stream("POST", &url, &headers, &body, cancel, on_event).await
+}
+
+/// GET over HTTP/1.1, feeding SSE events into on_event until the stream
+/// ends (or cancel fires). Used by the legacy MCP HTTP+SSE transport.
+#[cfg(feature = "tls")]
+pub(crate) async fn get_stream(
+    url: &str,
+    headers: &[(String, String)],
+    cancel: &CancellationToken,
+    on_event: impl FnMut(&super::SseEvent),
+) -> Result<(), TransportError> {
+    stream("GET", url, headers, &[], cancel, on_event).await
+}
+
+async fn stream(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    cancel: &CancellationToken,
+    mut on_event: impl FnMut(&super::SseEvent),
+) -> Result<(), TransportError> {
+    let parsed = net::parse_url(url)?;
     #[cfg(not(feature = "tls"))]
     if parsed.https {
         return Err(TransportError::new(
@@ -41,13 +64,11 @@ pub(crate) async fn post_stream(
             false,
         ));
     }
-    let head = build_head("POST", &parsed, &headers, body.len());
-    drop(headers);
+    let head = build_head(method, &parsed, headers, body.len());
     let mut sock = net::connect(&parsed, cancel).await?;
     let mut rbuf = vec![0u8; net::READ_BUF];
-    write_all(sock.as_mut(), head.as_bytes(), &body, cancel).await?;
+    write_all(sock.as_mut(), head.as_bytes(), body, cancel).await?;
     drop(head);
-    drop(body);
 
     let mut leftover = Vec::new();
     let resp = read_head(sock.as_mut(), &mut rbuf, &mut leftover, cancel).await?;
@@ -91,7 +112,9 @@ fn build_head(
     if method != "GET" || body_len > 0 {
         head.push_str(&format!("Content-Length: {body_len}\r\n"));
     }
-    head.push_str("Connection: close\r\n");
+    if method != "GET" {
+        head.push_str("Connection: close\r\n");
+    }
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("host")
             || name.eq_ignore_ascii_case("content-length")

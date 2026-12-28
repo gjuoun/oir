@@ -1,5 +1,6 @@
-//! MCP client: config.json mcp-key config, streamable HTTP transport only
-//! (the stdio transport was removed, OIR-90), catalog, tools, prompts.
+//! MCP client: config.json mcp-key config and three transports —
+//! streamable HTTP, legacy HTTP+SSE and stdio — plus catalog, tools and
+//! prompts.
 //!
 //! Ported from oi `src/plane/mcp.zig` + `src/plane/mcp_http.zig` (legacy
 //! initialize handshake only; see docs/features/map.ts).
@@ -12,6 +13,11 @@ mod supervisor;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transport;
+#[cfg(feature = "tls")]
+mod transport_http;
+#[cfg(feature = "tls")]
+mod transport_sse;
+mod transport_stdio;
 
 pub(crate) use config::parse_mcp_value;
 pub use config::{McpServerConfig, McpTransport};

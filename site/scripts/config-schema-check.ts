@@ -142,6 +142,19 @@ const negatives: [string, unknown][] = [
   ["media_read image empty", { media_read: { image: "" } }],
   ["media_read image number", { media_read: { image: 42 } }],
   ["media_read array", { media_read: [] }],
+  [
+    "mcp server with both url and command",
+    { mcp: { servers: { a: { url: "https://x.test/mcp", command: "srv" } } } },
+  ],
+  [
+    "mcp server unknown type",
+    { mcp: { servers: { a: { type: "websocket", url: "https://x.test/mcp" } } } },
+  ],
+  ["mcp stdio server missing command", { mcp: { servers: { a: { type: "stdio", args: ["x"] } } } }],
+  [
+    "mcp http server with env",
+    { mcp: { servers: { a: { type: "http", url: "https://x.test/mcp", env: { K: "v" } } } } },
+  ],
 ];
 
 for (const [label, value] of negatives) {
