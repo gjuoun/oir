@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::kernel::turn::{HarnessKind, host_system_prompt};
+use crate::kernel::turn::{harness_from_command, host_system_prompt};
 
 fn host_cfg(tag: &str) -> (PathBuf, crate::kernel::config::Config) {
     let root = temp_dir(tag);
@@ -26,16 +26,36 @@ fn peer(name: &str) -> crate::kernel::peer::PeerTemplate {
 }
 
 #[test]
-fn harness_kind_from_command_picks_the_calling_form() {
-    let agy = vec!["agy".to_owned(), "acp".to_owned()];
-    assert_eq!(HarnessKind::from_command(&agy), HarnessKind::Agy);
-    let claude = vec!["/usr/local/bin/claude-code".to_owned()];
-    assert_eq!(HarnessKind::from_command(&claude), HarnessKind::Claude);
-    let kiro = vec!["kiro-cli".to_owned(), "acp".to_owned()];
-    assert_eq!(HarnessKind::from_command(&kiro), HarnessKind::Kiro);
-    let kiro_path = vec!["/opt/homebrew/bin/kiro".to_owned()];
-    assert_eq!(HarnessKind::from_command(&kiro_path), HarnessKind::Kiro);
-    assert_eq!(HarnessKind::from_command(&[]), HarnessKind::Agy);
+fn harness_from_command_picks_the_calling_form() {
+    let agy = harness_from_command(&["agy".to_owned(), "acp".to_owned()]);
+    assert!(
+        agy.call("agent_prompt", "{}")
+            .starts_with("call_mcp_tool {")
+    );
+    let claude = harness_from_command(&["/usr/local/bin/claude-code".to_owned()]);
+    assert!(
+        claude
+            .call("agent_prompt", "{}")
+            .starts_with("mcp__oir__agent_prompt ")
+    );
+    let kiro = harness_from_command(&["kiro-cli".to_owned(), "acp".to_owned()]);
+    assert!(
+        kiro.call("agent_prompt", "{}")
+            .starts_with("tool::oir::agent_prompt ")
+    );
+    let kiro_path = harness_from_command(&["/opt/homebrew/bin/kiro".to_owned()]);
+    assert!(
+        kiro_path
+            .call("agent_prompt", "{}")
+            .starts_with("tool::oir::agent_prompt ")
+    );
+    let empty = harness_from_command(&[]);
+    assert!(
+        empty
+            .call("agent_prompt", "{}")
+            .starts_with("call_mcp_tool {")
+    );
+    assert!(empty.intro().contains("harness: agy"));
 }
 
 #[test]
@@ -49,7 +69,8 @@ fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
         )
         .expect("subagent template"),
     ]);
-    let text = host_system_prompt(&cfg, HarnessKind::from_command(&["agy".to_owned()]));
+    let harness = harness_from_command(&["agy".to_owned()]);
+    let text = host_system_prompt(&cfg, harness.as_ref());
     assert!(text.contains("executed by the host harness"), "{text}");
     assert!(text.contains("<oir-mcp>"), "{text}");
     assert!(text.contains("</oir-mcp>"), "{text}");
@@ -73,7 +94,8 @@ fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
 #[test]
 fn host_prompt_claude_uses_mcp_tool_names() {
     let (root, cfg) = host_cfg("host-prompt-claude");
-    let text = host_system_prompt(&cfg, HarnessKind::from_command(&["claude".to_owned()]));
+    let harness = harness_from_command(&["claude".to_owned()]);
+    let text = host_system_prompt(&cfg, harness.as_ref());
     assert!(text.contains("mcp__oir__agent_prompt {"), "{text}");
     assert!(text.contains("mcp__oir__peer_kill {"), "{text}");
     assert!(!text.contains("call_mcp_tool"), "{text}");
@@ -84,10 +106,8 @@ fn host_prompt_claude_uses_mcp_tool_names() {
 #[test]
 fn host_prompt_kiro_uses_deferred_resource_v2_names() {
     let (root, cfg) = host_cfg("host-prompt-kiro");
-    let text = host_system_prompt(
-        &cfg,
-        HarnessKind::from_command(&["kiro-cli".to_owned(), "acp".to_owned()]),
-    );
+    let harness = harness_from_command(&["kiro-cli".to_owned(), "acp".to_owned()]);
+    let text = host_system_prompt(&cfg, harness.as_ref());
     assert!(text.contains("tool::oir::agent_prompt {"), "{text}");
     assert!(text.contains("tool::oir::peer_kill {"), "{text}");
     assert!(text.contains("load_resource"), "{text}");
@@ -103,7 +123,8 @@ fn host_prompt_has_no_codemode_residue_and_keeps_append_and_context() {
     let (root, mut cfg) = host_cfg("host-prompt-residue");
     cfg.append_system_prompt = Some("APPENDED RULE".to_owned());
     std::fs::write(cfg.cwd.join("AGENTS.md"), "PROJECT CONTEXT").unwrap();
-    let text = host_system_prompt(&cfg, HarnessKind::Agy);
+    let agy = harness_from_command(&[]);
+    let text = host_system_prompt(&cfg, agy.as_ref());
     for banned in [
         "<codemode>",
         "Promise.all",
