@@ -52,8 +52,7 @@ pub(super) async fn run_oir_turn(
         .config(&request.cwd, &overrides, env)
         .map_err(|e| format!("peer session config: {e}"))?)
     .clone();
-    // A type: oir peer session never gets peer tools or the <layerfs>
-    // section: no recursive peers, and LayerFS belongs to the main session.
+    // A type: oir peer session never gets peer tools: no recursive peers.
     cfg.clear_peer_surface();
     if let Some(parent) = cfg.db.parent()
         && !parent.as_os_str().is_empty()

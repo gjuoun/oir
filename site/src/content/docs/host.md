@@ -59,11 +59,10 @@ ACP 协议没有独立的 system prompt 字段，因此 `oir` 只在新会话首
 
 1. host 版 base preamble（说明运行在工作区并由 host harness 使用原生工具）
 2. host 版 `<rules>`（同 turn 并行发射独立工具调用、先窄测再统一跑一次 gate、委派始终异步且不轮询、简洁回复、列出读写过的文件路径）
-3. `<layerfs>`（仅在配置启用 `experimental_layerfs` 时渲染）
-4. `<oir-mcp>`
-5. `append_system_prompt`（配置非空时追加）
-6. `<project_context>`
-7. `<cwd>`
+3. `<oir-mcp>`
+4. `append_system_prompt`（配置非空时追加）
+5. `<project_context>`
+6. `<cwd>`
 
 Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有 `tools.<name>()` 代理。
 

@@ -30,10 +30,6 @@ pub struct TurnParams {
     /// Text appended after the base in the root system prompt only (config
     /// `append_system_prompt`); worker children never see it.
     pub append_system_prompt: Option<Arc<str>>,
-    /// Root-only `<layerfs>` section (config `experimental_layerfs`), rendered
-    /// per session because it names the session's LayerFS caller; worker
-    /// children never see it.
-    pub layerfs_section: Option<Arc<str>>,
     /// Daemon seam: fully assembled root system prompt (shared bundle).
     /// Base/cwd/append/project sections are already rendered into it.
     pub system_prebuilt: Option<Arc<str>>,

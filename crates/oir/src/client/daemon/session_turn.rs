@@ -137,7 +137,6 @@ pub(super) async fn prepare_turn<'a>(
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
         append_system_prompt: bundle.append_system_prompt.clone(),
-        layerfs_section: turn::layerfs_config_section(cfg, shared.process_env(), sid),
         system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::new(move || sessions.take_steer(&steer_sid)),
         oir_host: Some(Arc::new(super::peer_host::DaemonOirHost::new(Arc::clone(

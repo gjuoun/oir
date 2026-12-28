@@ -59,11 +59,10 @@ Because ACP has no dedicated system prompt field, `oir` prepends the host system
 
 1. Host base preamble (runs in the workspace, uses the host harness's native tools)
 2. Host `<rules>` (parallel tool calls in the same turn, verify narrowly and gate once, delegation is always async with no polling, concise replies, show every file path read or changed)
-3. `<layerfs>` (only when `experimental_layerfs` is enabled in config)
-4. `<oir-mcp>`
-5. `append_system_prompt` (when configured and non-empty)
-6. `<project_context>`
-7. `<cwd>`
+3. `<oir-mcp>`
+4. `append_system_prompt` (when configured and non-empty)
+5. `<project_context>`
+6. `<cwd>`
 
 Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `tools.<name>()` proxy.
 

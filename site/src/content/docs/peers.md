@@ -53,7 +53,7 @@ helper | oir | desc: 本地 oir peer（同 daemon，独立 session） | model: g
 
 ## 记录
 
-每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身是一个普通 root oir session（`oir session list` 可见，session id 即 `job_id`，数据库 `sessions.agent` 列为 `peer:<模板名>`，`oir session list` 的标题列显示 `peer <模板名>`），但**不会**被 `oir -c` 当作该目录的最近会话，内部也不声明 peer 工具（不能再开 peer），也不注入 `<layerfs>` section（LayerFS 只属于主会话，即便配置开了 `experimental_layerfs`）；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 `usage` 单独记账（标记为 external），**不进**父会话的 token / 费用合计，但 `usage` JSON 会出现在 `<peer-result>` 文本里。空闲的 peer session 默认保留以便续跑；注册表到 512 条上限时按 LRU 逐出最旧的空闲 job（并终止其子进程）；daemon 退出时所有 peer 子进程都会被终止。
+每个 peer job 在 store 里有独立的 session 记录（模板、每轮状态与报告、transcript 路径、usage）。`type: oir` 的 job 本身是一个普通 root oir session（`oir session list` 可见，session id 即 `job_id`，数据库 `sessions.agent` 列为 `peer:<模板名>`，`oir session list` 的标题列显示 `peer <模板名>`），但**不会**被 `oir -c` 当作该目录的最近会话，内部也不声明 peer 工具（不能再开 peer）；`type: acp` 的 job session 只记 peer 事件。过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`；peer 的 `usage` 单独记账（标记为 external），**不进**父会话的 token / 费用合计，但 `usage` JSON 会出现在 `<peer-result>` 文本里。空闲的 peer session 默认保留以便续跑；注册表到 512 条上限时按 LRU 逐出最旧的空闲 job（并终止其子进程）；daemon 退出时所有 peer 子进程都会被终止。
 
 ## 信任与安全
 

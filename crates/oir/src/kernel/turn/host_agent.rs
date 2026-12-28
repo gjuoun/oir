@@ -55,7 +55,6 @@ impl HostAgentService {
             params.append_system_prompt.as_ref(),
             &tool_ctx.cwd,
             params.system_prebuilt.as_ref(),
-            params.layerfs_section.as_ref(),
         );
         setup.oir_host = params.oir_host.clone();
         setup.mcp = mcp;

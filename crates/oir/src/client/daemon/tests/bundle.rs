@@ -241,43 +241,5 @@ fn config_cache_rebuilds_on_peer_template_change() {
     assert_eq!(t.description, "strict reviewer");
 }
 
-#[test]
-fn bundle_layerfs_config_skips_prebuilt_root_prompt() {
-    let tree = TempTree::new("oir-bundle", "layerfs");
-    let cfg_dir = tree.cfg().to_path_buf();
-    let work = tree.work().to_path_buf();
-    write_config(&cfg_dir, "true");
-    let env = BTreeMap::from([
-        ("OIR_CONFIG_DIR".to_string(), cfg_dir.display().to_string()),
-        ("HOME".to_string(), tree.home().display().to_string()),
-    ]);
-    let shared = Shared::default();
-    let cfg = shared
-        .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    let bundle = shared.bundle(&cfg, &env);
-    assert!(
-        bundle.root_system.is_some(),
-        "default config keeps the prebuilt root prompt"
-    );
-    let base = std::fs::read_to_string(cfg_dir.join("config.json")).unwrap();
-    let mut v: serde_json::Value = serde_json::from_str(&base).unwrap();
-    v["experimental_layerfs"] = serde_json::json!(true);
-    std::fs::write(cfg_dir.join("config.json"), v.to_string()).unwrap();
-    let cfg = shared
-        .config(&work, &CliOverrides::default(), &env)
-        .unwrap();
-    assert!(cfg.experimental_layerfs);
-    let bundle = shared.bundle(&cfg, &env);
-    assert!(
-        bundle.root_system.is_none(),
-        "the per-session <layerfs> section disables the shared prebuilt root prompt"
-    );
-    // Rendered per session; this env has no PATH, so it carries the install hint.
-    let section = crate::kernel::turn::layerfs_config_section(&cfg, &env, "sid1").unwrap();
-    assert!(section.starts_with("<layerfs>\n"), "{section}");
-    assert!(section.contains("is not installed"), "{section}");
-}
-
 #[path = "bundle_peers.rs"]
 mod bundle_peers;

@@ -2,13 +2,11 @@
 //! external harness is the main agent, so the `<codemode>` section is not
 //! rendered at all — oir's delegation tools arrive over MCP instead.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::kernel::agent;
 use crate::kernel::config::Config;
 
-use super::layerfs;
 use super::project_context;
 use super::prompt_sections;
 
@@ -137,15 +135,10 @@ feeding a running job a new agent_prompt is an error — steer it.
 }
 
 /// Fully assembled host system prompt (first-prompt prefix): host base
-/// preamble → host `<rules>` → `<layerfs>` → `<oir-mcp>` → append →
+/// preamble → host `<rules>` → `<oir-mcp>` → append →
 /// `<project_context>` → `<cwd>`. Mirrors the root oir order; the
 /// `<codemode>` section is never rendered.
-pub(crate) fn host_system_prompt(
-    cfg: &Config,
-    env: &BTreeMap<String, String>,
-    session_id: &str,
-    harness: HarnessKind,
-) -> String {
+pub(crate) fn host_system_prompt(cfg: &Config, harness: HarnessKind) -> String {
     let presets: Vec<String> = cfg
         .subagent_templates
         .iter()
@@ -156,10 +149,6 @@ pub(crate) fn host_system_prompt(
     let mut out = agent::host_system_prompt();
     out.push_str("\n\n");
     out.push_str(&prompt_sections::host_rules_section());
-    if let Some(section) = layerfs::config_section(cfg, env, session_id) {
-        out.push_str("\n\n");
-        out.push_str(&section);
-    }
     out.push_str("\n\n");
     out.push_str(&section(harness, &presets, &peers));
     if let Some(append) = cfg

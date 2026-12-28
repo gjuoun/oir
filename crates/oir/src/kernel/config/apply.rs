@@ -129,9 +129,6 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("fast") {
         cfg.fast = on_off_value(path, "fast", value)?;
     }
-    if let Some(value) = obj.get("experimental_layerfs") {
-        cfg.experimental_layerfs = on_off_value(path, "experimental_layerfs", value)?;
-    }
     if let Some(value) = obj.get("media_read") {
         cfg.media_read.extend(parse_media_read(path, value)?);
     }

@@ -186,7 +186,6 @@ async fn live_acme_codemode() {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
-        layerfs_section: None,
         system_prebuilt: None,
         steer: SteerQueue::default(),
         oir_host: None,

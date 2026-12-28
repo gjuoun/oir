@@ -51,7 +51,6 @@ mod agent_tools;
 mod append_prompt;
 mod background_notify;
 mod background_notify_race;
-mod layerfs_section;
 mod steer;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
@@ -249,7 +248,6 @@ fn params() -> TurnParams {
         hooks: Arc::new(Vec::new()),
         system_prompt: None,
         append_system_prompt: None,
-        layerfs_section: None,
         system_prebuilt: None,
         steer: SteerQueue::default(),
         oir_host: None,

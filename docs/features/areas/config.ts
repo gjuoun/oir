@@ -252,16 +252,6 @@ export const config = area("配置键", {
 		expect: "cargo test -p oir append → config_append_system_prompt_inline_and_file_variants 与 turn_root_system_prompt_gets_append_child_does_not / turn_root_system_prompt_section_stable_without_append 用例绿（root 请求 system 含 append、child 请求不含；缺省与现状字节一致）",
 		see: ["config-subagents"],
 	}),
-	"experimental-layerfs": feature({
-		status: "done",
-		does: "实验性配置键 experimental_layerfs（bool 或 on/off 字符串，默认 false）：开启后 root 会话 system prompt 在 <rules> 之后、<codemode> 之前加一段 <layerfs>（仅 root，subagent 与 type: oir peer 会话都不带，peer 用 clear_peer_surface 清掉）——PATH 上有 layerfs 且 <release>/skills/develop-in-layerfs/SKILL.md 存在时给 pointer（先读 SKILL.md、layerfs help）+ 推荐 workflow（fork → 改 → mount+exec 测 → commit → publish → cleanup）+ caller oir_<session id> + 一句「LayerFS 与 git worktree 互斥」；找不到则改成提示用户安装（官方 install.sh）。该配置不共用预构建 root prompt，section 按 session 渲染（带 session id）",
-		entry: CFG,
-		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/layerfs.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/session_turn.rs", "crates/oir/src/client/daemon/bundle.rs"],
-		api: "pub experimental_layerfs: bool",
-		fields: ["oi: docs/configuration.md"],
-		expect: "cargo test -p oir layerfs → config_experimental_layerfs_* 与 layerfs_section_* / bundle_layerfs_config_skips_prebuilt_root_prompt 用例绿；client::daemon::peer_host::tests::cleared_peer_config_hides_layerfs_section 绿",
-		see: ["append-system-prompt"],
-	}),
 	"context-window": feature({
 		status: "done",
 		does: "配置键 contextWindow：模型上下文窗口（默认 128000）——与 maxTokens 经 context::threshold 推导压缩阈值（OIR-79：预留 maxTokens，<512k 取 75%、≥512k 取 50%，floor min(64k, 85%)，cap 85%），窗口 0 不压缩",

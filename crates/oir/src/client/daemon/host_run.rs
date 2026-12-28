@@ -145,7 +145,7 @@ pub(crate) async fn run_host_turns(
         };
         let prompt = if std::mem::take(&mut fresh) {
             let harness = HarnessKind::from_command(&template.command);
-            let system = host_system_prompt(cfg, shared.process_env(), sid, harness);
+            let system = host_system_prompt(cfg, harness);
             format!(
                 "{system}
 

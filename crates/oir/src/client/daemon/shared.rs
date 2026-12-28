@@ -221,13 +221,13 @@ impl Shared {
 
     /// Prompt bundle for cfg; env is the process env.
     pub(crate) fn bundle(&self, cfg: &Config, env: &BTreeMap<String, String>) -> Arc<Bundle> {
-        // Cleared peer templates and experimental_layerfs shape their own bundle.
+        // Cleared peer templates and peer errors shape their own bundle.
         let key = format!(
             "{}|{}|{}|{}",
             cfg.cwd.display(),
             bundle_fp(cfg, env),
             cfg.peer_templates.len(),
-            cfg.experimental_layerfs
+            cfg.peer_errors.len()
         );
         if let Some(hit) = self.lock_state().bundles.get(&key) {
             return hit.clone();

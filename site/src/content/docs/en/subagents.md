@@ -60,7 +60,7 @@ Search and report evidence only (paths, line numbers, command output); do not ed
 
 A built-in preset `worker` is always available: a neutral, general-purpose worker that inherits the main agent's tools (no permission gate) and completes the delegated task in an isolated context with a concise report. It cannot be disabled by config (setting `subagents` to `false` or `"off"` is a config error; `"explicit"` appends a hint asking to use it only on explicit request), and a same-named `worker.md` file template overrides it.
 
-A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `<rules>`, `<layerfs>` (experimental) and `append_system_prompt*` are never passed to subagents.
+A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `<rules>` and `append_system_prompt*` are never passed to subagents.
 
 ## Parallelism, depth, and reports
 

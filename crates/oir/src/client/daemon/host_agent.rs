@@ -8,7 +8,7 @@ use crate::client::cli::{select_turn_model, turn_limits, turn_max_tokens};
 use crate::kernel::config::Config;
 use crate::kernel::llm::StreamOptions;
 use crate::kernel::store::Store;
-use crate::kernel::turn::{self, HostAgentService, SteerQueue, TurnParams};
+use crate::kernel::turn::{HostAgentService, SteerQueue, TurnParams};
 use crate::tools::ToolCtx;
 
 use super::peer_host::DaemonOirHost;
@@ -49,7 +49,6 @@ pub(crate) async fn build(
         hooks: bundle.hooks.clone(),
         system_prompt: Some(bundle.system_prompt.clone()),
         append_system_prompt: bundle.append_system_prompt.clone(),
-        layerfs_section: turn::layerfs_config_section(cfg, shared.process_env(), sid),
         system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::default(),
         oir_host: Some(Arc::new(DaemonOirHost::new(Arc::clone(shared)))),

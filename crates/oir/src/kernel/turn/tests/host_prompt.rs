@@ -38,12 +38,7 @@ fn harness_kind_from_command_picks_the_calling_form() {
 fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
     let (root, mut cfg) = host_cfg("host-prompt-agy");
     cfg.peer_templates = Arc::new(vec![peer("reviewer")]);
-    let text = host_system_prompt(
-        &cfg,
-        &BTreeMap::new(),
-        "sid1",
-        HarnessKind::from_command(&["agy".to_owned()]),
-    );
+    let text = host_system_prompt(&cfg, HarnessKind::from_command(&["agy".to_owned()]));
     assert!(text.contains("executed by the host harness"), "{text}");
     assert!(text.contains("<oir-mcp>"), "{text}");
     assert!(text.contains("</oir-mcp>"), "{text}");
@@ -67,12 +62,7 @@ fn host_prompt_agy_uses_call_mcp_tool_and_lists_presets_peers() {
 #[test]
 fn host_prompt_claude_uses_mcp_tool_names() {
     let (root, cfg) = host_cfg("host-prompt-claude");
-    let text = host_system_prompt(
-        &cfg,
-        &BTreeMap::new(),
-        "sid2",
-        HarnessKind::from_command(&["claude".to_owned()]),
-    );
+    let text = host_system_prompt(&cfg, HarnessKind::from_command(&["claude".to_owned()]));
     assert!(text.contains("mcp__oir__agent_prompt {"), "{text}");
     assert!(text.contains("mcp__oir__peer_kill {"), "{text}");
     assert!(!text.contains("call_mcp_tool"), "{text}");
@@ -85,7 +75,7 @@ fn host_prompt_has_no_codemode_residue_and_keeps_append_and_context() {
     let (root, mut cfg) = host_cfg("host-prompt-residue");
     cfg.append_system_prompt = Some("APPENDED RULE".to_owned());
     std::fs::write(cfg.cwd.join("AGENTS.md"), "PROJECT CONTEXT").unwrap();
-    let text = host_system_prompt(&cfg, &BTreeMap::new(), "sid3", HarnessKind::Agy);
+    let text = host_system_prompt(&cfg, HarnessKind::Agy);
     for banned in [
         "<codemode>",
         "Promise.all",

@@ -10,13 +10,10 @@ use super::types::Config;
 
 impl Config {
     /// Clears the surfaces a `type: oir` peer session must not see: peer
-    /// templates (no recursive peers) and the `<layerfs>` section (LayerFS
-    /// belongs to the main session only), even when the config enables
-    /// `experimental_layerfs`.
+    /// templates and peer template errors (no recursive peers).
     pub fn clear_peer_surface(&mut self) {
         self.peer_templates = Arc::new(Vec::new());
         self.peer_errors = Arc::new(Vec::new());
-        self.experimental_layerfs = false;
     }
 
     /// Configured model ids, sorted (BTreeMap order).

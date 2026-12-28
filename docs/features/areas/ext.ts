@@ -74,7 +74,7 @@ export const ext = area("扩展面", {
 	}),
 	"peer-oir": feature({
 		status: "done",
-		does: "扩展面 peer（OIR）：type: oir 在同一 daemon 内启动普通 root oir session 当同事（只允许 type/description/model/effort，command/mode/env 报错）；model/effort 按模板覆盖、缺省用配置全局默认（oir peers 列表显示生效值），cwd 继承父会话，job id 即 session id（数据库 sessions.agent 列为 peer:<模板名>，oir session list 可见、标题 peer <模板名>，不会被 oir -c 当作该目录最近会话）；首轮将 role prompt 与 task 拼成单条 prompt（role + 空行 + task，正文为空只发 task），之后只发 task；peer_steer 运行中原生注入（下一步边界生效、ack 无 fallback，未在跑则回退排队并带 fallback:true）；内部不能再开 peer（不声明 peer 工具），也不注入 <layerfs> section（clear_peer_surface 一并关掉 experimental_layerfs）",
+		does: "扩展面 peer（OIR）：type: oir 在同一 daemon 内启动普通 root oir session 当同事（只允许 type/description/model/effort，command/mode/env 报错）；model/effort 按模板覆盖、缺省用配置全局默认（oir peers 列表显示生效值），cwd 继承父会话，job id 即 session id（数据库 sessions.agent 列为 peer:<模板名>，oir session list 可见、标题 peer <模板名>，不会被 oir -c 当作该目录最近会话）；首轮将 role prompt 与 task 拼成单条 prompt（role + 空行 + task，正文为空只发 task），之后只发 task；peer_steer 运行中原生注入（下一步边界生效、ack 无 fallback，未在跑则回退排队并带 fallback:true）；内部不能再开 peer（不声明 peer 工具）",
 		entry: "crates/oir/src/kernel/peer/oir.rs",
 		ui: ["crates/oir/src/kernel/peer/oir.rs", "crates/oir/src/client/daemon/peer_host.rs"],
 		api: "pub struct OirPeerSession",
@@ -82,7 +82,7 @@ export const ext = area("扩展面", {
 	}),
 	"host-mode": feature({
 		status: "done",
-		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 注册 oir mcp-serve，续跑经 resume_with 走 session/load 并读取 host_session 事件；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<layerfs>、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 按程序名是否含 claude 选 call_mcp_tool / Claude Code 调用形态并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
+		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 注册 oir mcp-serve，续跑经 resume_with 走 session/load 并读取 host_session 事件；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 按程序名是否含 claude 选 call_mcp_tool / Claude Code 调用形态并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
 		entry: "crates/oir/src/client/daemon/host_run.rs",
 		ui: [
 			"crates/oir/src/client/daemon/host_run.rs",

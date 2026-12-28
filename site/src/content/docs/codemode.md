@@ -46,7 +46,7 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## system prompt 组装顺序
 
-root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<layerfs>`（仅 `experimental_layerfs` 开启时）→ `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>`、`<layerfs>` 与 `append_system_prompt*` 仅 root 会话拥有，`type: oir` peer 会话连 `<layerfs>` 也不带；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [子 Agent](/zh/docs/subagents/)。
+root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>` 与 `append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [子 Agent](/zh/docs/subagents/)。
 
 ## 子 Agent 与后台任务
 

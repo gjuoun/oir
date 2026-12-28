@@ -46,7 +46,7 @@ The raw lines never enter the script; they are written to a temp file instead. U
 
 ## System prompt assembly order
 
-The root session's system prompt is assembled in this order: `base` → `<rules>` → `<layerfs>` (only with `experimental_layerfs`) → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>`, `<layerfs>` and `append_system_prompt*` are root-only — `type: oir` peer sessions never get `<layerfs>`; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
+The root session's system prompt is assembled in this order: `base` → `<rules>` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>` and `append_system_prompt*` are root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
 
 ## Subagents and background jobs
 

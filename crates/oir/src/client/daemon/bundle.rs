@@ -31,10 +31,7 @@ impl Bundle {
         let system_prompt: Arc<str> = Arc::from(agent::system_prompt());
         let append_system_prompt: Option<Arc<str>> =
             cfg.append_system_prompt.as_deref().map(Arc::from);
-        // `experimental_layerfs` renders a per-session `<layerfs>` section
-        // (it carries the session's caller), so those configs skip the shared
-        // prebuilt root prompt.
-        let root_system = (cfg.mcp_servers.is_empty() && !cfg.experimental_layerfs).then(|| {
+        let root_system = cfg.mcp_servers.is_empty().then(|| {
             turn::root_system_prompt(
                 crate::kernel::subagent::Limits::from_config(cfg),
                 cfg.subagents,

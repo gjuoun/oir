@@ -86,7 +86,6 @@ async fn oir_peer_turn_runs_with_model_override() {
     let cfg = serde_json::json!({
         "model": "m/one",
         "effort": "medium",
-        "experimental_layerfs": true,
         "providers": {"p": {"api": "openai-compatible", "base_url": format!("http://127.0.0.1:{port}/v1"), "api_key": "k"}},
         "models": {"m/one": {"provider": "p"}, "m/two": {"provider": "p", "reasoning": true}}
     });
@@ -150,7 +149,7 @@ async fn oir_peer_turn_runs_with_model_override() {
         // A type: oir peer never sees peer_* tools (no recursive peers),
         // while its subagent tools stay available.
         assert!(body.contains("agent_prompt"), "{body}");
-        for hidden in ["peer_prompt", "peer_steer", "peer_kill", "<layerfs>"] {
+        for hidden in ["peer_prompt", "peer_steer", "peer_kill"] {
             assert!(!body.contains(hidden), "{hidden} leaked: {body}");
         }
     }
@@ -245,45 +244,4 @@ fn bundle_cache_distinguishes_cleared_peer_templates() {
             .unwrap_or_else(|| "".into())
             .contains("peer_prompt")
     );
-}
-
-#[test]
-fn cleared_peer_config_hides_layerfs_section() {
-    let tree = TempTree::new("oir-peer-layerfs", "key");
-    let cfg = serde_json::json!({
-        "model": "m/one",
-        "experimental_layerfs": true,
-        "providers": {"p": {"api": "openai-compatible", "base_url": "http://127.0.0.1:1/v1", "api_key": "k"}},
-        "models": {"m/one": {"provider": "p"}}
-    });
-    std::fs::write(tree.cfg().join("config.json"), cfg.to_string()).expect("config");
-    let env = BTreeMap::from([
-        (
-            "OIR_CONFIG_DIR".to_owned(),
-            tree.cfg().display().to_string(),
-        ),
-        ("HOME".to_owned(), tree.home().display().to_string()),
-    ]);
-    let shared = Shared::default();
-    let parent_cfg = shared
-        .config(tree.work(), &CliOverrides::default(), &env)
-        .expect("config");
-    assert!(parent_cfg.experimental_layerfs);
-    assert!(
-        crate::kernel::turn::layerfs_config_section(&parent_cfg, &env, "s1").is_some(),
-        "the main session renders the <layerfs> section"
-    );
-    let mut peer_cfg = (*parent_cfg).clone();
-    peer_cfg.clear_peer_surface();
-    assert!(!peer_cfg.experimental_layerfs);
-    assert!(
-        crate::kernel::turn::layerfs_config_section(&peer_cfg, &env, "s1").is_none(),
-        "a type: oir peer never gets the <layerfs> section"
-    );
-    // Parent first (no prebuilt root prompt); the peer still gets its own
-    // prebuilt root prompt without the section.
-    assert!(shared.bundle(&parent_cfg, &env).root_system.is_none());
-    let peer = shared.bundle(&peer_cfg, &env);
-    let peer_sys = peer.root_system.clone().unwrap_or_default();
-    assert!(!peer_sys.contains("<layerfs>"), "{peer_sys}");
 }
