@@ -84,16 +84,6 @@ A Run for a session that already has a running turn returns an error. After a tu
 
 The threshold is above. Token estimation anchors on the latest model reply's usage; cached compaction reuses the system prompt, tool definitions and history and appends a compaction instruction (summary budget 32,000 tokens), automatically falling back to condensed compaction on overflow (empty tools and a trimmed plain-text transcript, budget half of estimated `request_bytes` tokens capped at 120,000 tokens); the summary is written as a `compaction` event, replayed as `<conversation-summary>` merged with the visible history (keep budget is the minimum of 20,000 tokens, threshold/8 and estimate/4), and makes the incremental `MessageCache` fall back to full replay.
 
-## Host mode
-
-When `--host <TEMPLATE>` is passed (with `-p`), `session_run` dispatches into the Host loop (`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens` / `host_http` / `host_http_rpc` / `host_session`) instead of the local LLM Turn loop:
-
-- **Start and resume**: new sessions are tagged `sessions.agent = "host:<TEMPLATE>"` and record a `host_session` metadata event (`harness_session_id`); fresh startup passes an http `mcpServers` entry `{type: "http", name: "oir", url: "http://127.0.0.1:<port>/mcp", headers: [Authorization: Bearer <token>]}` in `session/new`, pointing at the daemon's loopback HTTP MCP endpoint (`host_http` / `host_http_rpc`; the token is bound to `(session_id, cwd)`, `POST /mcp` handles `initialize` / `tools/list` / `tools/call`, `GET /mcp` replies 405, `DELETE /mcp` replies 200); `-c` / `-s` resume through ACP `session/load` with the same http `mcpServers` entry; every harness uses the same form (see [Host mode](/docs/host/)).
-- **Prompt and tool surface**: the first round of a fresh session prepends `host_system_prompt` (containing `<oir-mcp>`, **without `<codemode>`**); `peer_*` reuses the existing peer job registry and `agent_*` runs through the turn-independent `HostAgentService` (one worker thread per job).
-- **Re-injection, streaming, and store**: `host_update` translates ACP `session/update` notifications into protocol `Line` values (single-flight queueing); each settled round appends `user`, `assistant`, and `tool_result` events, and `host_report` merges new `peer_report` / `agent_report` events into the next round's prompt (waiting up to 30 minutes while jobs are still running). An idle Host session woken by `oir session queue` / `steer` also routes back into the Host loop by its `sessions.agent` `host:<TEMPLATE>` tag (missing or non-`acp` template errors instead of starting a plain turn).
-
-See [Host mode](/docs/host/) for usage and limitations.
-
 ## codemode sandbox
 
 Execution model and limits are in the [codemode sandbox](/docs/codemode/).
@@ -108,7 +98,6 @@ Tool calls have no permission gate: parsed calls execute directly. Subagents hav
 
 ## Extension surfaces and roadmap
 
-- **Host mode** is in [Host mode](/docs/host/).
 - **Subagents** are in [Subagents](/docs/subagents/).
 - **Peers** are in [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 - **MCP** is in [MCP](/docs/mcp/).
