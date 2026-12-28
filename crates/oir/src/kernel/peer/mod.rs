@@ -15,6 +15,7 @@ mod job_tool;
 mod oir;
 mod payload;
 mod session;
+mod session_prompt;
 mod session_report;
 mod template;
 mod template_load;

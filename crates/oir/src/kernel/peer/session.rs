@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::acp::AcpConn;
+use super::session_prompt::prompt_with_cancel;
 use super::session_report::{append_transcript, apply_settings, extract_report, normalize_usage};
 use super::template::PeerTemplate;
 
@@ -50,6 +51,9 @@ pub struct PeerSession {
     template: PeerTemplate,
     cwd: PathBuf,
     transcript_path: PathBuf,
+    /// MCP servers handed to session/new and session/load (empty for peers;
+    /// host mode passes the oir shim entry).
+    mcp_servers: Vec<Value>,
     greeted: bool,
 }
 
@@ -61,9 +65,20 @@ impl PeerSession {
         cwd: &Path,
         transcript_path: PathBuf,
     ) -> Result<PeerSession, String> {
+        Self::start_with(template, cwd, transcript_path, Vec::new()).await
+    }
+
+    /// Like [PeerSession::start], but registers `mcp_servers` with
+    /// session/new (and re-registers them on session/load respawns).
+    pub async fn start_with(
+        template: PeerTemplate,
+        cwd: &Path,
+        transcript_path: PathBuf,
+        mcp_servers: Vec<Value>,
+    ) -> Result<PeerSession, String> {
         let conn = AcpConn::spawn(&template.command, &template.env, cwd)?;
         conn.initialize().await?;
-        let (session_id, config_options) = conn.new_session(cwd, &[]).await?;
+        let (session_id, config_options) = conn.new_session(cwd, &mcp_servers).await?;
         apply_settings(&conn, &session_id, &template, &config_options).await?;
         Ok(PeerSession {
             conn,
@@ -71,6 +86,7 @@ impl PeerSession {
             template,
             cwd: cwd.to_path_buf(),
             transcript_path,
+            mcp_servers,
             greeted: false,
         })
     }
@@ -109,7 +125,7 @@ impl PeerSession {
         let conn = AcpConn::spawn(&self.template.command, &self.template.env, &self.cwd)?;
         conn.initialize().await?;
         let loaded = conn
-            .load_session(&self.session_id, &self.cwd, &[])
+            .load_session(&self.session_id, &self.cwd, &self.mcp_servers)
             .await
             .map_err(|e| {
                 format!(
@@ -145,6 +161,18 @@ impl PeerSession {
         task: &str,
         cancel: &CancellationToken,
     ) -> Result<PeerTurnOutcome, String> {
+        self.prompt_task_stream(task, cancel, &mut |_update: &Value| {})
+            .await
+    }
+
+    /// Like [PeerSession::prompt_task], forwarding every ACP update to
+    /// `on_update` as it arrives (host mode renders the stream live).
+    pub async fn prompt_task_stream(
+        &mut self,
+        task: &str,
+        cancel: &CancellationToken,
+        on_update: &mut (dyn FnMut(&Value) + Send),
+    ) -> Result<PeerTurnOutcome, String> {
         if cancel.is_cancelled() {
             return Ok(cancelled_outcome(&self.transcript_path));
         }
@@ -157,72 +185,22 @@ impl PeerSession {
             texts.push(self.template.prompt.clone());
         }
         texts.push(task.to_owned());
-        let mut fut = Box::pin(self.conn.prompt(&self.session_id, &texts));
-        let settled = tokio::select! {
-            outcome = &mut fut => Some(outcome),
-            () = cancel.cancelled() => None,
-        };
-        let (result, updates) = if let Some(outcome) = settled {
-            match outcome {
-                Ok(pair) => pair,
-                // The child died because of a cancel that won the race:
-                // still report cancelled, and make sure it is dead.
-                Err(_) if cancel.is_cancelled() => {
-                    self.conn.kill_child();
-                    return Ok(cancelled_outcome(&self.transcript_path));
-                }
-                Err(e) => {
-                    // Protocol errors (bad frame, killed reader) leave a
-                    // possibly live child: make sure it is gone.
-                    self.conn.kill_child();
-                    return Err(e);
-                }
-            }
-        } else {
-            let grace = cancel_grace();
-            let deadline = tokio::time::Instant::now() + grace;
-            // A cancel write that times out may have left a half frame
-            // on stdin (the write future was dropped before write_frame
-            // could kill the child): force-kill instead of waiting.
-            if tokio::time::timeout(grace, self.conn.cancel(&self.session_id))
-                .await
-                .is_err()
-            {
-                drop(fut);
-                self.conn.kill_child();
-                self.conn.drain_updates().await;
-                return Ok(cancelled_outcome(&self.transcript_path));
-            }
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if let Ok(outcome) = tokio::time::timeout(remaining, &mut fut).await {
-                match outcome {
-                    Ok(pair) => pair,
-                    // The harness closed the connection instead of
-                    // answering after session/cancel: still cancelled.
-                    Err(_) if cancel.is_cancelled() => {
-                        // EOF is expected; a protocol error means the
-                        // reader aborted, so the child may still run.
-                        self.conn.kill_child();
-                        return Ok(cancelled_outcome(&self.transcript_path));
-                    }
-                    Err(e) => {
-                        self.conn.kill_child();
-                        return Err(e);
-                    }
-                }
-            } else {
-                // Release the prompt future before touching the update
-                // queue: a suspended prompt holds that queue's lock, so
-                // draining with it alive would deadlock this task.
-                drop(fut);
-                self.conn.kill_child();
-                self.conn.drain_updates().await;
-                return Ok(cancelled_outcome(&self.transcript_path));
-            }
-        };
-        append_transcript(&self.transcript_path, &updates);
-        let report = extract_report(&updates);
-        let mut stop_reason = result
+        let round = prompt_with_cancel(
+            &self.conn,
+            &self.session_id,
+            &texts,
+            cancel,
+            cancel_grace(),
+            on_update,
+        )
+        .await?;
+        if round.cancelled {
+            return Ok(cancelled_outcome(&self.transcript_path));
+        }
+        append_transcript(&self.transcript_path, &round.updates);
+        let report = extract_report(&round.updates);
+        let mut stop_reason = round
+            .result
             .get("stopReason")
             .and_then(Value::as_str)
             .unwrap_or("")
@@ -241,7 +219,7 @@ impl PeerSession {
         Ok(PeerTurnOutcome {
             status,
             report,
-            usage: normalize_usage(&result, &updates),
+            usage: normalize_usage(&round.result, &round.updates),
             stop_reason,
             transcript_path: self.transcript_path.clone(),
         })

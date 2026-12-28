@@ -27,8 +27,14 @@ pub(crate) struct HostTurn {
 
 #[allow(dead_code)] // used by the host turn loop (OIR-160)
 impl HostTurn {
-    /// Translates one ACP `session/update` payload into lines to render.
-    pub(crate) fn update(&mut self, session_id: &str, update: &Value) -> Vec<Line> {
+    /// Translates one ACP `session/update` notification frame
+    /// (`{method, params:{sessionId, update}}`) into lines to render;
+    /// the inner update object is accepted too.
+    pub(crate) fn update(&mut self, session_id: &str, frame: &Value) -> Vec<Line> {
+        let update = frame
+            .get("params")
+            .and_then(|params| params.get("update"))
+            .unwrap_or(frame);
         let kind = update
             .get("sessionUpdate")
             .and_then(Value::as_str)
