@@ -86,7 +86,7 @@ The threshold is above. Token estimation anchors on the latest model reply's usa
 
 ## Host mode
 
-When `--host <TEMPLATE>` is passed (with `-p`), `session_run` dispatches into the Host loop (`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens`) instead of the local LLM Turn loop:
+When `--host <TEMPLATE>` is passed (with `-p`), `session_run` dispatches into the Host loop (`host_run` / `host_round` / `host_report` / `host_update` / `host_tool` / `host_agent` / `host_tokens` / `host_kiro` / `host_kiro_fs` / `host_session`) instead of the local LLM Turn loop:
 
 - **Start and resume**: new sessions are tagged `sessions.agent = "host:<TEMPLATE>"` and record a `host_session` metadata event (`harness_session_id`); fresh startup registers the hidden `oir mcp-serve` stdio MCP shim in `session/new` (forwarding `tools/list` and `tools/call` as daemon `HostTools` / `HostToolCall` requests authenticated by a token bound to `(session_id, cwd)`); `-c` / `-s` resume through ACP `session/load` with the same `mcpServers`; kiro (v3) is the exception: the shim is written into the workspace `<cwd>/.kiro/settings/mcp.json` instead and restored when the run ends, with empty ACP `mcpServers` in both calls (see [Host mode](/docs/host/)).
 - **Prompt and tool surface**: the first round of a fresh session prepends `host_system_prompt` (containing `<oir-mcp>`, **without `<codemode>`**); `peer_*` reuses the existing peer job registry and `agent_*` runs through the turn-independent `HostAgentService` (one worker thread per job).
