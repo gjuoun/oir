@@ -51,8 +51,6 @@ pub struct PeerSession {
     template: PeerTemplate,
     cwd: PathBuf,
     transcript_path: PathBuf,
-    /// MCP servers handed to session/new and session/load (host: HTTP MCP entry).
-    mcp_servers: Vec<Value>,
     greeted: bool,
 }
 
@@ -64,20 +62,10 @@ impl PeerSession {
         cwd: &Path,
         transcript_path: PathBuf,
     ) -> Result<PeerSession, String> {
-        Self::start_with(template, cwd, transcript_path, Vec::new()).await
-    }
-
-    /// Like [PeerSession::start], but registers `mcp_servers` with session/new.
-    pub async fn start_with(
-        template: PeerTemplate,
-        cwd: &Path,
-        transcript_path: PathBuf,
-        mcp_servers: Vec<Value>,
-    ) -> Result<PeerSession, String> {
         let stderr_path = super::transcript::stderr_path_for(&transcript_path);
         let conn = AcpConn::spawn(&template.command, &template.env, cwd, Some(&stderr_path))?;
         conn.initialize().await?;
-        let (session_id, config_options) = conn.new_session(cwd, &mcp_servers).await?;
+        let (session_id, config_options) = conn.new_session(cwd, &[]).await?;
         apply_settings(&conn, &session_id, &template, &config_options).await?;
         Ok(PeerSession {
             conn,
@@ -85,46 +73,7 @@ impl PeerSession {
             template,
             cwd: cwd.to_path_buf(),
             transcript_path,
-            mcp_servers,
             greeted: false,
-        })
-    }
-
-    /// Like [PeerSession::start_with], but resumes an existing harness
-    /// session via session/load instead of session/new (host mode
-    /// `--continue`). The template role prompt is not re-sent: the
-    /// harness history already carries it.
-    pub async fn resume_with(
-        template: PeerTemplate,
-        cwd: &Path,
-        transcript_path: PathBuf,
-        mcp_servers: Vec<Value>,
-        session_id: &str,
-    ) -> Result<PeerSession, String> {
-        let stderr_path = super::transcript::stderr_path_for(&transcript_path);
-        let conn = AcpConn::spawn(&template.command, &template.env, cwd, Some(&stderr_path))?;
-        conn.initialize().await?;
-        let loaded = conn
-            .load_session(session_id, cwd, &mcp_servers)
-            .await
-            .map_err(|e| {
-                format!(
-                    "session {session_id} could not be resumed (session/load refused: {e}); start a new session instead"
-                )
-            })?;
-        let config_options = loaded
-            .get("configOptions")
-            .cloned()
-            .unwrap_or_else(|| json!([]));
-        apply_settings(&conn, session_id, &template, &config_options).await?;
-        Ok(PeerSession {
-            conn,
-            session_id: session_id.to_owned(),
-            template,
-            cwd: cwd.to_path_buf(),
-            transcript_path,
-            mcp_servers,
-            greeted: true,
         })
     }
 
@@ -196,7 +145,7 @@ impl PeerSession {
         *fresh = Some(conn.clone());
         conn.initialize().await?;
         let loaded = conn
-            .load_session(&self.session_id, &self.cwd, &self.mcp_servers)
+            .load_session(&self.session_id, &self.cwd, &[])
             .await
             .map_err(|e| {
                 format!(
@@ -238,7 +187,7 @@ impl PeerSession {
     }
 
     /// Like [PeerSession::prompt_task], forwarding every ACP update to
-    /// `on_update` as it arrives (host mode renders the stream live).
+    /// `on_update` as it arrives.
     pub async fn prompt_task_stream(
         &mut self,
         task: &str,
