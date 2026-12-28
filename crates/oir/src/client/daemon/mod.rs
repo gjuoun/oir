@@ -3,6 +3,7 @@
 pub mod bundle;
 pub mod client;
 pub mod connection;
+mod host_agent;
 mod host_tokens;
 mod host_tool;
 pub mod paths;
