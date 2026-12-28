@@ -1,7 +1,6 @@
 //! One persistent peer session: ACP connection plus harness session
-//! id, template application (configOptions-driven), first-prompt
-//! role injection, respawn + session/load continuation, transcript
-//! appends, and per-turn report/usage extraction.
+//! id, template application, respawn + session/load continuation,
+//! transcripts, and per-turn report/usage extraction.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,8 +16,7 @@ use super::session_report::{
 };
 use super::template::PeerTemplate;
 
-/// Default wait for the harness to settle after session/cancel before
-/// the child is killed (tests may shorten it via set_cancel_grace_ms).
+/// Default session/cancel settle wait before the child is killed.
 static CANCEL_GRACE_MS: AtomicU64 = AtomicU64::new(10_000);
 
 fn cancel_grace() -> Duration {
@@ -53,8 +51,7 @@ pub struct PeerSession {
     template: PeerTemplate,
     cwd: PathBuf,
     transcript_path: PathBuf,
-    /// MCP servers handed to session/new and session/load (empty for peers;
-    /// host mode passes the oir shim entry).
+    /// MCP servers handed to session/new and session/load (host: shim).
     mcp_servers: Vec<Value>,
     greeted: bool,
 }
@@ -70,8 +67,7 @@ impl PeerSession {
         Self::start_with(template, cwd, transcript_path, Vec::new()).await
     }
 
-    /// Like [PeerSession::start], but registers `mcp_servers` with
-    /// session/new (and re-registers them on session/load respawns).
+    /// Like [PeerSession::start], but registers `mcp_servers` with session/new.
     pub async fn start_with(
         template: PeerTemplate,
         cwd: &Path,
@@ -113,7 +109,7 @@ impl PeerSession {
             .await
             .map_err(|e| {
                 format!(
-                    "session {session_id} could not be resumed (session/load refused: {e});                      start a new session instead"
+                    "session {session_id} could not be resumed (session/load refused: {e}); start a new session instead"
                 )
             })?;
         let config_options = loaded
@@ -167,18 +163,25 @@ impl PeerSession {
     }
 
     /// Respawn a dead child and session/load the previous harness
-    /// session, re-applying template settings afterwards. A load
-    /// refusal is an error instructing the caller to start a new job.
-    /// A cancelled handshake returns Ok(()): the caller re-checks
-    /// cancel and settles the turn as cancelled.
+    /// session (a load refusal is an error: start a new job). Cancel
+    /// ends the handshake early after waiting for any child it spawned.
     pub async fn respawn(&mut self, cancel: &CancellationToken) -> Result<(), String> {
-        tokio::select! {
-            r = self.respawn_inner() => r,
-            () = cancel.cancelled() => Ok(()),
+        if cancel.is_cancelled() {
+            return Ok(());
         }
+        let mut fresh: Option<AcpConn> = None;
+        let result = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(()),
+            r = self.respawn_inner(&mut fresh) => r,
+        };
+        if let Some(conn) = fresh {
+            conn.kill_child_wait().await;
+        }
+        result
     }
 
-    async fn respawn_inner(&mut self) -> Result<(), String> {
+    async fn respawn_inner(&mut self, fresh: &mut Option<AcpConn>) -> Result<(), String> {
         // The old child may still be alive (e.g. its reader died on a
         // protocol error while the process kept running): kill it
         // before spawning a replacement.
@@ -190,6 +193,7 @@ impl PeerSession {
             &self.cwd,
             Some(&stderr_path),
         )?;
+        *fresh = Some(conn.clone());
         conn.initialize().await?;
         let loaded = conn
             .load_session(&self.session_id, &self.cwd, &self.mcp_servers)
@@ -206,6 +210,7 @@ impl PeerSession {
             .cloned()
             .unwrap_or_else(|| json!([]));
         apply_settings(&conn, &self.session_id, &self.template, &config_options).await?;
+        *fresh = None;
         self.conn = conn;
         Ok(())
     }

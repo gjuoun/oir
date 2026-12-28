@@ -27,9 +27,19 @@ impl std::io::Write for BoundedBuf {
     }
 }
 
+/// Drop C0/DEL/C1 control characters (newlines and tabs survive) and
+/// keep at most [MAX_ERROR_CHARS] chars in one pass, so cleaning runs
+/// before any trim/empty check and never allocates the whole input.
+fn clean_bounded(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .take(MAX_ERROR_CHARS)
+        .collect()
+}
+
 fn non_empty(v: &Value) -> bool {
     match v {
-        Value::String(s) => !s.trim().is_empty(),
+        Value::String(s) => s.chars().any(|c| !c.is_control() && !c.is_whitespace()),
         Value::Null => false,
         _ => true,
     }
@@ -37,17 +47,14 @@ fn non_empty(v: &Value) -> bool {
 
 fn bounded_text(v: &Value) -> String {
     if let Some(s) = v.as_str() {
-        return s.trim().chars().take(MAX_ERROR_CHARS).collect();
+        return clean_bounded(s);
     }
     let mut sink = BoundedBuf {
         buf: Vec::new(),
         limit: MAX_ERROR_CHARS * 4,
     };
     let _ = serde_json::to_writer(&mut sink, v);
-    String::from_utf8_lossy(&sink.buf)
-        .chars()
-        .take(MAX_ERROR_CHARS)
-        .collect()
+    clean_bounded(&String::from_utf8_lossy(&sink.buf))
 }
 
 fn data_has_other(d: &Value) -> bool {
@@ -67,13 +74,10 @@ pub(super) fn response_error(err: &Value) -> String {
     let msg = err
         .get("message")
         .and_then(Value::as_str)
-        .map(str::trim)
+        .map(clean_bounded)
+        .map(|m| m.trim().to_owned())
         .filter(|m| !m.is_empty())
-        .unwrap_or("peer request failed");
-    let msg: String = super::transcript::clean_controls(msg)
-        .chars()
-        .take(MAX_ERROR_CHARS)
-        .collect();
+        .unwrap_or_else(|| "peer request failed".to_owned());
     let data = err.get("data").filter(|v| !v.is_null());
     let detail = match data {
         None => None,
@@ -87,7 +91,8 @@ pub(super) fn response_error(err: &Value) -> String {
     let Some(detail) = detail else {
         return msg;
     };
-    let text = super::transcript::clean_controls(bounded_text(detail).trim());
+    let text = bounded_text(detail);
+    let text = text.trim();
     if text.is_empty() {
         msg
     } else {
