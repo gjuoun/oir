@@ -12,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::acp::AcpConn;
 use super::session_prompt::prompt_with_cancel;
-use super::session_report::{append_transcript, apply_settings, extract_report, normalize_usage};
+use super::session_report::{
+    append_transcript, apply_settings, cancelled_outcome, extract_report, normalize_usage,
+};
 use super::template::PeerTemplate;
 
 /// Default wait for the harness to settle after session/cancel before
@@ -167,11 +169,20 @@ impl PeerSession {
     /// Respawn a dead child and session/load the previous harness
     /// session, re-applying template settings afterwards. A load
     /// refusal is an error instructing the caller to start a new job.
-    pub async fn respawn(&mut self) -> Result<(), String> {
+    /// A cancelled handshake returns Ok(()): the caller re-checks
+    /// cancel and settles the turn as cancelled.
+    pub async fn respawn(&mut self, cancel: &CancellationToken) -> Result<(), String> {
+        tokio::select! {
+            r = self.respawn_inner() => r,
+            () = cancel.cancelled() => Ok(()),
+        }
+    }
+
+    async fn respawn_inner(&mut self) -> Result<(), String> {
         // The old child may still be alive (e.g. its reader died on a
         // protocol error while the process kept running): kill it
         // before spawning a replacement.
-        self.conn.kill_child();
+        self.conn.kill_child_wait().await;
         let stderr_path = super::transcript::stderr_path_for(&self.transcript_path);
         let conn = AcpConn::spawn(
             &self.template.command,
@@ -200,11 +211,11 @@ impl PeerSession {
     }
 
     /// Respawn when the child has died; no-op while it lives.
-    pub async fn ensure_live(&mut self) -> Result<(), String> {
+    pub async fn ensure_live(&mut self, cancel: &CancellationToken) -> Result<(), String> {
         if self.is_alive() {
             Ok(())
         } else {
-            self.respawn().await
+            self.respawn(cancel).await
         }
     }
 
@@ -232,7 +243,7 @@ impl PeerSession {
         if cancel.is_cancelled() {
             return Ok(cancelled_outcome(&self.transcript_path));
         }
-        self.ensure_live().await?;
+        self.ensure_live(cancel).await?;
         if cancel.is_cancelled() {
             return Ok(cancelled_outcome(&self.transcript_path));
         }
@@ -279,15 +290,5 @@ impl PeerSession {
             stop_reason,
             transcript_path: self.transcript_path.clone(),
         })
-    }
-}
-
-fn cancelled_outcome(path: &Path) -> PeerTurnOutcome {
-    PeerTurnOutcome {
-        status: "cancelled".to_owned(),
-        report: String::new(),
-        usage: normalize_usage(&json!({}), &[]),
-        stop_reason: "cancelled".to_owned(),
-        transcript_path: path.to_path_buf(),
     }
 }
