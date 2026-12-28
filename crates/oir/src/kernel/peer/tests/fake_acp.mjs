@@ -7,7 +7,7 @@
 //   end_turn at once, like agy); busy: a second session/prompt is refused
 //   with -32603 while a prompt runs.
 // FAKE_ACP_DELAY_MS, FAKE_ACP_STOP.
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const recordPath = process.env.FAKE_ACP_RECORD || "";
@@ -21,6 +21,16 @@ let steerTurn = null;
 
 function record(obj) {
   if (recordPath) appendFileSync(recordPath, JSON.stringify(obj) + "\n");
+}
+// Probe mode: snapshot the workspace kiro MCP config at session start
+// so tests can prove oir installed it before session/new|load.
+function probeKiroMcp(params) {
+  if (!process.env.FAKE_ACP_PROBE_MCP) return;
+  try {
+    record({ kiro_mcp: JSON.parse(readFileSync(params.cwd + "/.kiro/settings/mcp.json", "utf8")) });
+  } catch {
+    record({ kiro_mcp: null });
+  }
 }
 if (process.env.FAKE_ACP_PIDFILE) {
   writeFileSync(process.env.FAKE_ACP_PIDFILE, String(process.pid));
@@ -194,6 +204,7 @@ for await (const line of rl) {
       respond(id, { protocolVersion: 1, agentInfo: { name: "fake-acp", version: "0" } });
       break;
     case "session/new": {
+      probeKiroMcp(params);
       let configOptions = [];
       if (mode === "config_options") {
         configOptions = [
@@ -225,6 +236,7 @@ for await (const line of rl) {
       respond(id, {});
       break;
     case "session/load":
+      probeKiroMcp(params);
       if (mode === "load_refuse") {
         respondError(id, -32601, "session/load unsupported");
       } else {
