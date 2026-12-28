@@ -8,7 +8,7 @@ section: capabilities
 
 # Built-in tools
 
-The model only sees one top-level tool, `codemode`: the local tools below (and [Swarm](/docs/subagents/) and [MCP](/docs/mcp/) tools) are called from a codemode script with `tools.<name>(args)`, see [codemode sandbox](/docs/codemode/). In [Host mode](/docs/host/), file and shell work uses the external harness's native tools, and oir exposes only the six delegation tools over MCP (no shell or process tools).
+The model only sees one top-level tool, `codemode`: the local tools below (and [Subagents](/docs/subagents/) and [MCP](/docs/mcp/) tools) are called from a codemode script with `tools.<name>(args)`, see [codemode sandbox](/docs/codemode/). In [Host mode](/docs/host/), file and shell work uses the external harness's native tools, and oir exposes only the six delegation tools over MCP (no shell or process tools).
 
 | Tool         | What it does                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -109,7 +109,7 @@ Tool calls have no permission gate: parsed calls execute directly. System prompt
 ## Extension surfaces and roadmap
 
 - **Host mode** is in [Host mode](/docs/host/).
-- **Swarm** is in [Swarm](/docs/subagents/).
+- **Subagents** are in [Subagents](/docs/subagents/).
 - **Peers** are in [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
 - **MCP** is in [MCP](/docs/mcp/).
 - **Planned directions** are in the [Roadmap](/docs/roadmap/).

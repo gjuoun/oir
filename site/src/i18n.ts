@@ -91,9 +91,9 @@ const zhHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "Swarm 蜂群",
+    title: "子 Agent",
     body: "`agent_prompt` / `agent_steer` / `agent_kill` 调度后台子 agent：内置 `worker` 与 `agents/*.md` 模板、`fresh` / `fork` 上下文、默认并行上限 `subagent_max_parallel: 20`，报告回到父会话。",
-    links: [{ label: "Swarm 蜂群", href: "/docs/subagents/" }],
+    links: [{ label: "子 Agent", href: "/docs/subagents/" }],
   },
   {
     title: "Peer 同事",
@@ -122,9 +122,9 @@ const enHighlights: HomeHighlight[] = [
     ],
   },
   {
-    title: "Swarm",
+    title: "Subagents",
     body: "`agent_prompt` / `agent_steer` / `agent_kill` orchestrate background subagents: built-in `worker` plus `agents/*.md` presets, `fresh` / `fork` context, `subagent_max_parallel` (default 20), and reports back to the parent session.",
-    links: [{ label: "Swarm", href: "/docs/subagents/" }],
+    links: [{ label: "Subagents", href: "/docs/subagents/" }],
   },
   {
     title: "Peers",
@@ -140,7 +140,7 @@ export const ui: Record<Lang, UiCopy> = {
   zh: {
     tagline: "轻量、为 print mode 而生的 coding agent",
     description:
-      "oir 官方文档站：轻量 Rust 单二进制、print mode、Swarm 蜂群、Peer 同事、配置、原理与路线图。",
+      "oir 官方文档站：轻量 Rust 单二进制、print mode、子 Agent、Peer 同事、配置、原理与路线图。",
     nav: [{ label: "文档", href: "/zh/docs/" }],
     switchLanguage: "切换语言",
     switchTheme: "切换明暗主题",
@@ -165,7 +165,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust 单二进制 · 为 print mode 而生",
-      lead: "约 2.8–4.1 MB 零依赖二进制、约 2 MB 空闲 RSS、启动即跑。一次性 -p/--print 面向脚本、agent 与管道，内置 codemode、MCP 与 Swarm 蜂群。",
+      lead: "约 2.8–4.1 MB 零依赖二进制、约 2 MB 空闲 RSS、启动即跑。一次性 -p/--print 面向脚本、agent 与管道，内置 codemode、MCP 与子 Agent。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "print mode",
@@ -194,7 +194,7 @@ export const ui: Record<Lang, UiCopy> = {
   en: {
     tagline: "A lightweight coding agent built for print mode.",
     description:
-      "The official oir documentation site: lightweight Rust binary, print mode, Swarm, Peer, configuration, internals, and roadmap.",
+      "The official oir documentation site: lightweight Rust binary, print mode, Subagents, Peer, configuration, internals, and roadmap.",
     nav: [{ label: "Docs", href: "/docs/" }],
     switchLanguage: "Switch language",
     switchTheme: "Toggle color theme",
@@ -219,7 +219,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Lightweight Rust binary · Built for print mode",
-      lead: "A ~2.8–4.1 MB single binary with zero runtime dependencies, ~2 MB idle RSS, and fast startup. Built for one-shot -p/--print in scripts, agents, and pipes, with codemode, MCP, and Swarm built in.",
+      lead: "A ~2.8–4.1 MB single binary with zero runtime dependencies, ~2 MB idle RSS, and fast startup. Built for one-shot -p/--print in scripts, agents, and pipes, with codemode, MCP, and Subagents built in.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "print mode",

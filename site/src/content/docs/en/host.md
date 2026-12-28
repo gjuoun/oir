@@ -95,7 +95,7 @@ The six tools match main-agent semantics (background jobs, immediate ack with `j
 | `peer_steer`   | Send extra instructions to a running peer job (native inject for `type: oir`, queued fallback for `type: acp`)                          |
 | `peer_kill`    | Cancel a peer job's current turn (session kept; idempotent when idle)                                                                   |
 
-See [Swarm](/docs/subagents/) and [Peers](/docs/peers/) for detailed arguments and template rules.
+See [Subagents](/docs/subagents/) and [Peers](/docs/peers/) for detailed arguments and template rules.
 
 ## Report re-injection and streaming
 
@@ -138,4 +138,4 @@ Cancelling a running round via `oir session stop <id>` (or Ctrl-C / cancel signa
 - No `shell` / `process` tools exposed over MCP (file and shell work uses the harness's native tools).
 - Out of scope: remote host, cross-daemon execution, attaching to an existing session, `oir acp` server (see [Roadmap](/docs/roadmap/)), and live verification of harnesses other than agy (Claude Code only has its calling form rendered).
 
-Related pages: [Peers](/docs/peers/), [Peer templates](/docs/peer-templates/), [Swarm](/docs/subagents/), [CLI reference](/docs/cli/).
+Related pages: [Peers](/docs/peers/), [Peer templates](/docs/peer-templates/), [Subagents](/docs/subagents/), [CLI reference](/docs/cli/).

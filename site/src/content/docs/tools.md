@@ -8,7 +8,7 @@ section: capabilities
 
 # 内建工具
 
-模型顶层只看到 `codemode` 一个工具：下面的本地工具（以及 [Swarm 蜂群](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/) 工具）都在 codemode 脚本里用 `tools.<name>(args)` 调用，见 [codemode 沙箱](/zh/docs/codemode/)。在 [Host 模式](/zh/docs/host/) 下，文件与 shell 工作直接使用外部 harness 的原生工具，oir 只经 MCP 暴露六个委派工具（不暴露 shell / process 工具）。
+模型顶层只看到 `codemode` 一个工具：下面的本地工具（以及 [子 Agent](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/) 工具）都在 codemode 脚本里用 `tools.<name>(args)` 调用，见 [codemode 沙箱](/zh/docs/codemode/)。在 [Host 模式](/zh/docs/host/) 下，文件与 shell 工作直接使用外部 harness 的原生工具，oir 只经 MCP 暴露六个委派工具（不暴露 shell / process 工具）。
 
 | 工具         | 作用                                                                                                      |
 | ------------ | --------------------------------------------------------------------------------------------------------- |

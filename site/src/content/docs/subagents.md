@@ -1,14 +1,14 @@
 ---
 
-title: Swarm 蜂群
-description: 后台子 agent 蜂群：agent_prompt / agent_steer / agent_kill、preset 模板（内置 worker 与 agents/*.md）、fresh / fork 与并行上限。
+title: 子 Agent
+description: 后台子 Agent：agent_prompt / agent_steer / agent_kill、preset 模板（内置 worker 与 agents/*.md）、fresh / fork 与并行上限。
 order: 4
 section: capabilities
 ---
 
-# Swarm 蜂群
+# 子 Agent
 
-oir 内置子 agent 蜂群（Swarm）：通过 `agent_prompt` / `agent_steer` / `agent_kill` 三个工具把任务并行派给后台子 agent，由主会话统一汇总结果。和本地工具一样，它们在 codemode 脚本里用 `tools.agent_prompt({...})` 调用。
+oir 内置子 Agent：通过 `agent_prompt` / `agent_steer` / `agent_kill` 三个工具把任务并行派给后台子 agent，由主会话统一汇总结果。和本地工具一样，它们在 codemode 脚本里用 `tools.agent_prompt({...})` 调用。
 
 ## 三个工具
 
@@ -70,4 +70,4 @@ tools: [read, bash]
 
 ## 与 Peer 的关系
 
-本页描述的是单运行时内的 Swarm 蜂群（`agent_*` 工具）。把外部 coding-agent harness 或另一个 oir session 当持久同事调用的 **Peer** 是另一条能力线（`peer_*` 工具），见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
+本页描述的是单运行时内的子 Agent（`agent_*` 工具）。把外部 coding-agent harness 或另一个 oir session 当持久同事调用的 **Peer** 是另一条能力线（`peer_*` 工具），见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。

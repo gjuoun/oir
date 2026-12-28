@@ -1,14 +1,14 @@
 ---
 
-title: Swarm
-description: Background subagent swarm — agent_prompt / agent_steer / agent_kill, preset templates (built-in worker and agents/*.md), fresh / fork context, and concurrency limits.
+title: Subagents
+description: Background subagents — agent_prompt / agent_steer / agent_kill, preset templates (built-in worker and agents/*.md), fresh / fork context, and concurrency limits.
 order: 4
 section: capabilities
 ---
 
-# Swarm
+# Subagents
 
-oir ships a built-in subagent Swarm: three tools — `agent_prompt`, `agent_steer`, and `agent_kill` — fan work out to background subagents and deliver reports back to the parent session. Like local tools, they are called from a codemode script as `tools.agent_prompt({...})`.
+oir ships built-in subagents: three tools — `agent_prompt`, `agent_steer`, and `agent_kill` — fan work out to background subagents and deliver reports back to the parent session. Like local tools, they are called from a codemode script as `tools.agent_prompt({...})`.
 
 ## The three tools
 
@@ -70,4 +70,4 @@ A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` +
 
 ## Relationship to Peer
 
-This page covers the single-runtime Swarm (`agent_*` tools). **Peer** — calling an external coding harness or another oir session as a persistent colleague — is a separate capability line (`peer_*` tools); see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
+This page covers single-runtime Subagents (`agent_*` tools). **Peer** — calling an external coding harness or another oir session as a persistent colleague — is a separate capability line (`peer_*` tools); see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).

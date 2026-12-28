@@ -109,7 +109,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 ## 扩展面与路线图
 
 - **Host 模式** 见 [Host 模式](/zh/docs/host/)。
-- **Swarm 蜂群** 见 [Swarm 蜂群](/zh/docs/subagents/)。
+- **子 Agent** 见 [子 Agent](/zh/docs/subagents/)。
 - **Peer 同事** 见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
 - **计划中方向** 见 [路线图](/zh/docs/roadmap/)。

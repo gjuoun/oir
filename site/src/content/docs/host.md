@@ -95,7 +95,7 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 | `peer_steer`   | 给运行中的 peer job 追加指令（`type: oir` 原生注入，`type: acp` 排队 fallback）                                   |
 | `peer_kill`    | 取消 peer job 的当前 turn（会话保留，空闲时幂等）                                                                 |
 
-详细参数与模板规则见 [Swarm 蜂群](/zh/docs/subagents/) 与 [Peer 同事](/zh/docs/peers/)。
+详细参数与模板规则见 [子 Agent](/zh/docs/subagents/) 与 [Peer 同事](/zh/docs/peers/)。
 
 ## 报告回注与流式输出
 
@@ -138,4 +138,4 @@ Host 模式**不渲染 `<codemode>` 段**：没有 `codemode` 工具，也没有
 - 不通过 MCP 暴露 `shell` / `process` 工具（文件与 shell 操作走 harness 原生工具）。
 - 范围外：远程 host、跨 daemon、attach 已有 session、`oir acp` server（见 [路线图](/zh/docs/roadmap/)）、除 agy 外的 harness 真机验证（Claude Code 目前只渲染了调用形态）。
 
-相关页面：[Peer 同事](/zh/docs/peers/)、[Peer 模板](/zh/docs/peer-templates/)、[Swarm 蜂群](/zh/docs/subagents/)、[CLI 参考](/zh/docs/cli/)。
+相关页面：[Peer 同事](/zh/docs/peers/)、[Peer 模板](/zh/docs/peer-templates/)、[子 Agent](/zh/docs/subagents/)、[CLI 参考](/zh/docs/cli/)。

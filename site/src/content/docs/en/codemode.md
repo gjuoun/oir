@@ -46,11 +46,11 @@ The raw lines never enter the script; they are written to a temp file instead. U
 
 ## System prompt assembly order
 
-The root session's system prompt is assembled in this order: `base` → `<rules>` → `<layerfs>` (only with `experimental_layerfs`) → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>`, `<layerfs>` and `append_system_prompt*` are root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Swarm](/docs/subagents/).
+The root session's system prompt is assembled in this order: `base` → `<rules>` → `<layerfs>` (only with `experimental_layerfs`) → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`<rules>`, `<layerfs>` and `append_system_prompt*` are root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
 
-## Swarm and background jobs
+## Subagents and background jobs
 
-- `tools.agent_prompt({ task, preset? })` returns an ack with a `job_id` immediately; jobs run concurrently in the background (capped by `subagent_max_parallel`, default 20) and reports arrive later as new messages in the parent session. Launch a batch at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels; see [Swarm](/docs/subagents/).
+- `tools.agent_prompt({ task, preset? })` returns an ack with a `job_id` immediately; jobs run concurrently in the background (capped by `subagent_max_parallel`, default 20) and reports arrive later as new messages in the parent session. Launch a batch at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels; see [Subagents](/docs/subagents/).
 - `tools.peer_prompt({ task, job_id?, peer? })` returns an ack with a `job_id` immediately; peer jobs run in the background (independent `peer_max_parallel` slots, default 4; immediate error when full instead of queueing) and deliver `<peer-result job-id="…">` (`status` / `report` / `transcript_path` / `usage`) at a later step boundary. `tools.peer_steer({ task, job_id })` injects natively into a running `type: oir` peer (no `fallback`) or queues behind the current turn with `fallback: true` for `type: acp` (or a `type: oir` peer between turns); `tools.peer_kill({ job_id })` cancels the current turn. See [Peers](/docs/peers/).
 - `tools.bash` waits synchronously for up to 30 seconds, then turns into a background job if still running; you can also pass `background: true` directly. A finished background job wakes the session with `<bash-result job-id="…">` — do not poll; see [Built-in tools](/docs/tools/).
 

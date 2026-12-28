@@ -21,7 +21,7 @@ bun run preview  # 预览 dist/
 英文文档在 `src/content/docs/en/`（无前缀，如 `/docs/tools/`），中文文档在 `src/content/docs/`（`/zh/docs/tools/`）。两套页面一一对应，按五章组织，章序由 `src/i18n.ts` 的 `sectionKeys`（经 `src/config.ts` 导出为 `sections`）决定：
 
 1. **开始**（`section: start`）— `getting-started` 快速开始
-2. **能力**（`section: capabilities`）— `tools` 内建工具、`codemode` codemode 沙箱、`subagents` Swarm 蜂群、`mcp` MCP
+2. **能力**（`section: capabilities`）— `tools` 内建工具、`codemode` codemode 沙箱、`subagents` 子 Agent、`mcp` MCP
 3. **Peer**（`section: peer`）— `peers` Peer 同事、`peer-templates` Peer 模板
 4. **配置**（`section: config`）— `models` 模型与 Provider、`config-location` 配置目录与 Schema、`configuration` 配置指南、`cli` CLI 参考
 5. **原理**（`section: internals`）— `architecture` 工作原理、`roadmap` 路线图（计划中）

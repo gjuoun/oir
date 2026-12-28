@@ -46,11 +46,11 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 ## system prompt 组装顺序
 
-root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<layerfs>`（仅 `experimental_layerfs` 开启时）→ `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>`、`<layerfs>` 与 `append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [Swarm 蜂群](/zh/docs/subagents/)。
+root 会话的 system prompt 按以下顺序组装：`base` → `<rules>` → `<layerfs>`（仅 `experimental_layerfs` 开启时）→ `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`（`<rules>`、`<layerfs>` 与 `append_system_prompt*` 仅 root 会话拥有；`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后）。子 agent 的组装见 [子 Agent](/zh/docs/subagents/)。
 
-## Swarm 蜂群与后台任务
+## 子 Agent 与后台任务
 
-- `tools.agent_prompt({ task, preset? })` 立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [Swarm 蜂群](/zh/docs/subagents/)。
+- `tools.agent_prompt({ task, preset? })` 立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [子 Agent](/zh/docs/subagents/)。
 - `tools.peer_prompt({ task, job_id?, peer? })` 立即返回带 `job_id` 的 ack，peer job 在后台运行（独立槽位 `peer_max_parallel`，默认 4，满额立即报错不排队），完成后以 `<peer-result job-id="…">` 在后续 step 边界注入父会话（含 `status` / `report` / `transcript_path` / `usage`）。`tools.peer_steer({ task, job_id })` 对运行中的 `type: oir` 原生注入（无 `fallback`）、对 `type: acp`（或未在跑的 `type: oir`）排队并带 `fallback: true`；`tools.peer_kill({ job_id })` 取消当前 turn，详见 [Peer 同事](/zh/docs/peers/)。
 - `tools.bash` 同步等待最多 30 秒，到点还在跑会自动转成后台 job；也可以直接 `background: true`。后台 job 完成后以 `<bash-result job-id="…">` 唤醒会话，不要轮询，详见 [内建工具](/zh/docs/tools/)。
 
