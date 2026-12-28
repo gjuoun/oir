@@ -13,7 +13,6 @@ section: config
 ## Usage
 
 ```text
-oir -p [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
 oir session list
 oir session show <ID>
@@ -85,7 +84,7 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 | `--work-dir <PATH>`            | Working directory for this run (session cwd and prompt/tool cwd); missing or non-directory paths error with exit 2; prompt runs only.                      |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                             |
 | `--fast`                       | Fast mode.                                                                                                                                                 |
-| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.11`).                                                                                                                       |
+| `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.11`).                                                                                                                      |
 
 Removed flags (passing any exits 2 with an argument error): `-g` / `--global`, `--new`, `--interactive` / `-i` (omitting `-p` enters interactive mode by default and every run starts a new session; use `-c`/`--continue` to resume the latest or `-s`/`--session <ID>` to name one); `--file`, `--no-save` (prompts are positional; use `--prompt-file` for files); `--db`, `--image`; and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` (tool calls have no permission gate).
 
@@ -97,12 +96,12 @@ Removed flags (passing any exits 2 with an argument error): `-g` / `--global`, `
 
 ## Exit codes
 
-| Exit code | Meaning                                                                                                                                                                                                                   |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | Success (including `--help` / `--version`).                                                                                                                                                                               |
-| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first; pre-turn failures like `no model configured` exit 1 with empty stdout and stderr), unknown session, nothing running. |
-| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, `-p` without a prompt.                                                                                                           |
-| 130       | The turn was cancelled by `oir session stop`.                                                                                                                                                                             |
+| Exit code | Meaning                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0         | Success (including `--help` / `--version`).                                                                                                                                                                                                |
+| 1         | Runtime error: Turn failure (non-text formats still print a result JSON with `is_error: true` first; pre-turn failures like `no model configured` exit 1 with empty stdout and stderr), unknown session, nothing running.                  |
+| 2         | Config / argument error: argument parse failure, conflicting flags, config load failure, `-p` without a prompt, or a first run with no providers/models configured at all (prints setup guidance and exits 2 without entering the daemon). |
+| 130       | The turn was cancelled by `oir session stop`.                                                                                                                                                                                              |
 
 With `-p` and no prompt (and no `--prompt-file`), oir prints `oir: --print requires a prompt` and exits 2; without `-p` and without a prompt, it enters the interactive loop directly.
 
