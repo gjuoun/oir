@@ -159,6 +159,11 @@ impl PeerSession {
         self.conn.kill_child();
     }
 
+    /// Force-kill the child and wait (bounded) for it to exit.
+    pub async fn kill_child_wait(&self) {
+        self.conn.kill_child_wait().await;
+    }
+
     /// Respawn a dead child and session/load the previous harness
     /// session, re-applying template settings afterwards. A load
     /// refusal is an error instructing the caller to start a new job.
