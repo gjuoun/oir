@@ -99,6 +99,8 @@ daemon 启动时在 `127.0.0.1:0` 绑定 loopback HTTP MCP 端点（`http://127.
 
 详细参数与模板规则见 [子 Agent](/zh/docs/subagents/) 与 [Peer 同事](/zh/docs/peers/)。
 
+六个工具的定义是静态的（`preset` / `peer` 参数是普通字符串，不带 enum，也不含当前会话的 presets / peers 列表）——这两个列表只在 `<oir-mcp>` prompt 里按会话给出。因此每个 host 会话 `tools/list` 拿到的 schema 完全一致，harness 按 server 名共享的 MCP 工具缓存（如 agy 的 `~/.gemini/antigravity-cli/mcp/<server>/`）在并发会话之间不会互相覆盖。
+
 ## 报告回注与流式输出
 
 每轮 `session/prompt` 结算后，daemon 会检查本会话新产生的后台报告与排队消息：
