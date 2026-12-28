@@ -57,15 +57,6 @@ pub enum Request {
     List,
     /// Show one session for `oir session show`.
     Show { session_id: String },
-    /// Host-mode MCP tool call forwarded by the `oir mcp-serve` shim.
-    HostToolCall {
-        token: String,
-        session_id: String,
-        tool: String,
-        input: Value,
-    },
-    /// Host-mode MCP `tools/list` request forwarded by the shim.
-    HostTools { token: String },
     /// Graceful stop: the daemon flushes every store, acks, and exits.
     Shutdown,
 }
@@ -192,16 +183,6 @@ pub enum Line {
     /// Response to `show`.
     Session {
         session: SessionLine,
-    },
-    /// Response to a host-mode MCP tool call: ack JSON text in `body`.
-    HostToolAck {
-        session_id: String,
-        tool: String,
-        body: String,
-    },
-    /// Response to `HostTools`: the MCP tool definitions for `tools/list`.
-    HostTools {
-        tools: Vec<Value>,
     },
     Shutdown,
 }

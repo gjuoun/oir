@@ -55,6 +55,7 @@ fn fixture(tag: &str, base_url: &str) -> Fixture {
         ("HOME".to_owned(), tree.home().display().to_string()),
     ]);
     let shared = Arc::new(Shared::default());
+    shared.set_http_mcp_addr("127.0.0.1:9".parse().unwrap());
     let cfg = shared
         .config(tree.work(), &CliOverrides::default(), &env)
         .unwrap();

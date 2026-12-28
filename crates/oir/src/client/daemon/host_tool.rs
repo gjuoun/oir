@@ -1,8 +1,7 @@
-//! Host-mode MCP tool dispatch (OIR-157/158): the daemon side of `oir
-//! mcp-serve`. The shim forwards MCP `tools/list` and `tools/call` here
-//! over the daemon socket; peer calls land in the same peer job registry
-//! the in-process turn tools use, agent calls go to the host session's
-//! turn-independent subagent service.
+//! Host-mode MCP tool dispatch (OIR-157/158): the daemon side of the
+//! loopback HTTP MCP endpoint. Peer calls land in the same peer job
+//! registry the in-process turn tools use, agent calls go to the host
+//! session's turn-independent subagent service.
 
 use std::sync::Arc;
 
@@ -15,22 +14,7 @@ use crate::kernel::turn::HostAgentService;
 
 use super::host_tokens::HostBinding;
 use super::peer_host::DaemonOirHost;
-use super::proto::{ErrorKind, Line};
 use super::shared::Shared;
-
-fn runtime_error(message: String) -> Line {
-    Line::Error {
-        kind: ErrorKind::Runtime,
-        message,
-    }
-}
-
-fn config_error(message: String) -> Line {
-    Line::Error {
-        kind: ErrorKind::Config,
-        message,
-    }
-}
 
 fn config_for(shared: &Arc<Shared>, binding: &HostBinding) -> Result<Arc<Config>, String> {
     let env = shared.process_env();
@@ -43,16 +27,6 @@ fn store_for(shared: &Arc<Shared>, cfg: &Config) -> Result<crate::kernel::store:
     shared
         .store(cfg)
         .map_err(|e| format!("failed to open db {}: {e:?}", cfg.db.display()))
-}
-
-/// Resolve a shim token to the binding it may act for; the token must
-/// belong to the session id the shim names.
-fn bind(shared: &Shared, token: &str, session_id: &str) -> Result<HostBinding, String> {
-    match shared.host.get(token) {
-        Some(binding) if binding.session_id == session_id => Ok(binding),
-        Some(_) => Err("host token does not match the session".to_owned()),
-        None => Err("unknown host token".to_owned()),
-    }
 }
 
 /// The cached subagent service of a host session, built on first use.
@@ -74,43 +48,25 @@ async fn agent_service(
 }
 
 /// One MCP `tools/call`: dispatch into the peer tools or the agent
-/// service and return the ack line.
+/// service, returning the ack body JSON text or an error message.
 pub(crate) async fn handle_tool(
     shared: &Arc<Shared>,
     token: &str,
-    session_id: &str,
     tool: &str,
     input: &Value,
-) -> Line {
-    let binding = match bind(shared, token, session_id) {
-        Ok(binding) => binding,
-        Err(message) => return runtime_error(message),
+) -> Result<String, String> {
+    let Some(binding) = shared.host.get(token) else {
+        return Err("unknown host token".to_owned());
     };
     if subagent::is_agent_tool(tool) {
-        let service = match agent_service(shared, &binding).await {
-            Ok(service) => service,
-            Err(message) => return config_error(message),
-        };
-        return match service.call(tool, input).await {
-            Ok(body) => Line::HostToolAck {
-                session_id: binding.session_id,
-                tool: tool.to_owned(),
-                body,
-            },
-            Err(message) => runtime_error(message),
-        };
+        let service = agent_service(shared, &binding).await?;
+        return service.call(tool, input).await;
     }
     if !peer::is_peer_tool(tool) {
-        return runtime_error(format!("unknown host tool {tool:?}"));
+        return Err(format!("unknown host tool {tool:?}"));
     }
-    let cfg = match config_for(shared, &binding) {
-        Ok(cfg) => cfg,
-        Err(message) => return config_error(message),
-    };
-    let store = match store_for(shared, &cfg) {
-        Ok(store) => store,
-        Err(message) => return runtime_error(message),
-    };
+    let cfg = config_for(shared, &binding)?;
+    let store = store_for(shared, &cfg)?;
     let ctx = PeerCtx {
         store,
         parent_sid: binding.session_id.clone(),
@@ -120,28 +76,17 @@ pub(crate) async fn handle_tool(
         max_parallel: cfg.peer_max_parallel,
         oir_host: Some(Arc::new(DaemonOirHost::new(Arc::clone(shared)))),
     };
-    match peer::call_tool(&ctx, tool, input).await {
-        Ok(body) => Line::HostToolAck {
-            session_id: binding.session_id,
-            tool: tool.to_owned(),
-            body,
-        },
-        Err(message) => runtime_error(message),
-    }
+    peer::call_tool(&ctx, tool, input).await
 }
 
-/// One MCP `tools/list`: the six host-mode tool definitions.
-pub(crate) fn handle_tools(shared: &Arc<Shared>, token: &str) -> Line {
+/// One MCP `tools/list`: the six host-mode tool definitions, or an error
+/// when the token is unknown or the config cannot be loaded.
+pub(crate) fn handle_tools(shared: &Arc<Shared>, token: &str) -> Result<Vec<Value>, String> {
     let Some(binding) = shared.host.get(token) else {
-        return runtime_error("unknown host token".to_owned());
+        return Err("unknown host token".to_owned());
     };
-    let cfg = match config_for(shared, &binding) {
-        Ok(cfg) => cfg,
-        Err(message) => return config_error(message),
-    };
-    Line::HostTools {
-        tools: tool_defs(&cfg),
-    }
+    let cfg = config_for(shared, &binding)?;
+    Ok(tool_defs(&cfg))
 }
 
 /// The six host-mode MCP tool definitions (name / description / inputSchema).

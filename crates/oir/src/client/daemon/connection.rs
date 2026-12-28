@@ -162,21 +162,6 @@ pub(crate) async fn handle_connection<S>(
                 let _ = send_line(&mut write_half, &Line::Shutdown).await;
                 shutdown.notify_one();
             }
-            Request::HostToolCall {
-                token,
-                session_id,
-                tool,
-                input,
-            } => {
-                let response =
-                    super::host_tool::handle_tool(&shared, &token, &session_id, &tool, &input)
-                        .await;
-                let _ = send_line(&mut write_half, &response).await;
-            }
-            Request::HostTools { token } => {
-                let response = super::host_tool::handle_tools(&shared, &token);
-                let _ = send_line(&mut write_half, &response).await;
-            }
             control => {
                 let response = control_line(&control, &shared);
                 let _ = send_line(&mut write_half, &response).await;

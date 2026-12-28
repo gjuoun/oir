@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::kernel::turn::HostAgentService;
 
-/// A host-mode MCP shim token bound to the host session it may call for.
+/// A host-mode MCP token bound to the host session it may call for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HostBinding {
     pub session_id: String,

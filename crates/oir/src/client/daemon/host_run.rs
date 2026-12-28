@@ -13,14 +13,12 @@ use tokio_util::sync::CancellationToken;
 use crate::kernel::config::Config;
 use crate::kernel::peer::{PeerSession, PeerTemplate, transcript_path_for};
 use crate::kernel::store::Store;
-use crate::kernel::turn::{HarnessKind, host_system_prompt};
+use crate::kernel::turn::{harness_from_command, host_system_prompt};
 
-use super::host_kiro::{KiroMcpGuard, prepare as prepare_kiro_mcp};
 use super::host_report::{
     append_round, collect_reports, path_len, record_harness_session, stored_harness_session,
 };
 use super::host_round::host_round;
-use super::paths::DaemonPaths;
 use super::proto::Line;
 use super::session::RunLease;
 use super::session_run::runtime_error;
@@ -30,7 +28,7 @@ pub(crate) use super::host_session::ensure_host_session;
 
 /// Runs a host session: resumes the harness session via session/load when
 /// the store recorded one, otherwise spawns a fresh harness with the oir
-/// MCP shim registered, then loops prompt rounds until the queue is empty,
+/// HTTP MCP endpoint registered, then loops prompt rounds until the queue is empty,
 /// the turn is cancelled, or a round fails.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_host_turns(
@@ -51,37 +49,12 @@ pub(crate) async fn run_host_turns(
         shared,
         token: token.clone(),
     };
-    let harness = HarnessKind::from_command(&template.command);
-    // kiro v3 drops ACP-passed stdio mcpServers, so it gets the shim via
-    // the workspace config instead and an empty mcpServers list; the
-    // guard restores that file when this run ends. Other harnesses keep
-    // the ACP stdio entry.
-    let mut kiro_guard: Option<Arc<KiroMcpGuard>> = None;
-    let mcp = if harness == HarnessKind::Kiro {
-        match prepare_kiro_mcp(
-            shared,
-            &token,
-            sid,
-            &cfg.cwd,
-            &template.name,
-            &template.command,
-        ) {
-            Ok(guard) => {
-                kiro_guard = Some(Arc::new(guard));
-                Vec::new()
-            }
-            Err(msg) => {
-                runtime_error(emit, msg);
-                return;
-            }
-        }
-    } else {
-        match mcp_entry(shared, &token, sid) {
-            Ok(entry) => vec![entry],
-            Err(msg) => {
-                runtime_error(emit, msg);
-                return;
-            }
+    let harness = harness_from_command(&template.command);
+    let mcp = match mcp_entry(shared, &token) {
+        Ok(entry) => vec![entry],
+        Err(msg) => {
+            runtime_error(emit, msg);
+            return;
         }
     };
     let resumed = stored_harness_session(store, sid);
@@ -116,7 +89,7 @@ pub(crate) async fn run_host_turns(
             },
         };
         let prompt = if std::mem::take(&mut fresh) {
-            let system = host_system_prompt(cfg, harness);
+            let system = host_system_prompt(cfg, harness.as_ref());
             format!(
                 "{system}
 
@@ -125,16 +98,7 @@ pub(crate) async fn run_host_turns(
         } else {
             text
         };
-        let round = host_round(
-            session.take(),
-            kiro_guard.clone(),
-            sid,
-            &template,
-            &prompt,
-            &lease,
-            emit,
-        )
-        .await;
+        let round = host_round(session.take(), sid, &template, &prompt, &lease, emit).await;
         session = round.session;
         if let Some(outcome) = &round.outcome {
             append_round(store, sid, &template, &prompt, &round.turn, outcome);
@@ -209,25 +173,24 @@ impl Drop for TokenGuard<'_> {
     }
 }
 
-/// The ACP `mcpServers` entry that spawns `oir mcp-serve` for this host
-/// session.
-fn mcp_entry(shared: &Shared, token: &str, sid: &str) -> Result<Value, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("cannot locate the oir executable for mcp-serve: {e}"))?;
-    let socket = DaemonPaths::from_env(shared.process_env()).socket;
+/// The ACP `mcpServers` entry pointing the harness at the daemon's
+/// loopback HTTP MCP endpoint for this host session.
+fn mcp_entry(shared: &Shared, token: &str) -> Result<Value, String> {
+    let addr = shared
+        .http_mcp_addr()
+        .ok_or_else(|| "host HTTP MCP endpoint is not listening".to_owned())?;
     Ok(json!({
+        "type": "http",
         "name": crate::kernel::turn::MCP_SERVER_NAME,
-        "command": exe.to_string_lossy(),
-        "args": ["mcp-serve"],
-        "env": {
-            "OIR_DAEMON_SOCKET": socket.to_string_lossy(),
-            "OIR_HOST_TOKEN": token,
-            "OIR_HOST_SESSION": sid,
-        }
+        "url": format!("http://{addr}/mcp"),
+        "headers": [{
+            "name": "Authorization",
+            "value": format!("Bearer {token}"),
+        }],
     }))
 }
 
-/// A fresh unguessable shim token (sha256 of session, pid, time, counter).
+/// A fresh unguessable host token (sha256 of session, pid, time, counter).
 fn host_token(sid: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);

@@ -22,7 +22,7 @@ impl AcpConn {
     }
 
     /// session/new {cwd, mcpServers}; returns (sessionId, configOptions).
-    /// Peers pass `&[]`; host mode passes the oir MCP shim entry.
+    /// Peers pass `&[]`; host mode passes the oir HTTP MCP entry.
     pub async fn new_session(
         &self,
         cwd: &Path,
@@ -48,7 +48,7 @@ impl AcpConn {
     }
 
     /// session/load {sessionId, cwd, mcpServers}; Err when the harness
-    /// refuses. Host mode reloads with the same shim entry as session/new.
+    /// refuses. Host mode reloads with the same HTTP MCP entry as session/new.
     pub async fn load_session(
         &self,
         session_id: &str,

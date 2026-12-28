@@ -15,9 +15,6 @@ pub fn run() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("__daemon") {
         return crate::client::daemon::server::serve();
     }
-    if std::env::args().nth(1).as_deref() == Some("mcp-serve") {
-        return super::mcp_serve::run();
-    }
     let cli = match Cli::try_parse_from(std::env::args().collect::<Vec<_>>()) {
         Ok(cli) => cli,
         Err(ParseError::Help) => {
