@@ -14,7 +14,6 @@ section: config
 
 ```text
 oir -p [OPTIONS] [PROMPT...]
-oir -p --host <TEMPLATE> [OPTIONS] [PROMPT...]
 oir [OPTIONS] [PROMPT...]
 oir session list
 oir session show <ID>
@@ -31,7 +30,7 @@ oir peers
 - `oir -p` (print mode): the core workflow — run one turn and exit instead of entering the loop. Supports `--output-format text|json|stream-json` and `--prompt-file`.
 - `oir init`: non-interactively writes a template config with placeholder values to `config.json` in the config directory and prints its path (for agents and scripts); fill in the API key and model per the [Configuration guide](/docs/configuration/) afterwards. With a provider/model already configured it changes nothing and reports the existing config.
 
-Every run starts a new session by default. `-c` / `--continue` continues the most recent session for the current directory (creating one when there is none); `-s/--session <id>` resumes that session or creates it with that id, and `--session` without an id starts a new session; `--work-dir <path>` sets the cwd for the run (session cwd and prompt/tool cwd). Passing `--host <TEMPLATE>` tags the session as `host:<TEMPLATE>`, and `-c` / `-s` require the same template and resume via harness `session/load` (see [Host mode](/docs/host/)).
+Every run starts a new session by default. `-c` / `--continue` continues the most recent session for the current directory (creating one when there is none); `-s/--session <id>` resumes that session or creates it with that id, and `--session` without an id starts a new session; `--work-dir <path>` sets the cwd for the run (session cwd and prompt/tool cwd).
 
 ## Print-mode examples
 
@@ -86,7 +85,6 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 | `--work-dir <PATH>`            | Working directory for this run (session cwd and prompt/tool cwd); missing or non-directory paths error with exit 2; prompt runs only.                      |
 | `--effort <EFFORT>`            | Reasoning effort: `low` / `medium` / `high` / `xhigh` / `max`.                                                                                             |
 | `--fast`                       | Fast mode.                                                                                                                                                 |
-| `--host <TEMPLATE>`            | Host mode: requires `-p`; reuses a global `type: acp` peer template to run an external harness as the main Agent (see [Host mode](/docs/host/)).           |
 | `-h, --help` / `-v, --version` | Prints help / version (`oir 0.0.10`).                                                                                                                       |
 
 Removed flags (passing any exits 2 with an argument error): `-g` / `--global`, `--new`, `--interactive` / `-i` (omitting `-p` enters interactive mode by default and every run starts a new session; use `-c`/`--continue` to resume the latest or `-s`/`--session <ID>` to name one); `--file`, `--no-save` (prompts are positional; use `--prompt-file` for files); `--db`, `--image`; and the permission flags `--read-only` / `-y` / `--yes` / `--yolo` (tool calls have no permission gate).
