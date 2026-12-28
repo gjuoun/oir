@@ -4,6 +4,7 @@
 # oir-windows-x64.exe from the GitHub Release and put it on PATH.
 #
 #   curl -fsSL https://oir.qqntt.com/install.sh | sh
+#   curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall
 #
 # Environment:
 #   OIR_VERSION       version to install, e.g. 0.0.6 (default: the latest release)
@@ -15,6 +16,28 @@ REPO="gjuoun/oir"
 DIR="${OIR_INSTALL_DIR:-$HOME/.local/bin}"
 
 err() { printf 'oir install: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  printf 'usage: install.sh [--uninstall]\n' >&2
+  exit 1
+}
+
+if [ "$#" -gt 1 ]; then usage; fi
+case "${1:-}" in
+  "") ;;
+  --uninstall)
+    if [ -e "$DIR/oir" ]; then
+      "$DIR/oir" serve stop >/dev/null 2>&1 || true
+      rm -f "$DIR/oir"
+      printf 'Removed %s\n' "$DIR/oir"
+    else
+      printf 'oir is not installed at %s; nothing to remove\n' "$DIR/oir"
+    fi
+    printf 'Config and session data are left in place in %s; delete it yourself if you want a clean slate.\n' "$HOME/.config/oir"
+    exit 0
+    ;;
+  *) usage ;;
+esac
 
 case "$(uname -s)" in
   Linux) os=linux ;;

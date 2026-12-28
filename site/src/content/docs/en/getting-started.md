@@ -28,6 +28,8 @@ Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.6` to pick a ver
 
 After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.6`.
 
+Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first and then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`), leaving config and session data in `~/.config/oir` for you to delete yourself.
+
 ## Configure
 
 Declare providers, models, and credentials in `config.json`; see [Config location and schema](/docs/config-location/) for directory resolution, contents, and JSON Schema. Add `$schema` for editor completion and validation:

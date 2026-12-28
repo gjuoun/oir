@@ -28,6 +28,8 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 
 安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.6`。
 
+卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon 再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录），配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
+
 ## 配置
 
 在 `config.json` 里声明 provider、model 与凭据；配置目录位置、目录内容与 JSON Schema 说明见 [配置目录与 Schema](/zh/docs/config-location/)。用 `$schema` 关联 schema 可获得编辑器补全与校验：
