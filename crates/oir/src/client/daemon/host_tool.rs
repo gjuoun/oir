@@ -79,25 +79,26 @@ pub(crate) async fn handle_tool(
     peer::call_tool(&ctx, tool, input).await
 }
 
-/// One MCP `tools/list`: the six host-mode tool definitions, or an error
-/// when the token is unknown or the config cannot be loaded.
+/// One MCP `tools/list`: the six static host-mode tool definitions, or an
+/// error when the token is unknown.
 pub(crate) fn handle_tools(shared: &Arc<Shared>, token: &str) -> Result<Vec<Value>, String> {
-    let Some(binding) = shared.host.get(token) else {
+    if shared.host.get(token).is_none() {
         return Err("unknown host token".to_owned());
-    };
-    let cfg = config_for(shared, &binding)?;
-    Ok(tool_defs(&cfg))
+    }
+    Ok(tool_defs())
 }
 
 /// The six host-mode MCP tool definitions (name / description / inputSchema).
-fn tool_defs(cfg: &Config) -> Vec<Value> {
-    let presets = cfg.subagent_templates.as_slice();
-    let peers = cfg.peer_templates.as_slice();
+/// They are static — no per-session preset or peer list — so every host
+/// session reports the same schema and a harness's shared MCP cache (keyed
+/// by server name) stays consistent across concurrent sessions; the
+/// per-session lists live in the `<oir-mcp>` prompt.
+fn tool_defs() -> Vec<Value> {
     vec![
         json!({
             "name": subagent::PROMPT_NAME,
-            "description": subagent::prompt_description(cfg.subagents, presets),
-            "inputSchema": subagent::prompt_schema(presets),
+            "description": subagent::host_prompt_description(),
+            "inputSchema": subagent::host_prompt_schema(),
         }),
         json!({
             "name": subagent::STEER_NAME,
@@ -111,8 +112,8 @@ fn tool_defs(cfg: &Config) -> Vec<Value> {
         }),
         json!({
             "name": peer::PROMPT_NAME,
-            "description": peer::prompt_description(peers),
-            "inputSchema": peer::prompt_schema(peers),
+            "description": peer::host_prompt_description(),
+            "inputSchema": peer::host_prompt_schema(),
         }),
         json!({
             "name": peer::STEER_NAME,
