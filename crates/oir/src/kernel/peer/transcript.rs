@@ -76,3 +76,71 @@ fn current_uid() -> u32 {
     // fail; it only returns the caller's effective user id.
     unsafe { libc::geteuid() }
 }
+
+/// Harness stderr log path derived from a transcript path:
+/// `peer-<job>-transcript.jsonl` -> `peer-<job>-stderr.log`.
+pub(super) fn stderr_path_for(transcript: &Path) -> PathBuf {
+    let name = transcript.file_name().map_or_else(
+        || "peer-transcript.jsonl".to_owned(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let stem = name
+        .strip_suffix("-transcript.jsonl")
+        .or_else(|| name.strip_suffix(".transcript.jsonl"))
+        .or_else(|| name.strip_suffix(".jsonl"))
+        .unwrap_or(&name);
+    let file = format!("{stem}-stderr.log");
+    match transcript.parent() {
+        Some(parent) => parent.join(file),
+        None => PathBuf::from(file),
+    }
+}
+
+/// Note appended to request errors: the last stderr lines of the
+/// harness log (bounded), so spawn/handshake failures (bad flags,
+/// expired login) are diagnosable from the error alone. Empty when
+/// no log path is set or the log has no content yet.
+pub(super) fn stderr_tail_note(path: Option<&Path>) -> String {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let Some(path) = path else {
+        return String::new();
+    };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map_or(0, |m| m.len());
+    let start = len.saturating_sub(4096);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if start > 0 && lines.len() > 1 {
+        lines.remove(0);
+    }
+    let tail = lines
+        .iter()
+        .rev()
+        .take(5)
+        .rev()
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return String::new();
+    }
+    let tail: String = tail
+        .chars()
+        .rev()
+        .take(1000)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    format!(" (harness stderr {} tail:\n{tail})", path.display())
+}
