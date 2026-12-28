@@ -31,6 +31,10 @@ fn harness_kind_from_command_picks_the_calling_form() {
     assert_eq!(HarnessKind::from_command(&agy), HarnessKind::Agy);
     let claude = vec!["/usr/local/bin/claude-code".to_owned()];
     assert_eq!(HarnessKind::from_command(&claude), HarnessKind::Claude);
+    let kiro = vec!["kiro-cli".to_owned(), "acp".to_owned()];
+    assert_eq!(HarnessKind::from_command(&kiro), HarnessKind::Kiro);
+    let kiro_path = vec!["/opt/homebrew/bin/kiro".to_owned()];
+    assert_eq!(HarnessKind::from_command(&kiro_path), HarnessKind::Kiro);
     assert_eq!(HarnessKind::from_command(&[]), HarnessKind::Agy);
 }
 
@@ -74,6 +78,23 @@ fn host_prompt_claude_uses_mcp_tool_names() {
     assert!(text.contains("mcp__oir__peer_kill {"), "{text}");
     assert!(!text.contains("call_mcp_tool"), "{text}");
     assert!(text.contains("available peers: none"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn host_prompt_kiro_uses_deferred_resource_v2_names() {
+    let (root, cfg) = host_cfg("host-prompt-kiro");
+    let text = host_system_prompt(
+        &cfg,
+        HarnessKind::from_command(&["kiro-cli".to_owned(), "acp".to_owned()]),
+    );
+    assert!(text.contains("tool::oir::agent_prompt {"), "{text}");
+    assert!(text.contains("tool::oir::peer_kill {"), "{text}");
+    assert!(text.contains("load_resource"), "{text}");
+    assert!(text.contains("tool::oir::<tool>"), "{text}");
+    assert!(text.contains("@oir/<tool>"), "{text}");
+    assert!(!text.contains("call_mcp_tool"), "{text}");
+    assert!(!text.contains("mcp__oir__"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

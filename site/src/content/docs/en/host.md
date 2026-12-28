@@ -50,6 +50,7 @@ On a fresh Host session, `oir` drives the external harness in this order:
 2. Run the ACP `initialize` handshake.
 3. Call `session/new`, registering the `oir` MCP shim:
    `mcpServers: [{ name: "oir", command: <oir executable>, args: ["mcp-serve"], env: { OIR_DAEMON_SOCKET, OIR_HOST_TOKEN, OIR_HOST_SESSION } }]`.
+   Exception: kiro (v3) drops stdio `mcpServers` entries passed over ACP (its `mcpCapabilities` are only http/sse), so the same shim entry is instead merged into the workspace config `<cwd>/.kiro/settings/mcp.json` under `mcpServers.oir` before the session starts, and `session/new` (and `session/load` on resume) passes `mcpServers: []`; the original file bytes are restored when the run ends (a file oir created is removed). Only one kiro host run may be active per cwd (a second one errors). If the template `command` carries `--workspace-trust untrusted`, kiro will not load the workspace config and `oir` errors explicitly instead of silently running tool-less.
 4. Apply `model`, `effort`, and `mode` via the config options exposed by the harness.
 5. Send the first prompt as `host system prompt` + blank line + user prompt; subsequent rounds send only the task text (no role prompt is sent; Host mode uses the host system prompt).
 
@@ -66,12 +67,13 @@ Because ACP has no dedicated system prompt field, `oir` prepends the host system
 
 Host mode **never renders `<codemode>`**: there is no `codemode` tool and no `tools.<name>()` proxy.
 
-`<oir-mcp>` documents the six MCP delegation tools, injects the available `presets` and `peers` lists, and chooses one of two calling forms based on whether the template `command` program name contains `claude` (defaulting to `call_mcp_tool`):
+`<oir-mcp>` documents the six MCP delegation tools, injects the available `presets` and `peers` lists, and chooses the calling form from the template `command` program name (defaulting to `call_mcp_tool`):
 
 | Harness form | Call syntax                                                                   |
 | ------------ | ----------------------------------------------------------------------------- |
 | Default form | `call_mcp_tool { ServerName: "oir", ToolName: "<tool>", Arguments: { ... } }` |
 | Claude Code  | `mcp__oir__<tool>` (arguments object passed directly as the tool input)       |
+| kiro         | `tool::oir::<tool>` (deferred: load the schema first with the built-in `load_resource` using that tool_id, then call with the arguments object) |
 
 ## MCP shim and the six delegation tools
 

@@ -4,6 +4,7 @@ pub mod bundle;
 pub mod client;
 pub mod connection;
 mod host_agent;
+mod host_kiro;
 mod host_report;
 mod host_round;
 mod host_run;

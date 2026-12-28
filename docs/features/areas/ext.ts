@@ -82,10 +82,11 @@ export const ext = area("扩展面", {
 	}),
 	"host-mode": feature({
 		status: "done",
-		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 注册 oir mcp-serve，续跑经 resume_with 走 session/load 并读取 host_session 事件；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 按程序名是否含 claude 选 call_mcp_tool / Claude Code 调用形态并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
+		does: "Host 模式（外部 ACP harness 当主 Agent、oir 当宿主）：--host <TEMPLATE>（需 -p，复用全局 type: acp peer 模板）创建或续跑 sessions.agent = host:<模板名> 的 root 会话；首次经 PeerSession::start_with 在 session/new 注册 oir mcp-serve，续跑经 resume_with 走 session/load 并读取 host_session 事件；kiro（v3）例外：ACP 直传 stdio 条目被丢弃，改在每次 run 开始把 shim 合并写入 workspace 的 <cwd>/.kiro/settings/mcp.json（同 cwd 并发第二个 run 报错、模板带 --workspace-trust untrusted 时明确报错），session/new|load 传 mcpServers: []，run 结束恢复原文件字节；新会话首轮前缀注入 host_system_prompt（host preamble、HOST_RULES、<oir-mcp>、append_system_prompt、<project_context>、<cwd>，不渲染 <codemode>；<oir-mcp> 按程序名选 call_mcp_tool（默认）/ Claude Code（mcp__oir__<tool>）/ kiro（tool::oir::<tool> deferred，先 load_resource）调用形态并列出 presets 与 peers）；host_update 把 ACP session/update 译为协议 Line（单飞排队、取消宽限 10 s 后强杀）；每轮追加 user/assistant/tool_result 事件，host_report 把新的 peer_report（<peer-result>）与 agent_report（[subagent job ...]）合并为下一轮 prompt（无排队文本但有 running job 时最多等待 30 分钟）；agent_* 由独立于 Turn 的 HostAgentService 在工作线程运行",
 		entry: "crates/oir/src/client/daemon/host_run.rs",
 		ui: [
 			"crates/oir/src/client/daemon/host_run.rs",
+			"crates/oir/src/client/daemon/host_kiro.rs",
 			"crates/oir/src/client/daemon/host_round.rs",
 			"crates/oir/src/client/daemon/host_report.rs",
 			"crates/oir/src/client/daemon/host_update.rs",

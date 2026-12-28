@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 #[path = "tests/acp_probe.rs"]
 mod acp_probe;
+#[path = "tests/acp_reader.rs"]
+mod acp_reader;
 #[path = "tests/hardening.rs"]
 mod hardening;
 #[path = "tests/job_cross.rs"]
