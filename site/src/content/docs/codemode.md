@@ -10,7 +10,7 @@ section: capabilities
 
 `codemode` 工具在独立的 JavaScript 沙箱里运行 async JavaScript：一个脚本就能把这一步要做的多次工具调用编排在一起。模型每次请求的顶层 tools 数组只声明 `codemode` 一个工具，其他工具都从脚本里调用。
 
-system prompt 的 `<codemode>` 段每个可达工具一行 `name — 短描述`（内建工具、三个 `agent_*`、有有效 peer 模板且非 `type: oir` peer session 时的三个 `peer_*`），不再内联 TS 签名；MCP 工具按 `mcp__<server>` 收在 `- **MCP Servers**` 段里。写脚本前用 `api.get(name)` 拿完整签名，用 `api.search(...)` 列工具。注：[Host 模式](/zh/docs/host/)（`--host <TEMPLATE>`）**不渲染 `<codemode>` 段**，改为通过 `<oir-mcp>` 经 MCP 暴露六个委派工具。
+system prompt 的 `<codemode>` 段每个可达工具一行 `name — 短描述`（内建工具、三个 `agent_*`、有有效 peer 模板且非 `type: oir` peer session 时的三个 `peer_*`），不再内联 TS 签名；MCP 工具按 `mcp__<server>` 收在 `- **MCP Servers**` 段里。写脚本前用 `api.get(name)` 拿完整签名，用 `api.search(...)` 列工具。
 
 ## 调用工具
 
