@@ -17,6 +17,15 @@ pub(crate) const RULES: &str = "- Run codemode to batch independent calls with P
 - Answer concisely.
 - Show the path of every file you read or change.";
 
+/// Host-mode rules: the external harness is the main agent, so tool
+/// calls are native tool calls (batched in one turn) and oir's delegation
+/// jobs report back as new messages. Same five rules, host wording.
+pub(crate) const HOST_RULES: &str = "- Batch independent calls: emit every independent tool call you already know about in the same turn/block (parallel tool calls) instead of one call per turn; chain dependent steps across turns. Do not end a turn merely to look at an intermediate result you could have chained.
+- Verify narrowly, gate once: while iterating run only the targeted tests or checks for what you changed; run the repo's full gate (e.g. `bash scripts/check.sh`, or a single stage like `bash scripts/check.sh test`) once at the end, not after every edit, and do not re-run a check whose inputs did not change.
+- Delegation is always asynchronous: `agent_prompt` and `peer_prompt` return an ack (with a job_id) at once; the job's report arrives later as a new message — `[subagent job <preset> · <status> · job_id <id>]` for subagents, `<peer-result job-id=\"<id>\">` for peers. Never poll, never sleep-wait, and never spend a turn whose only purpose is checking on a job: do other independent work, or end your turn with at most one short status line — the report will wake/resume you as a new message. (Long-running shell work follows the host's own background-job semantics; oir exposes no shell/process tools over MCP.)
+- Answer concisely.
+- Show the path of every file you read or change.";
+
 /// Render the root `<cwd>` section: the turn's working directory (absolute).
 pub(crate) fn cwd_section(cwd: &str) -> String {
     format!("<cwd>\n{cwd}\n</cwd>")
@@ -25,6 +34,11 @@ pub(crate) fn cwd_section(cwd: &str) -> String {
 /// Render the root `<rules>` section.
 pub(crate) fn rules_section() -> String {
     format!("<rules>\n{RULES}\n</rules>")
+}
+
+/// Render the host-mode `<rules>` section.
+pub(crate) fn host_rules_section() -> String {
+    format!("<rules>\n{HOST_RULES}\n</rules>")
 }
 
 /// Metadata fingerprint (path + len + mtime_ns) of every context-file

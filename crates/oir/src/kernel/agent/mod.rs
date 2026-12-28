@@ -24,6 +24,14 @@ pub fn system_prompt() -> String {
     .to_owned()
 }
 
+/// Host-mode preamble: the same identity, but the agent is executed by
+/// an external harness inside the oir process and file/shell work uses
+/// the harness's native tools.
+pub fn host_system_prompt() -> String {
+    "You are oir, an agent running in the user's workspace, executed by the host harness inside the oir process. Answer the user's request directly. Use the host's native tools to inspect files before claiming their contents, and to make the changes the user asked for. Paths given to tools are relative to the workspace unless absolute. When a tool result answers the request, reply with the final answer and no further tool calls."
+        .to_owned()
+}
+
 /// Map the built-in tool registry to model-facing tool definitions.
 /// Order is the specs() order and must not change mid-session.
 pub fn tool_defs() -> Vec<ToolDef> {

@@ -13,6 +13,7 @@ use crate::client::cli::ensure_session;
 use crate::kernel::config::Config;
 use crate::kernel::peer::{PeerSession, PeerTemplate, transcript_path_for};
 use crate::kernel::store::Store;
+use crate::kernel::turn::{HarnessKind, host_system_prompt};
 
 use super::host_report::{collect_reports, path_len};
 use super::host_update::HostTurn;
@@ -118,7 +119,14 @@ pub(crate) async fn run_host_turns(
             }
         };
     let mut seen = path_len(&store, sid);
-    let mut next = initial;
+    // Host system prompt prefixes the first prompt of a fresh session;
+    // a resumed host session already carries it.
+    let prefixed = |text: String| {
+        let harness = HarnessKind::from_command(&template.command);
+        let prompt = host_system_prompt(cfg, shared.process_env(), sid, harness);
+        format!("{prompt}\n\n{text}")
+    };
+    let mut next = initial.map(|t| if seen == 0 { prefixed(t) } else { t });
     loop {
         let text = match next.take() {
             Some(text) => text,
@@ -257,7 +265,7 @@ fn mcp_entry(shared: &Shared, token: &str, sid: &str) -> Result<Value, String> {
         .map_err(|e| format!("cannot locate the oir executable for mcp-serve: {e}"))?;
     let socket = DaemonPaths::from_env(shared.process_env()).socket;
     Ok(json!({
-        "name": "oir",
+        "name": crate::kernel::turn::MCP_SERVER_NAME,
         "command": exe.to_string_lossy(),
         "args": ["mcp-serve"],
         "env": {
