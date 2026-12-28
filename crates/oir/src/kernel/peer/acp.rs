@@ -3,7 +3,7 @@
 //! permission requests with allow, and send session/cancel.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,6 +34,7 @@ pub(super) struct Inner {
     pub(super) next_id: Arc<AtomicI64>,
     pub(super) queued: Arc<AtomicUsize>,
     pub(super) steer: SteerSlot,
+    pub(super) stderr_path: Option<PathBuf>,
 }
 
 impl Drop for Inner {
@@ -53,11 +54,14 @@ pub struct AcpConn {
 impl AcpConn {
     /// Spawn `command` (argv, first element is the program) in `cwd`
     /// with `env` layered over the parent environment, and start the
-    /// frame reader task.
+    /// frame reader task. When `stderr_path` is set, the child's
+    /// stderr is appended there (private 0600) instead of discarded;
+    /// request errors then carry its tail.
     pub fn spawn(
         command: &[String],
         env: &BTreeMap<String, String>,
         cwd: &Path,
+        stderr_path: Option<&Path>,
     ) -> Result<AcpConn, String> {
         let program = command
             .first()
@@ -69,7 +73,12 @@ impl AcpConn {
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(
+                match stderr_path.and_then(super::job::open_private_append) {
+                    Some(file) => Stdio::from(file),
+                    None => Stdio::null(),
+                },
+            );
         // Own process group so registry kill-all can take down any
         // grandchildren a harness wrapper spawns (e.g. bun run).
         #[cfg(unix)]
@@ -144,6 +153,7 @@ impl AcpConn {
                 next_id: Arc::new(AtomicI64::new(1)),
                 queued,
                 steer: Arc::new(Mutex::new(None)),
+                stderr_path: stderr_path.map(Path::to_path_buf),
             }),
         })
     }
@@ -205,7 +215,12 @@ impl AcpConn {
             }
         };
         match tokio::time::timeout(REQUEST_TIMEOUT, exchange).await {
-            Ok(result) => result,
+            Ok(result) => result.map_err(|e| {
+                format!(
+                    "{e}{}",
+                    super::transcript::stderr_tail_note(self.inner.stderr_path.as_deref())
+                )
+            }),
             Err(_) => Err(format!("peer request {method} timed out")),
         }
     }
