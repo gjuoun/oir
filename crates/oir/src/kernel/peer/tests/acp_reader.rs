@@ -66,10 +66,24 @@ fn response_error_strips_controls_and_blank_message_falls_back() {
         "peer request failed"
     );
     let long =
-        json!({ "message": "m", "data": { "details": format!("{}\u{1b}", "D".repeat(1200)) } });
+        json!({ "message": "m", "data": { "details": format!("\u{1b}{}", "D".repeat(1200)) } });
     let out = response_error(&long);
     assert_eq!(out.chars().filter(|c| *c == 'D').count(), 1000);
     assert!(!out.contains('\u{1b}'));
+    // Control-only text collapses to empty before the emptiness checks.
+    assert_eq!(
+        response_error(&json!({ "message": "\u{1b}\u{7}" })),
+        "peer request failed"
+    );
+    assert_eq!(
+        response_error(&json!({ "message": "m", "data": { "details": "\u{0}  \u{0}" } })),
+        "m"
+    );
+    // Blank-after-cleaning details fall back to the rest of data.
+    assert_eq!(
+        response_error(&json!({ "message": "m", "data": { "details": "\u{1b}", "code": 7 } })),
+        "m: {\"code\":7,\"details\":\"\\u001b\"}"
+    );
 }
 
 #[test]
