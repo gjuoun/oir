@@ -9,7 +9,6 @@ mod events;
 mod interactive;
 mod line_edit;
 mod markdown;
-mod mcp_serve;
 mod onboard;
 mod prompt;
 mod render;
