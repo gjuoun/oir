@@ -17,7 +17,7 @@ section: internals
 - **`type: shadow`**：经 shadow-agent 的 HTTP+SSE API 接入。
 - **远程与复用**：远程主机上的 oir（`host:`）、挂已有 session（`session:`）、另一个 daemon（`config_dir:`）。
 - **多 Agent 调度**：更高层的多 peer 任务分发与汇总（目前已经支持按 `peer_max_parallel` 并发跑多个 peer job）。
-- **`oir acp` server**：让 oir 自己也是一个 ACP agent，外部 client 可以直接接入（与已上线的 [Host 模式](/zh/docs/host/) 方向相反：Host 模式是 oir 作为 ACP client 拉起外部 harness）。
+- **`oir acp` server**：让 oir 自己也是一个 ACP agent，外部 client 可以直接接入。
 - **权限与进度**：权限审批 UI，以及运行中的进度流（目前只有完成后的 report）。
 
 ## 子 Agent 编排演进
