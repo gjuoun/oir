@@ -1,16 +1,9 @@
-//! Per-daemon shared read-only derivations (OIR-73): config and
-//! the system prompt are built once per
-//! fingerprint and shared (as Arc) across sessions instead of being
-//! rebuilt per session.
-//!
-//! Fingerprints are file metadata only (mtime_ns + len) for the config
-//! files, the `append_system_prompt_file` target they name, SKILL.md files,
-//! and command files involved — the same
-//! trade-off accepted in answers.md. A changed fingerprint rebuilds the
-//! entry; the old Arc stays alive until in-flight sessions drop it.
-//! Cache building lives only here; the CLI path never touches this code.
+//! Per-daemon shared read-only derivations (OIR-73): config and the system
+//! prompt build once per fingerprint (file metadata mtime+len) and stay shared
+//! as Arc across sessions; a changed fingerprint rebuilds the entry.
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
@@ -52,6 +45,8 @@ pub(crate) struct Shared {
     pub(crate) host: super::host_tokens::HostState,
     /// Process environment collected once (not per session/turn).
     env: OnceLock<Arc<BTreeMap<String, String>>>,
+    /// Loopback HTTP MCP endpoint address, set once the daemon binds it.
+    pub(crate) http_mcp_addr: OnceLock<SocketAddr>,
     /// Count of file-layer config parses (tests prove warm + first Run share one).
     #[cfg(test)]
     base_loads: std::sync::atomic::AtomicUsize,
@@ -154,6 +149,11 @@ fn applied_key(base: &str, o: &CliOverrides) -> String {
 }
 
 impl Shared {
+    #[cfg(test)]
+    pub(crate) fn set_process_env(&self, env: BTreeMap<String, String>) {
+        let _ = self.env.set(Arc::new(env));
+    }
+
     /// The daemon's process environment, collected once and shared.
     pub(crate) fn process_env(&self) -> &Arc<BTreeMap<String, String>> {
         self.env
