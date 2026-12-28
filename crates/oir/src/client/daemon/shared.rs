@@ -49,6 +49,7 @@ pub(crate) struct Shared {
     state: Mutex<State>,
     /// Per-session running state and pending steer/queue controls.
     pub(crate) sessions: Arc<Sessions>,
+    pub(crate) host_tokens: super::host_tokens::HostTokens,
     /// Process environment collected once (not per session/turn).
     env: OnceLock<Arc<BTreeMap<String, String>>>,
     /// Count of file-layer config parses (tests prove warm + first Run share one).

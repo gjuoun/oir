@@ -245,3 +245,35 @@ fn proto_version_constant_non_empty() {
     assert!(!VERSION.is_empty(), "crate version must be set");
     assert!(VERSION.chars().any(|c| c.is_ascii_digit()), "{VERSION}");
 }
+
+#[test]
+fn proto_host_tool_requests_roundtrip() {
+    let call = Request::HostToolCall {
+        token: "tok".to_owned(),
+        session_id: "sid".to_owned(),
+        tool: "peer_prompt".to_owned(),
+        input: json!({"task": "t", "peer": "agy"}),
+    };
+    let encoded = encode_request(&call).expect("encode");
+    assert!(encoded.contains("\"type\":\"host_tool_call\""), "{encoded}");
+    assert_eq!(decode_request(&encoded).expect("decode"), call);
+    let tools = Request::HostTools {
+        token: "tok".to_owned(),
+    };
+    let encoded = encode_request(&tools).expect("encode");
+    assert_eq!(decode_request(&encoded).expect("decode"), tools);
+}
+
+#[test]
+fn proto_host_tool_lines_roundtrip() {
+    let ack = Line::HostToolAck {
+        session_id: "sid".to_owned(),
+        tool: "peer_prompt".to_owned(),
+        body: "{\"job_id\":\"j1\"}".to_owned(),
+    };
+    assert_eq!(roundtrip_line(&ack), ack);
+    let tools = Line::HostTools {
+        tools: vec![json!({"name": "peer_prompt"})],
+    };
+    assert_eq!(roundtrip_line(&tools), tools);
+}

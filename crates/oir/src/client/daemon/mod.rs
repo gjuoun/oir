@@ -3,6 +3,8 @@
 pub mod bundle;
 pub mod client;
 pub mod connection;
+mod host_tokens;
+mod host_tool;
 pub mod paths;
 pub mod peer_host;
 mod peer_round;

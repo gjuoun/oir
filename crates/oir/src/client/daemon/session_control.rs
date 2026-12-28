@@ -118,9 +118,10 @@ pub(crate) fn handle_control(request: &Request, cfg: &Arc<Config>, shared: &Arc<
             control_message(cfg, shared, session_id, text, false)
         }
         Request::Stop { session_id } => stop_session(cfg, shared, session_id),
-        Request::Run { .. } | Request::Shutdown => {
-            runtime_error("invalid control request".to_owned())
-        }
+        Request::Run { .. }
+        | Request::Shutdown
+        | Request::HostToolCall { .. }
+        | Request::HostTools { .. } => runtime_error("invalid control request".to_owned()),
     }
 }
 
