@@ -63,7 +63,7 @@ helper | oir | desc: 本地 oir peer（同 daemon，独立 session） | model: g
 
 ## 限制
 
-- `type: oir` 第一版只在同一个 daemon 内生效：cwd 继承父会话，不支持跨主机、另一个 daemon，也不支持挂到已有 session；父会话不在 daemon 里运行时（如无 daemon 的直跑）会报错。
+- `type: oir` 第一版只在同一个 daemon 内生效：cwd 继承父会话，不支持跨主机、另一个 daemon，也不支持挂到已有 session；只能由 daemon 内的父会话调用（CLI 的所有 prompt 运行都经 daemon）；父会话没有 daemon 宿主时报错。
 - `type: oir` peer 内部不能再开 peer（不声明 peer 工具）。
 - `type: acp` 之外的其他接入方式（如 shadow-agent）不在当前版本内。
 - `type: acp` 的 `peer_steer` 以第二条 `session/prompt` 送达同一 session（ACP 没有专门的 steer 方法）：harness 交权时前一条 prompt 先以 `end_turn` 结束，本轮等 steer prompt 的响应再结算；harness 忙时拒绝该请求则在当前 prompt 结束后把指令作为同一轮的下一条 prompt 重发。`peer_kill` 只取消当前 turn，已排队的 fallback steer 仍会在下一轮执行（启动阶段被取消的 job 例外）。
