@@ -34,8 +34,8 @@ use crate::kernel::types::kind;
 use crate::tools::{ToolCtx, ToolOutput};
 
 mod agent_control;
+mod agent_executor;
 mod agent_host;
-mod agent_slots;
 mod background;
 mod codemode_prompt;
 mod compact;
@@ -71,7 +71,7 @@ pub(crate) use setup::tool_defs_for;
 pub use setup::user_event_payload;
 pub(crate) use setup::{TurnSetup, tool_defs_arc};
 pub(crate) use setup_peers::root_system_prompt;
-pub use steer::{ChildRegistry, RunningChild, SteerQueue, VecSteer, new_child_registry};
+pub use steer::{SessionLease, SessionRunFactory, SteerQueue, VecSteer};
 
 use turn_loop::loop_impl;
 
