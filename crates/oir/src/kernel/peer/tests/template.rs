@@ -15,14 +15,14 @@ fn tmpdir(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-const BASE: &str = "---\ntype: oir\ndescription: d\n---\nrole body\n";
+const BASE: &str = "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\n---\nrole body\n";
 
 #[test]
 fn template_closing_marker_without_trailing_newline_parses() {
-    let text = "---\ntype: oir\ndescription: hi\n---";
+    let text = "---\ntype: acp\ncommand: [\"agy\"]\ndescription: hi\n---";
     let t = parse_peer_template("p", text).expect("no trailing newline must parse");
     assert_eq!(t.prompt, "");
-    let with_body = "---\ntype: oir\ndescription: hi\n---\nbody";
+    let with_body = "---\ntype: acp\ncommand: [\"agy\"]\ndescription: hi\n---\nbody";
     let t = parse_peer_template("p", with_body).expect("body without trailing newline");
     assert_eq!(t.prompt, "body");
 }
@@ -53,8 +53,8 @@ fn template_command_escapes_and_empty_argv() {
 #[test]
 fn template_strict_frontmatter_rules() {
     for bad in [
-        "---\ntype: oir\ndescription: d\nmodle foo\n---\n",
-        "---\ntype: oir\ntype: oir\ndescription: d\n---\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nmodle foo\n---\n",
+        "---\ntype: acp\ntype: acp\ncommand: [\"agy\"]\ndescription: d\n---\n",
         "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv:\n  A: b\n---\n",
         "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nenv: {: \"v\"}\n---\n",
     ] {
@@ -66,18 +66,25 @@ fn template_strict_frontmatter_rules() {
 }
 
 #[test]
-fn load_layers_project_wins_and_fails_closed() {
+fn load_layers_project_fails_closed() {
     let dir = tmpdir("layers");
     let global = dir.join("global");
     let project = dir.join("project");
     let _ = fs::create_dir_all(&global);
     let _ = fs::create_dir_all(&project);
-    let _ = fs::write(global.join("agy.md"), "---\ntype: bogus\n---\n");
+    // A project-layer template shadows a good global one and is
+    // itself rejected (acp is user-layer only): fail-closed.
+    let _ = fs::write(global.join("agy.md"), BASE);
     let _ = fs::write(project.join("agy.md"), BASE);
     let load = load_peer_templates(Some(&global), &project);
-    assert_eq!(load.templates.len(), 1, "{:?}", load.errors);
-    assert!(load.errors.is_empty(), "{:?}", load.errors);
-    let _ = fs::write(global.join("agy.md"), BASE);
+    assert!(load.templates.is_empty(), "{:?}", load.templates);
+    assert_eq!(load.errors.len(), 1, "{:?}", load.errors);
+    assert!(
+        load.errors[0].message.contains("user config layer"),
+        "{}",
+        load.errors[0].message
+    );
+    // A bad project template likewise shadows a good global one.
     let _ = fs::write(project.join("agy.md"), "---\ntype: bogus\n---\n");
     let load = load_peer_templates(Some(&global), &project);
     assert!(load.templates.is_empty(), "{:?}", load.templates);
@@ -171,16 +178,20 @@ fn loader_rejects_duplicate_stems_in_one_dir() {
 }
 
 #[test]
-fn template_workdir_allowed_for_acp_and_oir_unknown_key_still_errors() {
+fn frontmatter_workdir_key_is_unknown_and_oir_type_errors() {
+    // workdir is a per-call peer_prompt argument now; the template
+    // frontmatter key was removed and fails as an unknown key.
     let acp =
         "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nworkdir: /tmp/somewhere\n---\nbody\n";
-    let t = parse_peer_template("p", acp).expect("acp workdir");
-    assert_eq!(t.workdir.as_deref(), Some("/tmp/somewhere"));
-    let oir = "---\ntype: oir\ndescription: d\nworkdir: rel/dir\n---\nbody\n";
-    let t = parse_peer_template("p", oir).expect("oir workdir");
-    assert_eq!(t.workdir.as_deref(), Some("rel/dir"));
-    let none = parse_peer_template("p", BASE).expect("no workdir");
-    assert_eq!(none.workdir, None);
+    let err = parse_peer_template("p", acp).expect_err("the cwd key must error");
+    assert!(err.contains("unknown frontmatter key"), "{err}");
+    assert!(err.contains("workdir"), "{err}");
+    let oir = "---\ntype: oir\ndescription: d\nmodel: group/flash\n---\nbody\n";
+    let err = parse_peer_template("p", oir).expect_err("type oir must error");
+    assert!(err.contains("removed"), "{err}");
+    assert!(err.contains("agents/*.md"), "{err}");
+    assert!(err.contains("\"p\""), "{err}");
+    let _none = parse_peer_template("p", BASE).expect("valid template without workdir");
     let bad = "---\ntype: oir\ndescription: d\nworkdir: /tmp\nworkdire: /tmp\n---\n";
     let err = parse_peer_template("p", bad).expect_err("unknown key still errors");
     assert!(err.contains("unknown frontmatter key"), "{err}");
