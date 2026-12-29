@@ -31,10 +31,13 @@ fn lifecycle_transitions_and_terminal_lock() {
     remove(id);
     register(spec(id, JobKind::Agent, "owner-life"));
     assert_eq!(get(id).expect("row").state, JobState::Queued);
-    assert!(
-        !transition(id, JobState::Done),
-        "queued must not skip running"
-    );
+    // Queued -> Done is the settle path for jobs that fail before
+    // Running (B1); exercise it on a scratch row.
+    let scratch = "jobs-test-life-0";
+    remove(scratch);
+    assert!(register(spec(scratch, JobKind::Agent, "owner-life")));
+    assert!(transition(scratch, JobState::Done), "queued settle allowed");
+    remove(scratch);
     assert!(transition(id, JobState::Running));
     assert!(transition(id, JobState::Done));
     assert!(
@@ -116,4 +119,125 @@ fn completed_take_once_and_wait_state() {
     assert!(take_completed("owner-wait").is_empty(), "taken once only");
     assert_eq!(wait_state("owner-wait", JobKind::Agent), WaitState::Idle);
     remove(job);
+}
+
+#[test]
+fn queued_settle_and_claim_and_register_refusal() {
+    let id = "jobs-test-claim-1";
+    remove(id);
+    let _ = take_completed("owner-claim");
+    assert!(register(spec(id, JobKind::Agent, "owner-claim")));
+    // Live rows are never covered by a second register (B1).
+    assert!(!register(spec(id, JobKind::Agent, "owner-claim")));
+    assert_eq!(get(id).expect("row").state, JobState::Queued);
+    // Claim on a live row is Active; second claim after settle races:
+    // exactly one caller claims a terminal row.
+    assert_eq!(
+        claim(id, "owner-claim", JobKind::Agent),
+        ClaimOutcome::Active
+    );
+    assert_eq!(claim(id, "other", JobKind::Agent), ClaimOutcome::Missing);
+    assert_eq!(
+        claim(id, "owner-claim", JobKind::Bash),
+        ClaimOutcome::Missing
+    );
+    // Queued -> Done settle is allowed (runtime/lease failure paths).
+    assert!(settle_agent(
+        id,
+        JobState::Done,
+        JobOutcome::Error,
+        "t".to_owned(),
+        completed("owner-claim", id),
+    ));
+    assert_eq!(get(id).expect("row").state, JobState::Done);
+    // B2: immediately Ready, never Idle between transition and report.
+    assert_eq!(wait_state("owner-claim", JobKind::Agent), WaitState::Ready);
+    // Duplicate settle does not re-report.
+    assert!(!settle_agent(
+        id,
+        JobState::Done,
+        JobOutcome::Ok,
+        "t2".to_owned(),
+        completed("owner-claim", id),
+    ));
+    assert_eq!(take_completed("owner-claim").len(), 1);
+    // Concurrent continue: first claim wins, second sees Active.
+    assert_eq!(
+        claim(id, "owner-claim", JobKind::Agent),
+        ClaimOutcome::Claimed(JobState::Done)
+    );
+    assert_eq!(
+        claim(id, "owner-claim", JobKind::Agent),
+        ClaimOutcome::Active
+    );
+    // Register refuses to cover the claimed (live) row; take_claim adopts.
+    assert!(!register(spec(id, JobKind::Agent, "owner-claim")));
+    assert!(take_claim(id));
+    assert!(!take_claim(id), "claim adopted exactly once");
+    // Adopted row is live Queued and settles normally.
+    assert_eq!(
+        claim(id, "owner-claim", JobKind::Agent),
+        ClaimOutcome::Active
+    );
+    assert!(settle_agent(
+        id,
+        JobState::Done,
+        JobOutcome::Ok,
+        "t3".to_owned(),
+        completed("owner-claim", id),
+    ));
+    remove(id);
+}
+
+#[test]
+fn release_claim_restores_terminal() {
+    let id = "jobs-test-claim-release";
+    remove(id);
+    assert!(register(spec(id, JobKind::Agent, "owner-rel")));
+    assert!(transition(id, JobState::Cancelled));
+    assert_eq!(
+        claim(id, "owner-rel", JobKind::Agent),
+        ClaimOutcome::Claimed(JobState::Cancelled)
+    );
+    release_claim(id, JobState::Cancelled);
+    assert_eq!(get(id).expect("row").state, JobState::Cancelled);
+    remove(id);
+}
+
+#[test]
+fn completed_reports_capped_per_parent() {
+    let parent = "owner-cap";
+    let _ = take_completed(parent);
+    for i in 0..70 {
+        enqueue_completed(completed(parent, &format!("jobs-test-cap-{i}")));
+    }
+    let taken = take_completed(parent);
+    assert_eq!(taken.len(), 64, "oldest dropped at the per-parent cap");
+    assert_eq!(taken[0].job_id, "jobs-test-cap-6");
+    // Prepend (L3 retry) restores order at the front.
+    enqueue_completed(completed(parent, "jobs-test-cap-x"));
+    prepend_completed(vec![completed(parent, "jobs-test-cap-first")]);
+    let taken = take_completed(parent);
+    assert_eq!(taken[0].job_id, "jobs-test-cap-first");
+    assert_eq!(taken[1].job_id, "jobs-test-cap-x");
+}
+
+#[test]
+fn terminal_agent_rows_evicted_oldest_first() {
+    let prefix = "jobs-test-evict-";
+    let mut mine = vec![];
+    for i in 0..560 {
+        let id = format!("{prefix}{i}");
+        if register(spec(&id, JobKind::Agent, "owner-evict")) {
+            assert!(transition(&id, JobState::Running));
+            assert!(transition(&id, JobState::Done));
+            mine.push(id);
+        }
+    }
+    let present = mine.iter().filter(|id| get(id).is_some()).count();
+    assert!(present <= 512, "terminal agent rows capped: {present}");
+    assert!(get(mine.last().expect("last")).is_some(), "newest kept");
+    for id in &mine {
+        remove(id);
+    }
 }
