@@ -211,6 +211,10 @@ fn proto_control_requests_and_lines_roundtrip() {
         usage: UsageLine::default(),
         cost: None,
         stats: SessionStats::default(),
+        peer_events: vec![crate::client::daemon::proto::PeerEventLine {
+            kind: "peer_message".to_owned(),
+            text: "hello".to_owned(),
+        }],
     };
     for line in [
         Line::Ack {
@@ -238,6 +242,20 @@ fn proto_rejects_unknown_type() {
         err_req.0.contains("bogus") || err_req.0.contains("unknown"),
         "{err_req}"
     );
+}
+
+#[test]
+fn proto_decodes_old_daemon_session_without_peer_events() {
+    // An old daemon omits peer_events entirely; #[serde(default)] fills
+    // it in, and a normal session never serializes an empty key.
+    let old = r#"{"type":"session","session":{"id":"s1","created_ns":1,"state":"idle"}}"#;
+    let line = decode_line(old).expect("decode old session line");
+    let Line::Session { session } = line else {
+        panic!("expected session line");
+    };
+    assert!(session.peer_events.is_empty(), "{session:?}");
+    let encoded = encode_line(&Line::Session { session }).expect("encode");
+    assert!(!encoded.contains("peer_events"), "{encoded}");
 }
 
 #[test]
