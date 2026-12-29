@@ -28,7 +28,7 @@ const acks = await Promise.all([
 log({ acks });
 ```
 
-- At the next step boundary or turn end, the parent dequeues up to `subagent_max_parallel` jobs in FIFO order and runs them **concurrently**, appending each job's report back to the parent session as an `agent_report` event in completion order.
+- Jobs run immediately and concurrently on independent executor threads (one daemon-wide FIFO slot counter; see the limit below). At the next step boundary — and at turn end — the parent waits for its notify jobs to settle, then injects their reports in order as `agent_report` events.
 - `context: fresh` (default) gives the subagent only the task; `fork` also carries the parent conversation up to the spawn point.
 - `workdir` (optional): the working directory of a new job — the child session's cwd (relative paths in `read` / `write` / `edit` / `bash` resolve against it). Relative paths resolve against the parent session's cwd and must name an existing directory or the call errors. Omitting it (or passing whitespace only) inherits the parent cwd; it is ignored when `job_id` continues a job, which keeps its original cwd.
 - Calling `agent_prompt` with `job_id` on a running or queued job errors — use `agent_steer`. Calling `agent_steer` on an idle job errors — use `agent_prompt`. Calling `agent_kill` on an idle job is an idempotent no-op.
@@ -60,16 +60,16 @@ Search and report evidence only (paths, line numbers, command output); do not ed
 
 ## No templates, no subagent tools
 
-There is no built-in default preset: to use subagents, write template files yourself in `<config dir>/agents/*.md` or `<cwd>/.oir/agents/*.md` in the format above (see `finder.md`; for a general-purpose worker, drop in your own `worker.md` describing the role). When the current turn may not spawn (depth limit reached), or when there are no template files at all, the `agent_prompt` / `agent_steer` / `agent_kill` tools are not declared at all. Setting `subagents` to `false` or `"off"` is still a config error, and `"explicit"` appends a hint asking to use subagents only on explicit request.
+There is no built-in default preset: to use subagents, write template files yourself in `<config dir>/agents/*.md` or `<cwd>/.oir/agents/*.md` in the format above (see `finder.md`; for a general-purpose worker, drop in your own `worker.md` describing the role). When the current turn may not spawn (a subagent session can never spawn, so the effective depth limit is 1), or when there are no template files at all, the `agent_prompt` / `agent_steer` / `agent_kill` tools are not declared at all. Setting `subagents` to `false` or `"off"` is still a config error, and `"explicit"` appends a hint asking to use subagents only on explicit request.
 
 A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`. Root-only `append_system_prompt*` is never passed to subagents.
 
 ## Parallelism, depth, and reports
 
-- `subagent_max_parallel`: defaults to **20** (≥ 1), capping how many subagent jobs execute concurrently in a batch (and gating spawn prep inside codemode).
+- `subagent_max_parallel`: defaults to **20** (≥ 1), one daemon-wide count: queued+running subagent jobs are counted together and each spawn is admitted against its own limit, waiting FIFO for a slot (cancellably) when full — not a separate pool per session or batch (codemode spawn prep included).
 - The `subagent_max_depth` config key was removed (OIR-175): subagents cannot nest, and a subagent session declares none of the six `agent_*` / `peer_*` tools (`job_*` / `process` stay available); writing the key again is a removed-key config error.
 - When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message header carries `report: <path>` (that job's own path only). The result JSON's `report_path` is a different file: the root session's final text for the turn, written out only for `--output-format json` / `stream-json`, not an individual job's report.
 
 ## Relationship to Peer
 
-This page covers single-runtime Subagents (`agent_*` tools). **Peer** — calling an external coding harness or another oir session as a persistent colleague — is a separate capability line (`peer_*` tools); see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
+This page covers single-runtime Subagents (`agent_*` tools). **Peer** — calling an external coding harness (an ACP peer) as a persistent colleague — is a separate capability line (`peer_*` tools); see [Peers](/docs/peers/) and [Peer templates](/docs/peer-templates/).
