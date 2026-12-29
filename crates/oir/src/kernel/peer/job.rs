@@ -138,9 +138,8 @@ pub(super) fn peer_outcome(status: &str) -> crate::kernel::jobs::JobOutcome {
 
 /// Mirror a peer job entering the running state into kernel jobs.
 /// Called at spawn_turn entry in job_run.rs (start and continue both
-/// route through spawn_turn; the brief starting window before a live
-/// session exists has no row yet and the peer registry stays
-/// authoritative during it).
+/// route through spawn_turn; the row is raised from Queued when it
+/// exists, registered fresh otherwise).
 pub(super) fn mirror_registered(job_id: &str, parent_sid: &str, name: &str) {
     use crate::kernel::jobs::JobState;
     let live = matches!(
@@ -157,6 +156,7 @@ pub(super) fn mirror_registered(job_id: &str, parent_sid: &str, name: &str) {
             name: name.to_owned(),
             notify: true,
             owner_sid: parent_sid.to_owned(),
+            timeout_ms: None,
         });
     }
     crate::kernel::jobs::set_transcript(

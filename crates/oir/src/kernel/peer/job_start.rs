@@ -106,6 +106,7 @@ pub(super) fn reserve_job(
         name: name.to_owned(),
         notify: true,
         owner_sid: ctx.parent_sid.clone(),
+        timeout_ms: None,
     });
     Ok(generation)
 }
@@ -123,6 +124,7 @@ pub(super) fn ensure_queued_row(job_id: &str, parent_sid: &str, name: &str) {
             name: name.to_owned(),
             notify: true,
             owner_sid: parent_sid.to_owned(),
+            timeout_ms: None,
         });
     }
 }

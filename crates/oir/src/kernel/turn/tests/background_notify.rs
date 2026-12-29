@@ -1,12 +1,10 @@
 use super::agent_support::{multi_tool_calls_sse, sse_resp};
 use super::*;
-
 fn job_id_from_body(body: &str) -> String {
     let start = body.find("[job j").expect("job handle in request body") + 5;
     let rest = &body[start..];
     rest[..rest.find(' ').expect("job id terminator")].to_string()
 }
-
 fn session_ctx(fx: &Fixture) -> ToolCtx {
     ToolCtx {
         cwd: fx.dir.clone(),
@@ -14,7 +12,6 @@ fn session_ctx(fx: &Fixture) -> ToolCtx {
         ..ToolCtx::default()
     }
 }
-
 async fn run_turn_on(
     fx: &mut Fixture,
     responses: Vec<Vec<u8>>,
@@ -50,7 +47,6 @@ async fn run_turn_on(
     server.abort();
     (bodies, outcome, elapsed)
 }
-
 async fn run_bg_turn(
     tag: &str,
     responses: Vec<Vec<u8>>,
@@ -60,7 +56,6 @@ async fn run_bg_turn(
     let (bodies, outcome, elapsed) = run_turn_on(&mut fx, responses, prompt).await;
     (fx, bodies, outcome, elapsed)
 }
-
 #[tokio::test]
 async fn turn_end_waits_for_notify_job_and_continues() {
     let args = serde_json::to_string(&json!({
@@ -109,7 +104,6 @@ async fn turn_end_waits_for_notify_job_and_continues() {
         }
     }
 }
-
 #[tokio::test]
 async fn turn_end_skips_notify_false_job() {
     let args = serde_json::to_string(&json!({
@@ -138,20 +132,23 @@ async fn turn_end_skips_notify_false_job() {
         "notify=false job is silent: {events:?}"
     );
     let id = job_id_from_body(&seen[1]);
-    let killed = crate::tools::shell::process(
-        &json!({"action": "kill", "job_id": id}),
-        &ToolCtx::default(),
-    )
-    .await;
+    // OIR-177: direct process path owner-filters; kill as the owning session.
+    let kill_ctx = ToolCtx {
+        cwd: fx.dir.clone(),
+        session: Some(fx.sid.clone()),
+        ..ToolCtx::default()
+    };
+    let killed =
+        crate::tools::shell::process(&json!({"action": "kill", "job_id": id}), &kill_ctx).await;
     assert!(!killed.is_error, "{}", killed.content);
 }
 
-fn four_status_calls_sse(job_id: &str) -> String {
+fn status_calls_sse(job_id: &str, n: usize) -> String {
     let args = serde_json::to_string(&json!({"action": "status", "job_id": job_id})).unwrap();
-    let ids = ["call_s0", "call_s1", "call_s2", "call_s3"];
+    let ids: Vec<String> = (0..n).map(|i| format!("call_s{i}")).collect();
     let calls: Vec<(&str, &str, &str)> = ids
         .iter()
-        .map(|id| (*id, "process", args.as_str()))
+        .map(|id| (id.as_str(), "process", args.as_str()))
         .collect();
     multi_tool_calls_sse(&calls)
 }
@@ -167,19 +164,19 @@ fn tool_results(fx: &Fixture) -> Vec<serde_json::Value> {
 }
 
 fn assert_poll_limit_results(results: &[serde_json::Value]) {
-    assert_eq!(results.len(), 4, "{results:?}");
-    for r in &results[..3] {
+    assert_eq!(results.len(), 5, "{results:?}");
+    for r in &results[..4] {
         assert_eq!(r["is_error"], json!(false), "{r}");
         assert!(
             !r["content"].as_str().unwrap_or("").contains("poll limit"),
             "{r}"
         );
     }
-    let fourth = &results[3];
+    let fourth = &results[4];
     assert_eq!(fourth["is_error"], json!(true), "{fourth}");
     let content = fourth["content"].as_str().unwrap_or("");
     assert!(
-        content.contains("poll limit reached (3 consecutive process status calls)"),
+        content.contains("poll limit reached (5 job queries in the last 10 tool calls)"),
         "{fourth}"
     );
 }
@@ -203,20 +200,23 @@ async fn poll_limit_stop_ends_turn_without_running_notify_job() {
 
 #[tokio::test]
 async fn repeated_status_reads_of_completed_job_do_not_trigger() {
-    let owner = format!("bg-poll-completed-{}", std::process::id());
+    // OIR-177: job tools are owner-isolated (this job previously was
+    // read cross-owner through the unfiltered direct path), so the
+    // job belongs to the turn's own session.
+    let mut fx = fixture("bg-poll-completed");
     let job = crate::tools::shell::spawn_background(
         "printf done",
         &std::env::temp_dir(),
-        Some(owner.clone()),
+        Some(fx.sid.clone()),
         true,
     )
     .expect("spawn");
-    crate::tools::shell::wait_completed(&owner).await;
+    crate::tools::shell::wait_completed(&fx.sid).await;
     let responses = vec![
-        sse_resp(&four_status_calls_sse(&job.id)),
+        sse_resp(&status_calls_sse(&job.id, 4)),
         sse_resp(&text_sse("still here")),
     ];
-    let (fx, bodies, outcome, _elapsed) = run_bg_turn("bg-poll-completed", responses, "poll").await;
+    let (bodies, outcome, _elapsed) = run_turn_on(&mut fx, responses, "poll").await;
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(
         seen.len(),
@@ -246,7 +246,7 @@ async fn turn_poll_limit_waits_for_notify_job_then_continues() {
     )
     .expect("spawn");
     let responses = vec![
-        sse_resp(&four_status_calls_sse(&job.id)),
+        sse_resp(&status_calls_sse(&job.id, 5)),
         sse_resp(&text_sse("all done")),
     ];
     let (bodies, outcome, elapsed) = run_turn_on(&mut fx, responses, "poll").await;

@@ -176,6 +176,7 @@ pub(super) fn submit(
         name: prep.plan.name.clone(),
         notify: true,
         owner_sid: parent_sid.to_owned(),
+        timeout_ms: None,
     });
     if !registered && !crate::kernel::jobs::take_claim(&job_id) {
         return false;

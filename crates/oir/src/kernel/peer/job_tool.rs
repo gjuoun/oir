@@ -140,8 +140,6 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
     Ok(ack(job_id, &peer, "running", json!({})))
 }
 
-/// Drop guard for the start phase: until the turn task takes over, a
-/// panic/abort here must remove the reserved slot and wake waiters.
 struct StartGuard {
     job_id: String,
     armed: bool,
@@ -161,8 +159,6 @@ impl Drop for StartGuard {
     }
 }
 
-/// Remove a failed/cancelled starting job and surface any steer queued
-/// while it was starting as an error report instead of dropping it.
 fn fail_start(job_id: &str, reason: &str) {
     let mut reg = lock_registry();
     if let Some(entry) = reg.jobs.remove(job_id)

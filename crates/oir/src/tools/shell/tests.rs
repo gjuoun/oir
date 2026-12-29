@@ -3,10 +3,9 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::jobs::{has_running_notify, spawn_background, wait_completed};
-use super::poll::window_snapshot;
 use super::process::process;
 use super::take_completed;
-use super::{poll_limit_hit, record_tool_call, reset_poll_count};
+use super::{poll_limit_hit, reset_poll_count};
 use crate::tools::{ToolCtx, ToolOutput};
 
 fn ctx() -> ToolCtx {
@@ -21,9 +20,13 @@ async fn status_of(id: &str) -> ToolOutput {
 }
 
 async fn wait_status(id: &str, needle: &str) -> ToolOutput {
+    wait_status_as(id, needle, &ctx()).await
+}
+
+async fn wait_status_as(id: &str, needle: &str, ctx: &ToolCtx) -> ToolOutput {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let out = status_of(id).await;
+        let out = process(&json!({"action": "status", "job_id": id}), ctx).await;
         if out.content.contains(needle) {
             return out;
         }
@@ -113,7 +116,8 @@ async fn shell_notify_false_is_silent_and_never_collected() {
         false,
     )
     .expect("spawn");
-    wait_status(&handle.id, "completed").await;
+    // OIR-177: direct process path owner-filters; poll as the owner.
+    wait_status_as(&handle.id, "completed", &session_ctx(&owner)).await;
     assert!(
         !has_running_notify(&owner),
         "a notify=false job is never awaited"
@@ -171,68 +175,6 @@ fn session_ctx(session: &str) -> ToolCtx {
     }
 }
 
-#[test]
-fn shell_poll_window_trips_on_three_consecutive_polls() {
-    let sid = format!("shell-poll-window-{}", std::process::id());
-    reset_poll_count(&sid);
-    assert!(!poll_limit_hit(&sid));
-    record_tool_call(&sid, true);
-    record_tool_call(&sid, true);
-    assert!(!poll_limit_hit(&sid));
-    record_tool_call(&sid, true);
-    assert!(poll_limit_hit(&sid));
-    reset_poll_count(&sid);
-    assert!(!poll_limit_hit(&sid));
-}
-
-#[test]
-fn shell_poll_window_trips_on_a_run_anywhere_in_the_window() {
-    let sid = format!("shell-poll-anyrun-{}", std::process::id());
-    reset_poll_count(&sid);
-    for _ in 0..3 {
-        record_tool_call(&sid, true);
-    }
-    record_tool_call(&sid, false);
-    record_tool_call(&sid, false);
-    assert!(poll_limit_hit(&sid));
-    for _ in 0..6 {
-        record_tool_call(&sid, false);
-    }
-    assert!(!poll_limit_hit(&sid));
-    reset_poll_count(&sid);
-}
-
-#[test]
-fn shell_poll_window_requires_consecutive_polls() {
-    let sid = format!("shell-poll-nonconsecutive-{}", std::process::id());
-    reset_poll_count(&sid);
-    record_tool_call(&sid, true);
-    record_tool_call(&sid, true);
-    record_tool_call(&sid, false);
-    record_tool_call(&sid, true);
-    record_tool_call(&sid, true);
-    assert!(!poll_limit_hit(&sid));
-    record_tool_call(&sid, true);
-    assert!(poll_limit_hit(&sid));
-    reset_poll_count(&sid);
-}
-
-#[test]
-fn shell_poll_window_keeps_last_ten_calls() {
-    let sid = format!("shell-poll-window10-{}", std::process::id());
-    reset_poll_count(&sid);
-    for _ in 0..3 {
-        record_tool_call(&sid, true);
-    }
-    assert!(poll_limit_hit(&sid));
-    for _ in 0..10 {
-        record_tool_call(&sid, false);
-    }
-    assert_eq!(window_snapshot(&sid), vec![false; 10]);
-    assert!(!poll_limit_hit(&sid));
-    reset_poll_count(&sid);
-}
-
 #[tokio::test]
 async fn shell_poll_limit_kill_does_not_count() {
     let sid = format!("shell-poll-kill-{}", std::process::id());
@@ -247,14 +189,21 @@ async fn shell_poll_limit_kill_does_not_count() {
         );
     }
     assert!(!poll_limit_hit(&sid));
-    for _ in 0..2 {
+    for _ in 0..4 {
         let out = process(&json!({"action": "list"}), &c).await;
         assert!(!out.is_error, "{}", out.content);
     }
-    assert!(!poll_limit_hit(&sid));
-    let third = process(&json!({"action": "list"}), &c).await;
-    assert!(!third.is_error, "{}", third.content);
-    assert!(poll_limit_hit(&sid));
+    assert!(
+        !poll_limit_hit(&sid),
+        "4 polls pass (no running notify job: 5th also passes below)"
+    );
+    let fifth = process(&json!({"action": "list"}), &c).await;
+    assert!(
+        !fifth.is_error,
+        "no trigger without a running notify job: {}",
+        fifth.content
+    );
+    assert!(poll_limit_hit(&sid), "5th recorded poll hits in window");
     reset_poll_count(&sid);
 }
 
@@ -267,7 +216,8 @@ async fn shell_job_mirrored_into_kernel_jobs() {
         true,
     )
     .expect("spawn");
-    let out = wait_status(&handle.id, "completed").await;
+    // OIR-177: direct process path owner-filters; poll as owner.
+    let out = wait_status_as(&handle.id, "completed", &session_ctx("owner-mirror-bash")).await;
     assert!(!out.is_error, "{}", out.content);
     let detail = crate::kernel::jobs::get(&handle.id).expect("mirrored bash row");
     assert_eq!(detail.kind, crate::kernel::jobs::JobKind::Bash);

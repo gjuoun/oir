@@ -24,7 +24,7 @@ The template `type` must be `acp` (an external coding harness over ACP, stdio JS
 
 `peer_steer` sends the text as a second `session/prompt` on the same session (the harness hands the current turn over to it; if the harness refuses while busy, the text is re-sent as the next prompt of the same round once the active prompt settles). The ack has **no** `fallback` when the text reached the running round; if the session is not running yet, between turns, or being cancelled, it falls back to queueing with `fallback: true`. At most 64 queued steers (more error).
 
-`peer_kill` cancels the job's current turn (session kept, resumable with `peer_prompt` + `job_id`); idle jobs return an idempotent ack (`status: "idle"`). Missing or unknown `job_id` returns an error (`is_error`). Already-queued fallback steers still run as the next turn after kill (except a job cancelled while still starting: its queued steers are dropped with an error report).
+`peer_kill` cancels the job's current turn (session kept, resumable with `peer_prompt` + `job_id`); idle jobs return an idempotent ack (`status: "idle"`). Missing or unknown `job_id` returns an error (`is_error`). Already-queued fallback steers are discarded on kill (the queue and steer handle are cleared before cancel), except a job cancelled while still starting, whose queued steers are dropped with an error report.
 
 ## Concurrency limit
 
@@ -52,5 +52,5 @@ Every peer job gets its own session record in the store (template, per-turn stat
 ## Limitations
 
 - Legacy `type: oir` templates were removed: the template file errors with a migration hint — use a subagent template under `agents/*.md` instead.
-- `peer_steer` is delivered as a second `session/prompt` on the same session (ACP has no dedicated steer method): a harness that hands the turn over ends the earlier prompt with `end_turn` first and the round settles on the steer prompt's response; a harness that refuses the second prompt while busy gets the text re-sent as the next prompt of the same round. `peer_kill` cancels only the current turn, so already-queued fallback steers still run as the next turn (except a job cancelled while still starting).
+- `peer_steer` is delivered as a second `session/prompt` on the same session (ACP has no dedicated steer method): a harness that hands the turn over ends the earlier prompt with `end_turn` first and the round settles on the steer prompt's response; a harness that refuses the second prompt while busy gets the text re-sent as the next prompt of the same round. `peer_kill` cancels only the current turn and discards already-queued fallback steers (except a job cancelled while still starting, whose queued steers surface as an error report).
 - If a job child dies, the session is resumed with `session/load` when the harness supports it; otherwise the call errors and asks for a new job.

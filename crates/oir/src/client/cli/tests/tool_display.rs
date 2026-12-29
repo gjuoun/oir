@@ -73,6 +73,16 @@ fn process_shows_action_and_optional_job() {
 }
 
 #[test]
+fn job_tools_show_job_id() {
+    assert_eq!(display("job_list", &json!({})), "");
+    assert_eq!(
+        display("job_status", &json!({"job_id": "j9", "tail_lines": 5})),
+        "j9"
+    );
+    assert_eq!(display("job_kill", &json!({"job_id": "s_2"})), "s_2");
+}
+
+#[test]
 fn agent_tools_show_their_params() {
     assert_eq!(
         display(

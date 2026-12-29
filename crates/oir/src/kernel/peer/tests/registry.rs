@@ -160,3 +160,65 @@ fn idle_eviction_is_lru_and_keeps_running_jobs() {
     assert!(reg.jobs.contains_key("live"), "running entry kept");
     assert!(reg.jobs.contains_key("j510"));
 }
+
+#[test]
+fn queued_row_then_running_then_failed_and_max_tokens() {
+    let job = "peer-mirror-queued-1";
+    crate::kernel::jobs::remove(job);
+    let queued = || {
+        crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+            id: job.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Peer,
+            state: crate::kernel::jobs::JobState::Queued,
+            name: String::new(),
+            notify: true,
+            owner_sid: "parent-q".to_owned(),
+            timeout_ms: None,
+        })
+    };
+    queued();
+    let d = crate::kernel::jobs::get_for_owner("parent-q", job).expect("queued row");
+    assert_eq!(d.state, crate::kernel::jobs::JobState::Queued);
+    assert!(crate::kernel::jobs::get_for_owner("other", job).is_none());
+    mirror_registered(job, "parent-q", "");
+    let d = crate::kernel::jobs::get(job).expect("running row");
+    assert_eq!(
+        d.state,
+        crate::kernel::jobs::JobState::Running,
+        "queued raises to running"
+    );
+    mirror_settled(job, "max_tokens");
+    let d = crate::kernel::jobs::get(job).expect("settled row");
+    assert_eq!(d.outcome, Some(crate::kernel::jobs::JobOutcome::MaxTokens));
+    // failed start: Queued -> Cancelled/Error, no zombie Queued
+    queued();
+    mirror_cancelled(job, crate::kernel::jobs::JobOutcome::Error);
+    let d = crate::kernel::jobs::get(job).expect("failed row");
+    assert_eq!(d.state, crate::kernel::jobs::JobState::Cancelled);
+    assert_eq!(d.outcome, Some(crate::kernel::jobs::JobOutcome::Error));
+    crate::kernel::jobs::remove(job);
+}
+
+#[test]
+fn peer_kill_by_id_clears_queue_before_cancel() {
+    use super::super::job::lock_registry;
+    let job = "peer-kill-clear-1";
+    let token = tokio_util::sync::CancellationToken::new();
+    {
+        let mut reg = lock_registry();
+        reg.jobs.remove(job);
+        let mut e = entry("parent-kill", true, 1);
+        e.queue = vec!["queued-steer".to_owned()];
+        e.cancel = Some(token.clone());
+        reg.jobs.insert(job.to_owned(), e);
+    }
+    let ack = crate::kernel::peer::kill_by_id("parent-kill", job).expect("kill");
+    assert!(ack.contains("cancelled"), "{ack}");
+    assert!(token.is_cancelled(), "token cancelled");
+    let reg = lock_registry();
+    let e = reg.jobs.get(job).expect("entry kept");
+    assert!(e.queue.is_empty(), "fallback queue cleared on kill");
+    assert!(e.steer.is_none(), "steer handle cleared on kill");
+    drop(reg);
+    lock_registry().jobs.remove(job);
+}

@@ -186,31 +186,40 @@ fn push_steer(entry: &mut super::job::JobEntry, job_id: &str, task: String) -> R
 
 pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_kill requires job_id".to_owned())?;
+    kill_by_id(&ctx.parent_sid, &job_id)
+}
+
+/// Owner-checked peer kill by id (job_kill): under the registry lock,
+/// clear the fallback steer queue and native steer handle first, then
+/// cancel, so queued fallback steers never run after the kill.
+pub(crate) fn kill_by_id(parent_sid: &str, job_id: &str) -> Result<String, String> {
     let mut reg = lock_registry();
-    let Some(entry) = reg.jobs.get_mut(&job_id) else {
+    let Some(entry) = reg.jobs.get_mut(job_id) else {
         return Err(format!(
             "unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name"
         ));
     };
-    if entry.parent_sid != ctx.parent_sid {
+    if entry.parent_sid != parent_sid {
         return Err(format!("peer job {job_id:?} belongs to another session"));
     }
     let peer = entry.peer.clone();
     if entry.running {
+        entry.queue.clear();
+        entry.steer = None;
         if let Some(token) = &entry.cancel {
             token.cancel();
         }
-        Ok(ack(&job_id, &peer, "cancelled", json!({})))
+        Ok(ack(job_id, &peer, "cancelled", json!({})))
     } else if entry.session.is_none() {
         Ok(ack(
-            &job_id,
+            job_id,
             &peer,
             "idle",
             json!({ "detail": "this peer job has no live session; start a new job with peer_prompt and a peer name" }),
         ))
     } else {
         Ok(ack(
-            &job_id,
+            job_id,
             &peer,
             "idle",
             json!({ "detail": "nothing to kill; continue with peer_prompt and job_id" }),

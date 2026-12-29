@@ -125,6 +125,7 @@ pub(super) fn kill_agent(store: &mut Store, parent_sid: &str, id: &str) -> Resul
         use crate::kernel::jobs::JobState;
         match row.state {
             JobState::Queued => {
+                crate::kernel::jobs::clear_steer(id);
                 if let Some(token) = crate::kernel::jobs::cancel_token(id) {
                     token.cancel();
                 }
@@ -133,6 +134,7 @@ pub(super) fn kill_agent(store: &mut Store, parent_sid: &str, id: &str) -> Resul
                 ));
             }
             JobState::Running => {
+                crate::kernel::jobs::clear_steer(id);
                 if let Some(token) = crate::kernel::jobs::cancel_token(id) {
                     token.cancel();
                 }

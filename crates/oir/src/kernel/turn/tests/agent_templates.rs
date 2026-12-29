@@ -239,6 +239,7 @@ fn turn_steer_and_kill_running_child_via_registry() {
         name: String::new(),
         notify: true,
         owner_sid: fx.sid.clone(),
+        timeout_ms: None,
     });
     crate::kernel::jobs::set_cancel(job_id, token.clone());
     let steer_handle = steer.clone();
@@ -274,6 +275,7 @@ fn turn_steer_and_kill_running_child_via_registry() {
                 name: String::new(),
                 notify: true,
                 owner_sid: fx.sid.clone(),
+                timeout_ms: None,
             }
         ));
         crate::kernel::jobs::set_cancel(id, token.clone());

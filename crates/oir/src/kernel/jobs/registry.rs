@@ -25,6 +25,7 @@ pub(super) struct Entry {
     pub(super) outcome: Option<JobOutcome>,
     pub(super) exit_code: Option<i32>,
     pub(super) transcript: Option<String>,
+    pub(super) timeout_ms: Option<u64>,
     pub(super) cancel: Option<CancellationToken>,
     pub(super) steer: Option<SteerHandle>,
     pub(super) seq: u64,
@@ -139,6 +140,7 @@ fn detail_of(id: &str, entry: &Entry) -> JobDetail {
         outcome: entry.outcome,
         exit_code: entry.exit_code,
         transcript: entry.transcript.clone(),
+        timeout_ms: entry.timeout_ms,
     }
 }
 
@@ -168,6 +170,7 @@ pub fn register(spec: JobSpec) -> bool {
             outcome: None,
             exit_code: None,
             transcript: None,
+            timeout_ms: spec.timeout_ms,
             cancel: None,
             steer: None,
             seq,
@@ -199,6 +202,27 @@ pub fn transition(id: &str, next: JobState) -> bool {
 pub fn get(id: &str) -> Option<JobDetail> {
     let reg = lock();
     reg.jobs.get(id).map(|e| detail_of(id, e))
+}
+
+/// Owner-filtered lookup: None on owner mismatch (same filter as list_for_owner).
+pub fn get_for_owner(owner_sid: &str, id: &str) -> Option<JobDetail> {
+    let reg = lock();
+    reg.jobs
+        .get(id)
+        .filter(|e| e.owner_sid == owner_sid)
+        .map(|e| detail_of(id, e))
+}
+
+/// Clear the in-memory steer handle; returns whether a row existed.
+pub fn clear_steer(id: &str) -> bool {
+    let mut reg = lock();
+    match reg.jobs.get_mut(id) {
+        Some(entry) => {
+            entry.steer = None;
+            true
+        }
+        None => false,
+    }
 }
 
 pub fn list_for_owner(owner_sid: &str) -> Vec<JobRow> {

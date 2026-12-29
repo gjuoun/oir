@@ -30,6 +30,7 @@ pub fn claim(id: &str, owner_sid: &str, kind: JobKind) -> ClaimOutcome {
     entry.outcome = None;
     entry.transcript = None;
     entry.tail = String::new();
+    entry.timeout_ms = None;
     entry.cancel = None;
     entry.steer = None;
     ClaimOutcome::Claimed(prior)
@@ -87,6 +88,8 @@ pub fn settle_agent(
                 Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
             entry.outcome = Some(outcome);
             entry.transcript = Some(transcript);
+            entry.cancel = None;
+            entry.steer = None;
             push_capped(&mut reg, done);
             true
         }

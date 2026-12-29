@@ -11,12 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-mod hooks;
-mod hooks_e2e;
-mod hooks_e2e_more;
-mod hooks_stop;
-mod hooks_support;
-
 mod codemode;
 mod codemode_agent;
 mod codemode_agent_bg;
@@ -24,6 +18,11 @@ mod codemode_agent_ctx;
 mod codemode_agent_limit;
 mod codemode_only;
 mod codemode_timeout;
+mod hooks;
+mod hooks_e2e;
+mod hooks_e2e_more;
+mod hooks_stop;
+mod hooks_support;
 #[cfg(feature = "tls")]
 mod mcp;
 mod media_read;
@@ -53,6 +52,7 @@ mod agent_tools;
 mod append_prompt;
 mod background_notify;
 mod background_notify_race;
+mod job_tools;
 mod steer;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {

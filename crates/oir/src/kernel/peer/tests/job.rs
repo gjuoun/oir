@@ -236,3 +236,54 @@ async fn peer_prompt_name_persists_and_renders() {
     assert!(results[1].contains(r#"name="w1-peer""#), "{}", results[1]);
     crate::kernel::jobs::remove(&job_id);
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn queued_visible_during_startup_and_max_tokens_outcome() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("job-queued-max");
+    let db = record_path("job-queued-max-db");
+    let store = Store::open(&db).expect("store");
+    let parent = store
+        .clone()
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent");
+    let ctx = ctx_for(
+        store.clone(),
+        &parent,
+        job_template(&record, &[("FAKE_ACP_STOP", "max_tokens")]),
+    );
+    let ctx2 = ctx.clone();
+    let task = tokio::spawn(async move {
+        crate::kernel::peer::call_tool(&ctx2, "peer_prompt", &json!({"task":"hi","peer":"agy"}))
+            .await
+    });
+    let mut saw_queued = false;
+    for _ in 0..2000 {
+        for row in crate::kernel::jobs::list_for_owner(&parent) {
+            if row.kind == crate::kernel::jobs::JobKind::Peer
+                && row.state == crate::kernel::jobs::JobState::Queued
+            {
+                saw_queued = true;
+            }
+        }
+        if task.is_finished() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let ack = task.await.expect("task").expect("peer_prompt ok");
+    let v: serde_json::Value = serde_json::from_str(&ack).expect("ack json");
+    let job_id = v["job_id"].as_str().expect("job_id").to_owned();
+    assert!(saw_queued, "Queued row visible while ACP start pending");
+    assert!(wait_injected(&store, &parent).await, "completion injected");
+    let d = crate::kernel::jobs::get_for_owner(&parent, &job_id).expect("row after settle");
+    assert_eq!(
+        d.outcome,
+        Some(crate::kernel::jobs::JobOutcome::MaxTokens),
+        "max_tokens outcome: {d:?}"
+    );
+    crate::kernel::jobs::remove(&job_id);
+}
