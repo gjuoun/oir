@@ -96,6 +96,166 @@ pub(super) fn extract_report(updates: &[Value]) -> String {
     report
 }
 
+struct ToolAcc {
+    id: String,
+    title: String,
+    status: String,
+    raw_input: Option<Value>,
+    output: String,
+}
+
+impl ToolAcc {
+    fn empty(id: String) -> ToolAcc {
+        ToolAcc {
+            id,
+            title: String::new(),
+            status: String::new(),
+            raw_input: None,
+            output: String::new(),
+        }
+    }
+}
+
+fn tool_texts(value: &Value, out: &mut String) {
+    match value {
+        Value::String(s) => out.push_str(s),
+        Value::Array(items) => {
+            for item in items {
+                tool_texts(item, out);
+            }
+        }
+        Value::Object(_) => {
+            if let Some(text) = value.get("text").and_then(Value::as_str) {
+                out.push_str(text);
+            } else if let Some(content) = value.get("content") {
+                tool_texts(content, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn flush_peer_message(
+    out: &mut Vec<(&'static str, String)>,
+    text: &mut String,
+    thought: &mut String,
+) {
+    // Clean before judging emptiness: a chunk of pure control chars
+    // must not land an empty peer_message event.
+    let clean_text = super::transcript::clean_controls(text);
+    let clean_thought = super::transcript::clean_controls(thought);
+    text.clear();
+    thought.clear();
+    if clean_text.is_empty() && clean_thought.is_empty() {
+        return;
+    }
+    let mut payload = json!({ "text": clean_text });
+    if !clean_thought.is_empty() {
+        payload["thought"] = json!(clean_thought);
+    }
+    out.push((
+        crate::kernel::types::kind::PEER_MESSAGE,
+        payload.to_string(),
+    ));
+}
+
+fn flush_peer_tool(out: &mut Vec<(&'static str, String)>, tool: ToolAcc) {
+    let mut payload = json!({
+        "title": super::transcript::clean_controls(&tool.title),
+        "status": super::transcript::clean_controls(&tool.status),
+        "output": super::transcript::clean_controls(&tool.output),
+    });
+    if !tool.id.is_empty() {
+        payload["tool_call_id"] = json!(tool.id);
+    }
+    if let Some(raw) = tool.raw_input {
+        payload["raw_input"] = raw;
+    }
+    out.push((crate::kernel::types::kind::PEER_TOOL, payload.to_string()));
+}
+
+/// Fold one prompt round of ACP updates into peer_message/peer_tool
+/// event records: consecutive message/thought chunks merge into one
+/// message segment (flushed at a tool_call or round end); tool_call /
+/// tool_call_update fold by toolCallId into one tool record (flushed
+/// at a terminal status or round end). Other update kinds are ignored
+/// and missing fields degrade to empty, never panic.
+pub(super) fn peer_event_records(updates: &[Value]) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut text = String::new();
+    let mut thought = String::new();
+    let mut tools: Vec<ToolAcc> = Vec::new();
+    for frame in updates {
+        let update = &frame["params"]["update"];
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let chunk = update["content"]["text"].as_str().unwrap_or("");
+        match kind {
+            "agent_message_chunk" => text.push_str(chunk),
+            "agent_thought_chunk" => thought.push_str(chunk),
+            "tool_call" | "tool_call_update" => {
+                if kind == "tool_call" {
+                    flush_peer_message(&mut out, &mut text, &mut thought);
+                }
+                let id = update
+                    .get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                // An id-less tool_call is its own invocation (never fold
+                // two distinct calls together); an id-less update folds
+                // into the most recent id-less tool.
+                let pos = if kind == "tool_call" && id.is_empty() {
+                    tools.push(ToolAcc::empty(id.clone()));
+                    tools.len() - 1
+                } else {
+                    let found = if id.is_empty() {
+                        tools.iter().rposition(|t| t.id.is_empty())
+                    } else {
+                        tools.iter().position(|t| t.id == id)
+                    };
+                    found.unwrap_or_else(|| {
+                        tools.push(ToolAcc::empty(id.clone()));
+                        tools.len() - 1
+                    })
+                };
+                let tool = &mut tools[pos];
+                if tool.title.is_empty() {
+                    tool.title = update
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                }
+                if let Some(status) = update
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    tool.status = status.to_owned();
+                }
+                if tool.raw_input.is_none() {
+                    tool.raw_input = update.get("rawInput").cloned().filter(|v| !v.is_null());
+                }
+                if let Some(content) = update.get("content") {
+                    tool_texts(content, &mut tool.output);
+                }
+                if matches!(tool.status.as_str(), "completed" | "failed" | "cancelled") {
+                    flush_peer_tool(&mut out, tools.remove(pos));
+                }
+            }
+            _ => {}
+        }
+    }
+    flush_peer_message(&mut out, &mut text, &mut thought);
+    for tool in tools {
+        flush_peer_tool(&mut out, tool);
+    }
+    out
+}
+
 fn usage_field(usage: &Value, keys: &[&str]) -> i64 {
     keys.iter()
         .find_map(|k| usage.get(k).and_then(Value::as_i64))
@@ -127,12 +287,13 @@ pub(super) fn normalize_usage(result: &Value, updates: &[Value]) -> Value {
 }
 
 /// Settled outcome for a turn cancelled before or during the round.
-pub(super) fn cancelled_outcome(path: &Path) -> PeerTurnOutcome {
+pub(super) fn cancelled_outcome(path: &Path, updates: Vec<Value>) -> PeerTurnOutcome {
     PeerTurnOutcome {
         status: "cancelled".to_owned(),
         report: String::new(),
         usage: normalize_usage(&json!({}), &[]),
         stop_reason: "cancelled".to_owned(),
         transcript_path: path.to_path_buf(),
+        updates,
     }
 }
