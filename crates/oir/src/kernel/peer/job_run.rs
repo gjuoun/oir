@@ -8,7 +8,7 @@ use super::job::{
     CompletedPeer, lock_registry, mirror_cancelled, mirror_registered, mirror_settled,
     peer_outcome, push_completed, transcript_path_for,
 };
-use super::job_ops::append_turn_record;
+use super::job_ops::{append_peer_events, append_turn_record};
 use super::job_report::notify_completion;
 use super::session::PeerSession;
 use crate::kernel::store::Store;
@@ -158,10 +158,11 @@ async fn run_turns(
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
-        let (status, report, usage) = match outcome {
-            Ok(out) => (out.status, out.report, out.usage),
-            Err(e) => ("error".to_owned(), e, zero_usage()),
+        let (status, report, usage, updates) = match outcome {
+            Ok(out) => (out.status, out.report, out.usage, out.updates),
+            Err(e) => ("error".to_owned(), e, zero_usage(), Vec::new()),
         };
+        append_peer_events(&store, &job_id, &updates);
         append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
         let outcome = peer_outcome(&status);
         let mirror_status = status.clone();
