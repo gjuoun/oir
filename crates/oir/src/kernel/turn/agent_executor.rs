@@ -31,14 +31,11 @@ fn settle(
     job_id: &str,
     template_name: &str,
     template_description: &str,
+    job_name: &str,
     outcome: PreparedOutcome,
 ) {
     let (state, job_outcome) = outcome_state(&outcome.status);
-    let transcript = if outcome.report_path.is_empty() {
-        job_id.to_owned()
-    } else {
-        outcome.report_path.clone()
-    };
+    let transcript = job_id.to_owned();
     // B2: terminal transition + outcome + transcript + report enqueue
     // in one registry lock (see jobs::settle_agent).
     crate::kernel::jobs::settle_agent(
@@ -52,6 +49,8 @@ fn settle(
             template_name: template_name.to_owned(),
             template_description: template_description.to_owned(),
             status: outcome.status,
+            name: job_name.to_owned(),
+            outcome: job_outcome,
             content: outcome.content,
             report_path: outcome.report_path,
             usage: outcome.usage,
@@ -174,7 +173,7 @@ pub(super) fn submit(
         id: job_id.clone(),
         kind: crate::kernel::jobs::JobKind::Agent,
         state: crate::kernel::jobs::JobState::Queued,
-        name: String::new(),
+        name: prep.plan.name.clone(),
         notify: true,
         owner_sid: parent_sid.to_owned(),
     });
@@ -186,11 +185,13 @@ pub(super) fn submit(
     crate::kernel::jobs::set_steer_handle(&job_id, Arc::new(move |text: String| steer.push(text)));
     let template_name = prep.plan.template.name.clone();
     let template_description = prep.plan.template.description.clone();
+    let job_name = prep.plan.name.clone();
     let parent_sid = parent_sid.to_owned();
     let err_parent = parent_sid.clone();
     let err_job = job_id.clone();
     let err_name = template_name.clone();
     let err_desc = template_description.clone();
+    let err_job_name = job_name.clone();
     let opts = opts.clone();
     let spawned = std::thread::Builder::new()
         .name(format!("oir-agent-{job_id}"))
@@ -201,6 +202,7 @@ pub(super) fn submit(
                 &job_id,
                 &template_name,
                 &template_description,
+                &job_name,
                 outcome,
             );
             drop(permit);
@@ -211,6 +213,7 @@ pub(super) fn submit(
             &err_job,
             &err_name,
             &err_desc,
+            &err_job_name,
             PreparedOutcome {
                 content: format!("subagent job failed: executor thread: {e}"),
                 status: "error".to_owned(),
