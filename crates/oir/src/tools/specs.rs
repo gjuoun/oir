@@ -7,7 +7,7 @@ use crate::kernel::subagent;
 
 use super::ToolSpec;
 
-/// The ten built-in tools, in the order they are advertised to the model
+/// The built-in tools, in the order they are advertised to the model
 /// (the tool list is the front of the cached prefix and must not change
 /// mid-session).
 pub fn specs() -> Vec<ToolSpec> {
@@ -85,7 +85,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s (known-long commands — cargo test/build/check/clippy, scripts/check.sh, feature-gate — at 5 s) it is moved to the background and returns a [job <id> pid <n>] handle. Start anything expected to take more than a few seconds (builds, tests, linters, repo gates) with background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step, so DO NOT POLL, and end your turn rather than sleeping to wait (a foreground sleep is rejected). process is only for a one-off status check or kill.",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s (known-long commands — cargo test/build/check/clippy, scripts/check.sh, feature-gate — at 5 s) it is moved to the background and returns a [job <id> pid <n>] handle. Start anything expected to take more than a few seconds (builds, tests, linters, repo gates) with background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step, so DO NOT POLL, and end your turn rather than sleeping to wait (a foreground sleep is rejected). job_status is only for a one-off status check and job_kill for a kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -102,8 +102,36 @@ fn build_specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "job_list",
+            description: "List this session's jobs (bash, agent and peer): one line per job with id, kind, state, elapsed seconds and name. Only the calling session's own jobs are visible.",
+            schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolSpec {
+            name: "job_status",
+            description: "Inspect one of this session's jobs by job_id: header with kind/state/elapsed, then outcome/exit_code/name/transcript lines when present, then the last tail_lines lines of output (live-read from the child session for agent/peer; shell capture for bash). A running job returns at once with a do-not-poll hint. An unknown or another session's job returns the same unknown-job error.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string", "description": "Job id from a background launch, agent_prompt, or peer_prompt. Required." },
+                    "tail_lines": { "type": "integer", "description": "number of trailing output lines to return (default 50, max 1000)" }
+                },
+                "required": ["job_id"]
+            }),
+        },
+        ToolSpec {
+            name: "job_kill",
+            description: "Kill one of this session's jobs by job_id: bash process group, agent cancel token (steer handle cleared first), or peer cancel (queued fallback steers discarded, not run after cancel). Killing a finished agent job is an idempotent no-op.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string", "description": "Job id to kill. Required." }
+                },
+                "required": ["job_id"]
+            }),
+        },
+        ToolSpec {
             name: "process",
-            description: "Manage background bash jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50) — for a running session-owned notify job status returns at once with the output tail plus a still-running DO NOT POLL hint while the job runs (completion arrives as a <bash-result> message) — a lone status call still costs a whole step, so put status last in a script with other work or end the turn and let the wakeup resume you, and treat a still-running result as final for that step (do not re-check the same job next step); kill terminates the job's process group (job_id). DO NOT POLL: do not loop status or sleep: do other work or end your turn; completion also arrives as a <bash-result job-id=\"…\"> with the exit code and output tail. 3 consecutive status/list calls while a notify job runs trip the poll limit (last 10 tool calls tracked; kill and other tools are not polls).",
+            description: "`process` is a one-round alias of job_list/job_status/job_kill selected by action (list/status/kill) — prefer the flat job_* tools. Through the turn loop the alias reaches bash, agent and peer jobs like job_*; through tools::execute directly (internal callers, no session store) the alias is bash-only for this round. Manage background jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50) — for a running session-owned notify job status returns at once with the output tail plus a still-running DO NOT POLL hint while the job runs (completion arrives as a <bash-result> message) — a lone status call still costs a whole step, so put status last in a script with other work or end the turn and let the wakeup resume you, and treat a still-running result as final for that step (do not re-check the same job next step); kill terminates the job's process group (job_id). DO NOT POLL: do not loop status or sleep: do other work or end your turn; completion also arrives as a <bash-result job-id=\"…\"> with the exit code and output tail. 5 status/list job queries in the last 10 tool calls while a notify job runs trip the poll limit (kill and other tools are not polls).",
             schema: json!({
                 "type": "object",
                 "properties": {
