@@ -42,6 +42,9 @@ pub struct PeerTurnOutcome {
     pub stop_reason: String,
     /// Transcript JSONL path this turn appended to.
     pub transcript_path: PathBuf,
+    /// Raw ACP session/update frames of this round (empty on early
+    /// cancel / error); the job layer folds them into peer events.
+    pub updates: Vec<Value>,
 }
 
 /// A live (or resumable) peer harness session.
@@ -195,11 +198,11 @@ impl PeerSession {
         on_update: &mut (dyn FnMut(&Value) + Send),
     ) -> Result<PeerTurnOutcome, String> {
         if cancel.is_cancelled() {
-            return Ok(cancelled_outcome(&self.transcript_path));
+            return Ok(cancelled_outcome(&self.transcript_path, Vec::new()));
         }
         self.ensure_live(cancel).await?;
         if cancel.is_cancelled() {
-            return Ok(cancelled_outcome(&self.transcript_path));
+            return Ok(cancelled_outcome(&self.transcript_path, Vec::new()));
         }
         let mut texts = Vec::new();
         if !self.greeted && !self.template.prompt.trim().is_empty() {
@@ -216,7 +219,8 @@ impl PeerSession {
         )
         .await?;
         if round.cancelled {
-            return Ok(cancelled_outcome(&self.transcript_path));
+            append_transcript(&self.transcript_path, &round.updates);
+            return Ok(cancelled_outcome(&self.transcript_path, round.updates));
         }
         append_transcript(&self.transcript_path, &round.updates);
         let report = extract_report(&round.updates);
@@ -243,6 +247,7 @@ impl PeerSession {
             usage: normalize_usage(&round.result, &round.updates),
             stop_reason,
             transcript_path: self.transcript_path.clone(),
+            updates: round.updates,
         })
     }
 }
