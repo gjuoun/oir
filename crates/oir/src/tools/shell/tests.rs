@@ -2,9 +2,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::jobs::{has_running_notify, spawn_background, take_completed, wait_completed};
+use super::jobs::{has_running_notify, spawn_background, wait_completed};
 use super::poll::window_snapshot;
 use super::process::process;
+use super::take_completed;
 use super::{poll_limit_hit, record_tool_call, reset_poll_count};
 use crate::tools::{ToolCtx, ToolOutput};
 
@@ -63,7 +64,7 @@ async fn shell_sleep_list_running_then_kill() {
     assert!(!running.is_error, "{}", running.content);
     assert!(
         running.content.ends_with(
-            "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]"
+            "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message (with the last 50 lines / ≤6,000 chars of output)]"
         ),
         "{}",
         running.content
