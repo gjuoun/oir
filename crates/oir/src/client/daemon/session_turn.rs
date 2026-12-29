@@ -74,25 +74,11 @@ pub(super) async fn prepare_turn<'a>(
     shared: &Arc<Shared>,
     sid: &'a str,
     store: Store,
-    from_row: bool,
     emit: &mut dyn FnMut(Line),
 ) -> Option<TurnCtx<'a>> {
     let mcp = shared.supervisor(cfg).await;
     let bundle = shared.bundle(cfg, shared.process_env());
-    // Detached runs resolve cwd/model/effort from the row (Step 8).
-    let row_info = if from_row {
-        store.get_session(sid).ok().flatten()
-    } else {
-        None
-    };
-    let row_model = row_info
-        .as_ref()
-        .filter(|i| !i.model.is_empty())
-        .map(|i| i.model.clone());
-    let (model_opt, model_warning) = match row_model {
-        Some(m) => (Some(m), None),
-        None => select_turn_model(cfg),
-    };
+    let (model_opt, model_warning) = select_turn_model(cfg);
     if let Some(warning) = model_warning {
         emit(Line::Warning { message: warning });
     }
@@ -127,17 +113,9 @@ pub(super) async fn prepare_turn<'a>(
             return None;
         }
     };
-    let effort = row_info
-        .as_ref()
-        .filter(|i| !i.effort.is_empty())
-        .map_or_else(|| cfg.effort.clone(), |i| i.effort.clone());
-    let opts = stream_options(cfg, &spec, sid, &effort);
-    let row_cwd = row_info
-        .as_ref()
-        .filter(|i| !i.cwd.is_empty())
-        .map(|i| i.cwd.clone());
+    let opts = stream_options(cfg, &spec, sid, &cfg.effort);
     let tool_ctx = ToolCtx {
-        cwd: row_cwd.map_or_else(|| cfg.cwd.clone(), std::path::PathBuf::from),
+        cwd: cfg.cwd.clone(),
         data_dir: cfg.db.parent().map(Path::to_path_buf),
         session: Some(sid.to_owned()),
         bash_timeout_ms: None,
