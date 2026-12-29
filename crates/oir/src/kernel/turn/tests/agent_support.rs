@@ -16,60 +16,14 @@ pub(super) fn test_templates() -> Arc<Vec<subagent::Template>> {
     }])
 }
 
-pub(super) async fn run_with_responses(
-    tag: &str,
-    responses: Vec<Vec<u8>>,
-    prompt: &str,
-    limits: Limits,
-    mode: Subagents,
-) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
-    run_with_responses_gate(tag, responses, prompt, limits, mode).await
-}
-
-pub(super) async fn run_with_responses_gate(
-    tag: &str,
-    responses: Vec<Vec<u8>>,
-    prompt: &str,
-    limits: Limits,
-    mode: Subagents,
-) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
-    let mut fx = fixture(tag);
-    let responses = Arc::new(responses);
-    let (base, bodies, server) = start_mock(move |n| {
-        let idx = (n - 1).min(responses.len() - 1);
-        responses[idx].clone()
-    });
-    let cancel = CancellationToken::new();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_turn_with_events_mcp(
-            &mut fx.store,
-            &fx.sid,
-            prompt,
-            &params(),
-            &tool_ctx(&fx.dir),
-            &opts_for(base),
-            &cancel,
-            limits,
-            mode,
-            None,
-            test_templates(),
-            Arc::new(Vec::new()),
-            Arc::new(Vec::new()),
-            4,
-            &mut |_t: &str| {},
-            &mut |_e: TurnEvent| {},
-        ),
-    )
-    .await
-    .expect("no hang")
-    .expect("turn ok");
-    server.abort();
-    (fx, bodies, outcome)
-}
-
 pub(super) fn sse_resp(body: &str) -> Vec<u8> {
     http_response("200 OK", "content-type: text/event-stream\r\n", body)
+}
+
+#[test]
+fn prepared_agent_is_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<crate::kernel::turn::turn_subagent::PreparedAgent>();
 }
 
 pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, String) {
@@ -94,4 +48,204 @@ pub(super) fn two_agent_calls_sse(args1: &str, args2: &str) -> String {
         json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":null}),
         json!({"id":"chatcmpl-turn","model":"group/flash","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}),
     ])
+}
+
+/// Body-routed mock for executor tests: parent requests (no active_agent
+/// marker) get the tool script first, then a final text; child requests
+/// get sequential reports, optionally delayed while tracking the max
+/// number of simultaneously active child requests. Routing by body makes
+/// the assertions independent of parent/child request interleaving,
+/// which the independent executor no longer schedules deterministically.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_routed(
+    tag: &str,
+    parent_prompt: &str,
+    first_parent: Vec<u8>,
+    later_parent: &str,
+    child_reports: &[&str],
+    limits: Limits,
+    child_delay_ms: u64,
+) -> (
+    Fixture,
+    Arc<Mutex<Vec<String>>>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
+    let mut fx = fixture(tag);
+    let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let child_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let max_active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let first_parent = Arc::new(first_parent);
+    let later_parent = later_parent.to_owned();
+    let reports: Arc<Vec<String>> = Arc::new(
+        child_reports
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect(),
+    );
+    let (base, bodies, server) = start_mock_async({
+        let parent_n = parent_n.clone();
+        let child_n = child_n.clone();
+        let active = active.clone();
+        let max_active = max_active.clone();
+        let later_parent = later_parent.clone();
+        move |body: String| {
+            let parent_n = parent_n.clone();
+            let child_n = child_n.clone();
+            let active = active.clone();
+            let max_active = max_active.clone();
+            let first_parent = first_parent.clone();
+            let reports = reports.clone();
+            let later_parent = later_parent.clone();
+            Box::pin(async move {
+                if body.contains("<active_agent") {
+                    let n = child_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let cur = active.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    max_active.fetch_max(cur, std::sync::atomic::Ordering::SeqCst);
+                    if child_delay_ms > 0 {
+                        tokio::time::sleep(Duration::from_millis(child_delay_ms)).await;
+                    }
+                    active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    let idx = n.min(reports.len() - 1);
+                    sse_resp(&text_sse(&reports[idx]))
+                } else {
+                    let n = parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if n == 0 {
+                        (*first_parent).clone()
+                    } else {
+                        sse_resp(&text_sse(&later_parent))
+                    }
+                }
+            })
+        }
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            parent_prompt,
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            limits,
+            Subagents::On,
+            None,
+            test_templates(),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    let _ = outcome;
+    server.abort();
+    (fx, bodies, max_active)
+}
+
+pub(super) fn parent_bodies(seen: &[String]) -> Vec<&String> {
+    seen.iter()
+        .filter(|b| !b.contains("<active_agent"))
+        .collect()
+}
+
+/// Per-stream routed harness: parent requests (no active_agent marker in
+/// the body) draw from parent_responses in order, child requests from
+/// child_responses in order (each clamped to its last entry). Deterministic
+/// under the independent executor, where parent and child requests race.
+pub(super) async fn run_routed_seq(
+    tag: &str,
+    parent_prompt: &str,
+    parent_responses: Vec<Vec<u8>>,
+    child_responses: Vec<Vec<u8>>,
+    limits: Limits,
+) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
+    run_routed_seq_full(
+        tag,
+        parent_prompt,
+        parent_responses,
+        child_responses,
+        limits,
+        &params(),
+        test_templates(),
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_routed_seq_full(
+    tag: &str,
+    parent_prompt: &str,
+    parent_responses: Vec<Vec<u8>>,
+    child_responses: Vec<Vec<u8>>,
+    limits: Limits,
+    turn_params: &TurnParams,
+    templates: Arc<Vec<subagent::Template>>,
+    mcp: Option<Arc<Supervisor>>,
+) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
+    let mut fx = fixture(tag);
+    let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let child_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let parents: Arc<Vec<Vec<u8>>> = Arc::new(parent_responses);
+    let children: Arc<Vec<Vec<u8>>> = Arc::new(child_responses);
+    let (base, bodies, server) = start_mock_async({
+        let parent_n = parent_n.clone();
+        let child_n = child_n.clone();
+        let parents = parents.clone();
+        let children = children.clone();
+        move |body: String| {
+            let parent_n = parent_n.clone();
+            let child_n = child_n.clone();
+            let parents = parents.clone();
+            let children = children.clone();
+            Box::pin(async move {
+                if body.contains("<active_agent") {
+                    let n = child_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    children[n.min(children.len() - 1)].clone()
+                } else {
+                    let n = parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    parents[n.min(parents.len() - 1)].clone()
+                }
+            })
+        }
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            parent_prompt,
+            turn_params,
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            limits,
+            Subagents::On,
+            mcp,
+            templates,
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    (fx, bodies, outcome)
+}
+
+/// First request body belonging to a child session (active_agent marker).
+pub(super) fn child_body(seen: &[String]) -> Option<&String> {
+    seen.iter().find(|b| b.contains("<active_agent"))
 }
