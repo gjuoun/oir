@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::job::{KIND_SPAWN, transcript_path_for};
+use tokio_util::sync::CancellationToken;
+
+use super::job::{JobEntry, KIND_SPAWN, evict_idle, lock_registry, transcript_path_for};
 use super::job_ops::PeerCtx;
 use super::session::PeerSession;
 use super::template::PeerTemplate;
@@ -51,6 +53,80 @@ pub(super) fn resolve_job_cwd(ctx: &PeerCtx, arg: Option<&str>) -> Result<PathBu
     }
 }
 
+/// Reserve a starting job slot (Step 4): insert the JobEntry and mirror
+/// a Queued row into the kernel jobs registry so the startup window
+/// is visible in job lists. Returns the registry generation.
+pub(super) fn reserve_job(
+    ctx: &PeerCtx,
+    job_id: &str,
+    peer: &str,
+    name: &str,
+    first_cancel: &CancellationToken,
+) -> Result<u64, String> {
+    let generation = {
+        let mut reg = lock_registry();
+        let running = reg.jobs.values().filter(|e| e.running).count();
+        if running >= ctx.max_parallel.max(1) as usize {
+            return Err(format!(
+                "peer limit reached ({running} running, max {}); wait for a peer job to finish or kill one with peer_kill",
+                ctx.max_parallel.max(1)
+            ));
+        }
+        let evicted = evict_idle(&mut reg);
+        reg.seq += 1;
+        let touched = reg.seq;
+        let generation = reg.generation;
+        reg.jobs.insert(
+            job_id.to_owned(),
+            JobEntry {
+                peer: peer.to_owned(),
+                name: name.to_owned(),
+                parent_sid: ctx.parent_sid.clone(),
+                session: None,
+                steer: None,
+                running: true,
+                cancel: Some(first_cancel.clone()),
+                queue: Vec::new(),
+                touched,
+                generation,
+            },
+        );
+        drop(reg);
+        for entry in evicted {
+            if let Some(session) = &entry.session {
+                session.kill_child();
+            }
+        }
+        generation
+    };
+    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+        id: job_id.to_owned(),
+        kind: crate::kernel::jobs::JobKind::Peer,
+        state: crate::kernel::jobs::JobState::Queued,
+        name: name.to_owned(),
+        notify: true,
+        owner_sid: ctx.parent_sid.clone(),
+    });
+    Ok(generation)
+}
+
+/// Ensure a live Queued jobs row exists for a continue run: claim a
+/// terminal row, or register fresh when none is live.
+pub(super) fn ensure_queued_row(job_id: &str, parent_sid: &str, name: &str) {
+    if let crate::kernel::jobs::ClaimOutcome::Missing =
+        crate::kernel::jobs::claim(job_id, parent_sid, crate::kernel::jobs::JobKind::Peer)
+    {
+        crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+            id: job_id.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Peer,
+            state: crate::kernel::jobs::JobState::Queued,
+            name: name.to_owned(),
+            notify: true,
+            owner_sid: parent_sid.to_owned(),
+        });
+    }
+}
+
 /// Write the job's store records (session row + peer_spawn event) after
 /// the live session is up and the start was not cancelled.
 pub(super) fn record_started(
@@ -58,6 +134,7 @@ pub(super) fn record_started(
     job_id: &str,
     template: &PeerTemplate,
     cwd: &Path,
+    name: &str,
 ) -> Result<(), String> {
     let parent = ctx.parent_sid.clone();
     let payload = json!({
@@ -78,6 +155,7 @@ pub(super) fn record_started(
                 parent_session: parent,
                 agent: format!("peer:{}", template.name),
                 title: format!("peer {}", template.name),
+                name: name.to_owned(),
                 ..SessionOptions::default()
             },
         )
