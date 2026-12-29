@@ -25,7 +25,7 @@ pub(super) fn read_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
 
 pub(super) const SESSION_COLS: &str = "SELECT id, created_ns, head, cwd, title, \
     (SELECT COUNT(*) FROM events WHERE session_id = sessions.id), \
-    parent_session, spawn_event, agent, \
+    parent_session, spawn_event, agent, name, \
     COALESCE((SELECT MAX(ts_ns) FROM events WHERE session_id = sessions.id), created_ns) \
     FROM sessions";
 
@@ -33,7 +33,7 @@ pub(super) fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionI
     Ok(SessionInfo {
         id: row.get(0)?,
         created_ns: row.get(1)?,
-        updated_ns: row.get(9)?,
+        updated_ns: row.get(10)?,
         head: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
         cwd: row.get(3)?,
         title: row.get(4)?,
@@ -41,6 +41,7 @@ pub(super) fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionI
         parent_session: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
         spawn_event: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
         agent: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+        name: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
     })
 }
 
