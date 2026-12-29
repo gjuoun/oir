@@ -40,6 +40,7 @@ mod events;
 mod loops;
 
 mod agent_background;
+mod agent_executor;
 mod agent_model;
 mod agent_report;
 mod agent_shared;
@@ -251,6 +252,7 @@ fn params() -> TurnParams {
         system_prebuilt: None,
         steer: SteerQueue::default(),
         model_resolver: None,
+        session_run: None,
     }
 }
 
