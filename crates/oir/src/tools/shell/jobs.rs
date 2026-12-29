@@ -181,10 +181,33 @@ pub(super) fn record_finished(id: &str, code: i32, killed: bool) {
                 JobStatus::Completed { exit_code: code }
             };
             notify_waiter = job.notify;
+            let owner = job.owner.clone();
+            // B1: settle under the shell lock (shell -> jobs order)
+            // so `take_completed` cannot interleave between the
+            // finished status and the pending-wake note.
+            let (state, outcome) = if killed {
+                (
+                    crate::kernel::jobs::JobState::Cancelled,
+                    crate::kernel::jobs::JobOutcome::Killed,
+                )
+            } else {
+                (
+                    crate::kernel::jobs::JobState::Done,
+                    crate::kernel::jobs::JobOutcome::Ok,
+                )
+            };
+            crate::kernel::jobs::settle_bash(
+                id,
+                state,
+                outcome,
+                code,
+                notify_waiter,
+                owner.as_deref(),
+            );
         }
     }
-    super::mirror_job_finished(id, code, killed);
-    // Wake turn loops waiting on this job (lock already released).
+    // Wake turn loops waiting on this job (locks already released).
+    crate::kernel::jobs::notify_completion();
     if notify_waiter {
         completion_notify().notify_waiters();
     }
