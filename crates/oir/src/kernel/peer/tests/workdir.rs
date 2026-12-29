@@ -209,7 +209,7 @@ async fn peer_workdir_default_parent_and_bad_path_takes_no_slot() {
     let _gate = super::job_gate("gate");
     let fx = fixture("default");
     let ctx = fx.ctx();
-    let before = crate::kernel::peer::job_ops::running_count();
+    let before = crate::kernel::peer::job::running_count();
     let err = prompt(
         &ctx,
         json!({"task": "x", "peer": "agy", "workdir": "missing-dir"}),
@@ -219,7 +219,7 @@ async fn peer_workdir_default_parent_and_bad_path_takes_no_slot() {
     assert!(err.contains("does not exist"), "{err}");
     assert!(err.contains("missing-dir"), "{err}");
     assert_eq!(
-        crate::kernel::peer::job_ops::running_count(),
+        crate::kernel::peer::job::running_count(),
         before,
         "bad workdir must not occupy a slot"
     );
