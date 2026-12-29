@@ -50,9 +50,7 @@ fn remove_job(job_id: &str) {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_steer_acp_rejects_after_shutdown() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("steer-race-acp");
     let db = record_path("steer-race-acp-db");
     let store = Store::open(&db).expect("store");

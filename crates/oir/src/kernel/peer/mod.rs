@@ -21,6 +21,8 @@ mod template_load;
 mod template_parse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::job_gate;
 mod transcript;
 
 /// Tool name to start or continue a peer job.
@@ -43,7 +45,7 @@ pub(crate) use job_ops::job_test_gate;
 pub(crate) use job_ops::kill_by_id;
 
 pub use acp::AcpConn;
-pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN};
+pub use job::{CompletedPeer, KIND_MESSAGE, KIND_REPORT, KIND_SPAWN, KIND_TOOL, KIND_TURN};
 pub use job_ops::{PeerCtx, kill_all_children, running_count};
 pub use job_report::{
     PeerWait, completion_notified, has_completed_for, has_running_for, inject_completed_peer,

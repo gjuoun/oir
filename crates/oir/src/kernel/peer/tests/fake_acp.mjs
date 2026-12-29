@@ -95,6 +95,10 @@ async function handlePrompt(id, params) {
   if (mode === "tool_calls") {
     update({
       sessionId: params.sessionId,
+      update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "FAKE-THOUGHT:" } },
+    });
+    update({
+      sessionId: params.sessionId,
       update: {
         sessionUpdate: "tool_call",
         toolCallId: "tc-1",

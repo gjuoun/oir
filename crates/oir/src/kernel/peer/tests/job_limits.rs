@@ -81,9 +81,7 @@ fn ack_job(ack: &str) -> String {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn continue_job_respects_parallel_limit() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-limit-acp");
     let db = record_path("job-limit-acp-db");
     let store = Store::open(&db).expect("store");
@@ -127,9 +125,7 @@ async fn continue_job_respects_parallel_limit() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_steer_rejects_job_stopped_by_shutdown() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-shutdown-acp");
     let db = record_path("job-shutdown-acp-db");
     let store = Store::open(&db).expect("store");
@@ -179,9 +175,7 @@ async fn peer_steer_rejects_job_stopped_by_shutdown() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn continued_acp_job_keeps_native_steer() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-continue-acp");
     let db = record_path("job-continue-acp-db");
     let store = Store::open(&db).expect("store");

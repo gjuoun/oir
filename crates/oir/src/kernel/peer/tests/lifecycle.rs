@@ -40,9 +40,7 @@ fn read_record(path: &std::path::Path) -> String {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_set_model_and_first_prompt_shape() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-set-model");
     let path = transcript("lc-set-model-t");
     let mut session = PeerSession::start(
@@ -96,9 +94,7 @@ async fn peer_lifecycle_set_model_and_first_prompt_shape() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_set_config_option_application() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-config-opt");
     let session = PeerSession::start(
         template(&record, "config_options"),
@@ -119,9 +115,7 @@ async fn peer_lifecycle_set_config_option_application() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_respawn_load_continuation() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-respawn");
     let mut session = PeerSession::start(
         template(&record, "set_model"),
@@ -147,9 +141,7 @@ async fn peer_lifecycle_respawn_load_continuation() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_load_refusal_errors() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-load-refuse");
     let mut session = PeerSession::start(
         template(&record, "load_refuse"),
@@ -170,9 +162,7 @@ async fn peer_lifecycle_load_refusal_errors() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_set_config_option_id_shape() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-config-id");
     let path = transcript("lc-config-id-t");
     let session = PeerSession::start(
@@ -221,9 +211,7 @@ async fn peer_lifecycle_set_config_option_id_shape() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_lifecycle_error_details_surfaced() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("lc-error-details");
     let err = match PeerSession::start(
         template(&record, "error_details"),
