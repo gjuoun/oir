@@ -28,7 +28,7 @@ const acks = await Promise.all([
 log({ acks });
 ```
 
-- Jobs run immediately and concurrently on independent executor threads (one daemon-wide FIFO slot counter; see the limit below). At the next step boundary — and at turn end — the parent waits for its notify jobs to settle, then injects their reports in order as `agent_report` events.
+- Jobs run immediately and concurrently on independent executor threads (one daemon-wide FIFO slot counter; see the limit below). At the next step boundary — and at turn end — the parent waits for its notify jobs to settle, then injects their reports in order as `<agent-result job-id="…" name="…" outcome="…">` `context` events (the body is the report itself).
 - `context: fresh` (default) gives the subagent only the task; `fork` also carries the parent conversation up to the spawn point.
 - `workdir` (optional): the working directory of a new job — the child session's cwd (relative paths in `read` / `write` / `edit` / `bash` resolve against it). Relative paths resolve against the parent session's cwd and must name an existing directory or the call errors. Omitting it (or passing whitespace only) inherits the parent cwd; it is ignored when `job_id` continues a job, which keeps its original cwd.
 - Calling `agent_prompt` with `job_id` on a running or queued job errors — use `agent_steer`. Calling `agent_steer` on an idle job errors — use `agent_prompt`. Calling `agent_kill` on an idle job is an idempotent no-op.
@@ -68,7 +68,7 @@ A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` +
 
 - `subagent_max_parallel`: defaults to **20** (≥ 1), one daemon-wide count: queued+running subagent jobs are counted together and each spawn is admitted against its own limit, waiting FIFO for a slot (cancellably) when full — not a separate pool per session or batch (codemode spawn prep included).
 - The `subagent_max_depth` config key was removed (OIR-175): subagents cannot nest, and a subagent session declares none of the six `agent_*` / `peer_*` tools (`job_*` / `process` stay available); writing the key again is a removed-key config error.
-- When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message header carries `report: <path>` (that job's own path only). The result JSON's `report_path` is a different file: the root session's final text for the turn, written out only for `--output-format json` / `stream-json`, not an individual job's report.
+- When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message no longer carries a `report: <path>` line — the path lives only in the result event payload's `path` field (that job's own path). The result JSON's `report_path` is a different file: the root session's final text for the turn, written out only for `--output-format json` / `stream-json`, not an individual job's report.
 
 ## Relationship to Peer
 
