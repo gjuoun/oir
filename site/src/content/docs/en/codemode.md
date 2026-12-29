@@ -10,7 +10,7 @@ section: capabilities
 
 The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox: one script can orchestrate all the tool calls a step needs. The model's top-level tools array only declares `codemode`; every other tool is called from inside the script.
 
-The system prompt's `<codemode>` section lists every reachable tool on one line as `name — short description` (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist and the session is not a `type: oir` peer) and no longer inlines TS signatures; MCP tools are grouped under `- **MCP Servers**` as `mcp__<server>`. Fetch a full signature with `api.get(name)` and list tools with `api.search(...)`.
+The system prompt's `<codemode>` section lists every reachable tool on one line as `name — short description` (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist) and no longer inlines TS signatures; MCP tools are grouped under `- **MCP Servers**` as `mcp__<server>`. Fetch a full signature with `api.get(name)` and list tools with `api.search(...)`.
 
 ## Calling tools
 
@@ -57,7 +57,7 @@ The root session's system prompt is assembled in this order: `base` → `<codemo
 ## Subagents and background jobs
 
 - `tools.agent_prompt({ task, preset, workdir? })` (`preset` is required to start a new job, omitted when continuing via `job_id`) returns an ack with a `job_id` immediately; jobs run concurrently in the background (capped by `subagent_max_parallel`, default 20) and reports arrive later as new messages in the parent session. Launch a batch at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels; see [Subagents](/docs/subagents/).
-- `tools.peer_prompt({ task, job_id?, peer?, workdir? })` returns an ack with a `job_id` immediately; peer jobs run in the background (independent `peer_max_parallel` slots, default 10; immediate error when full instead of queueing) and deliver `<peer-result job-id="…">` (`status` / `report` / `transcript_path` / `usage`) at a later step boundary. `tools.peer_steer({ task, job_id })` injects natively into a running `type: oir` peer and reaches a running `type: acp` peer as a second `session/prompt` on the same session (no `fallback` when it reached the running round; a job that is not running yet queues behind the current turn with `fallback: true`); `tools.peer_kill({ job_id })` cancels the current turn. See [Peers](/docs/peers/).
+- `tools.peer_prompt({ task, job_id?, peer?, workdir? })` returns an ack with a `job_id` immediately; peer jobs run in the background (independent `peer_max_parallel` slots, default 10; immediate error when full instead of queueing) and deliver `<peer-result job-id="…">` (`status` / `report` / `transcript_path` / `usage`) at a later step boundary. `tools.peer_steer({ task, job_id })` reaches a running peer as a second `session/prompt` on the same session (no `fallback` when it reached the running round; a job that is not running yet queues behind the current turn with `fallback: true`); `tools.peer_kill({ job_id })` cancels the current turn. See [Peers](/docs/peers/).
 - `tools.bash` waits synchronously for up to 30 seconds, then turns into a background job if still running; you can also pass `background: true` directly. A finished background job wakes the session with `<bash-result job-id="…">` — do not poll; see [Built-in tools](/docs/tools/).
 
 ## Limits
