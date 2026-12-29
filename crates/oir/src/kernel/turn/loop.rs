@@ -1,5 +1,6 @@
 use super::background::{
-    inject_completed, stop_on_poll_limit, wait_agent_jobs, wait_background_jobs, wait_peer_jobs,
+    drain_agent_jobs, inject_completed, stop_on_poll_limit, wait_agent_jobs, wait_background_jobs,
+    wait_peer_jobs,
 };
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
@@ -95,6 +96,11 @@ pub(super) async fn loop_impl(
         inject_completed(store, sid)?;
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
+        }
+        // S1: step boundary also waits for notify agent jobs (all of
+        // them), then injects their reports before the next request.
+        if drain_agent_jobs(sid, cancel).await? {
+            inject_completed(store, sid)?;
         }
         let result = run_step(
             store,
