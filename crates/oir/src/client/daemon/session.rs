@@ -135,6 +135,7 @@ impl Sessions {
         // never after releasing it where a racing stop could be
         // overwritten.
         self.lock_stopped().remove(sid);
+        crate::kernel::jobs::clear_owner_stopped(sid);
         Ok(RunLease {
             sessions: Arc::clone(self),
             sid: sid.to_owned(),
@@ -246,22 +247,6 @@ impl Sessions {
             .queue
             .push_back(text);
         self.changed.notify_waiters();
-    }
-
-    pub(crate) fn stop(&self, sid: &str) -> Result<(), String> {
-        let mut map = self.lock();
-        let Some(slot) = map.get_mut(sid) else {
-            return Err(format!("session {sid} is not running"));
-        };
-        let Some(run) = slot.run.as_ref() else {
-            return Err(format!("session {sid} is not running"));
-        };
-        run.token.cancel();
-        slot.steer.clear();
-        slot.queue.clear();
-        // S1: mark stopped under the map lock (inner -> stopped).
-        self.lock_stopped().insert(sid.to_owned());
-        Ok(())
     }
 
     /// Drains pending steer messages for the turn loop step boundary.
