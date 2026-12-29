@@ -14,6 +14,9 @@ use std::time::Instant;
 /// slot-wait or session preparation aborts before submit.
 pub fn claim(id: &str, owner_sid: &str, kind: JobKind) -> ClaimOutcome {
     let mut reg = lock();
+    if super::timeout::owner_stopped(owner_sid) {
+        return ClaimOutcome::Missing;
+    }
     let Some(entry) = reg.jobs.get_mut(id) else {
         return ClaimOutcome::Missing;
     };
@@ -34,6 +37,8 @@ pub fn claim(id: &str, owner_sid: &str, kind: JobKind) -> ClaimOutcome {
     entry.timeout_ms = None;
     entry.cancel = None;
     entry.steer = None;
+    entry.cancelled = false;
+    entry.timeout_fired = false;
     ClaimOutcome::Claimed(prior)
 }
 
@@ -78,7 +83,7 @@ pub fn settle_agent(
     state: JobState,
     outcome: JobOutcome,
     transcript: String,
-    done: CompletedAgent,
+    mut done: CompletedAgent,
 ) -> bool {
     let mut reg = lock();
     match reg.jobs.get_mut(id) {
@@ -91,6 +96,9 @@ pub fn settle_agent(
             entry.transcript = Some(transcript);
             entry.cancel = None;
             entry.steer = None;
+            // S1: linearize the wake stamp with the stopped-owner gate in
+            // the same jobs lock (None branch intentionally untouched).
+            done.wake &= !super::timeout::owner_stopped(&done.parent_sid);
             push_capped(&mut reg, done);
             true
         }
@@ -177,6 +185,42 @@ pub fn prepend_completed(rest: Vec<CompletedAgent>) {
             }
         }
     }
+}
+
+/// Drop stale uninjected completed reports for job_id ONLY while its row
+/// is live; a terminal row's report is never deleted (B2).
+pub fn discard_completed_if_live(job_id: &str) -> bool {
+    let mut reg = lock();
+    if !reg
+        .jobs
+        .get(job_id)
+        .is_some_and(|e| e.kind == JobKind::Agent && is_live(e.state))
+    {
+        return false;
+    }
+    let before = reg.completed.len();
+    reg.completed.retain(|c| c.job_id != job_id);
+    super::wake::drop_locked(&mut reg, job_id);
+    reg.completed.len() < before
+}
+
+/// Drop every uninjected report destined to a torn-down parent plus its
+/// pending wake accounting (covers terminal child rows too, B3).
+pub fn discard_for_parent(parent_sid: &str) -> usize {
+    let mut reg = lock();
+    let removed: Vec<String> = reg
+        .completed
+        .iter()
+        .filter(|c| c.parent_sid == parent_sid)
+        .map(|c| c.job_id.clone())
+        .collect();
+    let count = removed.len();
+    reg.completed.retain(|c| c.parent_sid != parent_sid);
+    for id in &removed {
+        super::wake::drop_locked(&mut reg, id);
+    }
+    super::wake::drop_owner_locked(&mut reg, parent_sid);
+    count
 }
 
 /// Take all finished agent reports for one parent (each taken once).
