@@ -9,6 +9,7 @@ fn spec(id: &str, kind: JobKind, owner: &str) -> JobSpec {
         name: String::new(),
         notify: true,
         owner_sid: owner.to_owned(),
+        timeout_ms: None,
     }
 }
 
@@ -240,4 +241,60 @@ fn terminal_agent_rows_evicted_oldest_first() {
     for id in &mine {
         remove(id);
     }
+}
+
+#[test]
+fn timeout_clear_steer_owner_get_and_settle_handles() {
+    let id = "jobs-test-s1-1";
+    remove(id);
+    let _ = take_completed("owner-s1");
+    assert!(register(spec(id, JobKind::Agent, "owner-s1")));
+    assert_eq!(get(id).expect("row").timeout_ms, None);
+    assert!(get_for_owner("owner-s1", id).is_some());
+    assert!(
+        get_for_owner("foreign", id).is_none(),
+        "foreign owner hidden"
+    );
+    set_steer_handle(id, std::sync::Arc::new(|_| {}));
+    assert!(push_steer(id, "hi".to_owned()));
+    assert!(clear_steer(id));
+    assert!(
+        !push_steer(id, "hi".to_owned()),
+        "push_steer dead after clear_steer"
+    );
+    assert!(!clear_steer("jobs-test-s1-missing"));
+    // settle clears cancel/steer handles on the row
+    set_cancel(id, tokio_util::sync::CancellationToken::new());
+    set_steer_handle(id, std::sync::Arc::new(|_| {}));
+    assert!(settle_agent(
+        id,
+        JobState::Done,
+        JobOutcome::Ok,
+        "t".to_owned(),
+        completed("owner-s1", id)
+    ));
+    assert!(steer_handle(id).is_none(), "settle clears steer");
+    assert!(cancel_token(id).is_none(), "settle clears cancel");
+    let _ = take_completed("owner-s1");
+    // claim resets timeout_ms to None and elapsed near 0
+    set_tail(id, "old".to_owned());
+    // simulate a stored timeout via a fresh spec carrying one
+    remove(id);
+    let mut s = spec(id, JobKind::Agent, "owner-s1");
+    s.timeout_ms = Some(5000);
+    assert!(register(s));
+    assert_eq!(get(id).expect("row").timeout_ms, Some(5000));
+    assert!(transition(id, JobState::Done));
+    assert_eq!(
+        claim(id, "owner-s1", JobKind::Agent),
+        ClaimOutcome::Claimed(JobState::Done)
+    );
+    let d = get(id).expect("claimed");
+    assert_eq!(d.timeout_ms, None, "claim resets timeout");
+    assert!(
+        d.elapsed_ms < 1000,
+        "elapsed near 0 after claim: {}",
+        d.elapsed_ms
+    );
+    remove(id);
 }
