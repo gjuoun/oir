@@ -21,8 +21,12 @@ mod job_cross;
 mod job_limits;
 #[path = "tests/job.rs"]
 mod job_tests;
+#[path = "tests/job_timeout.rs"]
+mod job_timeout;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
+#[path = "tests/peer_guard.rs"]
+mod peer_guard;
 #[path = "tests/real_agy.rs"]
 mod real_agy;
 #[path = "tests/registry.rs"]
