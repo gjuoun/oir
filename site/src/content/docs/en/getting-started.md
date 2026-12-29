@@ -72,7 +72,7 @@ oir -p --output-format json "Inspect this directory and summarize it"
 echo "turn TODO into notes.md" | oir -p --prompt-file -
 ```
 
-Tool calls have no permission gate: file writes and shell commands execute directly.
+Tool calls have no permission gate: file writes and shell commands execute directly. A single `-p` run woken by background jobs keeps running follow-up turns per wake round, with one result line per wake round (`json` prints one per round); an early `end_turn` with live jobs still fires stop hooks and `turn_end` notifications, while a `poll_limit` turn fires only `turn_end`.
 
 Every run starts a new session by default. Continue where you left off with `-c` / `--continue` (the most recent session for the current directory), or name one with `--session <id>` (resume if it exists, create it with that id if not; without an id, start a new session):
 
