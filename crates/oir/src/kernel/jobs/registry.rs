@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use super::types::{
     ClaimOutcome, CompletedAgent, JobDetail, JobKind, JobOutcome, JobRow, JobSpec, JobState,
-    SteerHandle, WaitState,
+    SteerHandle, WaitState, WakeCheck,
 };
 
 /// Most terminal agent rows kept before the oldest are evicted (L2).
@@ -38,6 +38,8 @@ pub(super) struct Entry {
 pub(super) struct Registry {
     pub(super) jobs: HashMap<String, Entry>,
     pub(super) completed: Vec<CompletedAgent>,
+    /// job_id -> (owner_sid, uninjected wake-report count).
+    pub(super) pending_wake: HashMap<String, (String, usize)>,
     pub(super) seq: u64,
 }
 
@@ -67,23 +69,6 @@ pub(super) fn is_live(state: JobState) -> bool {
     matches!(state, JobState::Queued | JobState::Running)
 }
 
-pub(super) fn push_capped(reg: &mut Registry, done: CompletedAgent) {
-    let same = reg
-        .completed
-        .iter()
-        .filter(|c| c.parent_sid == done.parent_sid)
-        .count();
-    if same >= COMPLETED_PER_PARENT
-        && let Some(pos) = reg
-            .completed
-            .iter()
-            .position(|c| c.parent_sid == done.parent_sid)
-    {
-        reg.completed.remove(pos);
-    }
-    reg.completed.push(done);
-}
-
 fn evict_terminal_agent_rows(reg: &mut Registry) {
     loop {
         let terminal_agent = reg
@@ -103,6 +88,7 @@ fn evict_terminal_agent_rows(reg: &mut Registry) {
         match oldest {
             Some(id) => {
                 reg.jobs.remove(&id);
+                super::wake::drop_locked(reg, &id);
             }
             None => return,
         }
@@ -237,7 +223,10 @@ pub fn list_for_owner(owner_sid: &str) -> Vec<JobRow> {
 }
 
 pub fn remove(id: &str) -> bool {
-    lock().jobs.remove(id).is_some()
+    let mut reg = lock();
+    let existed = reg.jobs.remove(id).is_some();
+    super::wake::drop_locked(&mut reg, id);
+    existed
 }
 
 fn with_entry<F: FnOnce(&mut Entry)>(id: &str, f: F) {
@@ -289,5 +278,5 @@ pub fn push_steer(id: &str, text: String) -> bool {
 }
 
 pub fn enqueue_completed(done: CompletedAgent) {
-    push_capped(&mut lock(), done);
+    super::wake::push_capped(&mut lock(), done);
 }
