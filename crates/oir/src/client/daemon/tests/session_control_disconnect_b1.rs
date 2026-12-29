@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::tests::{fixture, read_body};
+use super::tests::{fixture, read_body};
 use crate::client::daemon::connection::handle_connection;
 use crate::client::daemon::proto::{self, Request, RunOverrides, RunPrompt};
 use crate::kernel::config::CliOverrides;
@@ -68,7 +68,7 @@ fn serve(
 }
 
 struct Setup {
-    f: super::super::tests::Fixture,
+    f: super::tests::Fixture,
     cfg: Arc<crate::kernel::config::Config>,
     req: Request,
     bodies: Arc<Mutex<Vec<String>>>,
@@ -121,9 +121,6 @@ async fn drive_until_bash_and_disconnect(s: &Setup, pidfile: &std::path::Path) -
     let pidfile = pidfile.to_path_buf();
     tokio::task::LocalSet::new()
         .run_until(async move {
-            tokio::task::spawn_local(crate::client::daemon::session_run::wake_watchdog(
-                shared.clone(),
-            ));
             let (mut client, server_stream) = tokio::net::UnixStream::pair().unwrap();
             let shutdown = std::rc::Rc::new(tokio::sync::Notify::new());
             let server = tokio::task::spawn_local(handle_connection(
