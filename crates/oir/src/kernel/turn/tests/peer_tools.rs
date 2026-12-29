@@ -114,9 +114,7 @@ async fn wait_prompts(record: &std::path::Path, count: usize) {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_tools_steer_and_kill_flow() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = crate::kernel::peer::job_gate("gate");
     let db = tmp_path("flow-db");
     let mut store = Store::open(&db).expect("store");
     let parent = store
@@ -226,9 +224,7 @@ async fn peer_tools_steer_and_kill_flow() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_turn_end_waits_for_completion() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = crate::kernel::peer::job_gate("gate");
     let db = tmp_path("wait-db");
     let mut store = Store::open(&db).expect("store");
     let parent = store
