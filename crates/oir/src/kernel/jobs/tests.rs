@@ -20,6 +20,8 @@ fn completed(parent: &str, job: &str) -> CompletedAgent {
         template_name: "worker".to_owned(),
         template_description: "test worker".to_owned(),
         status: "stop".to_owned(),
+        name: String::new(),
+        outcome: JobOutcome::Ok,
         content: "REPORT".to_owned(),
         report_path: String::new(),
         usage: Usage::default(),
@@ -32,8 +34,7 @@ fn lifecycle_transitions_and_terminal_lock() {
     remove(id);
     register(spec(id, JobKind::Agent, "owner-life"));
     assert_eq!(get(id).expect("row").state, JobState::Queued);
-    // Queued -> Done is the settle path for jobs that fail before
-    // Running (B1); exercise it on a scratch row.
+    // Queued -> Done is the settle path for jobs that fail before Running (B1).
     let scratch = "jobs-test-life-0";
     remove(scratch);
     assert!(register(spec(scratch, JobKind::Agent, "owner-life")));
@@ -131,8 +132,7 @@ fn queued_settle_and_claim_and_register_refusal() {
     // Live rows are never covered by a second register (B1).
     assert!(!register(spec(id, JobKind::Agent, "owner-claim")));
     assert_eq!(get(id).expect("row").state, JobState::Queued);
-    // Claim on a live row is Active; second claim after settle races:
-    // exactly one caller claims a terminal row.
+    // Claim on a live row is Active; a settled row is claimed exactly once.
     assert_eq!(
         claim(id, "owner-claim", JobKind::Agent),
         ClaimOutcome::Active
@@ -278,7 +278,6 @@ fn timeout_clear_steer_owner_get_and_settle_handles() {
     let _ = take_completed("owner-s1");
     // claim resets timeout_ms to None and elapsed near 0
     set_tail(id, "old".to_owned());
-    // simulate a stored timeout via a fresh spec carrying one
     remove(id);
     let mut s = spec(id, JobKind::Agent, "owner-s1");
     s.timeout_ms = Some(5000);

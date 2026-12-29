@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use serde_json::json;
 
-use super::job::{CompletedPeer, KIND_REPORT, lock_registry};
+use super::job::{CompletedPeer, lock_registry};
 use crate::kernel::store::{AppendOptions, Store, StoreError};
 
 /// What a waiting parent turn should do, sampled under one registry
@@ -54,24 +54,33 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
         let CompletedPeer {
             parent_sid,
             job_id,
-            peer: name,
+            peer: peer_name,
             status,
+            name,
+            outcome,
             report,
             transcript_path,
             usage,
         } = peer;
+        let text = crate::kernel::jobs::result_text(
+            crate::kernel::jobs::JobKind::Peer,
+            &job_id,
+            &name,
+            outcome,
+            &report,
+        );
         let payload = json!({
+            "text": text,
+            "source": "harness",
             "job_id": job_id,
-            "peer": name,
-            "status": status,
-            "report": report,
-            "transcript_path": transcript_path,
+            "name": name,
+            "outcome": crate::kernel::jobs::outcome_str(outcome),
+            "path": transcript_path,
             "usage": usage,
-            "external": true,
         });
         let result = store.append(
             &parent_sid,
-            KIND_REPORT,
+            crate::kernel::types::kind::CONTEXT,
             &payload.to_string(),
             AppendOptions {
                 tainted: true,
@@ -82,8 +91,10 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
             let mut rest = vec![CompletedPeer {
                 parent_sid,
                 job_id,
-                peer: name,
+                peer: peer_name,
                 status,
+                name,
+                outcome,
                 report,
                 transcript_path,
                 usage,

@@ -72,7 +72,7 @@ async fn peer_job_background_slots_and_kill_all() {
     let parent = store_mut
         .create_session("/tmp", SessionOptions::default())
         .expect("parent session");
-    // Phase 1: ack -> completion -> peer_report injection.
+    // Phase 1: ack -> completion -> peer-result context injection.
     let ctx = ctx_for(store.clone(), &parent, job_template(&record, &[]));
     let ack = crate::kernel::peer::call_tool(
         &ctx,
@@ -90,19 +90,25 @@ async fn peer_job_background_slots_and_kill_all() {
     let events = store.head_path(&parent).expect("parent events");
     let report_ev = events
         .iter()
-        .find(|e| e.kind == "peer_report")
-        .expect("peer_report event");
+        .find(|e| e.kind == "context" && e.payload.contains("<peer-result"))
+        .expect("peer-result context event");
     let payload: Value = serde_json::from_str(&report_ev.payload).expect("payload");
     assert_eq!(payload["job_id"], job_id);
-    assert_eq!(payload["status"], "completed");
+    assert_eq!(payload["outcome"], "ok");
     assert!(
-        payload["report"]
+        payload["text"]
             .as_str()
-            .expect("report")
+            .expect("report text")
+            .contains("<peer-result job-id=")
+    );
+    assert!(
+        payload["text"]
+            .as_str()
+            .expect("report text")
             .contains("first task")
     );
     assert!(
-        payload["transcript_path"]
+        payload["path"]
             .as_str()
             .expect("path")
             .contains("transcript")

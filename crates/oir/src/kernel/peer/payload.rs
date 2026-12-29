@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::template::PeerTemplate;
 
 /// Static lead of the `peer_prompt` description.
-const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template runs an external harness in its own process (its own loop, model, and tools, over ACP). Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments. Optional workdir sets a new job's working directory (relative paths resolve against this session's cwd; ignored when job_id continues a job).";
+const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template runs an external harness in its own process (its own loop, model, and tools, over ACP). Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a <peer-result job-id=… name=… outcome=…> message (outcome: ok, error, max_tokens, killed or timeout). Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments. Optional workdir sets a new job's working directory (relative paths resolve against this session's cwd; ignored when job_id continues a job). Optional name labels a new job (shown in its result message and job_list; continuing keeps the stored name).";
 
 /// peer_prompt description listing the available peer templates.
 #[must_use]
@@ -43,7 +43,8 @@ fn prompt_schema_with(peer_prop: &Value) -> Value {
             "task": { "type": "string", "description": "self-contained task for the peer" },
             "job_id": { "type": "string", "description": "peer job id to continue (omit for a new job)" },
             "peer": peer_prop,
-            "workdir": { "type": "string", "description": "working directory for a new job; omit to inherit this session's cwd (ignored when job_id continues a job)" }
+            "workdir": { "type": "string", "description": "working directory for a new job; omit to inherit this session's cwd (ignored when job_id continues a job)" },
+            "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "optional name for a new job (only for new jobs; shown in the result message and job_list; continuing keeps the stored name, and continue/steer/kill only need job_id)" }
         },
         "required": ["task"]
     })
@@ -71,7 +72,7 @@ pub fn steer_schema() -> Value {
 /// peer_kill description.
 #[must_use]
 pub fn kill_description() -> &'static str {
-    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id). Queued steer messages still run as the next turn after the cancelled one (except when the job is cancelled while still starting: its queued steers are then dropped with an error report). A missing or unknown job_id is an error; an idle job answers with status idle."
+    "Cancel a running peer job's current turn (its session is retained and can be continued with peer_prompt and its job_id). Queued steer messages still run as the next turn after the cancelled one (except when the job is cancelled while still starting: its queued steers are then dropped with an error report). A missing or unknown job_id is an error; an idle job answers with status idle. Its turn result arrives as a <peer-result job-id=… name=… outcome=…> message."
 }
 
 /// peer_kill input schema.

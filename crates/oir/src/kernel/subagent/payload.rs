@@ -8,7 +8,7 @@ use super::profile::Context;
 use super::template::Template;
 
 /// Static lead of the `agent_prompt` description.
-const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a subagent job (the job sees only the task; parallel within a turn). Always runs in the background: the call returns an ack at once and the job report arrives later as a message. Use for broad searches or independent work; parallel writers need disjoint files. Without job_id it starts a new subagent job with the named preset (preset is required for a new job); with job_id it continues that finished job in the same subagent session (context kept). If that job is still running or queued, use agent_steer instead; to cancel its current turn use agent_kill. Acks and reports carry the job_id for follow-up calls. Optional workdir sets a new job's working directory (relative paths resolve against this session's cwd; ignored when job_id continues a job).";
+const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a subagent job (the job sees only the task; parallel within a turn). Always runs in the background: the call returns an ack at once and the job report arrives later as a message. Use for broad searches or independent work; parallel writers need disjoint files. Without job_id it starts a new subagent job with the named preset (preset is required for a new job); with job_id it continues that finished job in the same subagent session (context kept). If that job is still running or queued, use agent_steer instead; to cancel its current turn use agent_kill. Acks and reports carry the job_id for follow-up calls. Optional workdir sets a new job's working directory (relative paths resolve against this session's cwd; ignored when job_id continues a job). Optional name labels a new job (shown in its result message and job_list; continuing keeps the stored name). Its report arrives as an <agent-result job-id=\u{2026} name=\u{2026} outcome=\u{2026}> message (outcome: ok, error, max_tokens, killed or timeout).";
 
 /// Description for the `agent_prompt` tool, listing the templates.
 pub fn prompt_description(mode: Subagents, templates: &[Template]) -> String {
@@ -61,7 +61,8 @@ fn prompt_schema_with(preset_prop: &Value) -> Value {
             "preset": preset_prop,
             "job_id": {"type": "string", "description": "job_id from an earlier ack/report: continue that finished subagent job; omit to start a new job"},
             "context": {"type": "string", "enum": ["fresh", "fork"], "description": "fresh (default): start with only the task; fork: start from this whole conversation (new jobs only; ignored when job_id is given)"},
-            "workdir": {"type": "string", "description": "working directory for a new job (its session cwd); omit to inherit this session's cwd (ignored when job_id continues a finished job)"}
+            "workdir": {"type": "string", "description": "working directory for a new job (its session cwd); omit to inherit this session's cwd (ignored when job_id continues a finished job)"},
+            "name": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "optional name for a new job (only for new jobs; shown in the result message and job_list; continuing keeps the stored name, and continue/steer/kill only need job_id)"}
         },
         "required": ["task"]
     })
@@ -108,32 +109,6 @@ pub fn spawn_payload(
         "description": description,
         "context": context.as_str(),
         "model": model,
-    })
-    .to_string()
-}
-
-/// agent_report payload (+ OIR-117 `path`: the saved report file, empty
-/// when nothing was written; `description` is the template description).
-#[allow(clippy::too_many_arguments)]
-pub fn report_payload(
-    job_id: &str,
-    preset: &str,
-    description: &str,
-    status: &str,
-    report: &str,
-    footer: &str,
-    path: &str,
-    usage: &Value,
-) -> String {
-    json!({
-        "job_id": job_id,
-        "preset": preset,
-        "description": description,
-        "status": status,
-        "report": report,
-        "footer": footer,
-        "path": path,
-        "usage": usage,
     })
     .to_string()
 }

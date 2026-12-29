@@ -25,10 +25,10 @@ impl JobStatus {
             JobStatus::Killed { .. } => "killed".to_string(),
         }
     }
-    fn is_finished(&self) -> bool {
+    pub(super) fn is_finished(&self) -> bool {
         !matches!(self, JobStatus::Running)
     }
-    fn exit_code(&self) -> Option<i32> {
+    pub(super) fn exit_code(&self) -> Option<i32> {
         match self {
             JobStatus::Running => None,
             JobStatus::Completed { exit_code } | JobStatus::Killed { exit_code } => {
@@ -57,6 +57,7 @@ pub struct CompletedJob {
     pub command: String,
     pub exit_code: Option<i32>,
     pub status_label: String,
+    pub tail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,33 +232,7 @@ fn completion_notify() -> &'static tokio::sync::Notify {
     NOTIFY.get_or_init(tokio::sync::Notify::new)
 }
 
-pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
-    let mut reg = registry()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut done = Vec::new();
-    for job in &mut reg.jobs {
-        if job.notified || !job.notify || !job.status.is_finished() {
-            continue;
-        }
-        let belongs = match owner {
-            Some(want) => job.owner.as_deref() == Some(want),
-            None => job.owner.is_none(),
-        };
-        if !belongs {
-            continue;
-        }
-        job.notified = true;
-        done.push(CompletedJob {
-            id: job.id.clone(),
-            command: first_line(&job.command).to_string(),
-            exit_code: job.status.exit_code(),
-            status_label: job.status.label(),
-        });
-    }
-    done
-}
-
+/// True when the session still has a running background job with notify=true.
 pub fn has_running_notify(owner: &str) -> bool {
     let reg = registry()
         .lock()

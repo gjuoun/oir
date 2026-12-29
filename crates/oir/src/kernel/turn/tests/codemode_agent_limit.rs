@@ -89,10 +89,16 @@ fn report_texts(fx: &Fixture) -> Vec<String> {
         .head_path(&fx.sid)
         .unwrap()
         .iter()
-        .filter(|e| e.kind == "agent_report")
+        .filter(|e| e.kind == "context" && e.payload.contains("<agent-result"))
         .map(|e| {
             let v: serde_json::Value = serde_json::from_str(&e.payload).unwrap();
-            v["report"].as_str().unwrap_or_default().to_owned()
+            v["text"]
+                .as_str()
+                .unwrap_or_default()
+                .split('\n')
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned()
         })
         .collect()
 }
@@ -132,7 +138,7 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
     assert_eq!(
         reports,
         ["REPORT-job0", "REPORT-job1", "REPORT-job2", "REPORT-job3"],
-        "all four jobs land as agent_report events"
+        "all four jobs land as agent-result context events"
     );
     assert_eq!(
         child_sessions(&fx.store, &fx.sid).len(),

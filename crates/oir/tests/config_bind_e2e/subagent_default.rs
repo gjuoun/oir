@@ -1,5 +1,5 @@
 //! Subagent jobs always run in the background: agent_prompt returns
-//! an ack at once and the report arrives as a later agent_report.
+//! an ack at once and the report arrives as a later <agent-result> message.
 
 use serde_json::json;
 
@@ -62,7 +62,7 @@ fn config_bind_subagent_default_background_e2e() {
             .iter()
             .filter(|r| !r.body.contains("<active_agent"))
             .skip(1)
-            .find(|r| message_texts(&r.body).contains("[subagent job worker"))
+            .find(|r| message_texts(&r.body).contains("<agent-result job-id=\""))
             .expect("parent request carrying the rendered report");
         let tool_result = last_tool_content(&later_parent.body);
         let parent2 = message_texts(&later_parent.body);
@@ -75,7 +75,7 @@ fn config_bind_subagent_default_background_e2e() {
             "{tag}: ack must not carry the report: {tool_result}"
         );
         assert!(
-            parent2.contains("[subagent job worker"),
+            parent2.contains("<agent-result job-id=\""),
             "{tag}: report rendered as a later message: {parent2}"
         );
         assert!(

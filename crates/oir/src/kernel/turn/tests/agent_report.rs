@@ -18,14 +18,20 @@ async fn subagent_report_file_written_and_payload_path() {
     let events = fx.store.head_path(&fx.sid).unwrap();
     let report_ev = events
         .iter()
-        .find(|e| e.kind == "agent_report")
-        .expect("agent_report");
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+        .expect("agent-result context");
     let payload: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     let path = payload["path"].as_str().unwrap_or_default();
     assert!(
         path.contains("/oir/agent-") && path.ends_with("-report.md"),
         "{payload}"
     );
+    assert!(
+        !payload["text"].as_str().unwrap().contains("report:"),
+        "{payload}"
+    );
+    assert!(report_ev.tainted, "agent-result tainted");
+    assert_eq!(report_ev.tokens_in + report_ev.tokens_out, 0);
     assert_eq!(
         std::fs::read_to_string(path).expect("report file"),
         "BG REPORT"

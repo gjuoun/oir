@@ -13,7 +13,7 @@ const DEFAULT_TAIL_LINES: usize = 50;
 
 const MAX_TAIL_LINES: usize = 1000;
 
-const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]";
+const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message (with the last 50 lines / ≤6,000 chars of output)]";
 
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;

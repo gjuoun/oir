@@ -11,6 +11,8 @@ fn done(parent: &str, job: &str) -> CompletedPeer {
         job_id: job.to_owned(),
         peer: "deep".to_owned(),
         status: "completed".to_owned(),
+        name: String::new(),
+        outcome: crate::kernel::jobs::JobOutcome::Ok,
         report: String::new(),
         transcript_path: String::new(),
         usage: serde_json::json!({}),
@@ -20,6 +22,7 @@ fn done(parent: &str, job: &str) -> CompletedPeer {
 fn entry(parent: &str, running: bool, touched: u64) -> JobEntry {
     JobEntry {
         peer: "deep".to_owned(),
+        name: String::new(),
         parent_sid: parent.to_owned(),
         session: None,
         steer: None,
@@ -56,7 +59,7 @@ fn completed_cap_is_per_parent_session() {
 fn mirror_lifecycle_rows_track_peer_turns() {
     let job = "peer-mirror-row-1";
     crate::kernel::jobs::remove(job);
-    mirror_registered(job, "parent-mirror");
+    mirror_registered(job, "parent-mirror", "");
     let detail = crate::kernel::jobs::get(job).expect("mirrored row");
     assert_eq!(detail.kind, crate::kernel::jobs::JobKind::Peer);
     assert_eq!(detail.state, crate::kernel::jobs::JobState::Running);
@@ -72,7 +75,7 @@ fn mirror_lifecycle_rows_track_peer_turns() {
     assert_eq!(detail.state, crate::kernel::jobs::JobState::Done);
     assert_eq!(detail.outcome, Some(crate::kernel::jobs::JobOutcome::Ok));
     // Continue re-enters running with a fresh row; a cancelled turn settles cancelled.
-    mirror_registered(job, "parent-mirror");
+    mirror_registered(job, "parent-mirror", "");
     mirror_settled(job, "cancelled");
     let detail = crate::kernel::jobs::get(job).expect("cancelled row");
     assert_eq!(detail.state, crate::kernel::jobs::JobState::Cancelled);
@@ -91,6 +94,59 @@ fn mirror_lifecycle_rows_track_peer_turns() {
 }
 
 #[test]
+fn peer_outcome_maps_statuses() {
+    use super::super::job::peer_outcome;
+    use crate::kernel::jobs::JobOutcome;
+    assert_eq!(peer_outcome("completed"), JobOutcome::Ok);
+    assert_eq!(peer_outcome(""), JobOutcome::Ok);
+    assert_eq!(peer_outcome("end_turn"), JobOutcome::Ok);
+    assert_eq!(peer_outcome("max_tokens"), JobOutcome::MaxTokens);
+    assert_eq!(peer_outcome("cancelled"), JobOutcome::Killed);
+    assert_eq!(peer_outcome("error"), JobOutcome::Error);
+    assert_eq!(peer_outcome("max_turn_requests"), JobOutcome::Error);
+    assert_eq!(peer_outcome("refusal"), JobOutcome::Error);
+}
+
+#[test]
+fn peer_start_registers_queued_row() {
+    use super::super::job::lock_registry;
+    use super::super::job_ops::PeerCtx;
+    use super::super::job_start::reserve_job;
+    use std::sync::Arc;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let db =
+        std::env::temp_dir().join(format!("oir-peer-queued-{}-{nanos}.db", std::process::id()));
+    let store = crate::kernel::store::Store::open(&db).expect("store");
+    let ctx = PeerCtx {
+        store,
+        parent_sid: "parent-queued".to_owned(),
+        cwd: std::path::PathBuf::from("/tmp"),
+        templates: Arc::new(Vec::new()),
+        errors: Arc::new(Vec::new()),
+        max_parallel: 4,
+    };
+    let job = "peer-queued-row-1";
+    crate::kernel::jobs::remove(job);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    reserve_job(&ctx, job, "agy", "", &cancel).expect("reserve");
+    let row = crate::kernel::jobs::get(job).expect("queued row");
+    assert_eq!(row.state, crate::kernel::jobs::JobState::Queued);
+    mirror_registered(job, "parent-queued", "");
+    let row = crate::kernel::jobs::get(job).expect("running row");
+    assert_eq!(row.state, crate::kernel::jobs::JobState::Running);
+    assert!(
+        row.transcript
+            .as_deref()
+            .is_some_and(|t| t.contains("transcript")),
+        "{row:?}"
+    );
+    lock_registry().jobs.remove(job);
+    crate::kernel::jobs::remove(job);
+}
+#[test]
 fn idle_eviction_is_lru_and_keeps_running_jobs() {
     let mut reg = Registry::default();
     for i in 0..511u64 {
@@ -107,14 +163,24 @@ fn idle_eviction_is_lru_and_keeps_running_jobs() {
 
 #[test]
 fn queued_row_then_running_then_failed_and_max_tokens() {
-    use super::super::job::{mirror_failed_start, mirror_queued};
     let job = "peer-mirror-queued-1";
     crate::kernel::jobs::remove(job);
-    mirror_queued(job, "parent-q");
+    let queued = || {
+        crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+            id: job.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Peer,
+            state: crate::kernel::jobs::JobState::Queued,
+            name: String::new(),
+            notify: true,
+            owner_sid: "parent-q".to_owned(),
+            timeout_ms: None,
+        })
+    };
+    queued();
     let d = crate::kernel::jobs::get_for_owner("parent-q", job).expect("queued row");
     assert_eq!(d.state, crate::kernel::jobs::JobState::Queued);
     assert!(crate::kernel::jobs::get_for_owner("other", job).is_none());
-    mirror_registered(job, "parent-q");
+    mirror_registered(job, "parent-q", "");
     let d = crate::kernel::jobs::get(job).expect("running row");
     assert_eq!(
         d.state,
@@ -125,8 +191,8 @@ fn queued_row_then_running_then_failed_and_max_tokens() {
     let d = crate::kernel::jobs::get(job).expect("settled row");
     assert_eq!(d.outcome, Some(crate::kernel::jobs::JobOutcome::MaxTokens));
     // failed start: Queued -> Cancelled/Error, no zombie Queued
-    mirror_queued(job, "parent-q");
-    mirror_failed_start(job);
+    queued();
+    mirror_cancelled(job, crate::kernel::jobs::JobOutcome::Error);
     let d = crate::kernel::jobs::get(job).expect("failed row");
     assert_eq!(d.state, crate::kernel::jobs::JobState::Cancelled);
     assert_eq!(d.outcome, Some(crate::kernel::jobs::JobOutcome::Error));

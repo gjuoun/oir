@@ -23,7 +23,7 @@ async fn turn_agent_tool_runs_child_session_fresh() {
     let seq = kinds(&fx.store, &fx.sid);
     let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
     assert!(
-        pos("agent_spawn") < pos("tool_result") && pos("tool_result") < pos("agent_report"),
+        pos("agent_spawn") < pos("tool_result") && pos("tool_result") < pos("context"),
         "{seq:?}"
     );
     let events = fx.store.head_path(&fx.sid).unwrap();
@@ -45,11 +45,15 @@ async fn turn_agent_tool_runs_child_session_fresh() {
     );
     let report_ev = events
         .iter()
-        .find(|e| e.kind == "agent_report")
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
         .expect("report");
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
-    assert_eq!(report["report"], "CHILD REPORT", "{report}");
-    assert_eq!(report["preset"], "worker", "{report}");
+    assert!(
+        report["text"].as_str().unwrap().contains("CHILD REPORT"),
+        "{report}"
+    );
+    assert_eq!(report["outcome"], "ok", "{report}");
+    assert_eq!(report["source"], "harness", "{report}");
     let (child_id, spawn_id) = job_id_from_spawn(&fx.store, &fx.sid);
     let child = fx
         .store
@@ -212,9 +216,9 @@ async fn turn_agent_fork_inherits_parent_history() {
         "{payload}"
     );
     assert!(
-        parent_events
-            .iter()
-            .any(|e| e.kind == "agent_report" && e.payload.contains("FORK REPORT")),
+        parent_events.iter().any(|e| e.kind == "context"
+            && e.payload.contains("<agent-result")
+            && e.payload.contains("FORK REPORT")),
         "{parent_events:?}"
     );
 }
@@ -223,7 +227,7 @@ async fn turn_agent_fork_inherits_parent_history() {
 async fn turn_agent_always_background_ack() {
     // Jobs always run in the background: no agent_prompt input waits
     // inline (a legacy background field is ignored); the call acks at
-    // once and the report lands as agent_report at the step-boundary drain.
+    // once and the report lands as a context agent-result at the step-boundary drain.
     for (tag, input) in [
         (
             "agent-default-bg",
@@ -257,7 +261,10 @@ async fn turn_agent_always_background_ack() {
         let payload: serde_json::Value = serde_json::from_str(&result_ev.payload).unwrap();
         assert_eq!(payload["is_error"], false, "{tag}: {payload}");
         let content = payload["content"].as_str().unwrap_or_default();
-        let reports: Vec<_> = events.iter().filter(|e| e.kind == "agent_report").collect();
+        let reports: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+            .collect();
         let spawn: serde_json::Value = serde_json::from_str(
             &events
                 .iter()
@@ -280,7 +287,7 @@ async fn turn_agent_always_background_ack() {
         assert_eq!(
             reports.len(),
             1,
-            "{tag}: report as agent_report: {events:?}"
+            "{tag}: report as agent-result context: {events:?}"
         );
         assert!(
             parent_bodies(&seen)

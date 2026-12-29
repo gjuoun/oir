@@ -45,6 +45,22 @@ fn context_compaction_request_cached_keeps_prefix() {
 }
 
 #[test]
+fn context_compaction_transcript_keeps_job_result() {
+    let events = vec![
+        ev(kind::USER, r#"{"text":"go"}"#, 0, 0),
+        ev(
+            kind::CONTEXT,
+            r#"{"text":"<agent-result job-id=\"s_child\" outcome=\"ok\">\nBG REPORT\n</agent-result>","source":"harness"}"#,
+            0,
+            0,
+        ),
+    ];
+    let t = transcript(&events, "EARLIER", 2000);
+    assert!(t.contains("<agent-result"), "{t}");
+    assert!(t.contains("BG REPORT"), "{t}");
+}
+
+#[test]
 fn context_compaction_transcript_omits_oldest() {
     let z = "z".repeat(400);
     let events: Vec<Event> = (0..40)

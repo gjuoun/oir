@@ -93,7 +93,7 @@ fn section_lists_reachable_tools() {
         "- **Tool surface** — codemode is the only declared tool; call every other tool from a codemode script as tools.<name>(args).",
         "- **Batching** — one script per phase: put every independent call known at this step in that script (Promise.all) and chain dependent calls inside it",
         "- **Background jobs** — launch anything that may take more than a few seconds",
-        "A job's completion — bash <bash-result job-id=\"…\">, a subagent job report, peer <peer-result job-id=\"…\"> — arrives as a message with its output and resumes you even if you ended your turn.",
+        "A job's completion — bash <bash-result job-id=\"…\"> (with exit code and output tail: last 50 lines / ≤6,000 chars), subagent <agent-result job-id=\"…\" name=\"…\" outcome=\"…\">, peer <peer-result job-id=\"…\" name=\"…\" outcome=\"…\"> — arrives as a message with its output and resumes you even if you ended your turn.",
         "never spend a step whose only call is `tools.job_status`",
         "never loop status or sleep",
         "- **Verify narrowly, gate once** — while iterating run only the targeted tests or checks for what you changed",

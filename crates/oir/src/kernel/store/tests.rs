@@ -65,7 +65,7 @@ mod suite {
         let path = temp_db("open");
         {
             let store = Store::open(&path).unwrap();
-            assert_eq!(user_version(&store), 5);
+            assert_eq!(user_version(&store), 6);
             let journal: String = store
                 .lock_conn()
                 .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -82,12 +82,12 @@ mod suite {
         {
             // Reopening an already-migrated database is a no-op.
             let store = Store::open(&path).unwrap();
-            assert_eq!(user_version(&store), 5);
+            assert_eq!(user_version(&store), 6);
             let tables = table_names(&store);
             assert!(tables.iter().any(|n| n == "blobs"));
         }
         let mem = Store::open(":memory:").unwrap();
-        assert_eq!(user_version(&mem), 5);
+        assert_eq!(user_version(&mem), 6);
         assert!(table_names(&mem).iter().any(|n| n == "projects"));
         remove_db(&path);
     }

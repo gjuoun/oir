@@ -50,7 +50,7 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             Ok(handle) => {
                 let text = if notify {
                     format!(
-                        "[job {} pid {}]\nIts completion (or kill) arrives as a <bash-result job-id=\"{}\"> message; DO NOT POLL — use process only for a one-off status check or kill.",
+                        "[job {} pid {}]\nIts completion (or kill) arrives as a <bash-result job-id=\"{}\"> message (with the last 50 lines / ≤6,000 chars of output); DO NOT POLL — use process only for a one-off status check or kill.",
                         handle.id, handle.pid, handle.id
                     )
                 } else {
@@ -91,7 +91,7 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             }
         }
         Ok(BlockingResult::Background { handle, timeout_ms }) => ToolOutput::ok(format!(
-            "[job {} pid {}]\nStill running after {timeout_ms} ms — moved to background; its completion arrives as a <bash-result job-id=\"{}\"> message; DO NOT POLL.",
+            "[job {} pid {}]\nStill running after {timeout_ms} ms — moved to background; its completion arrives as a <bash-result job-id=\"{}\"> message (with the last 50 lines / ≤6,000 chars of output); DO NOT POLL.",
             handle.id, handle.pid, handle.id
         )),
         Err(err) => ToolOutput::err(err),

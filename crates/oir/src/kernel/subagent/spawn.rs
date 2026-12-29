@@ -32,6 +32,7 @@ pub struct SpawnPlan {
     /// True when `job_id` continued an existing job instead of
     /// creating a new session.
     pub resumed: bool,
+    pub name: String,
 }
 
 /// Validate limits/preset, record the parent agent_spawn event, create
@@ -175,6 +176,7 @@ fn prepare_spawn_mode(
             resolved: template_model,
             cwd,
             resumed: true,
+            name: info.name.clone(),
         });
     }
     // Validate workdir before any store writes; resume returned above.
@@ -235,8 +237,10 @@ fn prepare_spawn_mode(
             agent: name.clone(),
             head,
             title,
+            name: request.name.clone().unwrap_or_default(),
         },
     )?;
+    let job_name = request.name.clone().unwrap_or_default();
     if let Some(ev) = &fork_event {
         let text = format!(
             "You are now a forked subagent job ({name}) handling this call. Everything above is shared history; the parent continues without you and sees only your final message, which becomes this call's result. Your task:\n\n{}",
@@ -281,5 +285,6 @@ fn prepare_spawn_mode(
         cwd,
         spawn_event_id: spawn_id,
         resumed: false,
+        name: job_name,
     })
 }

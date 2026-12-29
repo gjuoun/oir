@@ -173,6 +173,75 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
     );
 }
 
+#[tokio::test]
+async fn continue_keeps_stored_name() {
+    use crate::kernel::turn::turn_subagent::prepare_agent_call;
+    let mut fx = fixture("agent-continue-name");
+    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &fx.dir);
+    setup.set_templates(test_templates(), true);
+    let params = params();
+    let tctx = tool_ctx(&fx.dir);
+    let cancel = CancellationToken::new();
+    // Bad name on a new job: error before any session is created.
+    let err = prepare_agent_call(
+        &mut fx.store,
+        &fx.sid,
+        "call_bad",
+        subagent::PROMPT_NAME,
+        &json!({"preset": "worker", "task": "x", "name": "a b"}),
+        &tctx,
+        &params,
+        &cancel,
+        &setup,
+    )
+    .await
+    .map(|_| ())
+    .unwrap_err();
+    assert!(err.contains("name must match"), "{err}");
+    assert!(
+        child_sessions(&fx.store, &fx.sid).is_empty(),
+        "no session created for bad name"
+    );
+    let prep = prepare_agent_call(
+        &mut fx.store,
+        &fx.sid,
+        "call_1",
+        subagent::PROMPT_NAME,
+        &json!({"preset": "worker", "task": "first", "name": "w1-qa"}),
+        &tctx,
+        &params,
+        &cancel,
+        &setup,
+    )
+    .await
+    .expect("prepare first");
+    assert_eq!(prep.plan.name, "w1-qa");
+    let job_id = prep.plan.job_id.clone();
+    // Continue without a name and with a different name: both keep stored.
+    for (call, extra) in [("call_2", json!({})), ("call_3", json!({"name": "other"}))] {
+        let mut input = json!({"task": "again", "job_id": job_id});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let prep2 = prepare_agent_call(
+            &mut fx.store,
+            &fx.sid,
+            call,
+            subagent::PROMPT_NAME,
+            &input,
+            &tctx,
+            &params,
+            &cancel,
+            &setup,
+        )
+        .await
+        .expect("prepare continue");
+        assert!(prep2.plan.resumed);
+        assert_eq!(prep2.plan.name, "w1-qa", "{call}");
+    }
+}
+
 #[test]
 fn template_process_allowlist_admits_job_tools_asymmetrically() {
     use crate::kernel::turn::setup::tool_allowed;

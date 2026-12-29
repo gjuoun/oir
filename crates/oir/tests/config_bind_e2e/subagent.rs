@@ -192,7 +192,7 @@ fn config_bind_subagent_background_e2e() {
     assert!(
         later_texts
             .iter()
-            .any(|t| t.contains("[subagent job worker")),
+            .any(|t| t.contains("<agent-result job-id=")),
         "report header: {later_texts:?}"
     );
     assert!(

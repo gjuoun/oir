@@ -1,9 +1,9 @@
 use super::hooks_notice::notify_turn_end;
 use super::*;
 
-/// Append an agent_report event for every completed subagent job of this
-/// session (reports are enqueued by the independent executor; see
-/// agent_executor). Returns true when at least one landed.
+/// Append a `<agent-result>` context event for every completed subagent
+/// job of this session (reports are enqueued by the independent
+/// executor; see agent_executor). Returns true when at least one landed.
 fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnError> {
     let done = crate::kernel::jobs::take_completed(sid);
     if done.is_empty() {
@@ -11,21 +11,28 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
     }
     let mut iter = done.into_iter();
     while let Some(report) = iter.next() {
-        let payload = subagent::report_payload(
+        let text = crate::kernel::jobs::result_text(
+            crate::kernel::jobs::JobKind::Agent,
             &report.job_id,
-            &report.template_name,
-            &report.template_description,
-            &report.status,
+            &report.name,
+            report.outcome,
             &report.content,
-            "",
-            &report.report_path,
-            &json!({"input_tokens": report.usage.input_tokens, "output_tokens": report.usage.output_tokens, "cache_read_tokens": report.usage.cache_read_tokens, "cache_write_tokens": report.usage.cache_write_tokens}),
         );
+        let payload = json!({
+            "text": text,
+            "source": "harness",
+            "job_id": report.job_id,
+            "name": report.name,
+            "outcome": crate::kernel::jobs::outcome_str(report.outcome),
+            "path": report.report_path,
+            "usage": {"input_tokens": report.usage.input_tokens, "output_tokens": report.usage.output_tokens, "cache_read_tokens": report.usage.cache_read_tokens, "cache_write_tokens": report.usage.cache_write_tokens},
+        })
+        .to_string();
         // L3: on append failure the not-yet-injected reports go back
         // to the front of the completed queue for a later retry.
         if let Err(e) = store.append(
             sid,
-            subagent::KIND_REPORT,
+            kind::CONTEXT,
             &payload,
             AppendOptions {
                 tainted: true,
@@ -48,21 +55,35 @@ pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, Tur
     let mut any = inject_completed_agent(store, sid)?;
     any |= crate::kernel::peer::inject_completed_peer(store, sid)?;
     for job in crate::tools::shell::take_completed(Some(sid)) {
+        let tail = if job.tail.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", crate::kernel::jobs::escape_body(&job.tail))
+        };
         let text = if job.status_label == "killed" {
             format!(
-                "<bash-result job-id=\"{}\">\nkilled: {}\n</bash-result>",
-                job.id, job.command
+                "<bash-result job-id=\"{}\">\nkilled: {}{}\n</bash-result>",
+                job.id, job.command, tail
             )
         } else {
             format!(
-                "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}\n</bash-result>",
+                "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}{}\n</bash-result>",
                 job.id,
                 job.exit_code.unwrap_or(-1),
-                job.command
+                job.command,
+                tail
             )
         };
         let payload = json!({ "text": text, "source": "harness" }).to_string();
-        store.append(sid, kind::CONTEXT, &payload, AppendOptions::default())?;
+        store.append(
+            sid,
+            kind::CONTEXT,
+            &payload,
+            AppendOptions {
+                tainted: true,
+                ..Default::default()
+            },
+        )?;
         crate::tools::shell::reset_poll_count(sid);
         any = true;
     }

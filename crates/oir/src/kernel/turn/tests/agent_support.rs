@@ -249,3 +249,26 @@ pub(super) async fn run_routed_seq_full(
 pub(super) fn child_body(seen: &[String]) -> Option<&String> {
     seen.iter().find(|b| b.contains("<active_agent"))
 }
+
+pub(super) fn multi_tool_calls_sse(calls: &[(&str, &str, &str)]) -> String {
+    let halves: Vec<(&str, &str)> = calls
+        .iter()
+        .map(|(_, _, args)| args.split_at(args.len() / 2))
+        .collect();
+    let heads: Vec<serde_json::Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(i, (id, name, _))| {
+            json!({"index": i, "id": id, "type": "function", "function": {"name": name, "arguments": halves[i].0}})
+        })
+        .collect();
+    let tails: Vec<serde_json::Value> = (0..calls.len())
+        .map(|i| json!({"index": i, "function": {"arguments": halves[i].1}}))
+        .collect();
+    sse(&[
+        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{"tool_calls":heads},"finish_reason":null}],"usage":null}),
+        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{"tool_calls":tails},"finish_reason":null}],"usage":null}),
+        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":null}),
+        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}),
+    ])
+}
