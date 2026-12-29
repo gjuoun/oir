@@ -13,9 +13,9 @@ const DEFAULT_TAIL_LINES: usize = 50;
 
 const MAX_TAIL_LINES: usize = 1000;
 
-const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]";
+const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message (with the last 50 lines / ≤6,000 chars of output)]";
 
-const POLL_LIMIT_TEXT: &str = "poll limit reached (3 consecutive process status calls) — end your turn; the completion arrives as a <bash-result job-id=\"…\"> message";
+const POLL_LIMIT_TEXT: &str = "poll limit reached (3 consecutive process status calls) — end your turn; the completion arrives as a <bash-result job-id=\"…\"> message (with the last 50 lines / ≤6,000 chars of output)";
 
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;
@@ -53,17 +53,11 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .text();
     let text = String::from_utf8_lossy(&text_bytes).into_owned();
-    let tail: Vec<&str> = if tail_lines == 0 {
-        Vec::new()
-    } else {
-        let lines: Vec<&str> = text.lines().collect();
-        let start = lines.len().saturating_sub(tail_lines);
-        lines[start..].to_vec()
-    };
+    let tail = super::tail::tail_lines(&text, tail_lines);
     let mut out = format!("[job {id} {label} pid {pid}] {command_first}");
     if !tail.is_empty() {
         out.push('\n');
-        out.push_str(&tail.join("\n"));
+        out.push_str(&tail);
     }
     if running {
         out.push('\n');
