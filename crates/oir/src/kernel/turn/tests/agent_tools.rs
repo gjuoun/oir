@@ -172,3 +172,50 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
         child_reqs[2]
     );
 }
+
+#[test]
+fn template_process_allowlist_admits_job_tools_asymmetrically() {
+    use crate::kernel::turn::setup::tool_allowed;
+    let with_process: Vec<String> = vec!["codemode".into(), "process".into()];
+    for name in ["job_list", "job_status", "job_kill", "process"] {
+        assert!(
+            tool_allowed(Some(&with_process), name),
+            "process admits {name}"
+        );
+    }
+    let only_status: Vec<String> = vec!["codemode".into(), "job_status".into()];
+    assert!(tool_allowed(Some(&only_status), "job_status"));
+    assert!(
+        !tool_allowed(Some(&only_status), "process"),
+        "single job_status does not widen to process"
+    );
+    assert!(!tool_allowed(Some(&only_status), "job_kill"));
+    let all_three: Vec<String> = vec!["job_list".into(), "job_status".into(), "job_kill".into()];
+    assert!(
+        tool_allowed(Some(&all_three), "process"),
+        "all three job_* admit the alias"
+    );
+    assert!(tool_allowed(None, "job_status"));
+}
+
+#[test]
+fn worker_defs_include_job_tools_when_template_allows_process() {
+    let allowed: Arc<[String]> = Arc::from(vec!["codemode".to_owned(), "process".to_owned()]);
+    let child = TurnSetup::worker(
+        1,
+        Subagents::On,
+        Limits::default(),
+        &Arc::from(agent::system_prompt()),
+        Some(Arc::from("/work")),
+        None,
+        None,
+        Some(allowed),
+    );
+    let names: Vec<String> = child.reachable_defs().into_iter().map(|d| d.name).collect();
+    for name in ["job_list", "job_status", "job_kill", "process"] {
+        assert!(
+            names.iter().any(|n| n == name),
+            "{name} in reachable defs: {names:?}"
+        );
+    }
+}
