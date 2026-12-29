@@ -210,11 +210,6 @@ impl Shared {
         self.base_loads.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Snapshot of cached configs (watchdog cfg lookup, OIR-179).
-    pub(crate) fn cached_configs(&self) -> Vec<Arc<Config>> {
-        self.lock_state().configs.values().cloned().collect()
-    }
-
     /// Prompt bundle for cfg; env is the process env.
     pub(crate) fn bundle(&self, cfg: &Config, env: &BTreeMap<String, String>) -> Arc<Bundle> {
         // Cleared peer templates and peer errors shape their own bundle.
