@@ -26,7 +26,7 @@ oir peers
 
 `PROMPT` 是位置参数（多个位置参数以空格拼接）；`-` 读 stdin。
 
-- `oir -p`（print mode）：核心用法，跑一个 turn 后退出，不进入循环。支持 `--output-format text|json|stream-json` 与 `--prompt-file`。
+- `oir -p`（print mode）：核心用法，跑一个 turn 后退出，不进入循环。支持 `--output-format text|json|stream-json` 与 `--prompt-file`。后台 job 完成后唤醒的后续 turn 在同一 `-p` 运行里继续跑，**每个唤醒轮次各输出一条 result**（`json` 每轮一行，`stream-json` 每轮事件后接一行 result，`text` 逐轮打印文本）；有后台 job 时提前结束的 `end_turn` 照常触发 stop hooks 与 `turn_end` 通知，`poll_limit` 结束的 turn 仅触发 `turn_end` 通知（不跑 stop hooks）。
 - `oir init`：非交互地把带占位符的模板配置写到配置目录的 `config.json` 并打印路径（agent 与脚本用），随后按 [配置指南](/zh/docs/configuration/) 填好 API key 与 model；已有 provider/model 配置时不覆盖，直接提示已配置。
 
 默认每次运行新建一个 session；`-c` / `--continue` 继续当前目录最近的 session（没有就新建）；`-s/--session <id>` 带 id 时存在就续用、不存在就用该 id 新建，不带 id 时新建 session；`--work-dir <path>` 指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它）。
@@ -56,6 +56,8 @@ echo "修复编译错误" | oir -p --prompt-file -
 - daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon。
 - daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
 - CLI 没有进程内执行模式；所有 prompt 运行均经 daemon 执行。
+- 断开 = Run 连接进行中的 abort：客户端断开 `Run` 连接（含 Ctrl-C 丢连接）时，daemon 立即把该 session 标记为 stopped、杀光其名下全部 job（含 notify=false 与子孙 job）并丢弃 pending，**不**再启动 detached 唤醒轮；控制连接（`list/show/steer/queue/stop` 等）断开不受影响，quiescent 后连接自然结束仍由看守接唤醒。重连新 `Run` 会清掉 stopped 标记。
+- 重启丢 job：job 注册表只在内存里、不落盘；daemon 重启后此前所有活 job 全部丢失，其遗留进程组也不由 daemon 代管（正常 `serve stop` 会同步杀掉全部活 bash 进程组与 peer 子进程）。
 
 ## Session 子命令
 
@@ -63,7 +65,7 @@ echo "修复编译错误" | oir -p --prompt-file -
 - `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总（落库不含缓存 token，`cache_read` / `cache_write` 恒为 0）、cost（可用时，不含缓存）与 stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。忽略多余尾部位置参数。
 - `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话空闲时行为同 `queue`。子会话（subagent/peer job 的 session）空闲时拒绝 steer/queue，提示改用 `agent_prompt`/`peer_prompt` 续跑；运行中的子会话可 steer，但 `queue` 直接报错（子 session 没有 follow-up 循环，文本不会被投递）。
 - `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；daemon 会用它开始新一轮 turn。子会话的 queue 拒绝规则同 steer（见上）。
-- `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；会话仍可继续。忽略多余尾部位置参数。
+- `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；只剩活 job（无活 run）时同样 success 并杀光这些 job；级联递归杀其名下子 job 并丢弃 pending。stop 子 session 时父不被标记 stopped，父照常收到一条 cancelled 报告并被唤醒；peer job 没有 daemon session 租约，`session stop <peer_job_id>` 会报 not running，终止 peer 请用 `peer_kill` / `job_kill`。会话仍可继续；忽略多余尾部位置参数。
 
 `session list` / `show` / `steer` / `queue` / `stop` 也支持 `--output-format json|stream-json`，输出 `sessions` / `session` / `ack` JSON 行。
 
