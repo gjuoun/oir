@@ -41,6 +41,7 @@ mod loops;
 
 mod agent_background;
 mod agent_executor;
+mod agent_executor_more;
 mod agent_model;
 mod agent_report;
 mod agent_shared;
