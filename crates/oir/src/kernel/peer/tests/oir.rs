@@ -28,6 +28,7 @@ fn oir_template() -> PeerTemplate {
         effort: Some("high".to_owned()),
         mode: None,
         description: "a deep reviewer".to_owned(),
+        workdir: None,
         env: BTreeMap::new(),
         prompt: "you review diffs".to_owned(),
     }
