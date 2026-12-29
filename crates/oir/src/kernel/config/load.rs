@@ -53,7 +53,7 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         subagent_templates: Arc::new(crate::kernel::subagent::default_templates()),
         peer_templates: Arc::new(Vec::new()),
         peer_errors: Arc::new(Vec::new()),
-        peer_max_parallel: 4,
+        peer_max_parallel: 10,
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
