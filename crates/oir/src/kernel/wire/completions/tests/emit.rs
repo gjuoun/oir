@@ -7,10 +7,11 @@ use serde_json::{Value, json};
 
 use super::super::jsonout::push_str;
 use super::super::{build_request, convert_messages};
+use crate::kernel::catalog::PromptCacheKeyMode;
 use crate::kernel::catalog::{
     Compat, Credential, FastMode, MaxTokensField, ModelCaps, ModelSpec, WireApi,
 };
-use crate::kernel::config::PromptCache;
+use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::{Request, ToolDef};
 use crate::kernel::wire::{WireOptions, fast_tier, first_line, resolve_effort};
 
@@ -49,11 +50,20 @@ fn oracle(model: &ModelSpec, req: &Request, opts: &WireOptions) -> Vec<u8> {
         body["stream_options"] = json!({"include_usage": true});
     }
     body[model.caps.compat.max_tokens_field.as_str()] = json!(req.max_tokens);
-    if opts.prompt_cache != PromptCache::Off && !opts.cache_key.is_empty() {
+    let compat = &model.caps.compat;
+    let retention24 = (opts.cache_retention == CacheRetention::Long
+        && compat.supports_long_cache_retention)
+        .then_some("24h");
+    let send_key = opts.cache_retention != CacheRetention::None
+        && !opts.cache_key.is_empty()
+        && (compat.prompt_cache_key_mode == PromptCacheKeyMode::Enabled
+            || (compat.prompt_cache_key_mode == PromptCacheKeyMode::Auto
+                && (model.base_url.contains("api.openai.com") || retention24.is_some())));
+    if send_key {
         body["prompt_cache_key"] = json!(first_line(&opts.cache_key, 64));
-        if opts.prompt_cache == PromptCache::OneHour {
-            body["prompt_cache_retention"] = json!("24h");
-        }
+    }
+    if let Some(retention) = retention24 {
+        body["prompt_cache_retention"] = json!(retention);
     }
     if model.caps.reasoning && model.caps.compat.supports_reasoning_effort {
         let effort = resolve_effort(model, &opts.effort);
@@ -131,7 +141,7 @@ fn direct_body_matches_value_pipeline() {
     let opts = WireOptions {
         effort: "low".to_owned(),
         fast: true,
-        prompt_cache: PromptCache::OneHour,
+        cache_retention: CacheRetention::Long,
         cache_key: "sess\nsecond".to_owned(),
     };
     check(&spec(Compat::default(), FastMode::ServiceTier), &req, &opts);
@@ -142,16 +152,17 @@ fn direct_body_matches_value_pipeline() {
         supports_usage_in_streaming: false,
         supports_strict_mode: false,
         send_session_affinity_headers: false,
+        ..Compat::default()
     };
     check(&spec(flipped, FastMode::Speed), &req, &opts);
     let off = WireOptions {
-        prompt_cache: PromptCache::Off,
+        cache_retention: CacheRetention::None,
         fast: false,
         ..opts.clone()
     };
     check(&spec(Compat::default(), FastMode::ServiceTier), &req, &off);
     let five = WireOptions {
-        prompt_cache: PromptCache::FiveMinutes,
+        cache_retention: CacheRetention::Short,
         ..opts.clone()
     };
     check(&spec(Compat::default(), FastMode::None), &req, &five);
