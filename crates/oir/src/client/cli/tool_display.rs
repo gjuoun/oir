@@ -18,9 +18,10 @@ pub(crate) fn display(name: &str, input: &Value) -> String {
         "media_read" | "write" | "edit" => text(input, "path"),
         "bash" => collapsed(input, "command"),
         "process" => process_display(input),
+        "job_list" => Some(String::new()),
+        "job_status" | "job_kill" | "agent_kill" => text(input, "job_id"),
         "agent_prompt" => collapsed(input, "task"),
         "agent_steer" => steer_display(input),
-        "agent_kill" => text(input, "job_id"),
         _ => None,
     };
     extracted.unwrap_or_else(|| serde_json::to_string(input).unwrap_or_else(|_| "{}".to_owned()))
