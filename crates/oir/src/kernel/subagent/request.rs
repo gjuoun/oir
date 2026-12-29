@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use serde_json::Value;
 
 use super::error::SubagentError;
@@ -50,6 +52,9 @@ pub struct AgentRequest {
     pub preset_explicit: bool,
     /// Existing subagent job to continue/steer (prompt) or kill.
     pub job_id: Option<String>,
+    /// Working directory for a new job; None = inherit the parent cwd.
+    /// Ignored when `job_id` continues an existing job.
+    pub workdir: Option<String>,
     pub context: Context,
 }
 
@@ -183,8 +188,38 @@ fn parse_with_action(
         preset,
         preset_explicit,
         job_id,
+        // Pure-whitespace counts as absent (str_field trims/filters).
+        workdir: str_field(input, "workdir").map(ToOwned::to_owned),
         context,
     })
+}
+
+/// Resolve a requested `workdir` against `parent_cwd`: None inherits
+/// the parent; a relative path joins the parent. The result must be
+/// an existing directory.
+pub fn resolve_workdir(parent_cwd: &Path, workdir: Option<&str>) -> Result<PathBuf, SubagentError> {
+    let Some(raw) = workdir.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(parent_cwd.to_path_buf());
+    };
+    let candidate = if Path::new(raw).is_absolute() {
+        PathBuf::from(raw)
+    } else {
+        parent_cwd.join(raw)
+    };
+    match std::fs::metadata(&candidate) {
+        Ok(m) if m.is_dir() => Ok(candidate),
+        Ok(_) => Err(SubagentError::InvalidWorkdir(format!(
+            "workdir {:?} is not a directory",
+            candidate.display()
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(SubagentError::InvalidWorkdir(
+            format!("workdir {:?} does not exist", candidate.display()),
+        )),
+        Err(e) => Err(SubagentError::InvalidWorkdir(format!(
+            "workdir {:?} cannot be accessed: {e}",
+            candidate.display()
+        ))),
+    }
 }
 
 /// Parse agent input against the empty registry (kept for callers
