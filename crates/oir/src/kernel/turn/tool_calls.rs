@@ -1,9 +1,8 @@
 use super::agent_control::{kill_agent, prompt_active_error, steer_agent};
 use super::agent_host::background_ack;
-use super::agent_slots::AgentSlots;
 use super::compact::codemode_result;
 use super::entry::agent_payload;
-use super::turn_subagent::{PreparedAgent, prepare_agent_call};
+use super::turn_subagent::prepare_agent_call;
 use super::*;
 use crate::kernel::llm::ToolCallAccum;
 
@@ -18,8 +17,6 @@ pub(super) async fn run_tool_calls(
     opts: &StreamOptions,
     cancel: &CancellationToken,
     on_event: &mut dyn FnMut(TurnEvent),
-    pending_background: &mut Vec<PreparedAgent>,
-    slots: &AgentSlots,
 ) -> Result<(), TurnError> {
     let emit_events = setup.emit_events;
     for call in calls {
@@ -69,60 +66,35 @@ pub(super) async fn run_tool_calls(
                                 && req.job_id.is_some() =>
                         {
                             let target = req.job_id.as_deref().unwrap_or_default();
-                            if let Some(msg) =
-                                prompt_active_error(setup, pending_background, target)
-                            {
+                            if let Some(msg) = prompt_active_error(sid, target) {
                                 agent_payload(&call.id, &call.name, msg, true)
                             } else {
-                                match prepare_agent_call(
-                                    store, sid, &call.id, &call.name, &input, tool_ctx, params,
-                                    cancel, setup,
+                                prepare_submit_payload(
+                                    store, sid, call, &input, tool_ctx, params, setup, opts, cancel,
                                 )
                                 .await
-                                {
-                                    Err(msg) => agent_payload(&call.id, &call.name, msg, true),
-                                    Ok(prep) => {
-                                        let ack = background_ack(&prep.plan);
-                                        pending_background.push(prep);
-                                        agent_payload(&call.id, &call.name, ack, false)
-                                    }
-                                }
                             }
                         }
                         Ok(req) if req.action == subagent::AgentAction::Steer => {
                             let target = req.job_id.as_deref().unwrap_or_default();
-                            match steer_agent(
-                                store,
-                                setup,
-                                sid,
-                                pending_background,
-                                target,
-                                &req.task,
-                            ) {
+                            match steer_agent(store, sid, target, &req.task) {
                                 Ok(msg) => agent_payload(&call.id, &call.name, msg, false),
                                 Err(msg) => agent_payload(&call.id, &call.name, msg, true),
                             }
                         }
                         Ok(req) if req.action == subagent::AgentAction::Kill => {
                             let target = req.job_id.as_deref().unwrap_or_default();
-                            match kill_agent(store, setup, sid, pending_background, target) {
+                            match kill_agent(store, sid, target) {
                                 Ok(msg) => agent_payload(&call.id, &call.name, msg, false),
                                 Err(msg) => agent_payload(&call.id, &call.name, msg, true),
                             }
                         }
-                        Ok(_) => match prepare_agent_call(
-                            store, sid, &call.id, &call.name, &input, tool_ctx, params, cancel,
-                            setup,
-                        )
-                        .await
-                        {
-                            Err(msg) => agent_payload(&call.id, &call.name, msg, true),
-                            Ok(prep) => {
-                                let ack = background_ack(&prep.plan);
-                                pending_background.push(prep);
-                                agent_payload(&call.id, &call.name, ack, false)
-                            }
-                        },
+                        Ok(_) => {
+                            prepare_submit_payload(
+                                store, sid, call, &input, tool_ctx, params, setup, opts, cancel,
+                            )
+                            .await
+                        }
                     }
                 }
                 Some(input) if crate::kernel::peer::is_peer_tool(&call.name) => {
@@ -149,8 +121,6 @@ pub(super) async fn run_tool_calls(
                             setup,
                             opts,
                             cancel,
-                            pending_background,
-                            slots,
                             &codemode::Limits::default(),
                             on_event,
                         )
@@ -215,4 +185,37 @@ pub(super) async fn run_tool_calls(
         )?;
     }
     Ok(())
+}
+
+/// Acquire a daemon-wide slot (FIFO, cancel-interruptible), prepare the
+/// child session, submit to the executor, and ack. A cancelled wait
+/// creates neither a session nor a job row.
+#[allow(clippy::too_many_arguments)]
+async fn prepare_submit_payload(
+    store: &mut Store,
+    sid: &str,
+    call: &ToolCallAccum,
+    input: &Value,
+    tool_ctx: &ToolCtx,
+    params: &TurnParams,
+    setup: &TurnSetup,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+) -> String {
+    let Some(permit) = super::agent_executor::acquire_slot(setup.limits.max_parallel, cancel).await
+    else {
+        return agent_payload(&call.id, &call.name, "cancelled".to_owned(), true);
+    };
+    match prepare_agent_call(
+        store, sid, &call.id, &call.name, input, tool_ctx, params, cancel, setup,
+    )
+    .await
+    {
+        Err(msg) => agent_payload(&call.id, &call.name, msg, true),
+        Ok(prep) => {
+            let ack = background_ack(&prep.plan);
+            super::agent_executor::submit(store.clone(), sid, prep, opts, cancel, permit);
+            agent_payload(&call.id, &call.name, ack, false)
+        }
+    }
 }
