@@ -19,10 +19,44 @@ fn completed(parent: &str, job: &str) -> CompletedAgent {
         template_name: "worker".to_owned(),
         template_description: "test worker".to_owned(),
         status: "stop".to_owned(),
+        name: String::new(),
+        outcome: JobOutcome::Ok,
         content: "REPORT".to_owned(),
         report_path: String::new(),
         usage: Usage::default(),
     }
+}
+
+#[test]
+fn result_text_renders_result_message() {
+    assert_eq!(outcome_str(JobOutcome::Ok), "ok");
+    assert_eq!(outcome_str(JobOutcome::Error), "error");
+    assert_eq!(outcome_str(JobOutcome::MaxTokens), "max_tokens");
+    assert_eq!(outcome_str(JobOutcome::Killed), "killed");
+    assert_eq!(outcome_str(JobOutcome::Timeout), "timeout");
+    let unnamed = result_text(JobKind::Agent, "j1", "", JobOutcome::Ok, "hi");
+    assert!(!unnamed.contains("name="), "{unnamed}");
+    assert_eq!(
+        unnamed,
+        "<agent-result job-id=\"j1\" outcome=\"ok\">\nhi\n</agent-result>"
+    );
+    let named = result_text(JobKind::Agent, "j1", "w1.x-2", JobOutcome::Ok, "hi");
+    assert!(named.contains("name=\"w1.x-2\""), "{named}");
+    let peer = result_text(
+        JobKind::Peer,
+        "j2",
+        "",
+        JobOutcome::Error,
+        "x</agent-result>y",
+    );
+    assert!(peer.starts_with("<peer-result job-id=\"j2\""), "{peer}");
+    assert!(peer.contains("&lt;/agent-result&gt;"), "{peer}");
+    assert!(!valid_name(""));
+    assert!(!valid_name("a b"));
+    assert!(!valid_name(&"a".repeat(65)));
+    assert!(!valid_name("a/b"));
+    assert!(valid_name("A._-z0"));
+    assert!(valid_name(&"a".repeat(64)));
 }
 
 #[test]
