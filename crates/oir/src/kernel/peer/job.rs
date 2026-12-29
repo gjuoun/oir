@@ -113,8 +113,59 @@ pub(super) fn evict_idle(reg: &mut Registry) -> Vec<JobEntry> {
             .map(|(id, _)| id.clone());
         let Some(id) = oldest else { break };
         if let Some(entry) = reg.jobs.remove(&id) {
+            crate::kernel::jobs::remove(&id);
             evicted.push(entry);
         }
     }
     evicted
+}
+
+/// Mirror a peer job entering the running state into kernel jobs.
+/// Called at spawn_turn entry in job_run.rs (start and continue both
+/// route through spawn_turn; the brief starting window before a live
+/// session exists has no row yet and the peer registry stays
+/// authoritative during it).
+pub(super) fn mirror_registered(job_id: &str, parent_sid: &str) {
+    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+        id: job_id.to_owned(),
+        kind: crate::kernel::jobs::JobKind::Peer,
+        state: crate::kernel::jobs::JobState::Running,
+        name: String::new(),
+        notify: true,
+        owner_sid: parent_sid.to_owned(),
+    });
+    crate::kernel::jobs::set_transcript(
+        job_id,
+        transcript_path_for(job_id).to_string_lossy().into_owned(),
+    );
+}
+
+/// Mirror one peer turn settling with no follow-up turn queued.
+pub(super) fn mirror_settled(job_id: &str, status: &str) {
+    let (state, outcome) = match status {
+        "cancelled" => (
+            crate::kernel::jobs::JobState::Cancelled,
+            crate::kernel::jobs::JobOutcome::Killed,
+        ),
+        "error" => (
+            crate::kernel::jobs::JobState::Done,
+            crate::kernel::jobs::JobOutcome::Error,
+        ),
+        _ => (
+            crate::kernel::jobs::JobState::Done,
+            crate::kernel::jobs::JobOutcome::Ok,
+        ),
+    };
+    if crate::kernel::jobs::transition(job_id, state) {
+        crate::kernel::jobs::set_outcome(job_id, outcome);
+    }
+    crate::kernel::jobs::notify_completion();
+}
+
+/// Mirror an abnormal peer settle (shutdown, stale generation, guard).
+pub(super) fn mirror_cancelled(job_id: &str, outcome: crate::kernel::jobs::JobOutcome) {
+    if crate::kernel::jobs::transition(job_id, crate::kernel::jobs::JobState::Cancelled) {
+        crate::kernel::jobs::set_outcome(job_id, outcome);
+    }
+    crate::kernel::jobs::notify_completion();
 }
