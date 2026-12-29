@@ -234,4 +234,53 @@ mod suite {
         let _ = std::fs::remove_file(format!("{}-wal", db.display()));
         let _ = std::fs::remove_file(format!("{}-shm", db.display()));
     }
+    #[test]
+    fn store_run_config_roundtrip_and_v6_migration() {
+        let mut store = Store::open(":memory:").unwrap();
+        let sid = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    model: "m/one".into(),
+                    effort: "high".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let got = store.get_session(&sid).unwrap().unwrap();
+        assert_eq!(got.model, "m/one");
+        assert_eq!(got.effort, "high");
+        store.set_run_config(&sid, "m/two", "").unwrap();
+        let got = store.get_session(&sid).unwrap().unwrap();
+        assert_eq!(got.model, "m/two");
+        assert_eq!(got.effort, "high", "empty never overwrites");
+        store.set_run_config(&sid, "", "low").unwrap();
+        let got = store.get_session(&sid).unwrap().unwrap();
+        assert_eq!(got.model, "m/two");
+        assert_eq!(got.effort, "low");
+        drop(store);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db =
+            std::env::temp_dir().join(format!("oir_store_v6_{}_{nanos}.db", std::process::id()));
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE sessions (id TEXT PRIMARY KEY, created_ns INTEGER NOT NULL, head TEXT, cwd TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', parent_session TEXT, spawn_event TEXT, agent TEXT, name TEXT); INSERT INTO sessions(id, created_ns, cwd, name) VALUES ('s_v6row', 1, '/tmp/a', 'n'); PRAGMA user_version = 6;").unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        let v: i64 = store
+            .lock_conn()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 7);
+        let old = store.get_session("s_v6row").unwrap().unwrap();
+        assert_eq!(old.model, "");
+        assert_eq!(old.effort, "");
+        drop(store);
+        let _ = std::fs::remove_file(&db);
+        let _ = std::fs::remove_file(format!("{}-wal", db.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", db.display()));
+    }
 }
