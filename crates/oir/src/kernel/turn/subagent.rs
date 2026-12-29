@@ -47,6 +47,11 @@ pub(super) fn validate_agent_call(
     input: &Value,
     setup: &TurnSetup,
 ) -> Result<(), String> {
+    // Rule 14 (OIR-175): subagents cannot nest — a subagent session
+    // (depth > 0) gets no agent_* tools at all, declared or called.
+    if setup.depth > 0 {
+        return Err("subagents cannot spawn subagents".to_owned());
+    }
     // Spawn rights come first: a caller that may not start jobs (a
     // worker child, depth reached, or no templates loaded) gets the
     // rights error even if the request would also fail preset parsing.
@@ -205,7 +210,6 @@ pub(super) async fn spawn_agent(
             append_system_prompt: None,
             system_prebuilt: None,
             steer: steer_handle.source(),
-            oir_host: None,
             model_resolver: params.model_resolver.clone(),
         },
         tool_ctx: ToolCtx {
