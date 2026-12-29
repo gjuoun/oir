@@ -3,7 +3,7 @@ use tokio_util::sync::CancellationToken;
 use super::attempt::{Resolved, run_attempt};
 use super::{LlmError, Request, RetryPolicy, StreamDelta, StreamOpts, StreamResult};
 use crate::kernel::catalog::ModelSpec;
-use crate::kernel::config::PromptCache;
+use crate::kernel::config::CacheRetention;
 
 /// Public stream overrides (wave-2 seam): pin a resolved spec (from
 /// Config::resolve_model or a local mock provider), a credential, or a
@@ -17,10 +17,24 @@ pub struct StreamOptions {
     pub effort: String,
     /// Configured fast mode switch (gated by model caps at the wire).
     pub fast: bool,
-    /// Configured prompt-cache policy (5m / 1h / off).
-    pub prompt_cache: PromptCache,
+    /// Runtime cache retention (Short default; None only explicit).
+    pub cache_retention: CacheRetention,
     /// Session id used as the prompt cache key.
     pub cache_key: String,
+}
+
+impl StreamOptions {
+    /// Options for a compaction request: condensed compaction disables
+    /// cache retention; cached compaction keeps the session retention
+    /// (deliberate deviation from pi, which always uses none).
+    #[must_use]
+    pub fn for_compact_mode(&self, condensed: bool) -> Self {
+        let mut opts = self.clone();
+        if condensed {
+            opts.cache_retention = CacheRetention::None;
+        }
+        opts
+    }
 }
 
 impl<'a> From<&'a StreamOptions> for StreamOpts<'a> {
@@ -31,7 +45,7 @@ impl<'a> From<&'a StreamOptions> for StreamOpts<'a> {
             policy: o.policy.as_ref(),
             effort: &o.effort,
             fast: o.fast,
-            prompt_cache: o.prompt_cache,
+            cache_retention: o.cache_retention,
             cache_key: &o.cache_key,
         }
     }
