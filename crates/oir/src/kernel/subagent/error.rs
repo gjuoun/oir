@@ -17,6 +17,7 @@ pub enum SubagentError {
     EmptyTask,
     MissingJobId,
     InvalidWorkdir(String),
+    InvalidName(String),
     UnresolvableModel {
         template: String,
         model: String,
@@ -69,6 +70,9 @@ impl fmt::Display for SubagentError {
                 write!(f, "unknown job {found:?}")
             }
             SubagentError::InvalidWorkdir(m) => write!(f, "{m}"),
+            SubagentError::InvalidName(s) => {
+                write!(f, "name must match [A-Za-z0-9._-]{{1,64}} (got {s:?})")
+            }
             SubagentError::Store(m) => write!(f, "store error: {m}"),
         }
     }
