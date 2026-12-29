@@ -179,11 +179,14 @@ fn fail_start(job_id: &str, reason: &str) {
                 ),
                 transcript_path: transcript_path_for(job_id).to_string_lossy().into_owned(),
                 usage: json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
+                wake: true,
             },
         );
     }
-    drop(reg);
+    // S2: mirror under the peer lock, notify after releasing it.
     super::job::mirror_cancelled(job_id, crate::kernel::jobs::JobOutcome::Error);
+    drop(reg);
+    crate::kernel::jobs::notify_completion();
     super::job_report::notify_completion();
 }
 
