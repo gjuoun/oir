@@ -36,7 +36,7 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let events = fx.store.head_path(&fx.sid).unwrap();
     let seq = kinds(&fx.store, &fx.sid);
     let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
-    assert!(pos("tool_result") < pos("agent_report"), "{seq:?}");
+    assert!(pos("tool_result") < pos("context"), "{seq:?}");
     let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
     assert!(
         payload["content"]
@@ -46,9 +46,9 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
         "script gets the ack: {payload}"
     );
     assert!(
-        events
-            .iter()
-            .any(|e| e.kind == "agent_report" && e.payload.contains("FORK REPORT")),
+        events.iter().any(|e| e.kind == "context"
+            && e.payload.contains("<agent-result")
+            && e.payload.contains("FORK REPORT")),
         "{events:?}"
     );
     let children = child_sessions(&fx.store, &fx.sid);
