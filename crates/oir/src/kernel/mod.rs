@@ -6,6 +6,7 @@ pub mod context;
 pub mod cost;
 pub mod dispatch;
 pub mod hooks;
+pub mod jobs;
 pub mod llm;
 pub mod mcp;
 pub mod peer;
