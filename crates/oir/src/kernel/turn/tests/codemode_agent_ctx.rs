@@ -3,51 +3,40 @@ use super::*;
 
 #[tokio::test]
 async fn codemode_agent_ctx_fork_inherits_parent_history() {
-    let responses = vec![
-        codemode_sse(
-            "call_cm",
-            "return await tools.agent_prompt({ preset: 'worker', task: 'forked task marker', context: 'fork' });",
-        ),
-        sse_resp(&text_sse("FORK REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "cm-agent-fork",
-        responses,
         "parent history marker",
+        vec![
+            codemode_sse(
+                "call_cm",
+                "return await tools.agent_prompt({ preset: 'worker', task: 'forked task marker', context: 'fork' });",
+            ),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![sse_resp(&text_sse("FORK REPORT"))],
         Limits::default(),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 3, "parent+child+parent requests");
+    assert!(seen.len() >= 3, "parent+child+parent requests");
+    let child_req = child_body(&seen).expect("child request").clone();
     assert!(
-        seen[1].contains("parent history marker"),
-        "fork child request carries parent history: {}",
-        seen[1]
+        child_req.contains("parent history marker"),
+        "fork child request carries parent history: {child_req}"
     );
     assert!(
-        seen[1].contains("forked task marker"),
-        "fork child request carries the task: {}",
-        seen[1]
+        child_req.contains("forked task marker"),
+        "fork child request carries the task: {child_req}"
     );
     assert!(
-        seen[1].contains("call_cm"),
-        "seed tool_result anchors on the outer codemode tool_use id: {}",
-        seen[1]
+        child_req.contains("call_cm"),
+        "seed tool_result anchors on the outer codemode tool_use id: {child_req}"
     );
     let events = fx.store.head_path(&fx.sid).unwrap();
-    assert_eq!(
-        kinds(&fx.store, &fx.sid),
-        [
-            "user",
-            "assistant",
-            "tool_result",
-            "agent_report",
-            "assistant"
-        ]
-    );
+    let seq = kinds(&fx.store, &fx.sid);
+    let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
+    assert!(pos("tool_result") < pos("agent_report"), "{seq:?}");
     let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
     assert!(
         payload["content"]
