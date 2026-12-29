@@ -2,20 +2,12 @@
 //! provider entry -> ModelSpec. No id-prefix guessing.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::kernel::catalog::{CatalogError, ModelSpec};
 
 use super::types::Config;
 
 impl Config {
-    /// Clears the peer surface a peer session must not see: peer
-    /// templates and peer template errors (no recursive peers).
-    pub fn clear_peer_surface(&mut self) {
-        self.peer_templates = Arc::new(Vec::new());
-        self.peer_errors = Arc::new(Vec::new());
-    }
-
     /// Configured model ids, sorted (BTreeMap order).
     pub fn known_model_ids(&self) -> Vec<String> {
         self.models.keys().cloned().collect()
