@@ -11,8 +11,6 @@ pub(super) async fn run_prepared_child(
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> PreparedOutcome {
     let child_cancel = cancel.child_token();
-    // Register as running so the parent can steer/kill this child.
-    super::agent_control::register_running(prep, &child_cancel);
     let prompt: Option<&str> =
         if !prep.plan.resumed && prep.plan.request.context == subagent::Context::Fork {
             None
@@ -39,7 +37,6 @@ pub(super) async fn run_prepared_child(
         prep.setup.clone(),
     )
     .await;
-    super::agent_control::unregister_running(prep);
     if child_cancel.is_cancelled()
         && let Err(e) = &result
     {
