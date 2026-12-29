@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use crate::client::cli::PromptParts;
 use crate::client::cli::{ensure_session, select_turn_model};
-use crate::kernel::config::Config;
+use crate::kernel::config::{CacheRetention, Config};
 use crate::kernel::store::Store;
 
 use super::proto::{ErrorKind, Line};
-use super::session::RunLease;
+use super::session::{RunLease, Sessions};
 use super::session_control::child_session_hint;
 use super::session_finish::NextStep;
 use super::session_turn::{OneTurn, prepare_turn, run_one_turn};
@@ -112,6 +112,11 @@ async fn run_turns(
     from_row: bool,
     emit: &mut dyn FnMut(Line),
 ) {
+    // OIR-183 follow-up: remember this run's retention for a later
+    // watchdog wake (covers run_session and run_detached entry paths).
+    shared
+        .sessions
+        .record_last_retention(sid, cfg.cache_retention);
     let Some(store) = open_store(cfg, shared, emit) else {
         return;
     };
@@ -198,6 +203,26 @@ async fn run_turns(
     }
 }
 
+impl Sessions {
+    /// Remember the retention of the latest run started for `sid`:
+    /// one daemon may cache Short and Long configs for the same cwd/db,
+    /// so a watchdog wake must reuse the session's last-run retention.
+    pub(crate) fn record_last_retention(&self, sid: &str, retention: CacheRetention) {
+        self.last_retentions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(sid.to_owned(), retention);
+    }
+
+    pub(crate) fn last_retention(&self, sid: &str) -> Option<CacheRetention> {
+        self.last_retentions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(sid)
+            .copied()
+    }
+}
+
 /// Watchdog (OIR-179 Step 10): when a root session has a pending
 /// wake result but no live runner (connection dropped, runner
 /// exited in a sampling gap), start a detached wake turn. Child
@@ -241,11 +266,32 @@ fn wake_one(shared: &Arc<Shared>, sid: &str) {
         return;
     }
     // L1: same db as the config that found the row, then cwd match.
-    let cfg = cached
+    // OIR-183 follow-up: prefer the db+cwd config whose retention is
+    // the session's last-run retention; else clone the chosen config
+    // with that retention. No remembered retention (session never ran
+    // in this daemon) keeps the previous first-match behavior.
+    let chosen = cached
         .iter()
         .find(|c| c.db == fallback.db && c.cwd.to_string_lossy() == row_cwd)
         .cloned()
-        .unwrap_or(fallback);
+        .unwrap_or_else(|| Arc::clone(&fallback));
+    let cfg = match shared.sessions.last_retention(sid) {
+        None => chosen,
+        Some(retention) if chosen.cache_retention == retention => chosen,
+        Some(retention) => cached
+            .iter()
+            .find(|c| {
+                c.db == chosen.db
+                    && c.cwd.to_string_lossy() == row_cwd
+                    && c.cache_retention == retention
+            })
+            .cloned()
+            .unwrap_or_else(|| {
+                let mut cfg = (*chosen).clone();
+                cfg.cache_retention = retention;
+                Arc::new(cfg)
+            }),
+    };
     if let Ok(lease) = shared.sessions.begin_run_if_not_stopped(sid) {
         tokio::task::spawn_local(run_detached(cfg, shared.clone(), sid.to_owned(), lease));
     }
