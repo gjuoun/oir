@@ -31,6 +31,8 @@ pub struct SessionInfo {
     pub spawn_event: String,
     /// Agent profile name.
     pub agent: String,
+    /// User-chosen job name (empty = unnamed).
+    pub name: String,
 }
 
 /// Options for [`Store::create_session`].
@@ -45,6 +47,8 @@ pub struct SessionOptions {
     /// its parent's tree.
     pub head: String,
     pub title: String,
+    /// User-chosen job name (empty = unnamed).
+    pub name: String,
 }
 
 /// Options for [`Store::append`].
