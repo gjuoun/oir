@@ -70,7 +70,7 @@ impl<'a> Resolved<'a> {
             wire_opts: WireOptions {
                 effort: opts.effort.to_owned(),
                 fast: opts.fast,
-                prompt_cache: opts.prompt_cache,
+                cache_retention: opts.cache_retention,
                 cache_key: opts.cache_key.to_owned(),
             },
         })
