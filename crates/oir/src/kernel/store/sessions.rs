@@ -39,8 +39,8 @@ impl Store {
             None => fresh_session_id(&state.conn)?,
         };
         state.conn.execute(
-            "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent, name) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 sid,
                 now_ns(),
@@ -50,6 +50,7 @@ impl Store {
                 non_empty(&opts.parent_session),
                 non_empty(&opts.spawn_event),
                 non_empty(&opts.agent),
+                non_empty(&opts.name),
             ],
         )?;
         state.heads.remove(&sid);
