@@ -21,7 +21,6 @@ pub(super) fn peer_ctx(store: &Store, sid: &str, cwd: &Path, setup: &TurnSetup) 
         templates: setup.peer_templates.clone(),
         errors: setup.peer_errors.clone(),
         max_parallel: setup.peer_max_parallel,
-        oir_host: setup.oir_host.clone(),
     }
 }
 
@@ -36,6 +35,9 @@ pub(super) async fn dispatch_peer(
 ) -> ToolOutput {
     if !is_peer_tool(name) {
         return ToolOutput::err(format!("unknown peer tool {name}"));
+    }
+    if setup.depth > 0 {
+        return ToolOutput::err("subagents cannot spawn subagents");
     }
     if !setup.allows_tool(name) {
         return ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"));
@@ -60,6 +62,7 @@ pub(super) fn route(name: &str, input: &Value, peer: &AgentHook, agent: &AgentHo
 /// names are rejected here (the agent host owns them).
 pub(super) fn peer_hook(store: &Store, sid: &str, cwd: &Path, setup: &TurnSetup) -> AgentHook {
     let ctx = peer_ctx(store, sid, cwd, setup);
+    let is_subagent = setup.depth > 0;
     let allowed = setup.allowed_tools.clone();
     Rc::new(move |name: &str, input: &Value| {
         let name = name.to_owned();
@@ -69,6 +72,9 @@ pub(super) fn peer_hook(store: &Store, sid: &str, cwd: &Path, setup: &TurnSetup)
         Box::pin(async move {
             if !is_peer_tool(&name) {
                 return ToolOutput::err(format!("unknown peer tool {name}"));
+            }
+            if is_subagent {
+                return ToolOutput::err("subagents cannot spawn subagents");
             }
             if !crate::kernel::turn::setup::tool_allowed(allowed.as_deref(), &name) {
                 return ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"));
