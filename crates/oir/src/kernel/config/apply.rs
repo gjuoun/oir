@@ -9,7 +9,7 @@ use super::models::parse_models;
 use super::providers::parse_providers;
 use super::types::{Config, ConfigError, PromptCache};
 use super::values::{
-    bool_value, nonneg_u32, on_off_value, string_value, subagents_value, u8_value, u32_value,
+    bool_value, nonneg_u32, on_off_value, string_value, subagents_value, u32_value,
 };
 use crate::kernel::mcp;
 
@@ -164,8 +164,13 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("peer_max_parallel") {
         cfg.peer_max_parallel = u32_value(path, "peer_max_parallel", value, 1)?;
     }
-    if let Some(value) = obj.get("subagent_max_depth") {
-        cfg.subagent_max_depth = u8_value(path, "subagent_max_depth", value)?;
+    if obj.contains_key("subagent_max_depth") {
+        return Err(ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: "subagent_max_depth".to_string(),
+            message: "the `subagent_max_depth` key was removed (OIR-175): subagents cannot nest"
+                .to_string(),
+        });
     }
     if let Some(value) = obj.get("hooks") {
         cfg.hooks.extend(hooks_value(path, value)?);
