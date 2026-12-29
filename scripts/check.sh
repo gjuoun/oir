@@ -18,7 +18,7 @@
 #     bun run features:check   domain-ts structure gate (status/does/expect/entry)
 #     bun run features:drift   domain-ts entry gate (entry files exist in repo)
 #     scripts/feature-gate.ts  the repo's own gate: entry/ui/api/flag/oi pointers outside docs/
-#                             + node floor (136, from package.json features:gate) and the 8 required areas;
+#                             + node floor (135, from package.json features:gate) and the 8 required areas;
 #                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
 #     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts
 #   `bun run features` renders the map to stdout on demand (no file).
