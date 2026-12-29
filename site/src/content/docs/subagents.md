@@ -67,7 +67,7 @@ tools: [read, bash]
 ## 并行、深度与报告
 
 - `subagent_max_parallel`：默认 **20**（≥ 1），控制单批并发执行的子 agent 上限（在 codemode 内准备阶段同样按该上限排队）。
-- `subagent_max_depth`：默认 **1**；子 agent 不能再派子 agent，因此实际只有 `0`（禁止新起）与 `≥ 1`（允许根会话派生一层）的区别。
+- `subagent_max_depth` 配置键已删除（OIR-175）：subagent 不可嵌套，子 session 不声明 `agent_*` / `peer_*` 六个工具（`job_*` / `process` 仍可用）；配置里再写该键会报 removed 配置错误。
 - 每个 job 正常结束时，最终报告写到系统临时目录的 `oir/agent-<8hex>-report.md`，父会话消息头里带 `report: <路径>`（只指该 job 自己的路径）。结果 JSON 里的 `report_path` 是另一个文件：根会话本轮最终文本的落盘路径（仅 `--output-format json` / `stream-json`），与单个 job 的 report 不是同一个。
 
 ## 与 Peer 的关系
