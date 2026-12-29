@@ -12,8 +12,19 @@
 //! queued -> {done, cancelled} (settle paths that never ran), and
 //! terminal -> queued only via an atomic continue claim. Terminal
 //! states never transition back directly.
+//!
+//! Wake sampling (OIR-179): `pending_wake` is the single
+//! cross-registry sampling surface (`wake_state`); peer/shell
+//! queues stay in their registries and only record into jobs.
+//! Lock order: Sessions -> jobs; peer/shell -> jobs only. Never
+//! take peer/shell/Sessions locks holding the jobs lock.
 
 mod registry;
+pub mod wake;
+pub use wake::{
+    drop_pending_wake, has_live_wake_job, has_pending_wake, note_pending_wake, note_wake_taken,
+    pending_wake_owners, wake_state,
+};
 mod result;
 mod settle;
 #[cfg(test)]
@@ -22,12 +33,12 @@ mod types;
 
 pub use registry::{
     ClaimOutcome, CompletedAgent, JobDetail, JobKind, JobOutcome, JobRow, JobSpec, JobState,
-    WaitState, cancel_token, clear_steer, enqueue_completed, get, get_for_owner, list_for_owner,
-    push_steer, register, remove, set_cancel, set_exit_code, set_outcome, set_steer_handle,
-    set_tail, set_transcript, steer_handle, transition,
+    WaitState, WakeCheck, cancel_token, clear_steer, enqueue_completed, get, get_for_owner,
+    list_for_owner, push_steer, register, remove, set_cancel, set_exit_code, set_outcome,
+    set_steer_handle, set_tail, set_transcript, steer_handle, transition,
 };
 pub use result::{escape_body, outcome_str, result_text, valid_name};
 pub use settle::{
     claim, completion_notified, has_live_notify, notify_completion, prepend_completed,
-    release_claim, settle_agent, take_claim, take_completed, wait_state,
+    release_claim, settle_agent, settle_bash, take_claim, take_completed, wait_state,
 };
