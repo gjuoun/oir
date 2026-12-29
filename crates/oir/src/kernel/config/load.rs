@@ -49,7 +49,6 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         media_read: BTreeMap::new(),
         subagents: Subagents::On,
         subagent_max_parallel: 20,
-        subagent_max_depth: 1,
         subagent_templates: Arc::new(crate::kernel::subagent::default_templates()),
         peer_templates: Arc::new(Vec::new()),
         peer_errors: Arc::new(Vec::new()),
