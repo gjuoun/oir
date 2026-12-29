@@ -20,5 +20,7 @@ pub mod kind {
     /// Peer job events.
     pub const PEER_SPAWN: &str = "peer_spawn";
     pub const PEER_TURN: &str = "peer_turn";
+    pub const PEER_MESSAGE: &str = "peer_message";
+    pub const PEER_TOOL: &str = "peer_tool";
     pub const PEER_REPORT: &str = "peer_report";
 }
