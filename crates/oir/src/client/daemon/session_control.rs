@@ -78,7 +78,9 @@ fn session_line(cfg: &Config, store: &Store, shared: &Shared, info: &SessionInfo
         created_ns: info.created_ns,
         updated_ns: info.updated_ns,
         events: info.n_events,
-        state: if shared.sessions.is_running(&info.id) {
+        state: if shared.sessions.is_running(&info.id)
+            || crate::kernel::jobs::has_live_wake_job(&info.id)
+        {
             "running".to_owned()
         } else {
             "idle".to_owned()
@@ -228,5 +230,11 @@ fn control_message(
 #[path = "tests/session_control.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "tests/session_control_runner.rs"]
+mod tests_runner;
+#[cfg(test)]
 #[path = "tests/session_control_running.rs"]
 mod tests_running;
+#[cfg(test)]
+#[path = "tests/session_control_watchdog.rs"]
+mod tests_watchdog;
