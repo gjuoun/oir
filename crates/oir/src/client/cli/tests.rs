@@ -38,7 +38,7 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         subagent_templates: std::sync::Arc::new(Vec::new()),
         peer_templates: std::sync::Arc::new(Vec::new()),
         peer_errors: std::sync::Arc::new(Vec::new()),
-        peer_max_parallel: 4,
+        peer_max_parallel: 10,
         mcp_servers: Vec::new(),
         hooks: Vec::new(),
         append_system_prompt: None,
