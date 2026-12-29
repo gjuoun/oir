@@ -111,13 +111,53 @@ pub async fn run_turn_with_events(
     .await
 }
 
-/// Like `run_turn_with_events` with an MCP supervisor wired into the
-/// root turn (CLI call site; the tool catalog snapshot comes from it).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_turn_with_events_mcp(
     store: &mut Store,
     sid: &str,
     prompt: &str,
+    params: &TurnParams,
+    tool_ctx: &ToolCtx,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+    limits: Limits,
+    subagents: Subagents,
+    mcp: Option<Arc<Supervisor>>,
+    templates: Arc<Vec<subagent::Template>>,
+    peer_templates: Arc<Vec<crate::kernel::peer::PeerTemplate>>,
+    peer_errors: Arc<Vec<crate::kernel::peer::PeerLoadError>>,
+    peer_max_parallel: u32,
+    on_text: &mut dyn FnMut(&str),
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> Result<TurnOutcome, TurnError> {
+    run_turn_with_events_mcp_opt(
+        store,
+        sid,
+        Some(prompt),
+        params,
+        tool_ctx,
+        opts,
+        cancel,
+        limits,
+        subagents,
+        mcp,
+        templates,
+        peer_templates,
+        peer_errors,
+        peer_max_parallel,
+        on_text,
+        on_event,
+    )
+    .await
+}
+
+/// Like `run_turn_with_events` with an MCP supervisor wired into the
+/// root turn (CLI call site; the tool catalog snapshot comes from it).
+#[allow(clippy::too_many_arguments)]
+pub async fn run_turn_with_events_mcp_opt(
+    store: &mut Store,
+    sid: &str,
+    prompt: Option<&str>,
     params: &TurnParams,
     tool_ctx: &ToolCtx,
     opts: &StreamOptions,
@@ -150,16 +190,7 @@ pub async fn run_turn_with_events_mcp(
     setup.set_templates(templates, rebuild);
     setup.set_peers(peer_templates, peer_errors, peer_max_parallel, rebuild);
     loop_boxed(
-        store,
-        sid,
-        Some(prompt),
-        params,
-        tool_ctx,
-        opts,
-        cancel,
-        on_text,
-        on_event,
-        setup,
+        store, sid, prompt, params, tool_ctx, opts, cancel, on_text, on_event, setup,
     )
     .await
 }
