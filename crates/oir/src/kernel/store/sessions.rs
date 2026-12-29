@@ -39,8 +39,8 @@ impl Store {
             None => fresh_session_id(&state.conn)?,
         };
         state.conn.execute(
-            "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent, name) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent, name, model, effort) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 sid,
                 now_ns(),
@@ -51,6 +51,8 @@ impl Store {
                 non_empty(&opts.spawn_event),
                 non_empty(&opts.agent),
                 non_empty(&opts.name),
+                non_empty(&opts.model),
+                non_empty(&opts.effort),
             ],
         )?;
         state.heads.remove(&sid);
@@ -130,6 +132,22 @@ impl Store {
             out.push(info);
         }
         Ok(out)
+    }
+
+    /// Records the run config (model/effort) for detached resolution;
+    /// empty values never overwrite a recorded one.
+    pub fn set_run_config(
+        &mut self,
+        sid: &str,
+        model: &str,
+        effort: &str,
+    ) -> Result<(), StoreError> {
+        let state = self.lock_state();
+        state.conn.execute(
+            "UPDATE sessions SET model = CASE WHEN ?1 <> '' THEN ?1 ELSE model END, effort = CASE WHEN ?2 <> '' THEN ?2 ELSE effort END WHERE id = ?3",
+            params![model, effort, sid],
+        )?;
+        Ok(())
     }
 
     /// Sets the title of an untitled session synchronously (the first prompt
