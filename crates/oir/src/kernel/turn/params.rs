@@ -35,8 +35,6 @@ pub struct TurnParams {
     pub system_prebuilt: Option<Arc<str>>,
     /// Daemon seam: pending steer messages drained at each step boundary.
     pub steer: SteerQueue,
-    /// Daemon seam: host that runs `type: oir` peer turns in this daemon.
-    pub oir_host: Option<Arc<dyn crate::kernel::peer::OirHost>>,
     /// Daemon seam: resolves a subagent template's `model:` to its spec
     /// and caps-derived limits at spawn (OIR-174); None outside the daemon.
     pub model_resolver: Option<crate::kernel::catalog::ModelResolver>,
@@ -54,7 +52,6 @@ impl fmt::Debug for TurnParams {
             .field("append_system_prompt", &self.append_system_prompt)
             .field("system_prebuilt", &self.system_prebuilt)
             .field("steer", &self.steer)
-            .field("oir_host", &self.oir_host)
             .field(
                 "model_resolver",
                 &self.model_resolver.as_ref().map(|_| "<fn>"),
