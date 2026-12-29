@@ -56,6 +56,9 @@ pub struct AgentRequest {
     /// Ignored when `job_id` continues an existing job.
     pub workdir: Option<String>,
     pub context: Context,
+    /// Optional user-chosen name for a new job; `None` when omitted
+    /// or when `job_id` continues an existing job (ignored then).
+    pub name: Option<String>,
 }
 
 /// Backward-compatible alias: a spawn request is an agent request whose
@@ -182,6 +185,17 @@ fn parse_with_action(
             None => template.map_or(DEFAULT_CONTEXT, |t| t.context),
         }
     };
+    // `name` only applies to a new job; with `job_id` it is ignored
+    // (continue keeps the stored name; only job_id matters).
+    let name = if job_id.is_some() {
+        None
+    } else {
+        match str_field(input, "name") {
+            Some(s) if crate::kernel::jobs::valid_name(s) => Some(s.to_owned()),
+            Some(s) => return Err(SubagentError::InvalidName(s.to_owned())),
+            None => None,
+        }
+    };
     Ok(AgentRequest {
         action,
         task,
@@ -191,6 +205,7 @@ fn parse_with_action(
         // Pure-whitespace counts as absent (str_field trims/filters).
         workdir: str_field(input, "workdir").map(ToOwned::to_owned),
         context,
+        name,
     })
 }
 
