@@ -79,7 +79,7 @@ async fn turn_agent_background_parallel_limit_queues() {
         "agent-bg-par",
         responses,
         "delegate two bg",
-        Limits::from_parts(1, 1),
+        Limits::from_parts(1),
         Subagents::On,
     )
     .await;
