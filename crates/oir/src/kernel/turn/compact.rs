@@ -10,7 +10,6 @@ pub(super) use super::compact_bytes::request_bytes;
 #[cfg(test)]
 pub(super) use super::compact_bytes::request_bytes_calls;
 
-/// One codemode inner call: (name, input, is_error), backfilled on result.
 type InnerCall = (String, Value, bool);
 
 pub(super) fn overflow_error(err: &LlmError) -> TurnError {
@@ -26,7 +25,6 @@ pub(super) fn overflow_error(err: &LlmError) -> TurnError {
     })
 }
 
-/// Appends one retry event when a model request needed retries.
 pub(super) fn append_retries(store: &mut Store, sid: &str, retries: u32) -> Result<(), TurnError> {
     if retries == 0 {
         return Ok(());
@@ -101,9 +99,7 @@ pub(super) async fn compact(
     }
 }
 
-/// Execute one codemode tool_use: run the script with every inner
-/// tools.<name> call dispatched through dispatch::execute_tool_use or
-/// AgentHost. Only this outer tool_result is persisted.
+/// Execute one codemode tool_use and dispatch its inner tools.<name> calls.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn codemode_result(
     store: &Store,
@@ -139,6 +135,8 @@ pub(super) async fn codemode_result(
     let cancel_owned = cancel.clone();
     let mcp_owned = setup.mcp.clone();
     let allowed_owned = setup.allowed_tools.clone();
+    let store_owned = store.clone();
+    let sid_owned = sid.to_owned();
     let opts_owned = opts.clone();
     let params_owned = params.clone();
     let hook_stats = Rc::clone(&inner_stats);
@@ -159,6 +157,8 @@ pub(super) async fn codemode_result(
         let cancel = cancel_owned.clone();
         let mcp = mcp_owned.clone();
         let allowed = allowed_owned.clone();
+        let store_inner = store_owned.clone();
+        let sid_inner = sid_owned.clone();
         let opts = opts_owned.clone();
         let params = params_owned.clone();
         let stats = Rc::clone(&hook_stats);
@@ -172,12 +172,18 @@ pub(super) async fn codemode_result(
                 ToolOutput::err(format!("tool '{name}' is not allowed for this subagent"))
             } else {
                 stats.borrow_mut().record_call(&name, &input);
-                if name != "process"
+                if !crate::tools::shell::is_job_tool_name(&name)
                     && let Some(sid) = tool_ctx.session.as_deref()
                 {
-                    crate::tools::shell::record_tool_call(sid, false);
+                    crate::tools::shell::record_tool_call(
+                        sid,
+                        crate::tools::shell::is_job_query(&name, &input),
+                    );
                 }
-                let inner = if mcp::is_mcp_tool_name(&name) {
+                let inner = if crate::tools::shell::is_job_tool_name(&name) {
+                    super::job_control::run_job_tool_payload(store_inner, &sid_inner, &name, &input)
+                        .await
+                } else if mcp::is_mcp_tool_name(&name) {
                     dispatch::execute_mcp_tool_use(
                         "__codemode_inner__",
                         &name,
