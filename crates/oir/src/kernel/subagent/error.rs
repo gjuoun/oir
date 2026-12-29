@@ -12,6 +12,7 @@ pub enum SubagentError {
     InvalidAction(String),
     EmptyTask,
     MissingJobId,
+    InvalidWorkdir(String),
     UnknownJob { found: String },
     NotAJob { found: String },
     Store(String),
@@ -53,6 +54,7 @@ impl fmt::Display for SubagentError {
             SubagentError::UnknownJob { found } | SubagentError::NotAJob { found } => {
                 write!(f, "unknown job {found:?}")
             }
+            SubagentError::InvalidWorkdir(m) => write!(f, "{m}"),
             SubagentError::Store(m) => write!(f, "store error: {m}"),
         }
     }
