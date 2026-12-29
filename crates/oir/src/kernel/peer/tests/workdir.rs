@@ -132,9 +132,7 @@ fn peer_prompt_schema_and_description_advertise_workdir() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_workdir_arg_default_and_resume_ignores() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let fx = fixture("priority");
     let ctx = fx.ctx();
     // No arg: the new job inherits the parent cwd.
@@ -208,9 +206,7 @@ async fn peer_workdir_arg_default_and_resume_ignores() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_workdir_default_parent_and_bad_path_takes_no_slot() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let fx = fixture("default");
     let ctx = fx.ctx();
     let before = crate::kernel::peer::job_ops::running_count();
