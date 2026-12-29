@@ -55,5 +55,11 @@ pub(crate) fn write_session(out: &mut dyn Write, s: &SessionLine) -> io::Result<
             .join(", ")
     };
     writeln!(out, "stop_reasons: {stop_reasons}")?;
+    if !s.peer_events.is_empty() {
+        writeln!(out, "peer_events:")?;
+        for ev in &s.peer_events {
+            writeln!(out, "- {}: {}", ev.kind, ev.text)?;
+        }
+    }
     out.flush()
 }
