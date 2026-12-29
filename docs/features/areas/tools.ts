@@ -1,5 +1,5 @@
 // docs/features/areas/tools.ts — 「工具」15 行（原 docs/feature-map.md 表）。
-// 工具面 read/media_read/write/edit/bash + process/codemode；agent_prompt/agent_steer/agent_kill 由 turn 循环分发（见 tools-agent）；
+// 工具面 read/media_read/write/edit/bash + job_list/job_status/job_kill（process 一轮 alias）/codemode；agent_prompt/agent_steer/agent_kill 由 turn 循环分发（见 tools-agent）；
 // 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
@@ -49,7 +49,7 @@ export const tools = area("工具", {
 	}),
 	bash: feature({
 		status: "partial",
-		does: "工具 bash：执行命令（blocking 固定 30 s（已知长命令 cargo test/build/check/clippy、scripts/check.sh、feature-gate 前台只探 5 s、到点转后台）、到点仍在跑就软截断转后台 job（notify=true、owner=ctx.session，返回 job 句柄与 DO NOT POLL），不再杀进程组；无 config 覆盖、模型不可 per-call 传 timeout_ms）；长任务也可直接 background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <bash-result job-id=\"…\"> 续跑（DO NOT POLL）；process 仅用于一次性 status/kill；write_paths 仍忽略（无 OS sandbox）；前台 sleep <n>（n ≥ 2 s 或参数不可解析）直接报错 foreground sleep is not allowed（不占 30 s blocking 槽，提示结束 turn 等完成）；prompt 前言 Long commands 规则要求预计超过几秒的命令直接 background: true、不要 sleep 等 job",
+		does: "工具 bash：执行命令（blocking 固定 30 s（已知长命令 cargo test/build/check/clippy、scripts/check.sh、feature-gate 前台只探 5 s、到点转后台）、到点仍在跑就软截断转后台 job（notify=true、owner=ctx.session，返回 job 句柄与 DO NOT POLL），不再杀进程组；无 config 覆盖、模型不可 per-call 传 timeout_ms）；长任务也可直接 background: true 立即返回 [job <id> pid <n>] 句柄，notify 默认 true（false 静默：不唤醒不等待）；完成/被杀在 turn 末被等待并注入 <bash-result job-id=\"…\"> 续跑（DO NOT POLL）；job_status 仅用于一次性查看、job_kill 用于终止；write_paths 仍忽略（无 OS sandbox）；前台 sleep <n>（n ≥ 2 s 或参数不可解析）直接报错 foreground sleep is not allowed（不占 30 s blocking 槽，提示结束 turn 等完成）；prompt 前言 Long commands 规则要求预计超过几秒的命令直接 background: true、不要 sleep 等 job",
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/shell/mod.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "bash"',
@@ -58,11 +58,12 @@ export const tools = area("工具", {
 	}),
 	process: feature({
 		status: "done",
-		does: "工具 process：管理后台 bash job（一次性 status/kill，DO NOT POLL；完成或被杀以 <bash-result job-id=\"…\"> 到达；bash background: true 或 30 s 软截断后 action list/status/kill，kill 杀进程组）；每 session 保留最近 10 次工具调用滑动窗口（status/list 记 poll，kill 与其他工具记非 poll），窗口内出现连续 3 个 poll 且本 session 有 running notify job 时触发 poll limit（返回 poll limit reached (3 consecutive process status calls) 错误，turn 不再请求模型下一步：等该 notify job 完成注入 <bash-result> 后续跑，否则 stop_reason=poll_limit）；无 running 后台 job 时永不触发；turn 开头与每次注入 <bash-result> 后重置窗口",
+		does: "工具 job_list/job_status/job_kill（OIR-177）：统一管理本 session 的 bash/agent/peer job（仅见自身，foreign 与缺失同为 unknown job 错误）；job_list 一行一 job（id/kind/state/elapsed/name），job_status 带 outcome/exit_code/name/transcript 后接实时尾读（bash 读 shell capture、agent/peer 读子 session store 事件，tail_lines 默认 50、上限 1000，running 附 do-not-poll 提示），job_kill 按 kind 路由（bash 进程组；agent 先清 steer handle 再取消 token；peer 先清 fallback 队列与 steer 再取消）；process 为一轮期 alias 按 action 路由至同名 handler（turn-loop 路径覆盖三 kind，经 tools::execute 直达仅 bash，specs 描述写明）；poll 记账 5-in-10（最近 10 次工具调用内 5 次 job query 且本 session 有任一 kind 的 live notify job 时触发，外层 codemode 不计入窗口，kill 不计，turn 开头与注入后重置）；bash 注册表 64 容量淘汰 delivered 或 notify:false 的 finished 优先、再最旧 finished（running 永不淘汰，双注册表同步移除）；subagent 模板 tools 含 process 放行三个 job_*、含全三个 job_* 放行 process、单个 job_* 不放行 process",
 		entry: "crates/oir/src/tools/shell/process.rs",
+		ui: ["crates/oir/src/tools/shell/process.rs", "crates/oir/src/kernel/turn/job_control.rs", "crates/oir/src/tools/shell/poll.rs"],
 		api: 'enum": ["list", "status", "kill"]',
 		fields: ["oi: src/shells.zig"],
-		expect: "cargo test -p oir shell → list/status/kill、notify=false 静默、wait_completed 唤醒、poll 滑动窗口（3 连续命中/非连续不命中/10 窗口淘汰/kill 不计/重置）用例绿",
+		expect: "cargo test -p oir kernel::turn::tests::job_tools → owner 隔离/status 尾读与截断/agent kill 清 steer 与 finished no-op/peer MaxTokens/poll 拒绝用例绿；cargo test -p oir tools::shell → 64 淘汰优先级、poll 5-in-10 窗口、kill 不计用例绿",
 	}),
 	grep: feature({
 		status: "gap",
@@ -82,7 +83,7 @@ export const tools = area("工具", {
 	}),
 	"bash-output": feature({
 		status: "gap",
-		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 process 工具（action: status）",
+		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 job_status 工具（或 process alias 的 action: status）",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		ui: ["crates/oir/src/tools/shell/process.rs"],
 		fields: ["oi: src/shells.zig"],
@@ -90,7 +91,7 @@ export const tools = area("工具", {
 	}),
 	"bash-kill": feature({
 		status: "gap",
-		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 process 工具（action: kill，杀进程组）",
+		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 job_kill 工具（或 process alias 的 action: kill，杀进程组）",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		ui: ["crates/oir/src/tools/shell/process.rs"],
 		fields: ["oi: src/shells.zig"],
@@ -123,7 +124,7 @@ export const tools = area("工具", {
 	}),
 	peer: feature({
 		status: "done",
-		does: "工具 peer_prompt/peer_steer/peer_kill：peer job 三工具（仅 type: acp；仅当有效 peer 模板存在时声明）——peer_prompt 不带 job_id 必须给 peer 新开、带 job_id 续同一 session（运行中报错提示 peer_steer），同时传 job_id 和 peer / task 纯空白 / job_id 为空串均报错，model/effort/mode 只在模板；始终后台：立即 ack JSON {job_id, peer, status}，完成在 step 边界注入 peer_report（渲染为 <peer-result job-id=\"…\">，含 status/report/transcript_path/usage，report 为本轮 assistant 文本汇总（agent_message_chunk 拼接），tainted、行 tokens 0，usage 为 external 记账不进父会话 token/费用合计但会出现在 peer-result 文本）；peer_steer 对运行中 job 以同一 session 的第二条 session/prompt 送达（harness 交权时前一条 prompt 以 end_turn 结束、本轮等 steer prompt 响应再结算；harness 忙时拒绝则在当前 prompt 结束后作为同一轮下一条 prompt 重发），送达运行中轮次时 ack 不带 fallback；未在跑（启动中/轮间/取消中）则回退排队并带 fallback:true，非 running job 报错提示 peer_prompt；peer_kill 取消当前 turn 并保留 session（已排队的 fallback steer 仍会在下一轮执行；启动阶段被取消的 job 例外：其已排队 steer 以 error 报告丢弃），idle 幂等返回 status:idle，缺 job_id 或未知 job_id 返回错误（is_error）；独立槽位 peer_max_parallel（默认 10）满额立即报错不排队；peer_prompt 可选 workdir 设新 job cwd（优先级：调用参数 > 父会话 cwd，相对路径相对父 cwd、必须已存在目录，空串报错，续跑忽略，坏路径在占槽位前报错），与 subagent_max_parallel 无关",
+		does: "工具 peer_prompt/peer_steer/peer_kill：peer job 三工具（仅 type: acp；仅当有效 peer 模板存在时声明）——peer_prompt 不带 job_id 必须给 peer 新开、带 job_id 续同一 session（运行中报错提示 peer_steer），同时传 job_id 和 peer / task 纯空白 / job_id 为空串均报错，model/effort/mode 只在模板；始终后台：立即 ack JSON {job_id, peer, status}，完成在 step 边界注入 peer_report（渲染为 <peer-result job-id=\"…\">，含 status/report/transcript_path/usage，report 为本轮 assistant 文本汇总（agent_message_chunk 拼接），tainted、行 tokens 0，usage 为 external 记账不进父会话 token/费用合计但会出现在 peer-result 文本）；peer_steer 对运行中 job 以同一 session 的第二条 session/prompt 送达（harness 交权时前一条 prompt 以 end_turn 结束、本轮等 steer prompt 响应再结算；harness 忙时拒绝则在当前 prompt 结束后作为同一轮下一条 prompt 重发），送达运行中轮次时 ack 不带 fallback；未在跑（启动中/轮间/取消中）则回退排队并带 fallback:true，非 running job 报错提示 peer_prompt；peer_kill 取消当前 turn 并保留 session（kill 时先清已排队的 fallback steer 队列与 steer handle 再取消，排队 steer 不再执行；启动阶段被取消的 job 例外：其已排队 steer 以 error 报告丢弃），idle 幂等返回 status:idle，缺 job_id 或未知 job_id 返回错误（is_error）；独立槽位 peer_max_parallel（默认 10）满额立即报错不排队；peer_prompt 可选 workdir 设新 job cwd（优先级：调用参数 > 父会话 cwd，相对路径相对父 cwd、必须已存在目录，空串报错，续跑忽略，坏路径在占槽位前报错），与 subagent_max_parallel 无关",
 		entry: "crates/oir/src/kernel/peer/mod.rs",
 		ui: ["crates/oir/src/kernel/turn/peer_host.rs", "crates/oir/src/kernel/peer/job.rs", "crates/oir/src/kernel/peer/job_ops.rs"],
 		expect: "cargo test -p oir peer_tools → 声明门控/steer fallback 与 kill 流程/turn 结束等待用例绿；cargo test -p oir peer::tests::job → prompt 校验矩阵（含 job_id+peer、空白 task、空 job_id）/ack/注入/跨会话拒绝/kill-all/槽位上限用例绿",
