@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::template::PeerTemplate;
 
 /// Static lead of the `peer_prompt` description.
-const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template picks the kind: type acp runs an external harness in its own process (its own loop, model, and tools, over ACP); type oir runs another oir session in the same daemon, optionally with a different model or effort. Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments.";
+const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template picks the kind: type acp runs an external harness in its own process (its own loop, model, and tools, over ACP); type oir runs another oir session in the same daemon, optionally with a different model or effort. Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments. Optional workdir sets a new job's working directory, overriding the template's workdir (relative paths resolve against this session's cwd; ignored when job_id continues a job).";
 
 /// peer_prompt description listing the available peer templates.
 #[must_use]
@@ -42,7 +42,8 @@ fn prompt_schema_with(peer_prop: &Value) -> Value {
         "properties": {
             "task": { "type": "string", "description": "self-contained task for the peer" },
             "job_id": { "type": "string", "description": "peer job id to continue (omit for a new job)" },
-            "peer": peer_prop
+            "peer": peer_prop,
+            "workdir": { "type": "string", "description": "working directory for a new job; overrides the template workdir; omit to use the template's or inherit this session's cwd (ignored when job_id continues a job)" }
         },
         "required": ["task"]
     })
