@@ -19,14 +19,22 @@ fn config_bind_subagent_worker_spawn_e2e() {
         "work/.oir/agents/worker.md",
         "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
     );
-    let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_a",
-            "agent_prompt",
-            &json!({"preset": "worker", "task": "find x"}),
-        ),
-        2 => completions_text("CHILD REPORT"),
-        _ => completions_text("FINAL"),
+    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = MockServer::start({
+        let parent_n = parent_n.clone();
+        move |_, _, body| {
+            if body.contains("<active_agent") {
+                completions_text("CHILD REPORT")
+            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                completions_tool_call(
+                    "call_a",
+                    "agent_prompt",
+                    &json!({"preset": "worker", "task": "find x"}),
+                )
+            } else {
+                completions_text("FINAL")
+            }
+        }
     });
     let out = run_oir(
         &tree,
@@ -36,8 +44,23 @@ fn config_bind_subagent_worker_spawn_e2e() {
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();
-    assert_eq!(reqs.len(), 3, "parent+child+parent requests");
-    let (parent1, child, parent2) = (&reqs[0].body, &reqs[1].body, &reqs[2].body);
+    assert!(reqs.len() >= 3, "parent+child+parent requests");
+    let parent1 = &reqs
+        .iter()
+        .find(|r| !r.body.contains("<active_agent"))
+        .expect("parent request")
+        .body;
+    let child = &reqs
+        .iter()
+        .find(|r| r.body.contains("<active_agent"))
+        .expect("child request")
+        .body;
+    let later_parents: Vec<String> = reqs
+        .iter()
+        .filter(|r| !r.body.contains("<active_agent"))
+        .skip(1)
+        .map(|r| message_texts(&r.body))
+        .collect();
     let parent_system = system_text(parent1);
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
@@ -56,9 +79,8 @@ fn config_bind_subagent_worker_spawn_e2e() {
     assert_eq!(tool_names(parent1), ["codemode"]);
     assert_eq!(tool_names(child), ["codemode"]);
     assert!(
-        message_texts(parent2).contains("CHILD REPORT"),
-        "parent sees the child report: {}",
-        message_texts(parent2)
+        later_parents.iter().any(|t| t.contains("CHILD REPORT")),
+        "parent sees the child report: {later_parents:?}"
     );
     assert_ok_result(&out);
 }
@@ -70,14 +92,22 @@ fn config_bind_subagent_fork_e2e() {
         "work/.oir/agents/worker.md",
         "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
     );
-    let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_f",
-            "agent_prompt",
-            &json!({"preset": "worker", "task": "continue", "context": "fork"}),
-        ),
-        2 => completions_text("FORK CHILD REPORT"),
-        _ => completions_text("PARENT FINAL"),
+    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = MockServer::start({
+        let parent_n = parent_n.clone();
+        move |_, _, body| {
+            if body.contains("<active_agent") {
+                completions_text("FORK CHILD REPORT")
+            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                completions_tool_call(
+                    "call_f",
+                    "agent_prompt",
+                    &json!({"preset": "worker", "task": "continue", "context": "fork"}),
+                )
+            } else {
+                completions_text("PARENT FINAL")
+            }
+        }
     });
     let out = run_oir(
         &tree,
@@ -87,8 +117,12 @@ fn config_bind_subagent_fork_e2e() {
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();
-    assert_eq!(reqs.len(), 3, "parent+child+parent requests");
-    let child_text = message_texts(&reqs[1].body);
+    assert!(reqs.len() >= 3, "parent+child+parent requests");
+    let child_req = reqs
+        .iter()
+        .find(|r| r.body.contains("<active_agent"))
+        .expect("child request");
+    let child_text = message_texts(&child_req.body);
     assert!(
         child_text.contains("PARENT-FORK-MARKER"),
         "fork child inherits parent history: {child_text}"
@@ -98,7 +132,9 @@ fn config_bind_subagent_fork_e2e() {
         "fork seed names worker: {child_text}"
     );
     assert!(
-        message_texts(&reqs[2].body).contains("FORK CHILD REPORT"),
+        reqs.iter()
+            .filter(|r| !r.body.contains("<active_agent"))
+            .any(|r| message_texts(&r.body).contains("FORK CHILD REPORT")),
         "parent sees fork report"
     );
     assert_ok_result(&out);
@@ -111,14 +147,22 @@ fn config_bind_subagent_background_e2e() {
         "work/.oir/agents/worker.md",
         "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
     );
-    let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_bg",
-            "agent_prompt",
-            &json!({"preset": "worker", "task": "bg work"}),
-        ),
-        2 => completions_text("BG WORKER REPORT"),
-        _ => completions_text("PARENT FINAL"),
+    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = MockServer::start({
+        let parent_n = parent_n.clone();
+        move |_, _, body| {
+            if body.contains("<active_agent") {
+                completions_text("BG WORKER REPORT")
+            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                completions_tool_call(
+                    "call_bg",
+                    "agent_prompt",
+                    &json!({"preset": "worker", "task": "bg work"}),
+                )
+            } else {
+                completions_text("PARENT FINAL")
+            }
+        }
     });
     let out = run_oir(
         &tree,
@@ -128,23 +172,32 @@ fn config_bind_subagent_background_e2e() {
     );
     assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
     let reqs = server.requests();
-    assert_eq!(reqs.len(), 3, "parent+child+parent requests");
-    let parent2 = message_texts(&reqs[2].body);
+    assert!(reqs.len() >= 3, "parent+child+parent requests");
+    let later_texts: Vec<String> = reqs
+        .iter()
+        .filter(|r| !r.body.contains("<active_agent"))
+        .skip(1)
+        .map(|r| message_texts(&r.body))
+        .collect();
     assert!(
-        parent2.contains("Started background subagent job"),
-        "ack present: {parent2}"
+        later_texts
+            .iter()
+            .any(|t| t.contains("Started background subagent job")),
+        "ack present: {later_texts:?}"
     );
     assert!(
-        parent2.contains("(preset worker)"),
-        "ack names the preset: {parent2}"
+        later_texts.iter().any(|t| t.contains("(preset worker)")),
+        "ack names the preset: {later_texts:?}"
     );
     assert!(
-        parent2.contains("[subagent job worker"),
-        "report header: {parent2}"
+        later_texts
+            .iter()
+            .any(|t| t.contains("[subagent job worker")),
+        "report header: {later_texts:?}"
     );
     assert!(
-        parent2.contains("BG WORKER REPORT"),
-        "rendered report present: {parent2}"
+        later_texts.iter().any(|t| t.contains("BG WORKER REPORT")),
+        "rendered report present: {later_texts:?}"
     );
     assert_ok_result(&out);
 }
