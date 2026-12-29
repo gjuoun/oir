@@ -8,16 +8,21 @@ use crate::kernel::store::SessionOptions;
 fn settle_wake_agent(sid: &str, job: &str) {
     use crate::kernel::jobs::{CompletedAgent, JobKind, JobOutcome, JobSpec, JobState};
     crate::kernel::jobs::remove(job);
-    assert!(crate::kernel::jobs::register(JobSpec {
-        id: job.to_owned(),
-        kind: JobKind::Agent,
-        state: JobState::Running,
-        name: String::new(),
-        notify: true,
-        owner_sid: sid.to_owned(),
-        timeout_ms: None
-    }));
-    assert!(crate::kernel::jobs::settle_agent(
+    // S1: a stopped owner rejects new registrations; settle the missing-row
+    // report path instead to still exercise the watchdog stopped gate.
+    let registered = !crate::kernel::jobs::owner_stopped(sid);
+    if registered {
+        assert!(crate::kernel::jobs::register(JobSpec {
+            id: job.to_owned(),
+            kind: JobKind::Agent,
+            state: JobState::Running,
+            name: String::new(),
+            notify: true,
+            owner_sid: sid.to_owned(),
+            timeout_ms: None
+        }));
+    }
+    let settled = crate::kernel::jobs::settle_agent(
         job,
         JobState::Done,
         JobOutcome::Ok,
@@ -33,9 +38,10 @@ fn settle_wake_agent(sid: &str, job: &str) {
             content: "WAKE REPORT".to_owned(),
             report_path: String::new(),
             usage: crate::kernel::llm::Usage::default(),
-            wake: true
-        }
-    ));
+            wake: true,
+        },
+    );
+    assert_eq!(settled, registered);
 }
 
 #[tokio::test]
@@ -103,3 +109,8 @@ async fn watchdog_wakes_orphaned_root_but_not_stopped() {
     crate::kernel::jobs::remove("agent-wake-watchdog-2");
     drop(f.tree);
 }
+
+#[path = "session_control_disconnect.rs"]
+mod disconnect;
+#[path = "session_control_disconnect_b1.rs"]
+mod disconnect_b1;
