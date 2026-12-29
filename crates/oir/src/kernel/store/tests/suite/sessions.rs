@@ -190,4 +190,48 @@ mod suite {
             "s_pref_b"
         );
     }
+
+    #[test]
+    fn store_session_name_roundtrip() {
+        let mut store = Store::open(":memory:").unwrap();
+        let named = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    name: "w1-qa".to_owned(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(store.get_session(&named).unwrap().unwrap().name, "w1-qa");
+        let plain = store
+            .create_session("/tmp/a", SessionOptions::default())
+            .unwrap();
+        assert_eq!(store.get_session(&plain).unwrap().unwrap().name, "");
+        drop(store);
+        // Old v5 database: hand-built sessions table at user_version 5
+        // opens and migrates to 6 with an empty name.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db =
+            std::env::temp_dir().join(format!("oir_store_v5_{}_{nanos}.db", std::process::id()));
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, created_ns INTEGER NOT NULL, head TEXT, cwd TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', parent_session TEXT, spawn_event TEXT, agent TEXT);
+                 INSERT INTO sessions(id, created_ns, cwd) VALUES ('s_old1', 1, '/tmp/a');
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        let old = store.get_session("s_old1").unwrap().unwrap();
+        assert_eq!(old.name, "");
+        drop(store);
+        let _ = std::fs::remove_file(&db);
+        let _ = std::fs::remove_file(format!("{}-wal", db.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", db.display()));
+    }
 }
