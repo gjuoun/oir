@@ -18,16 +18,14 @@ type SpawnFn = fn(
 ) -> std::result::Result<subagent::SpawnPlan, subagent::SubagentError>;
 
 /// A prepared job spawn plus everything needed to run its turn later
-/// (always queued in the background, drained at the next step boundary).
+/// (always submitted to the independent executor in the background).
 pub(super) struct PreparedAgent {
     pub(super) plan: subagent::SpawnPlan,
     pub(super) tool_ctx: ToolCtx,
     pub(super) params: TurnParams,
     pub(super) setup: TurnSetup,
-    /// Steer queue of the running child (shared with its registry entry).
+    /// Steer queue of the running child (shared with its jobs registry entry).
     pub(super) steer_handle: VecSteer,
-    /// Parent turn's running-child registry (steer/kill routing).
-    pub(super) registry: ChildRegistry,
 }
 
 pub(super) struct PreparedOutcome {
@@ -211,6 +209,7 @@ pub(super) async fn spawn_agent(
             system_prebuilt: None,
             steer: steer_handle.source(),
             model_resolver: params.model_resolver.clone(),
+            session_run: params.session_run.clone(),
         },
         tool_ctx: ToolCtx {
             cwd: plan.cwd.clone(),
@@ -221,7 +220,6 @@ pub(super) async fn spawn_agent(
         plan,
         setup: child_setup,
         steer_handle,
-        registry: setup.running.clone(),
     })
 }
 
