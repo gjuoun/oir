@@ -9,7 +9,7 @@ use crate::kernel::catalog::{CatalogError, ModelSpec};
 use super::types::Config;
 
 impl Config {
-    /// Clears the surfaces a `type: oir` peer session must not see: peer
+    /// Clears the peer surface a peer session must not see: peer
     /// templates and peer template errors (no recursive peers).
     pub fn clear_peer_surface(&mut self) {
         self.peer_templates = Arc::new(Vec::new());
