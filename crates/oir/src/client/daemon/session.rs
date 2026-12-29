@@ -21,6 +21,18 @@ struct RunState {
     token: CancellationToken,
 }
 
+/// Outcome of `Sessions::enqueue_control` (single-lock check+push).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlPush {
+    /// Run is live; text enqueued (steer vec or queue vec).
+    Running,
+    /// Run is live but this is a queue for a child session (S3):
+    /// nothing enqueued, caller must error instead of acking.
+    RunningQueueRejected,
+    /// No live run; nothing enqueued.
+    Idle,
+}
+
 /// Per-daemon session control state shared across connections.
 #[derive(Default)]
 pub(crate) struct Sessions {
@@ -117,13 +129,44 @@ impl Sessions {
         running
     }
 
-    /// Queue always enqueues; returns whether a turn is already running.
-    pub(crate) fn queue(&self, sid: &str, text: String) -> bool {
+    /// Single-lock control enqueue (S4): checks the running state
+    /// and enqueues under the same lock acquisition, so a run ending
+    /// in between can never divert the text into an idle slot (which
+    /// would start a detached root turn on a child session). When
+    /// queue_ok is false (child session, S3) a queue message on a
+    /// running child is rejected without enqueueing.
+    pub(crate) fn enqueue_control(
+        &self,
+        sid: &str,
+        text: String,
+        steer: bool,
+        queue_ok: bool,
+    ) -> ControlPush {
         let mut map = self.lock();
-        let slot = map.entry(sid.to_owned()).or_default();
-        let running = slot.run.is_some();
-        slot.queue.push_back(text);
-        running
+        let Some(slot) = map.get_mut(sid) else {
+            return ControlPush::Idle;
+        };
+        if slot.run.is_none() {
+            return ControlPush::Idle;
+        }
+        if steer {
+            slot.steer.push_back(text);
+        } else if queue_ok {
+            slot.queue.push_back(text);
+        } else {
+            return ControlPush::RunningQueueRejected;
+        }
+        ControlPush::Running
+    }
+
+    /// Enqueue into an idle slot's follow-up queue (detached wake path;
+    /// the caller immediately begins the run that consumes it).
+    pub(crate) fn queue_idle(&self, sid: &str, text: String) {
+        self.lock()
+            .entry(sid.to_owned())
+            .or_default()
+            .queue
+            .push_back(text);
     }
 
     pub(crate) fn stop(&self, sid: &str) -> Result<(), String> {
