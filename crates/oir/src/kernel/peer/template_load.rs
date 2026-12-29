@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::template::{PeerKind, PeerLoad, PeerLoadError, PeerTemplate, parse_peer_template};
+use super::template::{PeerLoad, PeerLoadError, PeerTemplate, parse_peer_template};
 
 /// Template files larger than this are rejected instead of read.
 const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
@@ -110,16 +110,16 @@ fn read_template(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "peer template is not valid UTF-8".to_owned())
 }
 
-/// Project layer (`<cwd>/.oir/peers`, untrusted) only allows `type:
-/// oir` templates: they are prompt-only, like project subagent
-/// templates. A `type: acp` template executes an arbitrary command
-/// with the daemon's environment, so it is rejected outside the user
-/// config layer (mirrors the `append_system_prompt` layer rule).
+/// Project layer (`<cwd>/.oir/peers`, untrusted) allows no peer
+/// templates: the only remaining peer kind (`acp`) executes an
+/// arbitrary command with the daemon's environment, so templates are
+/// only allowed in the user config layer (mirrors the
+/// `append_system_prompt` layer rule).
 fn check_layer(name: &str, template: PeerTemplate, project: bool) -> Result<PeerTemplate, String> {
-    if project && template.kind == PeerKind::Acp {
+    if project {
         return Err(format!(
             "peer template {name:?} has type acp: acp peers run external commands and are \
-             only allowed in the user config layer (project layer allows type oir only)"
+             only allowed in the user config layer"
         ));
     }
     Ok(template)
