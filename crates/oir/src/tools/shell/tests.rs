@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::jobs::{has_running_notify, spawn_background, wait_completed};
+use super::jobs::spawn_background;
 use super::process::process;
+use super::tail::{has_running_notify, wait_completed};
 use super::take_completed;
 use super::{poll_limit_hit, reset_poll_count};
 use crate::tools::{ToolCtx, ToolOutput};
