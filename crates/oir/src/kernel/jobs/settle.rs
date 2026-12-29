@@ -1,8 +1,9 @@
 //! Atomic continue-claim, single-lock agent settle, and completed
 //! queue care (B1/B2/L2/L3; split from registry for the 300-line gate).
 
-use super::registry::{COMPLETED_PER_PARENT, is_live, lock, push_capped};
+use super::registry::{COMPLETED_PER_PARENT, is_live, lock};
 use super::types::{ClaimOutcome, CompletedAgent, JobKind, JobOutcome, JobState, WaitState};
+use super::wake::push_capped;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -101,6 +102,44 @@ pub fn settle_agent(
     }
 }
 
+/// Settle a bash job under ONE lock (OIR-179 B1): exit code,
+/// terminal transition, outcome and the pending-wake note land in
+/// the same critical section, so a sampler can never observe a
+/// fake Quiescent between the transition and the note, and a
+/// concurrent `take_completed` holding the shell lock either runs
+/// entirely before this (job not finished yet) or after it
+/// (pending already noted, so its taken-decrement lands). The
+/// caller holds the shell lock (shell -> jobs order) and notifies
+/// after releasing it. An empty owner never records pending wake
+/// (L4). Returns whether the row transitioned.
+pub fn settle_bash(
+    id: &str,
+    state: JobState,
+    outcome: JobOutcome,
+    code: i32,
+    notify: bool,
+    owner: Option<&str>,
+) -> bool {
+    let mut reg = lock();
+    match reg.jobs.get_mut(id) {
+        Some(entry) if is_live(entry.state) => {
+            entry.state = state;
+            entry.claimed = false;
+            entry.finished_elapsed_ms =
+                Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+            entry.outcome = Some(outcome);
+            entry.exit_code = Some(code);
+            entry.cancel = None;
+            entry.steer = None;
+            if notify && let Some(owner) = owner.filter(|o| !o.is_empty()) {
+                super::wake::note_locked(&mut reg, id, owner);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 /// True when this owner has a queued/running notify job of kind.
 pub fn has_live_notify(owner_sid: &str, kind: JobKind) -> bool {
     lock()
@@ -116,6 +155,11 @@ pub fn prepend_completed(rest: Vec<CompletedAgent>) {
         return;
     }
     let mut reg = lock();
+    for d in &rest {
+        if d.wake {
+            super::wake::note_locked(&mut reg, &d.job_id, &d.parent_sid);
+        }
+    }
     let parents: Vec<String> = rest.iter().map(|d| d.parent_sid.clone()).collect();
     reg.completed.splice(0..0, rest);
     for parent in parents {
@@ -127,7 +171,10 @@ pub fn prepend_completed(rest: Vec<CompletedAgent>) {
             > COMPLETED_PER_PARENT
             && let Some(pos) = reg.completed.iter().position(|c| c.parent_sid == parent)
         {
-            reg.completed.remove(pos);
+            let evicted = reg.completed.remove(pos);
+            if evicted.wake {
+                super::wake::taken_locked(&mut reg, &evicted.job_id);
+            }
         }
     }
 }
@@ -145,6 +192,11 @@ pub fn take_completed(owner_sid: &str) -> Vec<CompletedAgent> {
         }
     }
     reg.completed = keep;
+    for done in &taken {
+        if done.wake {
+            super::wake::taken_locked(&mut reg, &done.job_id);
+        }
+    }
     taken
 }
 
