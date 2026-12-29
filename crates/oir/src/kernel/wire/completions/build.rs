@@ -1,11 +1,12 @@
 //! OpenAI-compatible chat completions request builder.
 
+use crate::kernel::catalog::PromptCacheKeyMode;
 use crate::kernel::catalog::{FastMode, ModelSpec};
-use crate::kernel::config::PromptCache;
+use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{
-    WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
-    session_headers,
+    WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, long_cache_retention,
+    resolve_effort, session_headers,
 };
 
 use super::emit::{self, Body};
@@ -26,13 +27,16 @@ pub fn build_request(
     } else {
         "system"
     };
-    let (prompt_cache_key, prompt_cache_retention) =
-        if opts.prompt_cache != PromptCache::Off && !opts.cache_key.is_empty() {
-            let retention = (opts.prompt_cache == PromptCache::OneHour).then_some("24h");
-            (Some(first_line(&opts.cache_key, 64)), retention)
-        } else {
-            (None, None)
-        };
+    let compat = &model.caps.compat;
+    let prompt_cache_retention = long_cache_retention(opts.cache_retention, compat);
+    let mode = compat.prompt_cache_key_mode;
+    let send_key = opts.cache_retention != CacheRetention::None
+        && !opts.cache_key.is_empty()
+        && (mode == PromptCacheKeyMode::Enabled
+            || (mode == PromptCacheKeyMode::Auto
+                && (model.base_url.contains("api.openai.com")
+                    || prompt_cache_retention.is_some())));
+    let prompt_cache_key = send_key.then(|| first_line(&opts.cache_key, 64));
     let effort = if model.caps.reasoning && model.caps.compat.supports_reasoning_effort {
         Some(resolve_effort(model, &opts.effort)).filter(|e| !e.is_empty())
     } else {
@@ -67,6 +71,7 @@ pub fn build_request(
         &model.caps.compat,
         WireKind::Completions,
         &opts.cache_key,
+        opts.cache_retention,
     ));
     Ok(WireRequest {
         url: format!("{}/chat/completions", model.base_url.trim_end_matches('/')),
