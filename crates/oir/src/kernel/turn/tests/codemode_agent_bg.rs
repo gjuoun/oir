@@ -28,10 +28,7 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     );
     let kinds = kinds(&fx.store, &fx.sid);
     let tool_pos = kinds.iter().position(|k| k == "tool_result").expect("ack");
-    let report_pos = kinds
-        .iter()
-        .position(|k| k == "agent_report")
-        .expect("report");
+    let report_pos = kinds.iter().position(|k| k == "context").expect("report");
     assert!(report_pos > tool_pos, "report after ack: {kinds:?}");
     let events = fx.store.head_path(&fx.sid).unwrap();
     let ack_ev = events
@@ -49,12 +46,17 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     assert!(!ack_text.contains("BG REPORT"), "{ack_text}");
     let report_ev = events
         .iter()
-        .find(|e| e.kind == "agent_report")
-        .expect("agent_report");
-    assert!(report_ev.tainted, "agent_report is tainted");
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+        .expect("agent-result context");
+    assert!(report_ev.tainted, "agent-result is tainted");
+    assert_eq!(report_ev.tokens_in + report_ev.tokens_out, 0);
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
-    assert_eq!(report["report"], "BG REPORT", "{report}");
-    assert_eq!(report["preset"], "worker", "{report}");
+    assert!(
+        report["text"].as_str().unwrap().contains("BG REPORT"),
+        "{report}"
+    );
+    assert_eq!(report["outcome"], "ok", "{report}");
+    assert_eq!(report["source"], "harness", "{report}");
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     assert_eq!(
@@ -104,6 +106,13 @@ async fn codemode_agent_default_background_returns_ack_and_reports_later() {
         "inner call returns the ack: {ack_text}"
     );
     assert!(!ack_text.contains("DEFAULT BG REPORT"), "{ack_text}");
-    let reports: Vec<_> = events.iter().filter(|e| e.kind == "agent_report").collect();
-    assert_eq!(reports.len(), 1, "report as agent_report: {events:?}");
+    let reports: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+        .collect();
+    assert_eq!(
+        reports.len(),
+        1,
+        "report as agent-result context: {events:?}"
+    );
 }
