@@ -29,20 +29,26 @@ async fn prompt(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     )?;
     let job_id = id_arg(input, "job_id")?;
     let peer = id_arg(input, "peer")?;
+    let workdir = id_arg(input, "workdir")?;
     match (job_id, peer) {
         (Some(_), Some(_)) => Err(
             "peer_prompt takes either job_id (continue a job) or peer (start a new job), not both"
                 .to_owned(),
         ),
         (Some(job_id), None) => continue_job(ctx, &job_id, task),
-        (None, Some(peer)) => start_named(ctx, &peer, task).await,
+        (None, Some(peer)) => start_named(ctx, &peer, task, workdir).await,
         (None, None) => {
             Err("peer_prompt without job_id requires peer (a peer template name)".to_owned())
         }
     }
 }
 
-async fn start_named(ctx: &PeerCtx, peer: &str, task: String) -> Result<String, String> {
+async fn start_named(
+    ctx: &PeerCtx,
+    peer: &str,
+    task: String,
+    workdir: Option<String>,
+) -> Result<String, String> {
     if let Some(err) = ctx.errors.iter().find(|e| e.name == peer) {
         return Err(format!(
             "peer template {peer:?} is not usable: {} (fix the template file or choose another peer)",
@@ -55,7 +61,7 @@ async fn start_named(ctx: &PeerCtx, peer: &str, task: String) -> Result<String, 
             format!("unknown peer {peer:?} (available: {})", known.join(", "))
         })?
         .clone();
-    start_job(ctx, template, task).await
+    start_job(ctx, template, task, workdir).await
 }
 
 fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, String> {
@@ -166,7 +172,14 @@ fn fail_start(job_id: &str, reason: &str) {
     super::job_report::notify_completion();
 }
 
-async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Result<String, String> {
+async fn start_job(
+    ctx: &PeerCtx,
+    template: PeerTemplate,
+    task: String,
+    workdir: Option<String>,
+) -> Result<String, String> {
+    // Resolve/validate cwd before minting an id or reserving a slot.
+    let cwd = super::job_start::resolve_job_cwd(ctx, &template, workdir.as_deref())?;
     let job_id = {
         let store = ctx.store.clone();
         store
@@ -216,7 +229,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
         job_id: job_id.clone(),
         armed: true,
     };
-    match super::job_ops::start_session(ctx, &job_id, &template).await {
+    match super::job_start::start_session(ctx, &job_id, &template, &cwd).await {
         Ok(session) => {
             let cancelled = first_cancel.is_cancelled() || {
                 let reg = lock_registry();
@@ -235,7 +248,7 @@ async fn start_job(ctx: &PeerCtx, template: PeerTemplate, task: String) -> Resul
                 fail_start(&job_id, &reason);
                 return Err(reason);
             }
-            if let Err(e) = super::job_start::record_started(ctx, &job_id, &template) {
+            if let Err(e) = super::job_start::record_started(ctx, &job_id, &template, &cwd) {
                 session.kill_child();
                 guard.disarm();
                 fail_start(&job_id, &e);
