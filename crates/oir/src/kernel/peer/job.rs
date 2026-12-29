@@ -16,7 +16,8 @@ pub(super) use super::transcript::{open_private_append, transcript_path_for};
 
 /// Peer event kinds, re-exported from the shared vocabulary.
 pub use crate::kernel::types::kind::{
-    PEER_REPORT as KIND_REPORT, PEER_SPAWN as KIND_SPAWN, PEER_TURN as KIND_TURN,
+    PEER_MESSAGE as KIND_MESSAGE, PEER_REPORT as KIND_REPORT, PEER_SPAWN as KIND_SPAWN,
+    PEER_TOOL as KIND_TOOL, PEER_TURN as KIND_TURN,
 };
 
 /// Most idle job entries kept in the registry before the least
