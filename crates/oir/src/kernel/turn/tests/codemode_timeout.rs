@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use super::agent_support::*;
 use super::*;
-use crate::kernel::turn::agent_slots::AgentSlots;
 use crate::kernel::turn::compact::codemode_result;
 
 type MockFuture = Pin<Box<dyn Future<Output = Vec<u8>> + Send>>;
@@ -35,8 +34,6 @@ where
     );
     setup.set_templates(test_templates(), true);
     let opts = opts_for(base);
-    let slots = AgentSlots::new(1);
-    let mut pending = Vec::new();
     let input = json!({ "code": script });
     let limits = crate::kernel::codemode::Limits {
         timeout_ms: Some(timeout_ms),
@@ -53,8 +50,6 @@ where
         &setup,
         &opts,
         &cancel,
-        &mut pending,
-        &slots,
         &limits,
         &mut |_event| {},
     )
@@ -94,7 +89,10 @@ async fn codemode_timeout_slow_child_no_longer_blocks_script() {
         elapsed < Duration::from_millis(150),
         "script did not wait for the slow job: elapsed {elapsed:?}"
     );
-    assert_eq!(requests, 0, "the job model request happens at drain time");
+    assert!(
+        requests <= 1,
+        "the independent executor may start the job request immediately, unlike the old step-boundary drain: {requests}"
+    );
 }
 
 #[tokio::test]

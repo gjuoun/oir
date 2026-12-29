@@ -214,7 +214,8 @@ pub fn kill_all_children() {
     let mut reg = lock_registry();
     reg.generation += 1;
     let mut idle_sessions = Vec::new();
-    for entry in reg.jobs.values_mut() {
+    for (job_id, entry) in &mut reg.jobs {
+        super::job::mirror_cancelled(job_id, crate::kernel::jobs::JobOutcome::Killed);
         if let Some(token) = entry.cancel.take() {
             token.cancel();
         }

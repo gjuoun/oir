@@ -135,14 +135,22 @@ fn config_bind_session_affinity_subagent_reuses_parent_session_e2e() {
         "work/.oir/agents/worker.md",
         "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
     );
-    let server = MockServer::start(|n, _, _| match n {
-        1 => completions_tool_call(
-            "call_a",
-            "agent_prompt",
-            &json!({"preset": "worker", "task": "find x"}),
-        ),
-        2 => completions_text("CHILD REPORT"),
-        _ => completions_text("FINAL"),
+    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let server = MockServer::start({
+        let parent_n = parent_n.clone();
+        move |_, _, body| {
+            if body.contains("<active_agent") {
+                completions_text("CHILD REPORT")
+            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                completions_tool_call(
+                    "call_a",
+                    "agent_prompt",
+                    &json!({"preset": "worker", "task": "find x"}),
+                )
+            } else {
+                completions_text("FINAL")
+            }
+        }
     });
     let out = run_oir(
         &tree,
@@ -152,21 +160,31 @@ fn config_bind_session_affinity_subagent_reuses_parent_session_e2e() {
     );
     assert_ok(&out);
     let reqs = server.requests();
-    assert_eq!(reqs.len(), 3, "parent+child+parent requests");
-    let parent = reqs[0]
+    assert!(reqs.len() >= 3, "parent+child+parent requests");
+    let parent_req = reqs
+        .iter()
+        .find(|r| !r.body.contains("<active_agent"))
+        .expect("parent request");
+    let child_req = reqs
+        .iter()
+        .find(|r| r.body.contains("<active_agent"))
+        .expect("child request");
+    let parent = parent_req
         .header("x-session-affinity")
         .expect("parent session header");
-    let child = reqs[1]
+    let child = child_req
         .header("x-session-affinity")
         .expect("child session header");
     assert_ne!(parent, "");
     assert_eq!(parent, child, "child reuses the parent session id");
     assert_eq!(
-        reqs[1].header("session_id").as_deref(),
+        child_req.header("session_id").as_deref(),
         Some(parent.as_str())
     );
-    assert_eq!(
-        reqs[2].header("x-session-affinity").as_deref(),
-        Some(parent.as_str())
+    assert!(
+        reqs.iter()
+            .filter(|r| !r.body.contains("<active_agent"))
+            .skip(1)
+            .any(|r| r.header("x-session-affinity").as_deref() == Some(parent.as_str()))
     );
 }

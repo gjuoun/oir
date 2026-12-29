@@ -3,41 +3,34 @@ use super::*;
 
 #[tokio::test]
 async fn codemode_agent_fresh_child_report_isolated() {
-    let responses = vec![
-        codemode_sse(
-            "call_cm",
-            "return await tools.agent_prompt({ preset: 'worker', task: 'fresh child work' });",
-        ),
-        sse_resp(&text_sse("CHILD REPORT")),
-        sse_resp(&text_sse("PARENT DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "cm-agent-fresh",
-        responses,
         "delegate via codemode",
+        vec![
+            codemode_sse(
+                "call_cm",
+                "return await tools.agent_prompt({ preset: 'worker', task: 'fresh child work' });",
+            ),
+            sse_resp(&text_sse("PARENT DONE")),
+        ],
+        vec![sse_resp(&text_sse("CHILD REPORT"))],
         Limits::default(),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 3, "parent+child+parent requests");
+    assert!(seen.len() >= 3, "parent+child+parent requests");
     assert!(
-        seen[1].contains("fresh child work"),
+        child_body(&seen)
+            .expect("child request")
+            .contains("fresh child work"),
         "child request carries the task: {}",
-        seen[1]
+        child_body(&seen).expect("child request")
     );
-    assert_eq!(
-        kinds(&fx.store, &fx.sid),
-        [
-            "user",
-            "assistant",
-            "tool_result",
-            "agent_report",
-            "assistant"
-        ],
-        "no agent_spawn in parent; the drained job report lands as agent_report"
-    );
+    let seq = kinds(&fx.store, &fx.sid);
+    let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
+    assert!(pos("tool_result") < pos("agent_report"), "{seq:?}");
+    assert!(!seq.contains(&"agent_spawn".to_owned()));
     let events = fx.store.head_path(&fx.sid).unwrap();
     let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
     assert_eq!(payload["name"], "codemode", "{payload}");
@@ -56,7 +49,11 @@ async fn codemode_agent_fresh_child_report_isolated() {
             .contains("CHILD REPORT"),
         "{payload}"
     );
-    let report: serde_json::Value = serde_json::from_str(&events[3].payload).unwrap();
+    let report_ev2 = events
+        .iter()
+        .find(|e| e.kind == "agent_report")
+        .expect("report");
+    let report: serde_json::Value = serde_json::from_str(&report_ev2.payload).unwrap();
     assert_eq!(report["report"], "CHILD REPORT", "{report}");
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
@@ -76,25 +73,24 @@ async fn codemode_agent_worker_child_cannot_peer() {
     let agent_args =
         serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
     let script = "return await tools.peer_prompt({ peer: 'worker', task: 'nested' });";
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        codemode_sse("call_cm", script),
-        sse_resp(&text_sse("CHILD REPORT")),
-        sse_resp(&text_sse("PARENT DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "cm-agent-worker-peer",
-        responses,
         "delegate nested peer via codemode",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("PARENT DONE")),
+        ],
+        vec![
+            codemode_sse("call_cm", script),
+            sse_resp(&text_sse("CHILD REPORT")),
+        ],
         Limits::default(),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        4,
-        "parent + child(codemode, coderesult) + parent"
+    assert!((2..=4).contains(&outcome.steps), "{outcome:?}");
+    assert!(
+        bodies.lock().expect("bodies").len() >= 4,
+        "parent + child(2) + parent"
     );
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();
@@ -118,25 +114,24 @@ async fn codemode_agent_worker_child_cannot_spawn() {
     let agent_args =
         serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
     let script = "return await tools.agent_prompt({ preset: 'worker', task: 'nested' });";
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        codemode_sse("call_cm", script),
-        sse_resp(&text_sse("CHILD REPORT")),
-        sse_resp(&text_sse("PARENT DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "cm-agent-worker",
-        responses,
         "delegate nested via codemode",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("PARENT DONE")),
+        ],
+        vec![
+            codemode_sse("call_cm", script),
+            sse_resp(&text_sse("CHILD REPORT")),
+        ],
         Limits::from_parts(6),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        4,
-        "parent + child(codemode, coderesult) + parent"
+    assert!((2..=4).contains(&outcome.steps), "{outcome:?}");
+    assert!(
+        bodies.lock().expect("bodies").len() >= 4,
+        "parent + child(2) + parent"
     );
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();

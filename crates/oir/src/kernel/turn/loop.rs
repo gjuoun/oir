@@ -1,6 +1,5 @@
-use super::agent_slots::AgentSlots;
 use super::background::{
-    drain_background, inject_completed, stop_on_poll_limit, wait_background_jobs, wait_peer_jobs,
+    inject_completed, stop_on_poll_limit, wait_agent_jobs, wait_background_jobs, wait_peer_jobs,
 };
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
@@ -9,7 +8,6 @@ use super::setup::tokens;
 use super::step::run_step;
 use super::stop_hooks::run_stop_hooks;
 use super::tool_calls::run_tool_calls;
-use super::turn_subagent::PreparedAgent;
 use super::*;
 
 /// Appends any pending steer messages as steer events (rendered as user
@@ -60,9 +58,6 @@ pub(super) async fn loop_impl(
     // path (compaction/branch) fails the fingerprint check and rebuilds.
     let mut msg_cache = agent::MessageCache::new();
     let mut stop_continues: u32 = 0;
-    let mut pending_background: Vec<PreparedAgent> = Vec::new();
-    // One FIFO slot pool per turn for codemode inner foreground agents.
-    let slots = AgentSlots::new(setup.limits.max_parallel);
     let emit_events = setup.emit_events;
     let hook_ctx = hooks::HookCtx {
         cwd: &tool_ctx.cwd,
@@ -97,16 +92,6 @@ pub(super) async fn loop_impl(
     loop {
         steps_done += 1;
         apply_steer(store, sid, params)?;
-        drain_background(
-            store,
-            &mut pending_background,
-            sid,
-            opts,
-            cancel,
-            &setup.limits,
-            on_event,
-        )
-        .await?;
         inject_completed(store, sid)?;
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
@@ -174,17 +159,10 @@ pub(super) async fn loop_impl(
             {
                 continue;
             }
-            drain_background(
-                store,
-                &mut pending_background,
-                sid,
-                opts,
-                cancel,
-                &setup.limits,
-                on_event,
-            )
-            .await?;
             if inject_completed(store, sid)? {
+                continue;
+            }
+            if wait_agent_jobs(sid, cancel).await? {
                 continue;
             }
             if wait_background_jobs(sid, cancel).await? {
@@ -221,8 +199,6 @@ pub(super) async fn loop_impl(
             opts,
             cancel,
             on_event,
-            &mut pending_background,
-            &slots,
         ))
         .await?;
         if crate::tools::shell::has_running_notify(sid)

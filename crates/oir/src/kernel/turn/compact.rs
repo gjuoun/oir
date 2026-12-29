@@ -2,9 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::agent_host::AgentHost;
-use super::agent_slots::AgentSlots;
 use super::setup::tokens;
-use super::turn_subagent::PreparedAgent;
 use super::*;
 use crate::kernel::stats::InnerStats;
 
@@ -117,8 +115,6 @@ pub(super) async fn codemode_result(
     setup: &TurnSetup,
     opts: &StreamOptions,
     cancel: &CancellationToken,
-    pending_background: &mut Vec<PreparedAgent>,
-    slots: &AgentSlots,
     limits: &codemode::Limits,
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> dispatch::ToolResultPayload {
@@ -225,7 +221,7 @@ pub(super) async fn codemode_result(
             out
         })
     });
-    let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, cancel, slots);
+    let host = AgentHost::new(store, sid, id, params, tool_ctx, setup, cancel, opts);
     let host_hook = host.hook();
     let peer_hook = super::peer_host::peer_hook(store, sid, &tool_ctx.cwd, setup);
     let agent_stats = Rc::clone(&inner_stats);
@@ -285,8 +281,6 @@ pub(super) async fn codemode_result(
         },
         tool_ctx,
     );
-    // Queued children drain (and report) at the next step boundary.
-    pending_background.extend(host.take_background());
     let stats = *inner_stats.borrow();
     dispatch::ToolResultPayload {
         tool_use_id: id.to_owned(),

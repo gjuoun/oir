@@ -39,3 +39,31 @@ pub(super) fn new_process_group(cmd: &mut std::process::Command) {
     }
 }
 pub use process::process;
+
+/// Mirror a bash job lifecycle node into the unified kernel jobs registry.
+pub(super) fn mirror_job_registered(id: &str, owner: Option<&str>, command: &str, notify: bool) {
+    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+        id: id.to_owned(),
+        kind: crate::kernel::jobs::JobKind::Bash,
+        state: crate::kernel::jobs::JobState::Running,
+        name: jobs::first_line(command).to_owned(),
+        notify,
+        owner_sid: owner.unwrap_or_default().to_owned(),
+    });
+}
+
+pub(super) fn mirror_job_finished(id: &str, code: i32, killed: bool) {
+    crate::kernel::jobs::set_exit_code(id, code);
+    if killed {
+        if crate::kernel::jobs::transition(id, crate::kernel::jobs::JobState::Cancelled) {
+            crate::kernel::jobs::set_outcome(id, crate::kernel::jobs::JobOutcome::Killed);
+        }
+    } else if crate::kernel::jobs::transition(id, crate::kernel::jobs::JobState::Done) {
+        crate::kernel::jobs::set_outcome(id, crate::kernel::jobs::JobOutcome::Ok);
+    }
+    crate::kernel::jobs::notify_completion();
+}
+
+pub(super) fn mirror_job_removed(id: &str) {
+    crate::kernel::jobs::remove(id);
+}

@@ -1,6 +1,9 @@
 //! Registry bounds: per-parent completed cap and LRU idle eviction.
 
-use super::super::job::{CompletedPeer, JobEntry, Registry, evict_idle, push_completed};
+use super::super::job::{
+    CompletedPeer, JobEntry, Registry, evict_idle, mirror_cancelled, mirror_registered,
+    mirror_settled, push_completed,
+};
 
 fn done(parent: &str, job: &str) -> CompletedPeer {
     CompletedPeer {
@@ -47,6 +50,44 @@ fn completed_cap_is_per_parent_session() {
             .iter()
             .any(|c| c.parent_sid == "p2" && c.job_id == "keep")
     );
+}
+
+#[test]
+fn mirror_lifecycle_rows_track_peer_turns() {
+    let job = "peer-mirror-row-1";
+    crate::kernel::jobs::remove(job);
+    mirror_registered(job, "parent-mirror");
+    let detail = crate::kernel::jobs::get(job).expect("mirrored row");
+    assert_eq!(detail.kind, crate::kernel::jobs::JobKind::Peer);
+    assert_eq!(detail.state, crate::kernel::jobs::JobState::Running);
+    assert_eq!(detail.owner_sid, "parent-mirror");
+    assert!(
+        detail
+            .transcript
+            .as_deref()
+            .is_some_and(|t| t.contains("transcript"))
+    );
+    mirror_settled(job, "completed");
+    let detail = crate::kernel::jobs::get(job).expect("settled row");
+    assert_eq!(detail.state, crate::kernel::jobs::JobState::Done);
+    assert_eq!(detail.outcome, Some(crate::kernel::jobs::JobOutcome::Ok));
+    // Continue re-enters running with a fresh row; a cancelled turn settles cancelled.
+    mirror_registered(job, "parent-mirror");
+    mirror_settled(job, "cancelled");
+    let detail = crate::kernel::jobs::get(job).expect("cancelled row");
+    assert_eq!(detail.state, crate::kernel::jobs::JobState::Cancelled);
+    assert_eq!(
+        detail.outcome,
+        Some(crate::kernel::jobs::JobOutcome::Killed)
+    );
+    mirror_cancelled(job, crate::kernel::jobs::JobOutcome::Error);
+    let detail = crate::kernel::jobs::get(job).expect("row after late cancel");
+    assert_eq!(
+        detail.outcome,
+        Some(crate::kernel::jobs::JobOutcome::Killed),
+        "terminal outcome not overwritten"
+    );
+    crate::kernel::jobs::remove(job);
 }
 
 #[test]

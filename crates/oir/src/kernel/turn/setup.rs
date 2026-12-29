@@ -33,8 +33,6 @@ pub(crate) struct TurnSetup {
     pub peer_errors: Arc<Vec<crate::kernel::peer::PeerLoadError>>,
     /// Max simultaneously running peer jobs (peer_max_parallel).
     pub peer_max_parallel: u32,
-    /// Running children of this turn (steer/kill registry).
-    pub running: ChildRegistry,
 }
 
 impl TurnSetup {
@@ -88,7 +86,6 @@ impl TurnSetup {
             peer_templates: Arc::new(Vec::new()),
             peer_errors: Arc::new(Vec::new()),
             peer_max_parallel: 10,
-            running: new_child_registry(),
         };
         if !prebuilt {
             setup.apply_codemode_section();
@@ -124,7 +121,6 @@ impl TurnSetup {
             peer_templates: Arc::new(Vec::new()),
             peer_errors: Arc::new(Vec::new()),
             peer_max_parallel: 10,
-            running: new_child_registry(),
         };
         setup.apply_codemode_section();
         setup

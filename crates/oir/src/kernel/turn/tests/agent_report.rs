@@ -4,17 +4,15 @@ use super::*;
 #[tokio::test]
 async fn subagent_report_file_written_and_payload_path() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        sse_resp(&text_sse("BG REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, _bodies, _outcome) = run_with_responses(
+    let (fx, _bodies, _outcome) = run_routed_seq(
         "agent-report-path",
-        responses,
         "delegate",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![sse_resp(&text_sse("BG REPORT"))],
         Limits::default(),
-        Subagents::On,
     )
     .await;
     let events = fx.store.head_path(&fx.sid).unwrap();

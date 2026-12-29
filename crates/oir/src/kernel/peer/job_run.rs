@@ -4,7 +4,10 @@
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job::{CompletedPeer, lock_registry, push_completed, transcript_path_for};
+use super::job::{
+    CompletedPeer, lock_registry, mirror_cancelled, mirror_registered, mirror_settled,
+    push_completed, transcript_path_for,
+};
 use super::job_ops::append_turn_record;
 use super::job_report::notify_completion;
 use super::session::PeerSession;
@@ -55,6 +58,7 @@ impl Drop for SettleGuard {
         }
         drop(reg);
         notify_completion();
+        mirror_cancelled(&self.job_id, crate::kernel::jobs::JobOutcome::Error);
     }
 }
 
@@ -68,6 +72,7 @@ pub(super) fn spawn_turn(
     first_task: String,
     first_cancel: CancellationToken,
 ) {
+    mirror_registered(&job_id, &parent_sid);
     tokio::spawn(async move {
         run_turns(
             store,
@@ -141,6 +146,7 @@ async fn run_turns(
             // wake turn-end waiters now that running is cleared.
             drop(session);
             notify_completion();
+            mirror_cancelled(&job_id, crate::kernel::jobs::JobOutcome::Killed);
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
@@ -149,6 +155,7 @@ async fn run_turns(
             Err(e) => ("error".to_owned(), e, zero_usage()),
         };
         append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
+        let mirror_status = status.clone();
         let mut reg = lock_registry();
         push_completed(
             &mut reg,
@@ -189,6 +196,9 @@ async fn run_turns(
         });
         drop(reg);
         notify_completion();
+        if next.is_none() {
+            mirror_settled(&job_id, &mirror_status);
+        }
         match next {
             Some(next_task) => {
                 task = next_task;

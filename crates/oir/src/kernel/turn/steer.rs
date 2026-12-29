@@ -1,5 +1,21 @@
 use std::sync::{Arc, Mutex};
 
+use tokio_util::sync::CancellationToken;
+
+/// Lease guard for one child session run (daemon seam, OIR-176): the
+/// executor holds this for the child turn lifetime. Dropping it ends
+/// the run (the daemon clears the session slot on drop).
+pub trait SessionLease: Send {
+    fn token(&self) -> CancellationToken;
+    fn steer_source(&self) -> SteerQueue;
+    fn push_steer(&self, text: String);
+}
+
+/// Factory acquiring a SessionLease for a child session id under a
+/// parent token; errors when the session is already running.
+pub type SessionRunFactory =
+    Arc<dyn Fn(&str, &CancellationToken) -> Result<Box<dyn SessionLease>, String> + Send + Sync>;
+
 /// Pending steer messages drained by the turn loop at step boundaries.
 #[derive(Clone, Default)]
 pub struct SteerQueue {
@@ -39,21 +55,4 @@ impl VecSteer {
         let list = self.0.clone();
         SteerQueue::new(move || list.lock().map_or_default(|mut v| std::mem::take(&mut *v)))
     }
-}
-
-/// Handle to one running child: its cancel token (kill) and steer queue.
-#[derive(Debug, Clone)]
-pub struct RunningChild {
-    pub cancel: tokio_util::sync::CancellationToken,
-    pub steer: VecSteer,
-}
-
-/// Registry of running children by child session id, shared by the
-/// parent setup clones of one turn (Arc<Mutex<..>>).
-pub type ChildRegistry = Arc<Mutex<std::collections::HashMap<String, RunningChild>>>;
-
-/// A fresh empty child registry.
-#[must_use]
-pub fn new_child_registry() -> ChildRegistry {
-    Arc::new(Mutex::new(std::collections::HashMap::new()))
 }

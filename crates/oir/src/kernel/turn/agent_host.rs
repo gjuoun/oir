@@ -9,12 +9,10 @@
 //! lands there, and the drained job's `agent_report` still lands on the
 //! parent at the next step boundary.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::agent_control::{kill_agent, prompt_active_error, steer_agent};
-use super::agent_slots::AgentSlots;
-use super::turn_subagent::{PreparedAgent, spawn_agent, validate_agent_call};
+use super::turn_subagent::{spawn_agent, validate_agent_call};
 use super::*;
 use crate::kernel::codemode::{AgentFuture, AgentHook};
 
@@ -36,10 +34,7 @@ pub(super) struct AgentHost {
     tool_ctx: ToolCtx,
     setup: TurnSetup,
     cancel: CancellationToken,
-    slots: AgentSlots,
-    /// Prepared background jobs collected during one codemode call;
-    /// the turn loop drains them at the next step boundary.
-    background: RefCell<Vec<PreparedAgent>>,
+    opts: StreamOptions,
 }
 
 impl AgentHost {
@@ -52,7 +47,7 @@ impl AgentHost {
         tool_ctx: &ToolCtx,
         setup: &TurnSetup,
         cancel: &CancellationToken,
-        slots: &AgentSlots,
+        opts: &StreamOptions,
     ) -> Rc<Self> {
         Rc::new(Self {
             store: store.clone(),
@@ -62,15 +57,8 @@ impl AgentHost {
             tool_ctx: tool_ctx.clone(),
             setup: setup.clone(),
             cancel: cancel.clone(),
-            slots: slots.clone(),
-            background: RefCell::new(Vec::new()),
+            opts: opts.clone(),
         })
-    }
-
-    /// Background jobs queued by `tools.agent_prompt` calls
-    /// during this codemode call; moved into the parent turn's queue.
-    pub(super) fn take_background(&self) -> Vec<PreparedAgent> {
-        std::mem::take(&mut *self.background.borrow_mut())
     }
 
     /// Async agent-tool hook passed to `codemode::execute`.
@@ -99,41 +87,23 @@ impl AgentHost {
         match subagent::parse_agent_request_for(tool_name, &input, &self.setup.templates) {
             Ok(req) if req.action == subagent::AgentAction::Kill => {
                 let mut store = self.store.clone();
-                let mut pending = self.background.borrow_mut();
                 let target = req.job_id.as_deref().unwrap_or_default();
-                return match kill_agent(
-                    &mut store,
-                    &self.setup,
-                    &self.parent_sid,
-                    &mut pending,
-                    target,
-                ) {
+                return match kill_agent(&mut store, &self.parent_sid, target) {
                     Ok(msg) => ToolOutput::ok(msg),
                     Err(msg) => ToolOutput::err(msg),
                 };
             }
             Ok(req) if req.action == subagent::AgentAction::Steer => {
                 let mut store = self.store.clone();
-                let pending = self.background.borrow();
                 let target = req.job_id.as_deref().unwrap_or_default();
-                return match steer_agent(
-                    &mut store,
-                    &self.setup,
-                    &self.parent_sid,
-                    &pending,
-                    target,
-                    &req.task,
-                ) {
+                return match steer_agent(&mut store, &self.parent_sid, target, &req.task) {
                     Ok(msg) => ToolOutput::ok(msg),
                     Err(msg) => ToolOutput::err(msg),
                 };
             }
             Ok(req) if req.job_id.is_some() => {
                 let target = req.job_id.as_deref().unwrap_or_default();
-                let active_error = {
-                    let pending = self.background.borrow();
-                    prompt_active_error(&self.setup, &pending, target)
-                };
+                let active_error = prompt_active_error(&self.parent_sid, target);
                 if let Some(msg) = active_error {
                     return ToolOutput::err(msg);
                 }
@@ -143,7 +113,9 @@ impl AgentHost {
         }
         // Only calls holding a slot allocate a job session; the
         // permit is dropped (released) on every return path below.
-        let Some(_permit) = self.slots.acquire(&self.cancel).await else {
+        let Some(permit) =
+            super::agent_executor::acquire_slot(self.setup.limits.max_parallel, &self.cancel).await
+        else {
             return ToolOutput::err("cancelled");
         };
         if self.cancel.is_cancelled() {
@@ -166,10 +138,17 @@ impl AgentHost {
             Ok(p) => p,
             Err(msg) => return ToolOutput::err(msg),
         };
-        // Jobs always run in the background: queue the prepared job for
-        // the parent turn's step-boundary drain and ack at once.
+        // Jobs always run in the background on the independent executor;
+        // ack at once, the report lands at a later step boundary.
         let ack = background_ack(&prep.plan);
-        self.background.borrow_mut().push(prep);
+        super::agent_executor::submit(
+            self.store.clone(),
+            &self.parent_sid,
+            prep,
+            &self.opts,
+            &self.cancel,
+            permit,
+        );
         ToolOutput::ok(ack)
     }
 }

@@ -4,35 +4,27 @@ use super::*;
 #[tokio::test]
 async fn turn_agent_tool_runs_child_session_fresh() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        sse_resp(&text_sse("CHILD REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "agent-fresh",
-        responses,
         "delegate",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![sse_resp(&text_sse("CHILD REPORT"))],
         Limits::default(),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        3,
-        "parent+child+parent requests"
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
+    assert!(
+        bodies.lock().expect("bodies").len() >= 3,
+        "parent+child+parent"
     );
-    assert_eq!(
-        kinds(&fx.store, &fx.sid),
-        [
-            "user",
-            "assistant",
-            "agent_spawn",
-            "tool_result",
-            "agent_report",
-            "assistant"
-        ]
+    let seq = kinds(&fx.store, &fx.sid);
+    let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
+    assert!(
+        pos("agent_spawn") < pos("tool_result") && pos("tool_result") < pos("agent_report"),
+        "{seq:?}"
     );
     let events = fx.store.head_path(&fx.sid).unwrap();
     let payload: serde_json::Value = serde_json::from_str(&events[3].payload).unwrap();
@@ -51,7 +43,11 @@ async fn turn_agent_tool_runs_child_session_fresh() {
             .contains("CHILD REPORT"),
         "{payload}"
     );
-    let report: serde_json::Value = serde_json::from_str(&events[4].payload).unwrap();
+    let report_ev = events
+        .iter()
+        .find(|e| e.kind == "agent_report")
+        .expect("report");
+    let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     assert_eq!(report["report"], "CHILD REPORT", "{report}");
     assert_eq!(report["preset"], "worker", "{report}");
     let (child_id, spawn_id) = job_id_from_spawn(&fx.store, &fx.sid);
@@ -73,25 +69,24 @@ async fn turn_agent_worker_direct_call_cannot_spawn() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
     let nested_args =
         serde_json::to_string(&json!({"preset": "worker", "task": "nested"})).unwrap();
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        sse_resp(&tool_call_sse("call_nested", "agent_prompt", &nested_args)),
-        sse_resp(&text_sse("CHILD REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
+    let (fx, bodies, outcome) = run_routed_seq(
         "agent-worker-nested",
-        responses,
         "delegate",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![
+            sse_resp(&tool_call_sse("call_nested", "agent_prompt", &nested_args)),
+            sse_resp(&text_sse("CHILD REPORT")),
+        ],
         Limits::default(),
-        Subagents::On,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
-    assert_eq!(
-        bodies.lock().expect("bodies").len(),
-        4,
-        "parent+child+child+parent requests"
+    assert!((2..=4).contains(&outcome.steps), "{outcome:?}");
+    assert!(
+        bodies.lock().expect("bodies").len() >= 4,
+        "parent+child+child+parent"
     );
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     let child_events = fx.store.head_path(&child_id).unwrap();
@@ -124,18 +119,18 @@ async fn turn_agent_worker_inherits_parent_read_only() {
     let write_args =
         serde_json::to_string(&json!({"path": target.to_string_lossy(), "content": "bad"}))
             .unwrap();
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        sse_resp(&tool_call_sse("call_w", "write", &write_args)),
-        sse_resp(&text_sse("WORKER REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, _bodies, _outcome) = run_with_responses_gate(
+    let (fx, _bodies, _outcome) = run_routed_seq(
         "agent-readonly",
-        responses,
         "delegate search",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![
+            sse_resp(&tool_call_sse("call_w", "write", &write_args)),
+            sse_resp(&text_sse("WORKER REPORT")),
+        ],
         Limits::default(),
-        Subagents::On,
     )
     .await;
     assert!(
@@ -167,25 +162,23 @@ async fn turn_agent_fork_inherits_parent_history() {
     let agent_args =
         serde_json::to_string(&json!({"preset": "worker", "task": "continue", "context": "fork"}))
             .unwrap();
-    let responses = vec![
-        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-        sse_resp(&text_sse("FORK REPORT")),
-        sse_resp(&text_sse("DONE")),
-    ];
-    let (fx, bodies, _outcome) = run_with_responses(
+    let (fx, bodies, _outcome) = run_routed_seq(
         "agent-fork",
-        responses,
         "parent unique-history-marker",
+        vec![
+            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+            sse_resp(&text_sse("DONE")),
+        ],
+        vec![sse_resp(&text_sse("FORK REPORT"))],
         Limits::default(),
-        Subagents::On,
     )
     .await;
     let seen = bodies.lock().expect("bodies");
-    assert_eq!(seen.len(), 3, "parent+child+parent requests");
+    assert!(seen.len() >= 3, "parent+child+parent requests");
+    let child_req = child_body(&seen).expect("child request");
     assert!(
-        seen[1].contains("unique-history-marker"),
-        "child request carries inherited parent history: {}",
-        seen[1]
+        child_req.contains("unique-history-marker"),
+        "child request carries inherited parent history: {child_req}"
     );
     drop(seen);
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
@@ -242,16 +235,20 @@ async fn turn_agent_always_background_ack() {
         ),
     ] {
         let agent_args = serde_json::to_string(&input).unwrap();
-        let responses = vec![
-            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-            sse_resp(&text_sse("CHILD REPORT")),
-            sse_resp(&text_sse("DONE")),
-        ];
-        let (fx, bodies, outcome) =
-            run_with_responses(tag, responses, "delegate", Limits::default(), Subagents::On).await;
-        assert_eq!(outcome.steps, 2, "{tag}: {outcome:?}");
+        let (fx, bodies, outcome) = run_routed_seq(
+            tag,
+            "delegate",
+            vec![
+                sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+                sse_resp(&text_sse("DONE")),
+            ],
+            vec![sse_resp(&text_sse("CHILD REPORT"))],
+            Limits::default(),
+        )
+        .await;
+        assert!((2..=3).contains(&outcome.steps), "{tag}: {outcome:?}");
         let seen = bodies.lock().expect("bodies").clone();
-        assert_eq!(seen.len(), 3, "{tag}: parent+child+parent requests");
+        assert!(seen.len() >= 3, "{tag}: parent+child+parent requests");
         let events = fx.store.head_path(&fx.sid).unwrap();
         let result_ev = events
             .iter()
@@ -286,9 +283,10 @@ async fn turn_agent_always_background_ack() {
             "{tag}: report as agent_report: {events:?}"
         );
         assert!(
-            seen[2].contains("CHILD REPORT"),
-            "{tag}: next parent request carries the report: {}",
-            seen[2]
+            parent_bodies(&seen)
+                .iter()
+                .any(|b| b.contains("CHILD REPORT")),
+            "{tag}: some parent request carries the report"
         );
     }
 }

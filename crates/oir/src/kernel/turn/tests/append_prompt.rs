@@ -1,4 +1,7 @@
-use super::agent_support::{TEST_WORKER_PROMPT, job_id_from_spawn, test_templates};
+use super::agent_support::{
+    TEST_WORKER_PROMPT, child_body, job_id_from_spawn, parent_bodies, run_routed_seq_full,
+    test_templates,
+};
 use super::*;
 
 /// The system message (`system` or `developer` role) of a captured
@@ -79,21 +82,29 @@ fn text_resp(text: &str) -> Vec<u8> {
 #[tokio::test]
 async fn turn_root_system_prompt_gets_append_child_does_not() {
     let agent_args = serde_json::to_string(&json!({"task": "find x", "preset": "worker"})).unwrap();
-    let responses = vec![
-        http_response(
-            "200 OK",
-            "content-type: text/event-stream\r\n",
-            &tool_call_sse("call_a", "agent_prompt", &agent_args),
-        ),
-        text_resp("CHILD REPORT"),
-        text_resp("DONE"),
-    ];
     let p = params_with(Some("BASE-WITH-SKILLS"), Some("ROOT-APPEND-MARKER"));
-    let (fx, bodies, outcome) =
-        run_with_params("append-root-child", responses, "delegate", &p).await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let (fx, bodies, outcome) = run_routed_seq_full(
+        "append-root-child",
+        "delegate",
+        vec![
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &tool_call_sse("call_a", "agent_prompt", &agent_args),
+            ),
+            text_resp("DONE"),
+        ],
+        vec![text_resp("CHILD REPORT")],
+        Limits::default(),
+        &p,
+        test_templates(),
+        None,
+    )
+    .await;
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     let seen = bodies.lock().expect("bodies");
-    assert_eq!(seen.len(), 3, "parent + child + parent requests");
+    assert!(seen.len() >= 3, "parent + child + parent requests");
+    let child_req = child_body(&seen).expect("child request").clone();
     let base: Arc<str> = Arc::from("BASE-WITH-SKILLS");
     let mut root_setup = TurnSetup::root(
         Limits::default(),
@@ -142,22 +153,24 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         "root request: base + section + append"
     );
     assert!(
-        system_of(&seen[1]).starts_with(&format!(
+        system_of(&child_req).starts_with(&format!(
             "BASE-WITH-SKILLS\n\n<active_agent name=\"worker\"/>\n\n{}\n\n<codemode>",
             TEST_WORKER_PROMPT.trim()
         )),
         "child request: base + active_agent tag + worker body + codemode, no append"
     );
     assert!(
-        system_of(&seen[1]).ends_with(&cwd_section),
+        system_of(&child_req).ends_with(&cwd_section),
         "child inherits <cwd>"
     );
     assert!(
-        !seen[1].contains("ROOT-APPEND-MARKER"),
+        !child_req.contains("ROOT-APPEND-MARKER"),
         "child never sees it"
     );
+    let parents_seen = parent_bodies(&seen);
+    assert!(parents_seen.len() >= 2, "second root request exists");
     assert_eq!(
-        system_of(&seen[2]),
+        system_of(parents_seen[1]),
         root_setup.system.as_ref(),
         "second root request"
     );

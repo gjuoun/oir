@@ -78,18 +78,36 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
         "edits": [{"old_string": "orig", "new_string": "nope"}]
     }))
     .unwrap();
-    let responses = Arc::new(vec![
+    let parents_seq: Arc<Vec<Vec<u8>>> = Arc::new(vec![
         sse_resp(&tool_call_sse("call_spawn", "agent_prompt", &spawn_args)),
+        sse_resp(&text_sse("PARENT DONE")),
+    ]);
+    let children_seq: Arc<Vec<Vec<u8>>> = Arc::new(vec![
         codemode_sse("call_cm", &cm_script),
         sse_resp(&tool_call_sse("call_direct", "edit", &edit_args)),
         sse_resp(&text_sse("RESTRICTED DONE")),
-        sse_resp(&text_sse("PARENT DONE")),
     ]);
-    let (base, bodies, server) = start_mock({
-        let responses = responses.clone();
-        move |n| {
-            let idx = (n - 1).min(responses.len() - 1);
-            responses[idx].clone()
+    let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let child_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (base, bodies, server) = start_mock_async({
+        let parent_n = parent_n.clone();
+        let child_n = child_n.clone();
+        let parents_seq = parents_seq.clone();
+        let children_seq = children_seq.clone();
+        move |body: String| {
+            let parent_n = parent_n.clone();
+            let child_n = child_n.clone();
+            let parents_seq = parents_seq.clone();
+            let children_seq = children_seq.clone();
+            Box::pin(async move {
+                if body.contains("<active_agent") {
+                    let n = child_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    children_seq[n.min(children_seq.len() - 1)].clone()
+                } else {
+                    let n = parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    parents_seq[n.min(parents_seq.len() - 1)].clone()
+                }
+            })
         }
     });
     let cancel = CancellationToken::new();
@@ -118,31 +136,39 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
     .expect("no hang")
     .expect("turn ok");
     server.abort();
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     assert_eq!(
         std::fs::read_to_string(&target).expect("target unchanged"),
         "orig"
     );
     let seen = bodies.lock().expect("bodies");
-    assert_eq!(seen.len(), 5, "parent + child(3) + parent");
     assert!(
-        seen[1].contains("PROJECT-RULE-MARKER"),
-        "child inherits root AGENTS.md: {}",
-        seen[1]
+        (5..=6).contains(&seen.len()),
+        "parent + child(3) + parent: {}",
+        seen.len()
+    );
+    let child_req = child_body(&seen).expect("child request");
+    let child_reqs: Vec<&String> = seen
+        .iter()
+        .filter(|b| b.contains("<active_agent"))
+        .collect();
+    assert!(
+        child_req.contains("PROJECT-RULE-MARKER"),
+        "child inherits root AGENTS.md: {child_req}"
     );
     assert!(
-        seen[1].contains(r#"<active_agent name=\"worker\"/>"#),
-        "child carries active_agent tag: {}",
-        seen[1]
+        child_req.contains(r#"<active_agent name=\"worker\"/>"#),
+        "child carries active_agent tag: {child_req}"
     );
+    assert!(child_reqs.len() >= 3, "child made 3 requests");
     assert!(
-        seen[2].contains("tool 'write' is not allowed for this subagent"),
+        child_reqs[1].contains("tool 'write' is not allowed for this subagent"),
         "codemode inner call rejected: {}",
-        seen[2]
+        child_reqs[1]
     );
     assert!(
-        seen[3].contains("tool 'edit' is not allowed for this subagent"),
+        child_reqs[2].contains("tool 'edit' is not allowed for this subagent"),
         "direct call rejected: {}",
-        seen[3]
+        child_reqs[2]
     );
 }

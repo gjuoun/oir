@@ -26,10 +26,19 @@ fn config_bind_subagent_default_background_e2e() {
             json!({"preset": "worker", "task": "find x", "background": false}),
         ),
     ] {
-        let server = MockServer::start(move |n, _, _| match n {
-            1 => completions_tool_call("call_a", "agent_prompt", &input),
-            2 => completions_text("CHILD REPORT"),
-            _ => completions_text("FINAL"),
+        let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server = MockServer::start({
+            let parent_n = parent_n.clone();
+            let input = input.clone();
+            move |_, _, body| {
+                if body.contains("<active_agent") {
+                    completions_text("CHILD REPORT")
+                } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    completions_tool_call("call_a", "agent_prompt", &input)
+                } else {
+                    completions_text("FINAL")
+                }
+            }
         });
         let tree = TempTree::new(tag);
         tree.write(
@@ -48,9 +57,15 @@ fn config_bind_subagent_default_background_e2e() {
             out.stdout, out.stderr
         );
         let reqs = server.requests();
-        assert_eq!(reqs.len(), 3, "{tag}: parent+child+parent requests");
-        let tool_result = last_tool_content(&reqs[2].body);
-        let parent2 = message_texts(&reqs[2].body);
+        assert!(reqs.len() >= 3, "{tag}: parent+child+parent requests");
+        let later_parent = reqs
+            .iter()
+            .filter(|r| !r.body.contains("<active_agent"))
+            .skip(1)
+            .find(|r| message_texts(&r.body).contains("[subagent job worker"))
+            .expect("parent request carrying the rendered report");
+        let tool_result = last_tool_content(&later_parent.body);
+        let parent2 = message_texts(&later_parent.body);
         assert!(
             tool_result.contains("Started background subagent job"),
             "{tag}: ack is the tool result: {tool_result}"
