@@ -120,20 +120,58 @@ pub(super) fn evict_idle(reg: &mut Registry) -> Vec<JobEntry> {
     evicted
 }
 
-/// Mirror a peer job entering the running state into kernel jobs.
-/// Called at spawn_turn entry in job_run.rs (start and continue both
-/// route through spawn_turn; the brief starting window before a live
-/// session exists has no row yet and the peer registry stays
-/// authoritative during it).
-pub(super) fn mirror_registered(job_id: &str, parent_sid: &str) {
+/// Register the kernel row as Queued the moment the peer slot is
+/// reserved (before awaiting ACP start), so the parent can see the
+/// job during the startup window. Replaces a terminal row (continue);
+/// refused over a live row by register semantics.
+pub(super) fn mirror_queued(job_id: &str, parent_sid: &str) {
     crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
         id: job_id.to_owned(),
         kind: crate::kernel::jobs::JobKind::Peer,
-        state: crate::kernel::jobs::JobState::Running,
+        state: crate::kernel::jobs::JobState::Queued,
         name: String::new(),
         notify: true,
         owner_sid: parent_sid.to_owned(),
+        timeout_ms: None,
     });
+    crate::kernel::jobs::set_transcript(
+        job_id,
+        transcript_path_for(job_id).to_string_lossy().into_owned(),
+    );
+}
+
+/// A failed start settles the Queued row Cancelled/Error so no zombie
+/// Queued row satisfies the poll trigger forever.
+pub(super) fn mirror_failed_start(job_id: &str) {
+    if crate::kernel::jobs::transition(job_id, crate::kernel::jobs::JobState::Cancelled) {
+        crate::kernel::jobs::set_outcome(job_id, crate::kernel::jobs::JobOutcome::Error);
+    }
+    crate::kernel::jobs::notify_completion();
+}
+
+/// Mirror a peer job entering the running state into kernel jobs.
+/// Called at spawn_turn entry: raises a Queued startup/continue row
+/// to Running, registers fresh when no row exists (direct-spawn test
+/// paths), and never registers over a live row.
+pub(super) fn mirror_registered(job_id: &str, parent_sid: &str) {
+    use crate::kernel::jobs::JobState;
+    match crate::kernel::jobs::get(job_id) {
+        Some(d) if d.state == JobState::Queued => {
+            crate::kernel::jobs::transition(job_id, JobState::Running);
+        }
+        Some(d) if d.state == JobState::Running => {}
+        _ => {
+            crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+                id: job_id.to_owned(),
+                kind: crate::kernel::jobs::JobKind::Peer,
+                state: JobState::Running,
+                name: String::new(),
+                notify: true,
+                owner_sid: parent_sid.to_owned(),
+                timeout_ms: None,
+            });
+        }
+    }
     crate::kernel::jobs::set_transcript(
         job_id,
         transcript_path_for(job_id).to_string_lossy().into_owned(),
@@ -150,6 +188,10 @@ pub(super) fn mirror_settled(job_id: &str, status: &str) {
         "error" => (
             crate::kernel::jobs::JobState::Done,
             crate::kernel::jobs::JobOutcome::Error,
+        ),
+        "max_tokens" | "maxTokens" => (
+            crate::kernel::jobs::JobState::Done,
+            crate::kernel::jobs::JobOutcome::MaxTokens,
         ),
         _ => (
             crate::kernel::jobs::JobState::Done,
