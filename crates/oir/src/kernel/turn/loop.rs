@@ -1,7 +1,4 @@
-use super::background::{
-    drain_agent_jobs, inject_completed, stop_on_poll_limit, wait_agent_jobs, wait_background_jobs,
-    wait_peer_jobs,
-};
+use super::background::{inject_completed, stop_on_poll_limit};
 use super::hooks_notice::notify_turn_end;
 use super::output_cut::handle_output_cut;
 use super::pre_hooks::run_pre_hooks;
@@ -97,11 +94,9 @@ pub(super) async fn loop_impl(
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
         }
-        // S1: step boundary also waits for notify agent jobs (all of
-        // them), then injects their reports before the next request.
-        if drain_agent_jobs(sid, cancel).await? {
-            inject_completed(store, sid)?;
-        }
+        // Step boundary injects only already-completed results (the
+        // inject_completed above); it never waits for live jobs
+        // (OIR-179: runners own waiting, not the turn loop).
         let result = run_step(
             store,
             sid,
@@ -168,15 +163,8 @@ pub(super) async fn loop_impl(
             if inject_completed(store, sid)? {
                 continue;
             }
-            if wait_agent_jobs(sid, cancel).await? {
-                continue;
-            }
-            if wait_background_jobs(sid, cancel).await? {
-                continue;
-            }
-            if wait_peer_jobs(sid, cancel).await? {
-                continue;
-            }
+            // OIR-179: turn end no longer waits for live jobs; the
+            // session runner re-runs a wake turn after they settle.
             let outcome = TurnOutcome {
                 stop_reason: result.stop_reason.clone(),
                 steps: steps_done,
