@@ -176,27 +176,27 @@ fn vec_steer_peek_len_tracks_queue_and_daemon_lease_pending() {
 }
 
 #[test]
-fn next_or_finish_after_release_preserves_queue_idle() {
+fn next_or_finish_after_release_preserves_queued_follow_up() {
     use super::super::session_finish::NextStep;
     let sessions = Arc::new(Sessions::default());
     let lease = sessions.begin_run("g1").expect("begin");
-    assert!(sessions.release_if_quiescent("g1", lease.id));
-    sessions.queue_idle("g1", "follow-up".to_owned());
-    // Logged guard: the released run id no longer owns the slot, so
-    // finishing must not delete the queue_idle follow-up.
+    assert_eq!(
+        sessions.enqueue_control("g1", "follow-up".to_owned(), false, true),
+        super::ControlPush::Running
+    );
+    // Logged guard: a stale/superseded run id no longer owns the
+    // slot, so finishing under that id must not delete the live
+    // run's queued follow-up.
     assert!(matches!(
-        sessions.next_or_finish_if_quiescent("g1", lease.id),
+        sessions.next_or_finish_if_quiescent("g1", lease.id + 1000),
         NextStep::Finish
     ));
-    assert_eq!(sessions.queue_len("g1"), 1, "queue_idle survives");
-    drop(lease);
-    assert_eq!(sessions.queue_len("g1"), 1, "stale lease drop keeps it too");
-    let lease2 = sessions.begin_run("g1").expect("re-begin");
+    assert_eq!(sessions.queue_len("g1"), 1, "queued follow-up survives");
     assert_eq!(
-        sessions.pop_next("g1", lease2.id).as_deref(),
+        sessions.pop_next("g1", lease.id).as_deref(),
         Some("follow-up")
     );
-    drop(lease2);
+    drop(lease);
 }
 
 #[test]
