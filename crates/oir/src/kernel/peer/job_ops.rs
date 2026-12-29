@@ -52,6 +52,17 @@ pub(super) fn id_arg(input: &Value, key: &str) -> Result<Option<String>, String>
     }
 }
 
+/// Optional name argument: absent/blank is empty, a non-string is an
+/// error. Validation ([A-Za-z0-9._-]{1,64}) is the caller's job and
+/// only applies to new jobs.
+pub(super) fn name_arg(input: &Value) -> Result<String, String> {
+    match input.get("name") {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) => Ok(s.trim().to_owned()),
+        Some(_) => Err("name must be a string".to_owned()),
+    }
+}
+
 pub(super) fn ack(job_id: &str, peer: &str, status: &str, extra: Value) -> String {
     let mut body = json!({ "job_id": job_id, "peer": peer, "status": status });
     if let (Value::Object(base), Value::Object(extra)) = (&mut body, extra) {
