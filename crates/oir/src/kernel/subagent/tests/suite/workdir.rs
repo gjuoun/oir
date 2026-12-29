@@ -36,6 +36,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .map_err(|e| e.to_string())
     }
