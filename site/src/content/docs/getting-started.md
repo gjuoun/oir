@@ -72,7 +72,7 @@ oir -p --output-format json "检查当前目录并给出摘要"
 echo "把 TODO 整理成 notes.md" | oir -p --prompt-file -
 ```
 
-工具调用没有权限 gate：写文件和 shell 命令直接执行。
+工具调用没有权限 gate：写文件和 shell 命令直接执行。一次 `-p` 运行被后台 job 完成唤醒时会按唤醒轮次继续跑后续 turn，每个唤醒轮次各输出一条 result（`json` 每轮一行）；有后台 job 时提前结束的 `end_turn` 照常触发 stop hooks 与 `turn_end` 通知，`poll_limit` 结束的 turn 仅触发 `turn_end` 通知。
 
 默认每次运行都新建一个 session；想接着上次的会话继续，用 `-c` / `--continue`（继续当前目录最近的 session），或用 `--session <id>` 指定会话（存在就续用，不存在就用该 id 新建，不带 id 则新建）：
 
