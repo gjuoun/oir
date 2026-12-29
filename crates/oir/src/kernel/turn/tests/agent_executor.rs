@@ -127,3 +127,127 @@ async fn agent_executor_holds_lease_and_stop_token_cancels_child() {
     crate::kernel::jobs::remove(&child_id);
     server.abort();
 }
+
+async fn submit_wake_child(
+    fx: &mut Fixture,
+    wake_resp: Vec<u8>,
+) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+    let counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let bash_args =
+        serde_json::to_string(&json!({"command": "sleep 0.3; printf done", "background": true}))
+            .unwrap();
+    let wake_resp = Arc::new(wake_resp);
+    let (base, bodies, server) = start_mock_async(move |_body: String| {
+        let counter = counter.clone();
+        let bash_args = bash_args.clone();
+        let wake_resp = wake_resp.clone();
+        Box::pin(async move {
+            match counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => sse_resp(&tool_call_sse("call_bash", "bash", &bash_args)),
+                1 => sse_resp(&text_sse("turn1 done")),
+                _ => (*wake_resp).clone(),
+            }
+        })
+    });
+    let mut setup = TurnSetup::root(Limits::default(), Subagents::On, None, None, &fx.dir);
+    setup.set_templates(test_templates(), false);
+    let cancel = CancellationToken::new();
+    let prep = prepare_agent_call(
+        &mut fx.store,
+        &fx.sid,
+        "call_wake",
+        subagent::PROMPT_NAME,
+        &json!({"preset": "worker", "task": "wake work"}),
+        &tool_ctx(&fx.dir),
+        &params(),
+        &cancel,
+        &setup,
+    )
+    .await
+    .expect("prepare");
+    let child_id = prep.plan.job_id.clone();
+    let permit = crate::kernel::turn::agent_executor::acquire_slot(20, &cancel)
+        .await
+        .expect("slot");
+    assert!(crate::kernel::turn::agent_executor::submit(
+        fx.store.clone(),
+        &fx.sid,
+        prep,
+        &opts_for(base),
+        &cancel,
+        permit
+    ));
+    (child_id, bodies, server)
+}
+
+async fn poll_one_report(sid: &str, job_id: &str) -> crate::kernel::jobs::CompletedAgent {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let done = crate::kernel::jobs::take_completed(sid);
+        if let Some(r) = done.into_iter().find(|r| r.job_id == job_id) {
+            return r;
+        }
+        assert!(Instant::now() < deadline, "report never landed");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+#[tokio::test]
+async fn executor_wake_round_after_bash_completion_reports_final() {
+    let mut fx = fixture("agent-executor-wake");
+    let (child_id, bodies, server) =
+        submit_wake_child(&mut fx, sse_resp(&text_sse("FINAL REPORT"))).await;
+    let report = poll_one_report(&fx.sid, &child_id).await;
+    assert_eq!(report.content, "FINAL REPORT", "{}", report.content);
+    assert!(report.wake, "parent not stopped: report wakes");
+    assert_eq!(
+        report.usage.input_tokens, 37,
+        "usage sums both rounds: {:?}",
+        report.usage
+    );
+    assert_eq!(report.usage.output_tokens, 17);
+    assert!(
+        crate::kernel::jobs::take_completed(&fx.sid).is_empty(),
+        "exactly one CompletedAgent"
+    );
+    assert_eq!(
+        crate::kernel::jobs::wake_state(&fx.sid),
+        crate::kernel::jobs::WakeCheck::Quiescent
+    );
+    let seen = bodies.lock().expect("bodies").clone();
+    assert!(
+        seen.iter().any(|b| b.contains("bash-result")),
+        "wake round injected bash-result"
+    );
+    crate::kernel::jobs::remove(&child_id);
+    server.abort();
+}
+
+#[tokio::test]
+async fn executor_wake_round_error_still_settles_error_report() {
+    let mut fx = fixture("agent-executor-wake-err");
+    let err_resp = http_response(
+        "500 Internal Server Error",
+        "content-type: application/json\r\n",
+        r#"{"error":{"message":"boom"}}"#,
+    );
+    let (child_id, _bodies, server) = submit_wake_child(&mut fx, err_resp).await;
+    let report = poll_one_report(&fx.sid, &child_id).await;
+    assert_eq!(report.status, "error", "{}", report.content);
+    assert_eq!(report.outcome, crate::kernel::jobs::JobOutcome::Error);
+    assert!(
+        report.content.contains("subagent job failed"),
+        "{}",
+        report.content
+    );
+    assert!(
+        crate::kernel::jobs::take_completed(&fx.sid).is_empty(),
+        "exactly one report"
+    );
+    assert_eq!(
+        crate::kernel::jobs::get(&child_id).expect("row").outcome,
+        Some(crate::kernel::jobs::JobOutcome::Error)
+    );
+    crate::kernel::jobs::remove(&child_id);
+    server.abort();
+}
