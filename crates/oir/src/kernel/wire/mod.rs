@@ -51,17 +51,17 @@ impl fmt::Display for WireError {
 
 impl std::error::Error for WireError {}
 
-use crate::kernel::catalog::{Compat, ModelSpec, WireApi};
-use crate::kernel::config::PromptCache;
+use crate::kernel::catalog::{Compat, ModelSpec, SessionAffinityFormat, WireApi};
+use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::Request;
 
 /// Config-derived request options emitted by the wire builders (effort /
-/// fast / prompt_cache / cache_key).
+/// fast / cache_retention / cache_key).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WireOptions {
     pub effort: String,
     pub fast: bool,
-    pub prompt_cache: PromptCache,
+    pub cache_retention: CacheRetention,
     pub cache_key: String,
 }
 
@@ -88,29 +88,61 @@ pub fn first_line(s: &str, max: usize) -> &str {
     &line[..cut]
 }
 
-/// Session-affinity header names per wire (pi-shaped): the value is the
-/// full session id, untruncated.
-const COMPLETIONS_SESSION_HEADERS: [&str; 3] =
-    ["session_id", "x-client-request-id", "x-session-affinity"];
-const ANTHROPIC_SESSION_HEADERS: [&str; 1] = ["x-session-affinity"];
-const RESPONSES_SESSION_HEADERS: [&str; 2] = ["session-id", "x-client-request-id"];
-
-/// Session-affinity headers for a wire, empty unless the compat switch is
-/// on and the session id is non-empty.
-pub fn session_headers(compat: &Compat, kind: WireKind, sid: &str) -> Vec<(String, String)> {
-    if !compat.send_session_affinity_headers || sid.is_empty() {
+/// Session-affinity headers for a wire (pi-shaped): the value is the full
+/// session id, untruncated; empty when sid is empty or retention is None.
+/// Completions/anthropic are gated on send_session_affinity_headers;
+/// responses has no boolean gate and sends whenever sid is present.
+pub fn session_headers(
+    compat: &Compat,
+    kind: WireKind,
+    sid: &str,
+    retention: CacheRetention,
+) -> Vec<(String, String)> {
+    use SessionAffinityFormat::{OpenAi, OpenAiNoSession, OpenRouter};
+    if sid.is_empty() || retention == CacheRetention::None {
         return Vec::new();
     }
     let names: &[&str] = match kind {
-        WireKind::Completions => &COMPLETIONS_SESSION_HEADERS,
-        WireKind::Anthropic => &ANTHROPIC_SESSION_HEADERS,
-        WireKind::Responses => &RESPONSES_SESSION_HEADERS,
+        WireKind::Completions => {
+            if !compat.send_session_affinity_headers {
+                return Vec::new();
+            }
+            match compat.session_affinity_format {
+                OpenRouter => &["x-session-id"],
+                OpenAiNoSession => &["x-client-request-id", "x-session-affinity"],
+                OpenAi => &["session_id", "x-client-request-id", "x-session-affinity"],
+            }
+        }
+        WireKind::Responses => match compat.session_affinity_format {
+            OpenRouter => &["x-session-id"],
+            OpenAiNoSession => &["x-client-request-id"],
+            OpenAi => &["session-id", "x-client-request-id"],
+        },
+        WireKind::Anthropic => {
+            if !compat.send_session_affinity_headers {
+                return Vec::new();
+            }
+            if compat.session_affinity_format == OpenRouter {
+                &["x-session-id"]
+            } else {
+                &["x-session-affinity"]
+            }
+        }
         WireKind::Gemini => &[],
     };
     names
         .iter()
         .map(|name| ((*name).to_owned(), sid.to_owned()))
         .collect()
+}
+
+/// "24h" long-retention value when retention is Long and the model
+/// supports long cache retention (independent of prompt_cache_key mode).
+pub(crate) fn long_cache_retention(
+    retention: CacheRetention,
+    compat: &Compat,
+) -> Option<&'static str> {
+    (retention == CacheRetention::Long && compat.supports_long_cache_retention).then_some("24h")
 }
 
 /// Concrete wire adapter selected for a model.
@@ -150,6 +182,8 @@ pub fn build(
 
 #[cfg(test)]
 mod headers_tests;
+#[cfg(test)]
+mod pi_matrix_tests;
 
 #[cfg(test)]
 mod tests {
