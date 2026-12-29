@@ -56,6 +56,14 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
             tail: completed_tail(&text),
         });
     }
+    let taken_ids: Vec<String> = done.iter().map(|d| d.id.clone()).collect();
+    // B1: account while still holding the shell lock (shell -> jobs), so
+    // it cannot race ahead of the pending-wake note in
+    // `record_finished` (which settles under the same shell lock).
+    for id in &taken_ids {
+        crate::kernel::jobs::note_wake_taken(id);
+    }
+    drop(reg);
     done
 }
 
