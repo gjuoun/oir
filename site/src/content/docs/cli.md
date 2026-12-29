@@ -61,8 +61,8 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 - `oir session list`：每行一个会话（最多 1,000 条）：id、状态（`running` / `idle`）、created/updated 时间与标题（无标题时显示 cwd）。
 - `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总（落库不含缓存 token，`cache_read` / `cache_write` 恒为 0）、cost（可用时，不含缓存）与 stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。忽略多余尾部位置参数。
-- `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话空闲时行为同 `queue`。
-- `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；daemon 会用它开始新一轮 turn。
+- `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话空闲时行为同 `queue`。子会话（subagent/peer job 的 session）空闲时拒绝 steer/queue，提示改用 `agent_prompt`/`peer_prompt` 续跑；运行中的子会话可 steer，但 `queue` 直接报错（子 session 没有 follow-up 循环，文本不会被投递）。
+- `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；daemon 会用它开始新一轮 turn。子会话的 queue 拒绝规则同 steer（见上）。
 - `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；会话仍可继续。忽略多余尾部位置参数。
 
 `session list` / `show` / `steer` / `queue` / `stop` 也支持 `--output-format json|stream-json`，输出 `sessions` / `session` / `ack` JSON 行。
