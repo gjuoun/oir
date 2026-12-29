@@ -1,8 +1,8 @@
-use super::agent_control::{kill_agent, prompt_active_error, steer_agent};
+use super::agent_control::{claim_continue, kill_agent, release_continue, steer_agent};
 use super::agent_host::background_ack;
 use super::compact::codemode_result;
 use super::entry::agent_payload;
-use super::turn_subagent::prepare_agent_call;
+use super::turn_subagent::{prepare_agent_call, validate_agent_call};
 use super::*;
 use crate::kernel::llm::ToolCallAccum;
 
@@ -65,14 +65,18 @@ pub(super) async fn run_tool_calls(
                             if req.action == subagent::AgentAction::Prompt
                                 && req.job_id.is_some() =>
                         {
+                            // B1: claim before the first await (slot).
                             let target = req.job_id.as_deref().unwrap_or_default();
-                            if let Some(msg) = prompt_active_error(sid, target) {
-                                agent_payload(&call.id, &call.name, msg, true)
-                            } else {
-                                prepare_submit_payload(
-                                    store, sid, call, &input, tool_ctx, params, setup, opts, cancel,
-                                )
-                                .await
+                            match claim_continue(sid, target) {
+                                Err(msg) => agent_payload(&call.id, &call.name, msg, true),
+                                Ok(prior) => {
+                                    let claim = prior.map(|p| (target.to_owned(), p));
+                                    prepare_submit_payload(
+                                        store, sid, call, &input, tool_ctx, params, setup, opts,
+                                        cancel, claim,
+                                    )
+                                    .await
+                                }
                             }
                         }
                         Ok(req) if req.action == subagent::AgentAction::Steer => {
@@ -92,6 +96,7 @@ pub(super) async fn run_tool_calls(
                         Ok(_) => {
                             prepare_submit_payload(
                                 store, sid, call, &input, tool_ctx, params, setup, opts, cancel,
+                                None,
                             )
                             .await
                         }
@@ -201,9 +206,22 @@ async fn prepare_submit_payload(
     setup: &TurnSetup,
     opts: &StreamOptions,
     cancel: &CancellationToken,
+    claim: Option<(String, crate::kernel::jobs::JobState)>,
 ) -> String {
+    let release = |claim: &Option<(String, crate::kernel::jobs::JobState)>| {
+        if let Some((id, prior)) = claim {
+            release_continue(id, Some(*prior));
+        }
+    };
+    // L5: validate before occupying a slot, so an invalid call never
+    // queues behind a full pool.
+    if let Err(msg) = validate_agent_call(&call.id, &call.name, input, setup) {
+        release(&claim);
+        return agent_payload(&call.id, &call.name, msg, true);
+    }
     let Some(permit) = super::agent_executor::acquire_slot(setup.limits.max_parallel, cancel).await
     else {
+        release(&claim);
         return agent_payload(&call.id, &call.name, "cancelled".to_owned(), true);
     };
     match prepare_agent_call(
@@ -211,10 +229,26 @@ async fn prepare_submit_payload(
     )
     .await
     {
-        Err(msg) => agent_payload(&call.id, &call.name, msg, true),
+        Err(msg) => {
+            release(&claim);
+            agent_payload(&call.id, &call.name, msg, true)
+        }
         Ok(prep) => {
             let ack = background_ack(&prep.plan);
-            super::agent_executor::submit(store.clone(), sid, prep, opts, cancel, permit);
+            let job_id = prep.plan.job_id.clone();
+            let submitted =
+                super::agent_executor::submit(store.clone(), sid, prep, opts, cancel, permit);
+            if !submitted {
+                release(&claim);
+                return agent_payload(
+                    &call.id,
+                    &call.name,
+                    format!(
+                        "subagent job {job_id} is running or queued; use agent_steer with job_id {job_id} to steer it (agent_prompt continues a finished job)"
+                    ),
+                    true,
+                );
+            }
             agent_payload(&call.id, &call.name, ack, false)
         }
     }
