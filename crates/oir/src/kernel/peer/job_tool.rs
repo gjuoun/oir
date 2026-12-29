@@ -112,6 +112,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.touched = seq;
         (session, entry.peer.clone(), entry.parent_sid.clone())
     };
+    super::job::mirror_queued(job_id, &parent_sid);
     super::job_run::spawn_turn(
         ctx.store.clone(),
         job_id.to_owned(),
@@ -124,8 +125,6 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
     Ok(ack(job_id, &peer, "running", json!({})))
 }
 
-/// Drop guard for the start phase: until the turn task takes over, a
-/// panic/abort here must remove the reserved slot and wake waiters.
 struct StartGuard {
     job_id: String,
     armed: bool,
@@ -145,8 +144,6 @@ impl Drop for StartGuard {
     }
 }
 
-/// Remove a failed/cancelled starting job and surface any steer queued
-/// while it was starting as an error report instead of dropping it.
 fn fail_start(job_id: &str, reason: &str) {
     let mut reg = lock_registry();
     if let Some(entry) = reg.jobs.remove(job_id)
@@ -169,6 +166,7 @@ fn fail_start(job_id: &str, reason: &str) {
         );
     }
     drop(reg);
+    super::job::mirror_failed_start(job_id);
     super::job_report::notify_completion();
 }
 
@@ -218,6 +216,7 @@ async fn start_job(
         );
         // Drop evicted idle entries (their children) outside the lock.
         drop(reg);
+        super::job::mirror_queued(&job_id, &ctx.parent_sid);
         for entry in evicted {
             if let Some(session) = &entry.session {
                 session.kill_child();
