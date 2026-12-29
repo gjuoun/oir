@@ -38,8 +38,8 @@ impl Sessions {
         if !ours {
             // Logged guard: only clear/remove when the run is still
             // ours by id. A released/superseded slot may carry a new
-            // run or a queue_idle follow-up; removing it here would
-            // delete the other owner's state.
+            // run or that run's queued follow-up; removing it here
+            // would delete the other owner's state.
             if slot.run.as_ref().is_some_and(|run| run.id == id) {
                 slot.run = None;
                 map.remove(sid);
