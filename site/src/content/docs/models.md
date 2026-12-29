@@ -1,14 +1,14 @@
 ---
 
 title: 模型与 Provider
-description: 显式 provider 与 model 配置、四个 api 值、凭据、模型能力字段、effort/fast/prompt_cache 与重试策略。
+description: 显式 provider 与 model 配置、四个 api 值、凭据、模型能力字段、effort/fast 与 prompt cache 及重试策略。
 order: 8
 section: config
 ---
 
 # 模型与 Provider
 
-模型只从配置中选择：`config.json` 里用 `providers` 声明每家接入的 api、地址与凭据，用 `models` 把模型 id 绑定到 provider 并声明能力；推理强度、fast 模式与 prompt 缓存由配置键和 flags 控制。
+模型只从配置中选择：`config.json` 里用 `providers` 声明每家接入的 api、地址与凭据，用 `models` 把模型 id 绑定到 provider 并声明能力；推理强度与 fast 模式由配置键和 flags 控制，prompt cache 的保留（retention）是运行时解析（显式选项，或环境变量 `PI_CACHE_RETENTION=long`），`prompt_cache_key` 由模型级 `compat.promptCacheKeyMode` 控制。
 
 ## Provider 与模型配置
 
@@ -73,7 +73,17 @@ section: config
 
 - `cost` 与 result JSON：`--output-format json` 与 `stream-json` 的 result 始终带 `cost: {input, output, cacheRead, cacheWrite, total}`（USD，未配置 `cost` 时全为 `0`）；usage 里的 `input_tokens` 不含缓存 token，缓存读写分别记在 `cache_read_tokens` / `cache_write_tokens`。
 - `thinkingLevelMap`：非空时优先于 `efforts`（`efforts` 仅作兼容回退）。`low` / `medium` / `high` 缺省视为恒等可用，`xhigh` / `max` 缺省视为不支持（只有显式映射为字符串才可选），任一档为 `null` 即隐藏。所选 effort 不可用时向下取最近可用档，没有更小档则取最小可用档，全部隐藏则不发送。`off` / `minimal` 键可解析但不参与 oir 的五个 effort 档。Gemini 发送时把结果转为大写。
-- `compat` 六个开关：`maxTokensField`（`max_tokens` 默认 / `max_completion_tokens`）、`supportsDeveloperRole`（默认 `false`，为 `true` 时 system 消息用 `developer` 角色）、`supportsReasoningEffort`（默认 `true`，为 `false` 时不发 `reasoning_effort`）、`supportsUsageInStreaming`（默认 `true`，为 `false` 时不发 `stream_options`）只作用于 OpenAI Completions；`supportsStrictMode`（默认 `false`，为 `true` 时发 `strict: true`、为 `false` 时仍显式发 `strict: false`）只作用于 OpenAI Responses；`sendSessionAffinityHeaders`（默认 `false`，为 `true` 且有 session id 时按 wire 追加 session affinity header，值为完整 session id 不截断：Completions 发 `session_id` / `x-client-request-id` / `x-session-affinity`，Anthropic 发 `x-session-affinity`，Responses 发 `session-id` / `x-client-request-id`，Gemini 不发；body 的 `prompt_cache_key` 不变）。未知 compat 键忽略。
+- `compat` 九个开关：`maxTokensField`（`max_tokens` 默认 / `max_completion_tokens`）、`supportsDeveloperRole`（默认 `false`，为 `true` 时 system 消息用 `developer` 角色）、`supportsReasoningEffort`（默认 `true`，为 `false` 时不发 `reasoning_effort`）、`supportsUsageInStreaming`（默认 `true`，为 `false` 时不发 `stream_options`）只作用于 OpenAI Completions；`supportsStrictMode`（默认 `false`，为 `true` 时发 `strict: true`、为 `false` 时仍显式发 `strict: false`）只作用于 OpenAI Responses；`sendSessionAffinityHeaders`（默认 `false`）、`sessionAffinityFormat`（默认 `"openai"`，另有 `"openai-nosession"` / `"openrouter"`）、`promptCacheKeyMode`（默认 `"auto"`，另有 `"enabled"` / `"disabled"`）与 `supportsLongCacheRetention`（bool，默认 `true`）控制 session affinity headers、body 的 `prompt_cache_key` / `prompt_cache_retention` 与 Anthropic `cache_control` 的 ttl（见下文「effort、fast 与 prompt cache」一节）。非法值报配置错误并点名 `models.<id>.compat.<field>`；未知 compat 键忽略。
+- Session affinity headers 的值都是完整未截断的 session id，且只在 session id 非空且 retention 不是 `none` 时发送。`sendSessionAffinityHeaders` 对 Completions 与 Anthropic 是门控（为 `false` 时不发），对 Responses 无此门：`sendSessionAffinityHeaders` 被忽略，只要 session id 非空（且 retention 不是 `none`）就发。
+
+  | wire        | 门控                                            | `openai`                                                  | `openai-nosession`                          | `openrouter`   |
+  | ----------- | ----------------------------------------------- | --------------------------------------------------------- | ------------------------------------------- | -------------- |
+  | Completions | `sendSessionAffinityHeaders`                    | `session_id`、`x-client-request-id`、`x-session-affinity` | `x-client-request-id`、`x-session-affinity` | `x-session-id` |
+  | Responses   | 无布尔门控（忽略 `sendSessionAffinityHeaders`） | `session-id`（连字符）、`x-client-request-id`             | `x-client-request-id`                       | `x-session-id` |
+  | Anthropic   | `sendSessionAffinityHeaders`                    | `x-session-affinity`                                      | `x-session-affinity`                        | `x-session-id` |
+  | Gemini      | —                                               | 不发                                                      | 不发                                        | 不发           |
+
+  retention 为 `none` 时以上全部不发。
 
 四家 wire API 的行为：
 
@@ -95,11 +105,14 @@ Gemini 的 `reasoning` 为 `true` 时发送 `thinkingConfig`：`efforts` 与 `th
 
 密钥值不写日志、不进错误信息。
 
-## effort、fast 与 prompt_cache
+## effort、fast 与 prompt cache
 
 - `effort`：`low` / `medium` / `high` / `xhigh` / `max`，由配置键 `effort` 或 `--effort` 设置；按所选模型在 `models` 里声明的能力下发（Anthropic `output_config`、Responses `reasoning.effort`、Completions `reasoning_effort`；模型 `reasoning` 为 `false` 时不发）。`thinkingLevelMap` 优先于 `efforts`；`efforts` 声明了接受列表时按列表钳制；Gemini 的 `thinkingConfig` 见上。
 - `fast`：配置键 `fast` 或 `--fast`，再按模型能力的 `fast` 下发。Anthropic 的 `speed` 模型发 `speed: "fast"`；Responses 与 Completions 的 `service_tier` 模型发 `service_tier`（取 `fast_tier`，默认 `priority`）；`none` 模型不发任何 fast 字段。
-- `prompt_cache`：`5m`（默认）/ `1h` / `off`。Anthropic 仅在 `system` 非空时同时在 system text block 与请求顶层 body 放 `cache_control` ephemeral（`1h` 带 ttl 1h，`off` 不放且 system 为普通字符串；`system` 为空时不写顶层 `cache_control`）；Responses/Completions 发 `prompt_cache_key`（取 cache key 首行截 64 字节，按 UTF-8 字符边界），`1h` 时同时发 `prompt_cache_retention: "24h"`；cache key 就是会话 id。Gemini 忽略 `prompt_cache` 与 `fast`。
+- `prompt cache`：保留（retention）是运行时解析，没有保留配置键，也没有全局 `prompt_cache` 配置键（`config.json` 里再出现 `prompt_cache` 会报配置错误并点名 `prompt_cache`，迁移方法见 [配置指南](/zh/docs/configuration/)）。解析顺序为：显式选项 → 环境变量 `PI_CACHE_RETENTION=long` → `short`（默认）；`none` 只能由显式选项给出，其中压缩的 Condensed 形式用 `none`，Cached 形式保留会话的 retention。cache key 就是 session id：发到 body 时取其首行并按 UTF-8 字符边界截断到 64 字节；headers 里用的是完整未截断的 session id。Gemini 忽略所有 cache 字段与 `fast`。
+  - Completions body：retention 不是 `none` 且 session id 非空，并且（`compat.promptCacheKeyMode` 为 `"enabled"`，或为 `"auto"` 且（provider 的 `base_url` 包含 `api.openai.com`，或 retention 为 `long` 且 `compat.supportsLongCacheRetention` 为真））时发 `prompt_cache_key`；retention 为 `long` 且 `supportsLongCacheRetention` 为真时同时发 `prompt_cache_retention: "24h"`（与 `promptCacheKeyMode` 无关，`"disabled"` 时也不例外）。
+  - Responses body：retention 不是 `none` 且 session id 非空，并且 `compat.promptCacheKeyMode` 不是 `"disabled"` 时发 `prompt_cache_key`（`"auto"` 与 `"enabled"` 相同）；retention 为 `long` 且 `compat.supportsLongCacheRetention` 为真时发 `prompt_cache_retention: "24h"`。
+  - Anthropic：retention 不是 `none` 时在恰好三处放 `cache_control` `{"type":"ephemeral"}`（retention 为 `long` 且 `compat.supportsLongCacheRetention` 为真时另带 `"ttl":"1h"`）：system prompt block、最后一个 tool 定义、以及最后一条消息的最后一个 block（role 为 user/system，block 类型为 text/image/tool_result）；body 顶层不放 `cache_control`。retention 为 `none` 时不放任何标记，且 system 是普通字符串。
 
 ## 重试与传输
 

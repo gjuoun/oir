@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use super::hooks::hooks_value;
 use super::models::parse_models;
 use super::providers::parse_providers;
-use super::types::{Config, ConfigError, PromptCache};
+use super::types::{Config, ConfigError};
 use super::values::{
     bool_value, nonneg_u32, on_off_value, string_value, subagents_value, u32_value,
 };
@@ -132,13 +132,15 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("media_read") {
         cfg.media_read.extend(parse_media_read(path, value)?);
     }
-    if let Some(value) = obj.get("prompt_cache") {
-        let s = string_value(path, "prompt_cache", value)?;
-        cfg.prompt_cache = PromptCache::parse(&s).ok_or_else(|| ConfigError::InvalidValue {
+    if obj.contains_key("prompt_cache") {
+        return Err(ConfigError::InvalidValue {
             path: path.to_path_buf(),
             key: "prompt_cache".to_string(),
-            message: format!("prompt_cache must be 5m, 1h or off (got {s:?})"),
-        })?;
+            message: "the `prompt_cache` key was removed: delete the key; long retention is the \
+                      runtime env PI_CACHE_RETENTION=long, and prompt_cache_key is controlled \
+                      per model by compat.promptCacheKeyMode"
+                .to_string(),
+        });
     }
     if let Some(value) = obj.get("providers") {
         cfg.providers.extend(parse_providers(path, value)?);

@@ -1,4 +1,37 @@
 use super::*;
+use crate::kernel::config::CacheRetention;
+
+fn long_opts(base: String) -> StreamOptions {
+    let mut opts = opts_for(base);
+    opts.cache_retention = CacheRetention::Long;
+    opts.cache_key = "sess-compact-long".to_owned();
+    if let Some(spec) = &mut opts.spec {
+        spec.caps.compat.send_session_affinity_headers = true;
+    }
+    opts
+}
+
+// Cached compaction (condensed=false) keeps Long retention on the wire;
+// condensed keeps none. The unique sid appears in headers and body key.
+fn assert_cached_wire(raw: &str) {
+    assert!(
+        raw.contains("prompt_cache_key") && raw.contains("sess-compact-long"),
+        "{raw}"
+    );
+    assert!(raw.contains("prompt_cache_retention"), "{raw}");
+    assert!(raw.contains("session_id: sess-compact-long"), "{raw}");
+}
+
+fn assert_condensed_wire(raw: &str) {
+    assert!(
+        !raw.contains("prompt_cache_key") && !raw.contains("prompt_cache_retention"),
+        "{raw}"
+    );
+    assert!(
+        !raw.contains("sess-compact-long") && !raw.contains("session_id:"),
+        "{raw}"
+    );
+}
 
 #[tokio::test]
 async fn turn_compacts_over_threshold() {
@@ -74,7 +107,7 @@ async fn turn_compacts_over_threshold() {
             "continue",
             &p,
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &long_opts(base),
             &cancel,
             &mut |t: &str| texts.push(t.to_owned()),
         ),
@@ -101,6 +134,7 @@ async fn turn_compacts_over_threshold() {
         "request 1 carries compaction instruction: {}",
         requests[0]
     );
+    assert_cached_wire(&requests[0]);
     assert!(
         requests[1].contains("<conversation-summary>"),
         "request 2 carries summary wrapper: {}",
@@ -210,7 +244,7 @@ async fn turn_compaction_falls_back_to_condensed() {
             "continue",
             &p,
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &long_opts(base),
             &cancel,
             &mut |t: &str| texts.push(t.to_owned()),
         ),
@@ -237,6 +271,7 @@ async fn turn_compaction_falls_back_to_condensed() {
         "request 1 carries seeded history: {}",
         requests[0]
     );
+    assert_cached_wire(&requests[0]);
     assert!(
         requests[1].contains("<transcript>"),
         "request 2 carries condensed transcript: {}",
@@ -247,6 +282,7 @@ async fn turn_compaction_falls_back_to_condensed() {
         "request 2 carries condensed system wording: {}",
         requests[1]
     );
+    assert_condensed_wire(&requests[1]);
     drop(requests);
 
     let events = fx.store.head_path(&fx.sid).expect("head path");

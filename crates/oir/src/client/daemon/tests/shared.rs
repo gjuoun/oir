@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::super::test_support::TempTree;
 use super::{CACHE_CAP, Shared};
-use crate::kernel::config::CliOverrides;
+use crate::kernel::config::{CacheRetention, CliOverrides};
 use crate::kernel::store::SessionOptions;
 
 fn write_config(cfg_dir: &Path, model: &str) {
@@ -66,6 +66,35 @@ fn config_cache_is_bounded() {
     assert!(
         Arc::ptr_eq(&cfg, &again),
         "the newest entry must stay cached after eviction"
+    );
+}
+
+#[test]
+fn config_cache_env_hash_isolates_retention() {
+    let (_cfg_dir, work, env) = fixture("envhash");
+    let mut long_env = env.clone();
+    long_env.insert("PI_CACHE_RETENTION".to_string(), "long".to_string());
+    let shared = Shared::default();
+    let short = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert_eq!(short.cache_retention, CacheRetention::Short);
+    let long = shared
+        .config(&work, &CliOverrides::default(), &long_env)
+        .unwrap();
+    assert_eq!(long.cache_retention, CacheRetention::Long);
+    assert!(
+        !Arc::ptr_eq(&short, &long),
+        "env hash must not alias the configs"
+    );
+    let short_again = shared
+        .config(&work, &CliOverrides::default(), &env)
+        .unwrap();
+    assert!(Arc::ptr_eq(&short, &short_again));
+    assert_eq!(
+        shared.base_loads(),
+        2,
+        "long env must miss the short entry and parse"
     );
 }
 

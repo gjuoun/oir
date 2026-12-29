@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::super::load::load_with;
-use super::super::{CliOverrides, PromptCache};
+use super::super::{CacheRetention, CliOverrides};
 use super::{TempDir, env_with, write};
 
 #[test]
@@ -21,8 +21,12 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.effort, "high");
     assert!(!cfg.fast);
     assert!(cfg.providers.is_empty());
-    assert_eq!(cfg.prompt_cache, PromptCache::FiveMinutes);
-    assert_eq!(PromptCache::FiveMinutes.as_str(), "5m");
+    assert_eq!(cfg.cache_retention, CacheRetention::Short);
+    assert_eq!(CacheRetention::Short.as_str(), "short");
+    let mut long_env = env.clone();
+    long_env.insert("PI_CACHE_RETENTION".to_owned(), "long".to_owned());
+    let cfg = load_with(&cwd, &none_cli, &long_env).unwrap();
+    assert_eq!(cfg.cache_retention, CacheRetention::Long);
 
     // User config sets every key.
     write(
@@ -30,7 +34,7 @@ fn config_m2_keys_parse_and_precedence() {
         r#"{
                 "max_tokens": 1234,
                 "effort": "low",
-                "fast": "on", "prompt_cache": "1h",
+                "fast": "on",
                 "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
             }"#,
     );
@@ -38,7 +42,7 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.max_tokens, 1234);
     assert_eq!(cfg.effort, "low");
     assert!(cfg.fast);
-    assert_eq!(cfg.prompt_cache, PromptCache::OneHour);
+    assert_eq!(cfg.cache_retention, CacheRetention::Short);
     assert_eq!(
         cfg.providers["openai"].base_url,
         "https://api.openai.com/v1"
@@ -53,7 +57,6 @@ fn config_m2_keys_parse_and_precedence() {
         &cwd.join(".oir").join("config.json"),
         r#"{
                 "effort": "max", "fast": false,
-                "prompt_cache": "off",
                 "providers": {"x": {"api": "gemini", "base_url": "https://y.example", "api_key": "k2"}, "y": {"api": "openai-compatible", "base_url": "https://z.example", "api_key": "k3"}}
             }"#,
     );
@@ -61,7 +64,7 @@ fn config_m2_keys_parse_and_precedence() {
     assert_eq!(cfg.max_tokens, 1234);
     assert_eq!(cfg.effort, "max");
     assert!(!cfg.fast);
-    assert_eq!(cfg.prompt_cache, PromptCache::Off);
+    assert_eq!(cfg.cache_retention, CacheRetention::Short);
     assert!(
         cfg.providers.contains_key("openai"),
         "providers merge keeps earlier keys"
@@ -115,12 +118,18 @@ fn config_bind_removed_keys_rejected() {
         ("auto_mode", r#"{"auto_mode": {"model": "reviewer"}}"#),
         ("auto_mode", r#"{"auto_mode": []}"#),
         ("base_url", r#"{"base_url": "http://x"}"#),
+        ("prompt_cache", r#"{"prompt_cache": "1h"}"#),
+        ("prompt_cache", r#"{"prompt_cache": "5m"}"#),
     ] {
         // Trusted user layer errors like the removed `db` key.
         write(&user, body);
         let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
         assert!(err.contains(key), "user {body}: {err}");
         assert!(err.contains("removed"), "user {body}: {err}");
+        if key == "prompt_cache" {
+            assert!(err.contains("PI_CACHE_RETENTION"), "user {body}: {err}");
+            assert!(err.contains("promptCacheKeyMode"), "user {body}: {err}");
+        }
 
         // Project layer errors too (not silently ignored).
         write(&user, "{}");

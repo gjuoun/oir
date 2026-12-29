@@ -51,7 +51,7 @@ fn stream_options(cfg: &Config, spec: &ModelSpec, sid: &str, effort: &str) -> St
         spec: Some(spec.clone()),
         effort: effort.to_owned(),
         fast: cfg.fast,
-        prompt_cache: cfg.prompt_cache,
+        cache_retention: cfg.cache_retention,
         cache_key: sid.to_owned(),
         ..StreamOptions::default()
     }

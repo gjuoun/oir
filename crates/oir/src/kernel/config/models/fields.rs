@@ -7,7 +7,10 @@ use serde_json::Value;
 
 use super::super::types::ConfigError;
 use super::super::values::{bool_value, nonneg_f64_value, string_list, string_value};
-use crate::kernel::catalog::{Compat, Cost, InputModality, MaxTokensField, ThinkingLevelMap};
+use crate::kernel::catalog::{
+    Compat, Cost, InputModality, MaxTokensField, PromptCacheKeyMode, SessionAffinityFormat,
+    ThinkingLevelMap,
+};
 
 const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -202,5 +205,31 @@ pub(super) fn parse_compat(
         "sendSessionAffinityHeaders",
         &mut compat.send_session_affinity_headers,
     )?;
+    bool_field(
+        "supportsLongCacheRetention",
+        &mut compat.supports_long_cache_retention,
+    )?;
+    if let Some(v) = map.get("sessionAffinityFormat") {
+        let fkey = format!("{key}.sessionAffinityFormat");
+        let s = string_value(path, &fkey, v)?;
+        compat.session_affinity_format = SessionAffinityFormat::parse(&s).ok_or_else(|| {
+            invalid_value(
+                path,
+                fkey,
+                format!("unknown sessionAffinityFormat {s:?} (expected openai, openai-nosession or openrouter)"),
+            )
+        })?;
+    }
+    if let Some(v) = map.get("promptCacheKeyMode") {
+        let fkey = format!("{key}.promptCacheKeyMode");
+        let s = string_value(path, &fkey, v)?;
+        compat.prompt_cache_key_mode = PromptCacheKeyMode::parse(&s).ok_or_else(|| {
+            invalid_value(
+                path,
+                fkey,
+                format!("unknown promptCacheKeyMode {s:?} (expected auto, enabled or disabled)"),
+            )
+        })?;
+    }
     Ok(compat)
 }

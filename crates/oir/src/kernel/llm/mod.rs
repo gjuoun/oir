@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::kernel::catalog::{CatalogError, ModelSpec};
-use crate::kernel::config::PromptCache;
+use crate::kernel::config::CacheRetention;
 use crate::kernel::transport::TransportError;
 use crate::kernel::wire::WireError;
 
@@ -91,7 +91,7 @@ struct StreamOpts<'a> {
     policy: Option<&'a RetryPolicy>,
     effort: &'a str,
     fast: bool,
-    prompt_cache: PromptCache,
+    cache_retention: CacheRetention,
     cache_key: &'a str,
 }
 

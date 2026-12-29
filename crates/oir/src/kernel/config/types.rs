@@ -10,29 +10,30 @@ use crate::kernel::mcp::McpServerConfig;
 use crate::kernel::peer::{PeerLoadError, PeerTemplate};
 use crate::kernel::subagent::Template;
 
-/// Prompt-cache retention (oi PromptCache).
+/// Runtime prompt-cache retention (pi cacheRetention): env
+/// PI_CACHE_RETENTION=long selects Long; None is only set by an
+/// explicit option (compaction), never by config/env.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum PromptCache {
+pub enum CacheRetention {
     #[default]
-    FiveMinutes,
-    OneHour,
-    Off,
+    Short,
+    Long,
+    None,
 }
 
-impl PromptCache {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "5m" => Some(Self::FiveMinutes),
-            "1h" => Some(Self::OneHour),
-            "off" => Some(Self::Off),
-            _ => None,
+impl CacheRetention {
+    pub fn from_env_map(env: &BTreeMap<String, String>) -> Self {
+        if env.get("PI_CACHE_RETENTION").map(String::as_str) == Some("long") {
+            Self::Long
+        } else {
+            Self::Short
         }
     }
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::FiveMinutes => "5m",
-            Self::OneHour => "1h",
-            Self::Off => "off",
+            Self::Short => "short",
+            Self::Long => "long",
+            Self::None => "none",
         }
     }
 }
@@ -61,7 +62,7 @@ pub struct Config {
     pub providers: BTreeMap<String, ProviderConfig>,
     /// Configured models (models key), merged key-by-key across layers.
     pub models: BTreeMap<String, ModelConfig>,
-    pub prompt_cache: PromptCache,
+    pub cache_retention: CacheRetention,
     /// Per-kind media_read model overrides (`media_read` key): kind ->
     /// model id (today only `image`); empty = media_read uses the session
     /// model.

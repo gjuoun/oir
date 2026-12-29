@@ -198,6 +198,7 @@ pub fn build_request(
         &model.caps.compat,
         WireKind::Gemini,
         &opts.cache_key,
+        opts.cache_retention,
     ));
     Ok(WireRequest {
         url: format!(

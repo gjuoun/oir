@@ -11,6 +11,10 @@ fn config_bind_removed_keys_e2e() {
         ),
         ("max_steps", r#"{"model":"group/flash","max_steps":1}"#),
         (
+            "prompt_cache",
+            r#"{"model":"group/flash","prompt_cache":"1h"}"#,
+        ),
+        (
             "subagent_max_depth",
             r#"{"model":"group/flash","subagent_max_depth":2}"#,
         ),

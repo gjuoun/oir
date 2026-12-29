@@ -66,8 +66,9 @@ mod suite {
 
     #[test]
     fn config_bind_wire_completions_fields() {
+        use crate::kernel::catalog::PromptCacheKeyMode;
         use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
-        use crate::kernel::config::PromptCache;
+        use crate::kernel::config::CacheRetention;
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
@@ -109,7 +110,7 @@ mod suite {
         let opts = WireOptions {
             effort: "low".to_owned(),
             fast: true,
-            prompt_cache: PromptCache::OneHour,
+            cache_retention: CacheRetention::Long,
             cache_key: "sess-1\nsecond".to_owned(),
         };
         let body = body_of(&tiered, &opts);
@@ -118,19 +119,42 @@ mod suite {
         assert_eq!(body["prompt_cache_key"], serde_json::json!("sess-1"));
         assert_eq!(body["prompt_cache_retention"], serde_json::json!("24h"));
 
-        // 5m: the key is sent without the retention field.
+        // Short + Auto on a custom base_url: no key and no retention.
         let five = WireOptions {
-            prompt_cache: PromptCache::FiveMinutes,
+            cache_retention: CacheRetention::Short,
             ..opts.clone()
         };
         let body = body_of(&tiered, &five);
+        assert!(body.get("prompt_cache_key").is_none());
+        assert!(body.get("prompt_cache_retention").is_none());
+        // Enabled at Short sends the key; Disabled at Long keeps only retention.
+        let mut enabled = tiered.clone();
+        enabled.caps.compat.prompt_cache_key_mode = PromptCacheKeyMode::Enabled;
+        let body = body_of(&enabled, &five);
         assert_eq!(body["prompt_cache_key"], serde_json::json!("sess-1"));
+        assert!(body.get("prompt_cache_retention").is_none());
+        let mut disabled = tiered.clone();
+        disabled.caps.compat.prompt_cache_key_mode = PromptCacheKeyMode::Disabled;
+        let body = body_of(&disabled, &opts);
+        assert!(body.get("prompt_cache_key").is_none());
+        assert_eq!(body["prompt_cache_retention"], serde_json::json!("24h"));
+        // Auto at api.openai.com sends the key at Short; no-long-support drops both at Long.
+        let mut openai = tiered.clone();
+        openai.base_url = "https://api.openai.com/v1".to_owned();
+        assert_eq!(
+            body_of(&openai, &five)["prompt_cache_key"],
+            serde_json::json!("sess-1")
+        );
+        let mut no_long = tiered.clone();
+        no_long.caps.compat.supports_long_cache_retention = false;
+        let body = body_of(&no_long, &opts);
+        assert!(body.get("prompt_cache_key").is_none());
         assert!(body.get("prompt_cache_retention").is_none());
 
         // Off suppresses both cache fields; acme caps send no service_tier.
         let off = WireOptions {
             fast: true,
-            prompt_cache: PromptCache::Off,
+            cache_retention: CacheRetention::None,
             ..opts.clone()
         };
         let body = body_of(&acme, &off);
@@ -207,6 +231,7 @@ mod suite {
             supports_usage_in_streaming: false,
             supports_strict_mode: false,
             send_session_affinity_headers: false,
+            ..Compat::default()
         });
         assert_eq!(body["max_completion_tokens"], serde_json::json!(512));
         assert!(body.get("max_tokens").is_none(), "{body}");

@@ -143,7 +143,7 @@ mod suite {
     #[ignore = "perf probe; run with --ignored --nocapture"]
     fn perf_c1_opts_probe() {
         use crate::kernel::catalog::{InputModality, ThinkingLevelMap};
-        use crate::kernel::config::PromptCache;
+        use crate::kernel::config::CacheRetention;
         use crate::kernel::llm::{StreamOptions, StreamOpts};
         use crate::kernel::wire::resolve_effort;
         use std::collections::BTreeMap;
@@ -184,7 +184,7 @@ mod suite {
             policy: Some(RetryPolicy::zero_delay()),
             effort: "high".to_owned(),
             fast: true,
-            prompt_cache: PromptCache::FiveMinutes,
+            cache_retention: CacheRetention::Short,
             cache_key: "session-000000000000000000000000".to_owned(),
         };
         let n = 2000usize;
@@ -224,6 +224,7 @@ mod suite {
         "data: [DONE]\n\n",
     );
 
+    mod compact_retention;
     mod live;
     mod stream;
     mod wire;

@@ -4,7 +4,7 @@ use super::super::{CliOverrides, load::load_with};
 use super::{TempDir, env_with, write};
 use crate::kernel::catalog::{
     Compat, Cost, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, FastMode, InputModality,
-    MaxTokensField, ThinkingLevelMap,
+    MaxTokensField, PromptCacheKeyMode, SessionAffinityFormat, ThinkingLevelMap,
 };
 
 fn load_with_config(body: &str) -> Result<super::super::Config, String> {
@@ -47,6 +47,9 @@ fn config_model_fields_parse_and_defaults() {
         "supportsUsageInStreaming": false,
         "supportsStrictMode": true,
         "sendSessionAffinityHeaders": true,
+        "sessionAffinityFormat": "openrouter",
+        "promptCacheKeyMode": "enabled",
+        "supportsLongCacheRetention": false,
         "unknownCompatKey": 1
       }}
     }}
@@ -109,6 +112,15 @@ fn config_model_fields_parse_and_defaults() {
     assert!(!full.compat.supports_usage_in_streaming);
     assert!(full.compat.supports_strict_mode);
     assert!(full.compat.send_session_affinity_headers);
+    assert_eq!(
+        full.compat.session_affinity_format,
+        SessionAffinityFormat::OpenRouter
+    );
+    assert_eq!(
+        full.compat.prompt_cache_key_mode,
+        PromptCacheKeyMode::Enabled
+    );
+    assert!(!full.compat.supports_long_cache_retention);
 }
 
 #[test]
@@ -157,6 +169,26 @@ fn config_model_fields_invalid() {
         (
             r#""compat": {"sendSessionAffinityHeaders": "yes"}"#,
             "models.m.compat.sendSessionAffinityHeaders",
+        ),
+        (
+            r#""compat": {"sessionAffinityFormat": "bogus"}"#,
+            "models.m.compat.sessionAffinityFormat",
+        ),
+        (
+            r#""compat": {"sessionAffinityFormat": 5}"#,
+            "models.m.compat.sessionAffinityFormat",
+        ),
+        (
+            r#""compat": {"promptCacheKeyMode": "bogus"}"#,
+            "models.m.compat.promptCacheKeyMode",
+        ),
+        (
+            r#""compat": {"promptCacheKeyMode": true}"#,
+            "models.m.compat.promptCacheKeyMode",
+        ),
+        (
+            r#""compat": {"supportsLongCacheRetention": "yes"}"#,
+            "models.m.compat.supportsLongCacheRetention",
         ),
     ];
     for (field, needle) in cases {

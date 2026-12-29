@@ -80,12 +80,12 @@ export const config = area("配置键", {
 	}),
 	"prompt-cache": feature({
 		status: "done",
-		does: "配置键 prompt_cache：5m/1h/off 缓存策略——anthropic 在 system 放 cache_control ephemeral 标记（1h 带 ttl 1h；off 不放）；responses/completions 发 prompt_cache_key（cache_key 首行截 64）+ 1h 时 prompt_cache_retention=24h",
+		does: "运行期 cacheRetention（env PI_CACHE_RETENTION=long 为 long，否则 short；explicit none 仅 compaction condensed）：旧 prompt_cache 配置键已 removed——completions 按 compat.promptCacheKeyMode（auto 仅 api.openai.com 或 long+supportsLongCacheRetention）/responses 按 mode!=disabled 发 prompt_cache_key（cache_key 首行截 64），long+supportsLongCacheRetention 发 prompt_cache_retention=24h；anthropic 在 system/最后一个 tool/最后一条 user|system 消息的最后一个 text|image|tool_result block 放 cache_control ephemeral 标记（long 带 ttl 1h，none 不放）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
-		api: "pub prompt_cache: PromptCache",
+		api: "pub cache_retention: CacheRetention",
 		fields: ["oi: src/config.zig", "oi: src/wire/anthropic.zig", "oi: docs/configuration.md"],
-		expect: "cargo test -p oir config_bind_wire_e2e → 1h 发 24h retention / cache_control ttl 1h，off 不发缓存字段",
+		expect: "cargo test -p oir config_bind_wire_e2e → PI_CACHE_RETENTION=long 发 24h retention / cache_control ttl 1h，short+auto 自定义 base_url 不发 prompt_cache_key，prompt_cache 配置键报 removed",
 	}),
 	sandbox: feature({
 		status: "gap",
@@ -281,7 +281,7 @@ export const config = area("配置键", {
 	}),
 	compat: feature({
 		status: "done",
-		does: "配置键 compat：wire 兼容开关（maxTokensField / supportsDeveloperRole / supportsReasoningEffort / supportsUsageInStreaming 作用于 Completions；supportsStrictMode 作用于 Responses；sendSessionAffinityHeaders 按 wire 追加 session affinity header）",
+		does: "配置键 compat：wire 兼容开关（maxTokensField / supportsDeveloperRole / supportsReasoningEffort / supportsUsageInStreaming 作用于 Completions；supportsStrictMode 作用于 Responses；sendSessionAffinityHeaders + sessionAffinityFormat（openai/openai-nosession/openrouter）按 wire 追加 session affinity header，responses 无 bool 开关；promptCacheKeyMode（auto/enabled/disabled）控制 prompt_cache_key；supportsLongCacheRetention 控制 24h/ttl 1h 长保留）",
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/completions/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		api: "maxTokensField",

@@ -22,8 +22,9 @@ mod suite {
 
     #[test]
     fn config_bind_wire_responses_fields() {
+        use crate::kernel::catalog::{Compat, PromptCacheKeyMode};
         use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec, WireApi};
-        use crate::kernel::config::PromptCache;
+        use crate::kernel::config::CacheRetention;
         use crate::kernel::llm::Request;
         use crate::kernel::wire::WireOptions;
 
@@ -55,7 +56,7 @@ mod suite {
         let opts = WireOptions {
             effort: "low".to_owned(),
             fast: true,
-            prompt_cache: PromptCache::OneHour,
+            cache_retention: CacheRetention::Long,
             cache_key: "sess\nsecond".to_owned(),
         };
         let body = body_of(&gpt, &opts);
@@ -64,19 +65,19 @@ mod suite {
         assert_eq!(body["prompt_cache_key"], json!("sess"));
         assert_eq!(body["prompt_cache_retention"], json!("24h"));
 
-        // 5m: key without retention.
+        // Short: Auto sends the key (responses mode), without retention.
         let five = WireOptions {
-            prompt_cache: PromptCache::FiveMinutes,
+            cache_retention: CacheRetention::Short,
             ..opts.clone()
         };
         let body = body_of(&gpt, &five);
         assert_eq!(body["prompt_cache_key"], json!("sess"));
         assert!(body.get("prompt_cache_retention").is_none());
 
-        // Off + fast off: no cache or fast fields, effort still sent.
+        // None + fast off: no cache or fast fields, effort still sent.
         let off = WireOptions {
             fast: false,
-            prompt_cache: PromptCache::Off,
+            cache_retention: CacheRetention::None,
             ..opts.clone()
         };
         let body = body_of(&gpt, &off);
@@ -84,6 +85,15 @@ mod suite {
         assert!(body.get("prompt_cache_retention").is_none());
         assert!(body.get("service_tier").is_none());
         assert_eq!(body["reasoning"], json!({"effort": "low"}));
+        // Disabled mode at Long: no key, retention still sent.
+        let mut disabled = gpt.clone();
+        disabled.caps.compat = Compat {
+            prompt_cache_key_mode: PromptCacheKeyMode::Disabled,
+            ..Compat::default()
+        };
+        let body = body_of(&disabled, &opts);
+        assert!(body.get("prompt_cache_key").is_none());
+        assert_eq!(body["prompt_cache_retention"], json!("24h"));
 
         // Conservative caps: no reasoning / fast fields.
         let mut muted = gpt;

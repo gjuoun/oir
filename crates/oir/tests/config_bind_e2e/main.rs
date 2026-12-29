@@ -8,6 +8,7 @@
 
 mod affinity;
 mod bash;
+mod cache_retention;
 mod codemode;
 mod mock;
 mod models;

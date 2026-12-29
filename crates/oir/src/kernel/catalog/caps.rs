@@ -83,6 +83,60 @@ impl MaxTokensField {
     }
 }
 
+/// Session-affinity header format (pi sessionAffinityFormat).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SessionAffinityFormat {
+    #[default]
+    OpenAi,
+    OpenAiNoSession,
+    OpenRouter,
+}
+
+impl SessionAffinityFormat {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "openai" => Some(Self::OpenAi),
+            "openai-nosession" => Some(Self::OpenAiNoSession),
+            "openrouter" => Some(Self::OpenRouter),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::OpenAiNoSession => "openai-nosession",
+            Self::OpenRouter => "openrouter",
+        }
+    }
+}
+
+/// Whether prompt_cache_key is sent (pi promptCacheKeyMode).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PromptCacheKeyMode {
+    #[default]
+    Auto,
+    Enabled,
+    Disabled,
+}
+
+impl PromptCacheKeyMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "auto" => Some(Self::Auto),
+            "enabled" => Some(Self::Enabled),
+            "disabled" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Enabled => "enabled",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
 /// Wire compatibility switches consumed by oir's request builders.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +147,9 @@ pub struct Compat {
     pub supports_usage_in_streaming: bool,
     pub supports_strict_mode: bool,
     pub send_session_affinity_headers: bool,
+    pub session_affinity_format: SessionAffinityFormat,
+    pub prompt_cache_key_mode: PromptCacheKeyMode,
+    pub supports_long_cache_retention: bool,
 }
 
 impl Default for Compat {
@@ -104,6 +161,9 @@ impl Default for Compat {
             supports_usage_in_streaming: true,
             supports_strict_mode: false,
             send_session_affinity_headers: false,
+            session_affinity_format: SessionAffinityFormat::OpenAi,
+            prompt_cache_key_mode: PromptCacheKeyMode::Auto,
+            supports_long_cache_retention: true,
         }
     }
 }
@@ -163,7 +223,7 @@ impl ModelCaps {
 mod tests {
     use super::{
         Compat, Cost, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, InputModality, MaxTokensField,
-        ModelCaps, ThinkingLevelMap,
+        ModelCaps, PromptCacheKeyMode, SessionAffinityFormat, ThinkingLevelMap,
     };
     use crate::kernel::catalog::FastMode;
 
@@ -194,6 +254,31 @@ mod tests {
         assert!(caps.compat.supports_usage_in_streaming);
         assert!(!caps.compat.supports_strict_mode);
         assert!(!caps.compat.send_session_affinity_headers);
+        assert_eq!(
+            caps.compat.session_affinity_format,
+            SessionAffinityFormat::OpenAi
+        );
+        assert_eq!(SessionAffinityFormat::OpenAi.as_str(), "openai");
+        assert_eq!(
+            SessionAffinityFormat::parse("openai-nosession"),
+            Some(SessionAffinityFormat::OpenAiNoSession)
+        );
+        assert_eq!(
+            SessionAffinityFormat::parse("openrouter"),
+            Some(SessionAffinityFormat::OpenRouter)
+        );
+        assert_eq!(SessionAffinityFormat::parse("bogus"), None);
+        assert_eq!(caps.compat.prompt_cache_key_mode, PromptCacheKeyMode::Auto);
+        assert_eq!(
+            PromptCacheKeyMode::parse("enabled"),
+            Some(PromptCacheKeyMode::Enabled)
+        );
+        assert_eq!(
+            PromptCacheKeyMode::parse("disabled"),
+            Some(PromptCacheKeyMode::Disabled)
+        );
+        assert_eq!(PromptCacheKeyMode::parse("bogus"), None);
+        assert!(caps.compat.supports_long_cache_retention);
         assert!(!caps.accepts_image(), "default input is text only");
 
         let mut vision = caps.clone();

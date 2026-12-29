@@ -57,7 +57,8 @@ pub(super) async fn compact(
         let vis = context::visible(&events);
         let req =
             context::compaction_request(&events, model, mode, estimate, cap, system, tools.clone());
-        let result = match stream_with(&req, |_delta| {}, cancel, opts).await {
+        let compact_opts = opts.for_compact_mode(mode == context::CompactMode::Condensed);
+        let result = match stream_with(&req, |_delta| {}, cancel, &compact_opts).await {
             Ok(result) if result.overflow && mode == context::CompactMode::Cached => {
                 mode = context::CompactMode::Condensed;
                 cap = context::tokens_of_bytes(request_bytes(&req)) / 2;

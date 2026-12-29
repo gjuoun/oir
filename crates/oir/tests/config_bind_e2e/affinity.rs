@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use super::mock::{
     MockServer, TempTree, anthropic_text, completions_text, completions_tool_call, gemini_text,
-    responses_text, run_oir,
+    responses_text, run_oir, run_oir_with,
 };
 
 fn mock() -> MockServer {
@@ -68,6 +68,7 @@ fn assert_no_session_headers(server: &MockServer) {
         "session-id",
         "x-client-request-id",
         "x-session-affinity",
+        "x-session-id",
     ] {
         assert_eq!(req.header(name), None, "unexpected header {name}");
     }
@@ -81,7 +82,14 @@ fn config_bind_session_affinity_headers_e2e() {
     // Completions: session_id + x-client-request-id + x-session-affinity.
     tree.write("cfg/config.json", &config("group/flash", true));
     let server = mock();
-    let out = run_oir(&tree, &tree.work(), &server, &args);
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
     assert_ok(&out);
     assert_headers(
         &server,
@@ -91,7 +99,14 @@ fn config_bind_session_affinity_headers_e2e() {
     // Anthropic: x-session-affinity only.
     tree.write("cfg/config.json", &config("claude-sonnet-4-5", true));
     let server = mock();
-    let out = run_oir(&tree, &tree.work(), &server, &args);
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
     assert_ok(&out);
     assert_headers(&server, &["x-session-affinity"]);
     let req = last_request(&server);
@@ -101,7 +116,14 @@ fn config_bind_session_affinity_headers_e2e() {
     // Responses: session-id + x-client-request-id.
     tree.write("cfg/config.json", &config("gpt-5", true));
     let server = mock();
-    let out = run_oir(&tree, &tree.work(), &server, &args);
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
     assert_ok(&out);
     assert_headers(&server, &["session-id", "x-client-request-id"]);
     let req = last_request(&server);
@@ -111,20 +133,52 @@ fn config_bind_session_affinity_headers_e2e() {
     // Gemini: no session header even with the switch on.
     tree.write("cfg/config.json", &config("gemini-2.5-pro", true));
     let server = mock();
-    let out = run_oir(&tree, &tree.work(), &server, &args);
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
     assert_ok(&out);
     assert_no_session_headers(&server);
 
     // Switch off: no session header on any wire.
     tree.write("cfg/config.json", &config("group/flash", false));
     let server = mock();
-    let out = run_oir(&tree, &tree.work(), &server, &args);
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
     assert_ok(&out);
     assert_no_session_headers(&server);
 
-    // Body prompt_cache_key is unchanged by the header switch.
+    // Body: Auto mode on a custom base_url at short retention sends no
+    // prompt_cache_key (the header switch does not affect the body).
     let body: Value = serde_json::from_str(&last_request(&server).body).expect("json");
-    assert!(body.get("prompt_cache_key").is_some(), "{body}");
+    assert!(body.get("prompt_cache_key").is_none(), "{body}");
+
+    // Responses has no boolean gate: switch off still sends affinity headers.
+    tree.write("cfg/config.json", &config("gpt-5", false));
+    let server = mock();
+    let out = run_oir_with(
+        &tree,
+        &tree.work(),
+        &server,
+        &args,
+        &[],
+        &["PI_CACHE_RETENTION"],
+    );
+    assert_ok(&out);
+    assert_headers(&server, &["session-id", "x-client-request-id"]);
+    let req = last_request(&server);
+    assert_eq!(req.header("x-session-id"), None);
+    assert_eq!(req.header("session_id"), None);
 }
 
 #[test]
