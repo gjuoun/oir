@@ -15,13 +15,20 @@ mod poll;
 mod process;
 
 #[cfg(test)]
+mod eviction_tests;
+#[cfg(test)]
+mod poll_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use blocking::{BlockingResult, run_blocking};
 pub use jobs::{
     CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
 };
-pub(crate) use poll::{poll_limit_hit, record_tool_call, reset_poll_count};
+pub(crate) use poll::{
+    POLL_LIMIT_TEXT, has_live_notify_job, is_job_query, is_job_tool_name, poll_gate,
+    poll_limit_hit, record_tool_call, reset_poll_count,
+};
 
 /// Puts a shell child in its own process group so job kill owns the
 /// whole tree: Unix `process_group(0)`, Windows `CREATE_NEW_PROCESS_GROUP`
@@ -38,7 +45,7 @@ pub(super) fn new_process_group(cmd: &mut std::process::Command) {
         cmd.creation_flags(0x0000_0200);
     }
 }
-pub use process::process;
+pub use process::{bash_tail_for_owner, kill_bash_for_owner, process};
 
 /// Mirror a bash job lifecycle node into the unified kernel jobs registry.
 pub(super) fn mirror_job_registered(id: &str, owner: Option<&str>, command: &str, notify: bool) {
@@ -49,6 +56,7 @@ pub(super) fn mirror_job_registered(id: &str, owner: Option<&str>, command: &str
         name: jobs::first_line(command).to_owned(),
         notify,
         owner_sid: owner.unwrap_or_default().to_owned(),
+        timeout_ms: None,
     });
 }
 
