@@ -29,7 +29,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     );
     let seq = kinds(&fx.store, &fx.sid);
     let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
-    assert!(pos("tool_result") < pos("agent_report"), "{seq:?}");
+    assert!(pos("tool_result") < pos("context"), "{seq:?}");
     assert!(!seq.contains(&"agent_spawn".to_owned()));
     let events = fx.store.head_path(&fx.sid).unwrap();
     let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
@@ -51,10 +51,13 @@ async fn codemode_agent_fresh_child_report_isolated() {
     );
     let report_ev2 = events
         .iter()
-        .find(|e| e.kind == "agent_report")
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
         .expect("report");
     let report: serde_json::Value = serde_json::from_str(&report_ev2.payload).unwrap();
-    assert_eq!(report["report"], "CHILD REPORT", "{report}");
+    assert!(
+        report["text"].as_str().unwrap().contains("CHILD REPORT"),
+        "{report}"
+    );
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     let child = &children[0];
