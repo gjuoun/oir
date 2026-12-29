@@ -83,7 +83,7 @@ async fn wait_peer_reports(store: &Store, parent: &str, count: usize) -> Vec<Val
         let events = store.head_path(parent).expect("parent events");
         let reports: Vec<Value> = events
             .iter()
-            .filter(|e| e.kind == "peer_report")
+            .filter(|e| e.kind == "context" && e.payload.contains("<peer-result"))
             .filter_map(|e| serde_json::from_str(&e.payload).ok())
             .collect();
         if reports.len() >= count {
@@ -159,9 +159,9 @@ async fn peer_tools_steer_and_kill_flow() {
     assert!(!steer_ack.contains("fallback"), "{steer_ack}");
     let reports = wait_peer_reports(&store, &parent, 1).await;
     assert_eq!(reports.len(), 1, "{reports:?}");
-    assert_eq!(reports[0]["status"], "completed");
+    assert_eq!(reports[0]["outcome"], "ok");
     assert!(
-        reports[0]["report"]
+        reports[0]["text"]
             .as_str()
             .expect("steer report")
             .contains("steered task"),
@@ -194,7 +194,7 @@ async fn peer_tools_steer_and_kill_flow() {
     );
     let reports = wait_peer_reports(&store, &parent, 2).await;
     assert_eq!(reports.len(), 2, "{reports:?}");
-    assert_eq!(reports[1]["status"], "cancelled");
+    assert_eq!(reports[1]["outcome"], "killed");
     // Idle now: steer errors toward peer_prompt; prompt continues.
     let err = crate::kernel::peer::call_tool(
         &ctx,
@@ -215,7 +215,7 @@ async fn peer_tools_steer_and_kill_flow() {
     let reports = wait_peer_reports(&store, &parent, 3).await;
     assert_eq!(reports.len(), 3, "{reports:?}");
     assert!(
-        reports[2]["report"]
+        reports[2]["text"]
             .as_str()
             .expect("continue report")
             .contains("continue task"),
@@ -254,7 +254,9 @@ async fn peer_turn_end_waits_for_completion() {
     assert!(crate::kernel::peer::inject_completed_peer(&store, &parent).unwrap_or(false));
     let events = store.head_path(&parent).expect("parent events");
     assert!(
-        events.iter().any(|e| e.kind == "peer_report"),
-        "peer_report injected after the turn-end wait"
+        events
+            .iter()
+            .any(|e| e.kind == "context" && e.payload.contains("<peer-result")),
+        "peer-result injected after the turn-end wait"
     );
 }
