@@ -12,9 +12,7 @@ use crate::kernel::store::{SessionOptions, Store};
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_job_cross_session_denied() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-cross");
     let db = record_path("job-cross-db");
     let store = Store::open(&db).expect("store");
@@ -62,9 +60,7 @@ async fn peer_job_cross_session_denied() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_job_background_slots_and_kill_all() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-main");
     let db = record_path("job-main-db");
     let store = Store::open(&db).expect("store");
