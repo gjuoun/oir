@@ -1,17 +1,20 @@
-//! Session turn loop shared by Run connections and detached control turns:
-//! emits canonical protocol lines and drains queued follow-up turns.
+//! Session runner loop shared by Run connections and detached control
+//! turns (OIR-179): one prepared context, four sampling branches
+//! (initial/queued text, pop_next text, pending-wake turn, live-job
+//! wait) until quiescent or cancelled.
 
 use std::sync::Arc;
 
 use crate::client::cli::PromptParts;
-use crate::client::cli::ensure_session;
+use crate::client::cli::{ensure_session, select_turn_model};
 use crate::kernel::config::Config;
 use crate::kernel::store::Store;
 
 use super::proto::{ErrorKind, Line};
 use super::session::RunLease;
 use super::session_control::child_session_hint;
-use super::session_turn::{prepare_turn, run_one_turn};
+use super::session_finish::NextStep;
+use super::session_turn::{OneTurn, prepare_turn, run_one_turn};
 use super::shared::Shared;
 
 pub(super) fn runtime_error(emit: &mut dyn FnMut(Line), message: String) {
@@ -76,7 +79,11 @@ pub(crate) async fn run_session(
             return;
         }
     };
-    run_turns(cfg, shared, &sid, lease, Some(prompt.joined()), emit).await;
+    // S3: record model/effort on the row only for a run that was
+    // neither rejected as a child session nor turned away as busy.
+    let (cfg_model, _) = select_turn_model(cfg);
+    let _ = store.set_run_config(&sid, cfg_model.as_deref().unwrap_or_default(), &cfg.effort);
+    run_turns(cfg, shared, &sid, lease, Some(prompt.joined()), false, emit).await;
 }
 
 /// Runs a detached turn loop started by an idle steer/queue control request.
@@ -87,7 +94,7 @@ pub(crate) async fn run_detached(
     lease: RunLease,
 ) {
     let mut emit = |_line: Line| {};
-    run_turns(&cfg, &shared, &sid, lease, None, &mut emit).await;
+    run_turns(&cfg, &shared, &sid, lease, None, true, &mut emit).await;
 }
 
 async fn run_turns(
@@ -96,28 +103,144 @@ async fn run_turns(
     sid: &str,
     lease: RunLease,
     initial: Option<String>,
+    from_row: bool,
     emit: &mut dyn FnMut(Line),
 ) {
     let Some(store) = open_store(cfg, shared, emit) else {
         return;
     };
-    let Some(mut ctx) = prepare_turn(cfg, shared, sid, store, emit).await else {
+    let Some(mut ctx) = prepare_turn(cfg, shared, sid, store, from_row, emit).await else {
         return;
     };
     let mut next = initial;
+    // Runner loop (OIR-179 Step 6): initial/queue text, then
+    // pop_next steer/queue text, then a prompt=None wake turn when
+    // a result is pending, else wait on live jobs; quiescent exits
+    // via the atomic next_or_finish. prepare_turn ran once above.
     loop {
-        let text = match next.take() {
-            Some(text) => text,
-            None => match shared.sessions.next_or_finish(sid, lease.id) {
-                Some(text) => text,
-                None => break,
-            },
-        };
-        if run_one_turn(&mut ctx, &text, &lease.token, emit).await {
+        if lease.token.is_cancelled() {
             break;
+        }
+        if let Some(text) = next.take() {
+            if matches!(
+                run_one_turn(&mut ctx, Some(&text), &lease.token, emit).await,
+                OneTurn::Cancelled
+            ) {
+                break;
+            }
+            continue;
+        }
+        if let Some(text) = shared.sessions.pop_next(sid, lease.id) {
+            if matches!(
+                run_one_turn(&mut ctx, Some(&text), &lease.token, emit).await,
+                OneTurn::Cancelled
+            ) {
+                break;
+            }
+            continue;
         }
         if lease.token.is_cancelled() {
             break;
         }
+        match crate::kernel::jobs::wake_state(sid) {
+            crate::kernel::jobs::WakeCheck::PendingWake => {
+                // B6/N2: only a store error re-queues the pending
+                // wake (break instead of tight-looping on it). An
+                // LLM/flush error already injected and acked the
+                // wake, so keep looping to drain acked queue/steer
+                // and any job that settled during the failed turn.
+                match run_one_turn(&mut ctx, None, &lease.token, emit).await {
+                    OneTurn::Done | OneTurn::LlmError => {}
+                    OneTurn::Cancelled | OneTurn::StoreError => break,
+                }
+            }
+            crate::kernel::jobs::WakeCheck::LiveJobs => {
+                let jobs_n = crate::kernel::jobs::completion_notified();
+                tokio::pin!(jobs_n);
+                jobs_n.as_mut().enable();
+                let peer_n = crate::kernel::peer::completion_notified();
+                tokio::pin!(peer_n);
+                peer_n.as_mut().enable();
+                let changed = shared.sessions.changed();
+                let changed_n = changed.notified();
+                tokio::pin!(changed_n);
+                changed_n.as_mut().enable();
+                if crate::kernel::jobs::wake_state(sid) != crate::kernel::jobs::WakeCheck::LiveJobs
+                    || shared.sessions.steer_len(sid) > 0
+                    || shared.sessions.queue_len(sid) > 0
+                    || lease.token.is_cancelled()
+                {
+                    continue;
+                }
+                tokio::select! {
+                    () = &mut jobs_n => {}
+                    () = &mut peer_n => {}
+                    () = &mut changed_n => {}
+                    () = lease.token.cancelled() => {}
+                }
+            }
+            crate::kernel::jobs::WakeCheck::Quiescent => {
+                // B6: re-checked atomically under Sessions -> jobs;
+                // a settle raced in since the sample yields Retry.
+                match shared.sessions.next_or_finish_if_quiescent(sid, lease.id) {
+                    NextStep::Text(text) => next = Some(text),
+                    NextStep::Finish => break,
+                    NextStep::Retry => {}
+                }
+            }
+        }
+    }
+}
+
+/// Watchdog (OIR-179 Step 10): when a root session has a pending
+/// wake result but no live runner (connection dropped, runner
+/// exited in a sampling gap), start a detached wake turn. Child
+/// sessions are left to their executor/peer runners; stopped
+/// sessions are never woken. Lock order: jobs sample is released
+/// before Sessions checks (no nested locks).
+pub(crate) async fn wake_watchdog(shared: Arc<Shared>) {
+    loop {
+        let notified = crate::kernel::jobs::completion_notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        for sid in crate::kernel::jobs::pending_wake_owners() {
+            wake_one(&shared, &sid);
+        }
+        notified.await;
+    }
+}
+
+fn wake_one(shared: &Arc<Shared>, sid: &str) {
+    if shared.sessions.is_running(sid) {
+        return;
+    }
+    let mut found: Option<(String, bool, Arc<Config>)> = None;
+    let cached = shared.cached_configs();
+    for cfg in &cached {
+        if let Ok(store) = shared.store(cfg)
+            && let Ok(Some(info)) = store.get_session(sid)
+        {
+            found = Some((
+                info.cwd.clone(),
+                info.parent_session.is_empty(),
+                cfg.clone(),
+            ));
+            break;
+        }
+    }
+    let Some((row_cwd, is_root, fallback)) = found else {
+        return;
+    };
+    if !is_root {
+        return;
+    }
+    // L1: same db as the config that found the row, then cwd match.
+    let cfg = cached
+        .iter()
+        .find(|c| c.db == fallback.db && c.cwd.to_string_lossy() == row_cwd)
+        .cloned()
+        .unwrap_or(fallback);
+    if let Ok(lease) = shared.sessions.begin_run_if_not_stopped(sid) {
+        tokio::task::spawn_local(run_detached(cfg, shared.clone(), sid.to_owned(), lease));
     }
 }
