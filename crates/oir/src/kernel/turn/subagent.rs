@@ -223,4 +223,4 @@ pub(super) async fn spawn_agent(
     })
 }
 
-pub(super) use super::subagent_run::run_prepared_child;
+pub(super) use super::subagent_run::{first_prompt, run_prepared_child};
