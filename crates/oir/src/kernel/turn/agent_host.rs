@@ -6,7 +6,7 @@
 //! while the parent turn awaits the script. Inner calls are detached:
 //! the job session is real and no `agent_spawn` or inner `tool_result`
 //! event is written to the parent; only the outer codemode `tool_result`
-//! lands there, and the drained job's `agent_report` still lands on the
+//! lands there, and the drained job's `<agent-result>` message still lands on the
 //! parent at the next step boundary.
 
 use std::rc::Rc;
@@ -21,7 +21,7 @@ use crate::kernel::codemode::{AgentFuture, AgentHook};
 /// (shared by the direct agent branch and codemode inner agent calls).
 pub(super) fn background_ack(plan: &subagent::SpawnPlan) -> String {
     format!(
-        "Started background subagent job {} (preset {}); steer it while running or queued with agent_steer, cancel its current turn with agent_kill, or continue it once finished with agent_prompt. Its report will arrive as a message when it finishes; continue with other work meanwhile.",
+        "Started background subagent job {} (preset {}); steer it while running or queued with agent_steer, cancel its current turn with agent_kill, or continue it once finished with agent_prompt. Its report arrives as a <agent-result job-id=… name=… outcome=…> message when it finishes; continue with other work meanwhile.",
         plan.job_id, plan.template.name
     )
 }
