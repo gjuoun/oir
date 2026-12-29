@@ -10,7 +10,7 @@ use crate::kernel::store::{SessionInfo, Store};
 use crate::kernel::types::kind;
 
 use super::proto::{CostLine, ErrorKind, Line, Request, SessionLine, UsageLine};
-use super::session::RunLease;
+use super::session::{ControlPush, RunLease};
 use super::shared::Shared;
 
 fn runtime_error(message: String) -> Line {
@@ -190,25 +190,33 @@ fn control_message(
         Ok(None) => return runtime_error(format!("no session {session_id}")),
         Err(e) => return runtime_error(format!("failed to read session: {e:?}")),
     };
-    if !info.parent_session.is_empty() && !shared.sessions.is_running(&info.id) {
-        return runtime_error(child_session_hint(&info));
-    }
-    let running = if steer {
-        shared.sessions.steer(&info.id, text.to_owned())
-    } else {
-        shared.sessions.queue(&info.id, text.to_owned())
-    };
-    if !running && let Ok(lease) = shared.sessions.begin_run(&info.id) {
-        // A type: oir peer session resumed through session steer/queue
-        // keeps its cleared peer surface (no recursive peers).
-        let run_cfg = if info.agent.starts_with("peer:") {
-            let mut c = (**cfg).clone();
-            c.clear_peer_surface();
-            Arc::new(c)
-        } else {
-            Arc::clone(cfg)
-        };
-        spawn_detached(run_cfg, Arc::clone(shared), info.id.clone(), lease);
+    let is_child = !info.parent_session.is_empty();
+    // S4: running check + enqueue under one Sessions lock. S3: a
+    // running child session rejects queue (its executor only drains
+    // steer); steer stays available. Idle child stays refused.
+    match shared
+        .sessions
+        .enqueue_control(&info.id, text.to_owned(), steer, !is_child)
+    {
+        ControlPush::Running => {}
+        ControlPush::RunningQueueRejected => {
+            return runtime_error(format!(
+                "session {} is running as a subagent job; session queue is not supported while it runs - use session steer instead",
+                info.id
+            ));
+        }
+        ControlPush::Idle => {
+            if is_child {
+                return runtime_error(child_session_hint(&info));
+            }
+            // Idle root session: queue the text, then start the
+            // detached turn that consumes it. If a run raced in
+            // first, the queued text is delivered as its follow-up.
+            shared.sessions.queue_idle(&info.id, text.to_owned());
+            if let Ok(lease) = shared.sessions.begin_run(&info.id) {
+                spawn_detached(Arc::clone(cfg), Arc::clone(shared), info.id.clone(), lease);
+            }
+        }
     }
     Line::Ack {
         action: if steer { "steered" } else { "queued" }.to_owned(),
@@ -219,3 +227,6 @@ fn control_message(
 #[cfg(test)]
 #[path = "tests/session_control.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/session_control_running.rs"]
+mod tests_running;
