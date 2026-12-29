@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::kernel::catalog::{ModelResolver, ResolvedModel};
 use crate::kernel::config::Subagents;
 use crate::kernel::store::{AppendOptions, Event, SessionInfo, SessionOptions, Store};
 use crate::kernel::types::kind;
@@ -11,7 +12,8 @@ use super::limits::Limits;
 use super::payload::spawn_payload;
 use super::profile::Context;
 use super::request::{AgentAction, AgentRequest, parse_agent_request, resolve_workdir};
-use super::template::{Template, lookup_template, template_names};
+use super::spawn_template::resolve_template;
+use super::template::Template;
 use super::{KIND_SPAWN, PROMPT_NAME};
 
 /// A prepared spawn (or resume): the subagent job session exists (and,
@@ -22,6 +24,9 @@ pub struct SpawnPlan {
     pub request: AgentRequest,
     /// Resolved preset template (drives model, effort, and the job system body).
     pub template: Template,
+    /// The template's `model:` resolved at spawn (OIR-174); `None` when
+    /// the template declares no model (child keeps the parent spec).
+    pub resolved: Option<ResolvedModel>,
     pub cwd: PathBuf,
     pub spawn_event_id: String,
     /// True when `job_id` continued an existing job instead of
@@ -45,6 +50,7 @@ pub fn prepare_spawn(
     limits: &Limits,
     model: &str,
     templates: &[Template],
+    resolver: Option<&ModelResolver>,
 ) -> Result<SpawnPlan, SubagentError> {
     prepare_spawn_mode(
         store,
@@ -58,6 +64,7 @@ pub fn prepare_spawn(
         limits,
         model,
         templates,
+        resolver,
         false,
     )
 }
@@ -78,6 +85,7 @@ pub fn prepare_spawn_detached(
     limits: &Limits,
     model: &str,
     templates: &[Template],
+    resolver: Option<&ModelResolver>,
 ) -> Result<SpawnPlan, SubagentError> {
     prepare_spawn_mode(
         store,
@@ -91,51 +99,28 @@ pub fn prepare_spawn_detached(
         limits,
         model,
         templates,
+        resolver,
         true,
     )
 }
 
-fn ephemeral_template(name: &str) -> Template {
-    Template {
-        name: name.to_owned(),
-        description: String::new(),
-        model: None,
-        effort: None,
-        context: Context::Fresh,
-        tools: None,
-        prompt: String::new(),
-    }
-}
-
-fn resolve_template(
-    request: &AgentRequest,
-    templates: &[Template],
-    resumed: Option<&SessionInfo>,
-) -> Result<Template, SubagentError> {
-    if let Some(info) = resumed {
-        // Resume inherits the preset the job was started with, even
-        // if that template file has since been removed.
-        let agent = if info.agent.is_empty() {
-            &request.preset
-        } else {
-            &info.agent
-        };
-        return Ok(lookup_template(templates, agent)
-            .cloned()
-            .unwrap_or_else(|| ephemeral_template(agent)));
-    }
-    lookup_template(templates, &request.preset)
-        .cloned()
-        .ok_or_else(|| {
-            let mut known = template_names(templates);
-            if known.is_empty() {
-                known.push("none".to_owned());
-            }
-            SubagentError::UnknownPreset {
-                found: request.preset.clone(),
-                known: known.join(", "),
-            }
-        })
+/// Resolve the template's `model:` before any store write (OIR-174):
+/// no model -> `None` (child keeps the parent spec); a model the
+/// resolver cannot resolve -> explicit error, never a silent fallback.
+fn resolve_template_model(
+    template: &Template,
+    resolver: Option<&ModelResolver>,
+) -> Result<Option<ResolvedModel>, SubagentError> {
+    let Some(id) = template.model.as_deref() else {
+        return Ok(None);
+    };
+    let fail = |reason: String| SubagentError::UnresolvableModel {
+        template: template.name.clone(),
+        model: id.to_owned(),
+        reason,
+    };
+    let resolver = resolver.ok_or_else(|| fail("no model resolver configured".to_owned()))?;
+    resolver(id).map(Some).map_err(fail)
 }
 
 #[allow(clippy::too_many_arguments, clippy::trivially_copy_pass_by_ref)]
@@ -151,6 +136,7 @@ fn prepare_spawn_mode(
     limits: &Limits,
     model: &str,
     templates: &[Template],
+    resolver: Option<&ModelResolver>,
     detached: bool,
 ) -> Result<SpawnPlan, SubagentError> {
     let request = parse_agent_request(input, templates)?;
@@ -174,6 +160,7 @@ fn prepare_spawn_mode(
         None => None,
     };
     let template = resolve_template(&request, templates, resumed_info.as_ref())?;
+    let template_model = resolve_template_model(&template, resolver)?;
     if let Some(info) = &resumed_info {
         let cwd = if info.cwd.is_empty() {
             parent_cwd.to_path_buf()
@@ -185,6 +172,7 @@ fn prepare_spawn_mode(
             spawn_event_id: info.spawn_event.clone(),
             request,
             template,
+            resolved: template_model,
             cwd,
             resumed: true,
         });
@@ -289,6 +277,7 @@ fn prepare_spawn_mode(
         job_id,
         request,
         template,
+        resolved: template_model,
         cwd,
         spawn_event_id: spawn_id,
         resumed: false,
