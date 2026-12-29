@@ -9,6 +9,7 @@
 //! states never transition back directly.
 
 mod registry;
+mod result;
 mod settle;
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ pub use registry::{
     set_cancel, set_exit_code, set_outcome, set_steer_handle, set_tail, set_transcript,
     steer_handle, transition,
 };
+pub use result::{escape_body, outcome_str, result_text, valid_name};
 pub use settle::{
     claim, completion_notified, has_live_notify, notify_completion, prepend_completed,
     release_claim, settle_agent, take_claim, take_completed, wait_state,
