@@ -10,7 +10,7 @@ use super::error::SubagentError;
 use super::limits::Limits;
 use super::payload::spawn_payload;
 use super::profile::Context;
-use super::request::{AgentAction, AgentRequest, parse_agent_request};
+use super::request::{AgentAction, AgentRequest, parse_agent_request, resolve_workdir};
 use super::template::{Template, lookup_template, template_names};
 use super::{KIND_SPAWN, PROMPT_NAME};
 
@@ -189,6 +189,8 @@ fn prepare_spawn_mode(
             resumed: true,
         });
     }
+    // Validate workdir before any store writes; resume returned above.
+    let cwd = resolve_workdir(parent_cwd, request.workdir.as_deref())?;
     limits.check_spawn(mode, depth, true)?;
     // Resolve the fork anchor before appending anything to the parent.
     let fork_event: Option<Event> = if request.context == Context::Fork {
@@ -226,7 +228,6 @@ fn prepare_spawn_mode(
             )?
             .id
     };
-    let cwd = parent_cwd.to_path_buf();
     let head = fork_event.as_ref().map_or_default(|e| e.id.clone());
     let title: String = request
         .task

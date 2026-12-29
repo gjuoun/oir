@@ -39,6 +39,7 @@ fn peers_cli_listing_rows_and_errors() {
         effort: None,
         mode: None,
         description: "agy via ACP".to_owned(),
+        workdir: None,
         env: BTreeMap::new(),
         prompt: "role".to_owned(),
     }]);
@@ -73,6 +74,7 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
         effort: None,
         mode: None,
         description: "line1\nline2\u{2028}tail".to_owned(),
+        workdir: None,
         env: BTreeMap::new(),
         prompt: String::new(),
     }]);
@@ -117,6 +119,7 @@ fn peers_cli_oir_model_and_effort_fall_back_to_config() {
             effort: effort.map(str::to_owned),
             mode: None,
             description: "d".to_owned(),
+            workdir: None,
             env: BTreeMap::new(),
             prompt: String::new(),
         };

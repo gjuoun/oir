@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::job::{KIND_TURN, lock_registry, transcript_path_for};
-use super::job_session::{JobSession, SteerHandle};
+use super::job_session::SteerHandle;
 use super::template::{PeerLoadError, PeerTemplate};
 use crate::kernel::store::{AppendOptions, Store};
 
@@ -254,13 +254,4 @@ pub fn job_test_gate() -> &'static Mutex<()> {
 #[must_use]
 pub fn running_count() -> usize {
     lock_registry().jobs.values().filter(|e| e.running).count()
-}
-
-/// Start the job's live session by template kind.
-pub(super) async fn start_session(
-    ctx: &PeerCtx,
-    job_id: &str,
-    template: &PeerTemplate,
-) -> Result<JobSession, String> {
-    super::job_start::start_session(ctx, job_id, template).await
 }

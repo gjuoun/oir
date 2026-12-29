@@ -12,11 +12,11 @@ oir ships built-in subagents: three tools — `agent_prompt`, `agent_steer`, and
 
 ## The three tools
 
-| Tool           | Fields                                                                                                                                                           | What it does                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `agent_prompt` | `task` (required), `job_id` (optional), `preset` (required to start a new job; omit when continuing via `job_id`), `context` (`fresh` / `fork`, default `fresh`) | Without `job_id`: start a new job. With `job_id`: run another round on a finished job (context kept). |
-| `agent_steer`  | `task`, `job_id` (both required)                                                                                                                                 | Add instructions to a running or queued job.                                                          |
-| `agent_kill`   | `job_id` (required)                                                                                                                                              | Cancel the job's current turn; it can still be continued with `agent_prompt`.                         |
+| Tool           | Fields                                                                                                                                                                                                                  | What it does                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `agent_prompt` | `task` (required), `job_id` (optional), `preset` (required to start a new job; omit when continuing via `job_id`), `context` (`fresh` / `fork`, default `fresh`), `workdir` (optional, working directory for a new job) | Without `job_id`: start a new job. With `job_id`: run another round on a finished job (context kept). |
+| `agent_steer`  | `task`, `job_id` (both required)                                                                                                                                                                                        | Add instructions to a running or queued job.                                                          |
+| `agent_kill`   | `job_id` (required)                                                                                                                                                                                                     | Cancel the job's current turn; it can still be continued with `agent_prompt`.                         |
 
 - A new job always runs in the background: the call enqueues the job and immediately returns an ack with a `job_id`. Use `Promise.all` to fan out a batch at once:
 
@@ -30,6 +30,7 @@ log({ acks });
 
 - At the next step boundary or turn end, the parent dequeues up to `subagent_max_parallel` jobs in FIFO order and runs them **concurrently**, appending each job's report back to the parent session as an `agent_report` event in completion order.
 - `context: fresh` (default) gives the subagent only the task; `fork` also carries the parent conversation up to the spawn point.
+- `workdir` (optional): the working directory of a new job — the child session's cwd (relative paths in `read` / `write` / `edit` / `bash` resolve against it). Relative paths resolve against the parent session's cwd and must name an existing directory or the call errors. Omitting it (or passing whitespace only) inherits the parent cwd; it is ignored when `job_id` continues a job, which keeps its original cwd.
 - Calling `agent_prompt` with `job_id` on a running or queued job errors — use `agent_steer`. Calling `agent_steer` on an idle job errors — use `agent_prompt`. Calling `agent_kill` on an idle job is an idempotent no-op.
 
 ## Preset templates

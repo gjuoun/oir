@@ -227,11 +227,11 @@ export const config = area("配置键", {
 	}),
 	"peer-max-parallel": feature({
 		status: "done",
-		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 4，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新开或续跑的 peer_prompt 立即报错不排队",
+		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 10，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新开或续跑的 peer_prompt 立即报错不排队",
 		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup_peers.rs", "crates/oir/src/kernel/peer/job.rs"],
 		api: "pub peer_max_parallel: u32",
-		expect: "cargo test -p oir config::tests::peers → 默认 4、覆盖为 2、0 报错用例绿；cargo test -p oir peer_job → 满额立即报错不排队用例绿",
+		expect: "cargo test -p oir config::tests::peers → 默认 10、覆盖为 2、0 报错用例绿；cargo test -p oir peer_job → 满额立即报错不排队用例绿",
 	}),
 	"subagent-templates": feature({
 		status: "done",

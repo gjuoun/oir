@@ -12,11 +12,11 @@ oir 内置子 Agent：通过 `agent_prompt` / `agent_steer` / `agent_kill` 三�
 
 ## 三个工具
 
-| 工具           | 字段                                                                                                                               | 作用                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（新建 job 时必填；带 `job_id` 续跑时省略）、`context`（`fresh` / `fork`，默认 `fresh`） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
-| `agent_steer`  | `task`、`job_id`（都必填）                                                                                                         | 给运行中或排队中的 job 追加指令                                               |
-| `agent_kill`   | `job_id`（必填）                                                                                                                   | 取消 job 的当前 turn；之后仍可用 `agent_prompt` 续跑                          |
+| 工具           | 字段                                                                                                                                                                     | 作用                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（新建 job 时必填；带 `job_id` 续跑时省略）、`context`（`fresh` / `fork`，默认 `fresh`）、`workdir`（可选，新 job 的工作目录） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
+| `agent_steer`  | `task`、`job_id`（都必填）                                                                                                                                               | 给运行中或排队中的 job 追加指令                                               |
+| `agent_kill`   | `job_id`（必填）                                                                                                                                                         | 取消 job 的当前 turn；之后仍可用 `agent_prompt` 续跑                          |
 
 - 新起的 job 始终在后台运行：调用只准备并入队，立即返回带 `job_id` 的 ack。用 `Promise.all` 可以一次派出一批子 agent：
 
@@ -30,6 +30,7 @@ log({ acks });
 
 - 在后续步骤边界或 Turn 结束时，父会话从队列按 FIFO 取出最多 `subagent_max_parallel` 个 job **并发执行**，每个 job 完成后按完成顺序把报告作为 `agent_report` 事件写回父会话。
 - `context: fresh`（默认）只给子 agent 任务本身；`fork` 把父会话到派生时为止的历史一起带过去。
+- `workdir`（可选）：新起 job 的工作目录，即子 session 的 cwd（`read` / `write` / `edit` / `bash` 的相对路径都相对它）；相对路径相对父会话 cwd 解析，目录必须已存在，否则报错；不传（或纯空白）继承父会话 cwd；带 `job_id` 续跑时忽略，沿用原 session 的 cwd。
 - 带 `job_id` 续跑正在运行或排队的 job 会报错，改用 `agent_steer`；对空闲 job 调用 `agent_steer` 会报错，改用 `agent_prompt`；对空闲 job 调用 `agent_kill` 是幂等的空操作。
 
 ## preset 模板

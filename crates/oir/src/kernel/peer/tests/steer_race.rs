@@ -23,6 +23,7 @@ pub(super) fn oir_template() -> PeerTemplate {
         effort: None,
         mode: None,
         description: "deep".to_owned(),
+        workdir: None,
         env: std::collections::BTreeMap::new(),
         prompt: "you are a reviewer".to_owned(),
     }

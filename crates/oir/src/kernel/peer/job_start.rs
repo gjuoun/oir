@@ -2,6 +2,8 @@
 //! and writing its store records once the caller confirms no cancel
 //! raced the start.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::json;
 
 use super::job::{KIND_SPAWN, transcript_path_for};
@@ -19,14 +21,49 @@ pub(super) async fn start_session(
     ctx: &PeerCtx,
     job_id: &str,
     template: &PeerTemplate,
+    cwd: &Path,
 ) -> Result<JobSession, String> {
     match template.kind {
-        PeerKind::Acp => {
-            PeerSession::start(template.clone(), &ctx.cwd, transcript_path_for(job_id))
-                .await
-                .map(JobSession::Acp)
+        PeerKind::Acp => PeerSession::start(template.clone(), cwd, transcript_path_for(job_id))
+            .await
+            .map(JobSession::Acp),
+        PeerKind::Oir => start_oir_session(ctx, job_id, template, cwd).map(JobSession::Oir),
+    }
+}
+
+/// Resolve a new job's cwd: call arg > template `workdir` > parent
+/// cwd. Relative paths join the parent cwd; the result must be an
+/// existing directory. Callers resolve before reserving a job slot.
+pub(super) fn resolve_job_cwd(
+    ctx: &PeerCtx,
+    template: &PeerTemplate,
+    arg: Option<&str>,
+) -> Result<PathBuf, String> {
+    let Some(raw) = arg
+        .or(template.workdir.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(ctx.cwd.clone());
+    };
+    let candidate = if Path::new(raw).is_absolute() {
+        PathBuf::from(raw)
+    } else {
+        ctx.cwd.join(raw)
+    };
+    match std::fs::metadata(&candidate) {
+        Ok(m) if m.is_dir() => Ok(candidate),
+        Ok(_) => Err(format!(
+            "workdir {:?} is not a directory",
+            candidate.display()
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("workdir {:?} does not exist", candidate.display()))
         }
-        PeerKind::Oir => start_oir_session(ctx, job_id, template).map(JobSession::Oir),
+        Err(e) => Err(format!(
+            "workdir {:?} cannot be accessed: {e}",
+            candidate.display()
+        )),
     }
 }
 
@@ -37,6 +74,7 @@ fn start_oir_session(
     ctx: &PeerCtx,
     job_id: &str,
     template: &PeerTemplate,
+    cwd: &Path,
 ) -> Result<OirPeerSession, String> {
     let host = ctx.oir_host.clone().ok_or_else(|| {
         format!(
@@ -48,7 +86,7 @@ fn start_oir_session(
     Ok(OirPeerSession::new(
         host,
         template.clone(),
-        ctx.cwd.clone(),
+        cwd.to_path_buf(),
         job_id.to_owned(),
         transcript_path_for(job_id),
     ))
@@ -60,6 +98,7 @@ pub(super) fn record_started(
     ctx: &PeerCtx,
     job_id: &str,
     template: &PeerTemplate,
+    cwd: &Path,
 ) -> Result<(), String> {
     let parent = match template.kind {
         PeerKind::Acp => Some(ctx.parent_sid.clone()),
@@ -77,7 +116,7 @@ pub(super) fn record_started(
     let mut store = ctx.store.clone();
     store
         .create_session(
-            &ctx.cwd.to_string_lossy(),
+            &cwd.to_string_lossy(),
             SessionOptions {
                 id: Some(job_id.to_owned()),
                 parent_session: parent.unwrap_or_default(),

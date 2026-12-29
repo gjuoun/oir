@@ -33,6 +33,8 @@ mod steer_acp;
 mod steer_race;
 #[path = "tests/template.rs"]
 mod template;
+#[path = "tests/workdir.rs"]
+mod workdir;
 
 pub(super) fn fixture_command() -> Vec<String> {
     vec![

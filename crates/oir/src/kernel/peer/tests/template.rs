@@ -169,3 +169,21 @@ fn loader_rejects_duplicate_stems_in_one_dir() {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&proj);
 }
+
+#[test]
+fn template_workdir_allowed_for_acp_and_oir_unknown_key_still_errors() {
+    let acp =
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: d\nworkdir: /tmp/somewhere\n---\nbody\n";
+    let t = parse_peer_template("p", acp).expect("acp workdir");
+    assert_eq!(t.workdir.as_deref(), Some("/tmp/somewhere"));
+    let oir = "---\ntype: oir\ndescription: d\nworkdir: rel/dir\n---\nbody\n";
+    let t = parse_peer_template("p", oir).expect("oir workdir");
+    assert_eq!(t.workdir.as_deref(), Some("rel/dir"));
+    let none = parse_peer_template("p", BASE).expect("no workdir");
+    assert_eq!(none.workdir, None);
+    let bad = "---\ntype: oir\ndescription: d\nworkdir: /tmp\nworkdire: /tmp\n---\n";
+    let err = parse_peer_template("p", bad).expect_err("unknown key still errors");
+    assert!(err.contains("unknown frontmatter key"), "{err}");
+    let bad_oir = "---\ntype: oir\ndescription: d\ncommand: [\"x\"]\nworkdir: /tmp\n---\n";
+    assert!(parse_peer_template("p", bad_oir).is_err());
+}

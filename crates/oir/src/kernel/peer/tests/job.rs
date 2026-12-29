@@ -30,6 +30,7 @@ pub(super) fn job_template(record: &std::path::Path, extra: &[(&str, &str)]) -> 
         effort: None,
         mode: None,
         description: "fake agy".to_owned(),
+        workdir: None,
         env,
         prompt: "role prompt".to_owned(),
     }

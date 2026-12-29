@@ -29,14 +29,15 @@ First-turn prompt composition depends on the peer type; later turns always send 
 
 ## Fields
 
-| Field             | Meaning                                                                                                                                                              |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`            | Peer type (required): `acp` (external harness) or `oir` (another oir session in the same daemon)                                                                     |
-| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                                                           |
-| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model                                            |
-| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options; for `type: oir`, `effort` is the peer session's effort              |
-| `command`         | Harness launch argv (flow list, required for `type: acp`, first element non-empty; supports `\"` escaping and `""` empty argv elements; not allowed for `type: oir`) |
-| `env`             | Extra environment for the child process (flow map such as `{KEY: "value"}` or `{}`, optional, `type: acp`; empty/block style errors; not allowed for `type: oir`)    |
+| Field             | Meaning                                                                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`            | Peer type (required): `acp` (external harness) or `oir` (another oir session in the same daemon)                                                                                                                                                                                                  |
+| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                                                                                                                                                                                                        |
+| `model`           | Model id (optional), applied on connect in whatever way the harness supports; `type: oir` uses it to pick the other model                                                                                                                                                                         |
+| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options; for `type: oir`, `effort` is the peer session's effort                                                                                                                                           |
+| `command`         | Harness launch argv (flow list, required for `type: acp`, first element non-empty; supports `\"` escaping and `""` empty argv elements; not allowed for `type: oir`)                                                                                                                              |
+| `env`             | Extra environment for the child process (flow map such as `{KEY: "value"}` or `{}`, optional, `type: acp`; empty/block style errors; not allowed for `type: oir`)                                                                                                                                 |
+| `workdir`         | Working directory for a new job (optional, allowed for both `type: acp` and `type: oir`); relative paths resolve against the calling session's cwd and must already exist; overridden by the `peer_prompt` `workdir` argument, otherwise inherits the parent session cwd; ignored on continuation |
 
 ## Trust and security
 
@@ -78,7 +79,7 @@ You are an implementation engineer. Change the code directly and finish with a s
 
 ## `type: oir`: another oir session
 
-Starts a new normal root oir session in the same daemon with the template's `model` / `effort` as a peer: cwd is inherited from the parent session, the job id is the peer session id (visible in `oir session list` with DB `sessions.agent` set to `peer:<template name>` (title `peer <template name>`), skipped by `oir -c`, and declaring no peer tools inside), and the body (role prompt) is joined with the first `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. `model` and `effort` are optional (the config's global `model` / `effort` defaults apply when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows no cmd segment for these templates.
+Starts a new normal root oir session in the same daemon with the template's `model` / `effort` as a peer: cwd comes from `workdir` (call argument > template `workdir` > parent session), and the job id is the peer session id (visible in `oir session list` with DB `sessions.agent` set to `peer:<template name>` (title `peer <template name>`), skipped by `oir -c`, and declaring no peer tools inside), and the body (role prompt) is joined with the first `task` into one prompt (`role` + blank line + `task`; only `task` when the body is empty); later turns send only `task`. `model` and `effort` are optional (the config's global `model` / `effort` defaults apply when omitted); `command` / `mode` / `env` are not allowed and fail parsing. `oir peers` shows no cmd segment for these templates.
 
 ```markdown
 ---

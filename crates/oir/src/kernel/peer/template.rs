@@ -56,6 +56,9 @@ pub struct PeerTemplate {
     /// Extra environment layered over the parent env for the child
     /// (never set for `oir`).
     pub env: BTreeMap<String, String>,
+    /// Working directory for new jobs from this template; None =
+    /// inherit the parent session's cwd.
+    pub workdir: Option<String>,
     /// Role prompt body; sent with the first task of a session.
     pub prompt: String,
 }
@@ -81,7 +84,7 @@ pub struct PeerLoad {
     pub errors: Vec<PeerLoadError>,
 }
 
-const ALLOWED_KEYS: [&str; 7] = [
+const ALLOWED_KEYS: [&str; 8] = [
     "type",
     "command",
     "model",
@@ -89,10 +92,11 @@ const ALLOWED_KEYS: [&str; 7] = [
     "mode",
     "description",
     "env",
+    "workdir",
 ];
 
 /// Frontmatter keys allowed for `type: oir` (no command/mode/env).
-const OIR_KEYS: [&str; 4] = ["type", "description", "model", "effort"];
+const OIR_KEYS: [&str; 5] = ["type", "description", "model", "effort", "workdir"];
 
 /// Parse one peer template file: strict frontmatter between `---`
 /// lines plus the markdown body as the role prompt. Line offsets are
@@ -179,6 +183,7 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
     }
     let description = opt_field(name, "description", &fields)?
         .ok_or_else(|| format!("peer template {name:?} is missing the required description"))?;
+    let workdir = opt_field(name, "workdir", &fields)?;
     let model = opt_field(name, "model", &fields)?;
     let effort = opt_field(name, "effort", &fields)?;
     let (command, mode, env) = if kind == PeerKind::Acp {
@@ -203,6 +208,7 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
         effort,
         mode,
         description,
+        workdir,
         env,
         prompt: text[start..].trim().to_owned(),
     })

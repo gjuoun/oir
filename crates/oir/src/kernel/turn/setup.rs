@@ -89,7 +89,7 @@ impl TurnSetup {
             templates: Arc::new(subagent::default_templates()),
             peer_templates: Arc::new(Vec::new()),
             peer_errors: Arc::new(Vec::new()),
-            peer_max_parallel: 4,
+            peer_max_parallel: 10,
             running: new_child_registry(),
             oir_host: None,
         };
@@ -126,7 +126,7 @@ impl TurnSetup {
             templates: Arc::new(Vec::new()),
             peer_templates: Arc::new(Vec::new()),
             peer_errors: Arc::new(Vec::new()),
-            peer_max_parallel: 4,
+            peer_max_parallel: 10,
             running: new_child_registry(),
             oir_host: None,
         };
