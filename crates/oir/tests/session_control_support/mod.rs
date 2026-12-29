@@ -159,6 +159,12 @@ pub(super) async fn stop_daemon(root: &Path) {
 }
 
 pub(super) fn result_json(out: &std::process::Output) -> serde_json::Value {
-    let line = String::from_utf8_lossy(&out.stdout);
-    serde_json::from_str(line.trim()).expect("result json")
+    // Wake turns emit one Result line per turn (OIR-179); the last
+    // line is the final turn's result.
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text
+        .lines()
+        .rfind(|l| !l.trim().is_empty())
+        .expect("result line");
+    serde_json::from_str(line).expect("result json")
 }
