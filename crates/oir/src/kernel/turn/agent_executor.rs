@@ -2,39 +2,14 @@
 //! on its own OS thread with its own current-thread runtime, gated by a
 //! daemon-wide FIFO slot pool before it is submitted.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use super::turn_subagent::{PreparedAgent, PreparedOutcome, run_prepared_child};
 use super::*;
 
-fn slots_for(limit: u32) -> Arc<Semaphore> {
-    static SLOTS: OnceLock<Mutex<HashMap<u32, Arc<Semaphore>>>> = OnceLock::new();
-    let slots = SLOTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut map = slots
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    map.entry(limit.max(1))
-        .or_insert_with(|| Arc::new(Semaphore::new(limit.max(1) as usize)))
-        .clone()
-}
-
-/// Wait FIFO for a daemon-wide slot (shared across turns and sessions
-/// with the same max_parallel). Returns the permit the executor thread
-/// holds for the job lifetime; None when cancelled while waiting.
-pub(super) async fn acquire_slot(
-    limit: u32,
-    cancel: &CancellationToken,
-) -> Option<OwnedSemaphorePermit> {
-    let sem = slots_for(limit);
-    tokio::select! {
-        permit = sem.acquire_owned() => permit.ok(),
-        () = cancel.cancelled() => None,
-    }
-}
+pub(super) use super::agent_slots::{SlotPermit, acquire_slot};
 
 fn outcome_state(
     status: &str,
@@ -59,26 +34,29 @@ fn settle(
     outcome: PreparedOutcome,
 ) {
     let (state, job_outcome) = outcome_state(&outcome.status);
-    crate::kernel::jobs::transition(job_id, state);
-    crate::kernel::jobs::set_outcome(job_id, job_outcome);
-    crate::kernel::jobs::set_transcript(
+    let transcript = if outcome.report_path.is_empty() {
+        job_id.to_owned()
+    } else {
+        outcome.report_path.clone()
+    };
+    // B2: terminal transition + outcome + transcript + report enqueue
+    // in one registry lock (see jobs::settle_agent).
+    crate::kernel::jobs::settle_agent(
         job_id,
-        if outcome.report_path.is_empty() {
-            job_id.to_owned()
-        } else {
-            outcome.report_path.clone()
+        state,
+        job_outcome,
+        transcript,
+        crate::kernel::jobs::CompletedAgent {
+            parent_sid: parent_sid.to_owned(),
+            job_id: job_id.to_owned(),
+            template_name: template_name.to_owned(),
+            template_description: template_description.to_owned(),
+            status: outcome.status,
+            content: outcome.content,
+            report_path: outcome.report_path,
+            usage: outcome.usage,
         },
     );
-    crate::kernel::jobs::enqueue_completed(crate::kernel::jobs::CompletedAgent {
-        parent_sid: parent_sid.to_owned(),
-        job_id: job_id.to_owned(),
-        template_name: template_name.to_owned(),
-        template_description: template_description.to_owned(),
-        status: outcome.status,
-        content: outcome.content,
-        report_path: outcome.report_path,
-        usage: outcome.usage,
-    });
     crate::kernel::jobs::notify_completion();
 }
 
@@ -134,11 +112,6 @@ fn run_blocking(
             },
             None => None,
         };
-        if token.is_cancelled()
-            || !crate::kernel::jobs::transition(&job_id, crate::kernel::jobs::JobState::Running)
-        {
-            return cancelled_before_run();
-        }
         let run_token = lease.as_ref().map_or_else(|| token.clone(), |l| l.token());
         if let Some(lease_ref) = &lease {
             prep.params.steer = lease_ref.steer_source();
@@ -166,6 +139,14 @@ fn run_blocking(
                 }),
             );
         }
+        // L4: steer handles swapped before the Running transition, so
+        // a steer arriving in between reaches the live child source
+        // instead of the discarded VecSteer.
+        if token.is_cancelled()
+            || !crate::kernel::jobs::transition(&job_id, crate::kernel::jobs::JobState::Running)
+        {
+            return cancelled_before_run();
+        }
         let mut noop = |_e: TurnEvent| {};
         let outcome = run_prepared_child(&mut store, &prep, &opts, &run_token, &mut noop).await;
         drop(lease_holder);
@@ -173,20 +154,23 @@ fn run_blocking(
     }))
 }
 
-/// Register the job row (queued), then run it on a fresh OS thread. The
-/// caller acquired the slot permit before spawning the child session;
-/// the thread holds the permit until the report is enqueued.
+/// Register the job row (queued) and run it on a fresh OS thread.
+/// The caller acquired the slot permit before spawning the child
+/// session; the thread holds the permit until the report is enqueued.
+/// Returns false without spawning when a live row for this job
+/// already exists and was not claimed for this continue (B1): the
+/// live row is never covered. A claimed row is adopted in place.
 pub(super) fn submit(
     store: Store,
     parent_sid: &str,
     prep: PreparedAgent,
     opts: &StreamOptions,
     parent_cancel: &CancellationToken,
-    permit: OwnedSemaphorePermit,
-) {
+    permit: SlotPermit,
+) -> bool {
     let job_id = prep.plan.job_id.clone();
     let job_token = parent_cancel.child_token();
-    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+    let registered = crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
         id: job_id.clone(),
         kind: crate::kernel::jobs::JobKind::Agent,
         state: crate::kernel::jobs::JobState::Queued,
@@ -194,6 +178,9 @@ pub(super) fn submit(
         notify: true,
         owner_sid: parent_sid.to_owned(),
     });
+    if !registered && !crate::kernel::jobs::take_claim(&job_id) {
+        return false;
+    }
     crate::kernel::jobs::set_cancel(&job_id, job_token.clone());
     let steer = prep.steer_handle.clone();
     crate::kernel::jobs::set_steer_handle(&job_id, Arc::new(move |text: String| steer.push(text)));
@@ -232,4 +219,5 @@ pub(super) fn submit(
             },
         );
     }
+    true
 }
