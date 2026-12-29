@@ -7,7 +7,10 @@ use serde_json::json;
 
 use tokio_util::sync::CancellationToken;
 
-use super::job::{JobEntry, KIND_SPAWN, evict_idle, lock_registry, transcript_path_for};
+use super::job::{
+    CompletedPeer, JobEntry, KIND_SPAWN, evict_idle, lock_registry, push_completed,
+    transcript_path_for,
+};
 use super::job_ops::PeerCtx;
 use super::session::PeerSession;
 use super::template::PeerTemplate;
@@ -21,8 +24,12 @@ pub(super) async fn start_session(
     job_id: &str,
     template: &PeerTemplate,
     cwd: &Path,
+    cancel: &CancellationToken,
 ) -> Result<PeerSession, String> {
-    PeerSession::start(template.clone(), cwd, transcript_path_for(job_id)).await
+    tokio::select! {
+        res = PeerSession::start(template.clone(), cwd, transcript_path_for(job_id)) => res,
+        () = cancel.cancelled() => Err(format!("peer job {job_id} was cancelled while starting")),
+    }
 }
 
 /// Resolve a new job's cwd: call arg > parent cwd. Relative paths
@@ -62,6 +69,7 @@ pub(super) fn reserve_job(
     peer: &str,
     name: &str,
     first_cancel: &CancellationToken,
+    timeout_ms: Option<u64>,
 ) -> Result<u64, String> {
     let generation = {
         let mut reg = lock_registry();
@@ -71,6 +79,19 @@ pub(super) fn reserve_job(
                 "peer limit reached ({running} running, max {}); wait for a peer job to finish or kill one with peer_kill",
                 ctx.max_parallel.max(1)
             ));
+        }
+        // B2: register inside the peer lock (peer -> jobs -> STOPPED); a
+        // rejected row aborts before any JobEntry/ACP process exists.
+        if !crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+            id: job_id.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Peer,
+            state: crate::kernel::jobs::JobState::Queued,
+            name: name.to_owned(),
+            notify: true,
+            owner_sid: ctx.parent_sid.clone(),
+            timeout_ms,
+        }) {
+            return Err("owner session is stopped or inactive".to_owned());
         }
         let evicted = evict_idle(&mut reg);
         reg.seq += 1;
@@ -89,6 +110,9 @@ pub(super) fn reserve_job(
                 queue: Vec::new(),
                 touched,
                 generation,
+                timed_out: false,
+                watcher_done: None,
+                settling: false,
             },
         );
         drop(reg);
@@ -99,34 +123,34 @@ pub(super) fn reserve_job(
         }
         generation
     };
-    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
-        id: job_id.to_owned(),
-        kind: crate::kernel::jobs::JobKind::Peer,
-        state: crate::kernel::jobs::JobState::Queued,
-        name: name.to_owned(),
-        notify: true,
-        owner_sid: ctx.parent_sid.clone(),
-        timeout_ms: None,
-    });
+    super::job_watchdog::arm(job_id);
     Ok(generation)
 }
 
 /// Ensure a live Queued jobs row exists for a continue run: claim a
 /// terminal row, or register fresh when none is live.
-pub(super) fn ensure_queued_row(job_id: &str, parent_sid: &str, name: &str) {
+pub(super) fn ensure_queued_row(
+    job_id: &str,
+    parent_sid: &str,
+    name: &str,
+    timeout_ms: Option<u64>,
+) -> Result<(), String> {
     if let crate::kernel::jobs::ClaimOutcome::Missing =
         crate::kernel::jobs::claim(job_id, parent_sid, crate::kernel::jobs::JobKind::Peer)
-    {
-        crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+        && !crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
             id: job_id.to_owned(),
             kind: crate::kernel::jobs::JobKind::Peer,
             state: crate::kernel::jobs::JobState::Queued,
             name: name.to_owned(),
             notify: true,
             owner_sid: parent_sid.to_owned(),
-            timeout_ms: None,
-        });
+            timeout_ms,
+        })
+    {
+        return Err("owner session is stopped or inactive".to_owned());
     }
+    crate::kernel::jobs::set_timeout_ms(job_id, parent_sid, timeout_ms);
+    Ok(())
 }
 
 /// Write the job's store records (session row + peer_spawn event) after
@@ -169,4 +193,54 @@ pub(super) fn record_started(
         AppendOptions::default(),
     );
     Ok(())
+}
+
+pub(super) fn fail_start(job_id: &str, reason: &str) {
+    super::job_watchdog::disarm(job_id);
+    let mut reg = lock_registry();
+    let timed_out = reg.jobs.get(job_id).is_some_and(|e| e.timed_out);
+    if let Some(entry) = reg.jobs.remove(job_id)
+        && (timed_out || !entry.queue.is_empty())
+    {
+        let wake = !crate::kernel::jobs::owner_stopped(&entry.parent_sid);
+        push_completed(
+            &mut reg,
+            CompletedPeer {
+                parent_sid: entry.parent_sid,
+                job_id: job_id.to_owned(),
+                peer: entry.peer,
+                status: if timed_out {
+                    "timeout".to_owned()
+                } else {
+                    "error".to_owned()
+                },
+                name: entry.name.clone(),
+                outcome: if timed_out {
+                    crate::kernel::jobs::JobOutcome::Timeout
+                } else {
+                    crate::kernel::jobs::JobOutcome::Error
+                },
+                report: if timed_out {
+                    format!("{reason}; peer job timed out while starting")
+                } else {
+                    format!(
+                        "{reason}; dropped queued steer(s): {}",
+                        entry.queue.join(" | ")
+                    )
+                },
+                transcript_path: transcript_path_for(job_id).to_string_lossy().into_owned(),
+                usage: json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
+                wake,
+            },
+        );
+    }
+    // S2: mirror under the peer lock, notify after releasing it.
+    if timed_out {
+        super::job::mirror_settled(job_id, "timeout");
+    } else {
+        super::job::mirror_cancelled(job_id, crate::kernel::jobs::JobOutcome::Error);
+    }
+    drop(reg);
+    crate::kernel::jobs::notify_completion();
+    super::job_report::notify_completion();
 }
