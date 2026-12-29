@@ -43,6 +43,7 @@ mod compact;
 mod compact_bytes;
 mod entry;
 mod hooks_notice;
+mod job_control;
 mod media_read;
 mod output_cut;
 mod params;
