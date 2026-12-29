@@ -5,11 +5,10 @@
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job::{CompletedPeer, lock_registry, push_completed, transcript_path_for};
+use super::job::{lock_registry, timeout_arg};
 use super::job_ops::{PeerCtx, ack, id_arg, kill, name_arg, steer, text_arg};
 use super::lookup_peer;
 use super::template::PeerTemplate;
-
 pub async fn call(ctx: &PeerCtx, name: &str, input: &Value) -> Result<String, String> {
     match name {
         super::PROMPT_NAME => prompt(ctx, input).await,
@@ -28,12 +27,13 @@ async fn prompt(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     let job_id = id_arg(input, "job_id")?;
     let peer = id_arg(input, "peer")?;
     let workdir = id_arg(input, "workdir")?;
+    let timeout_ms = timeout_arg(input)?;
     match (job_id, peer) {
         (Some(_), Some(_)) => Err(
             "peer_prompt takes either job_id (continue a job) or peer (start a new job), not both"
                 .to_owned(),
         ),
-        (Some(job_id), None) => continue_job(ctx, &job_id, task),
+        (Some(job_id), None) => continue_job(ctx, &job_id, task, timeout_ms),
         (None, Some(peer)) => {
             // Name validated before any slot/session work; with job_id
             // (continue) it is ignored entirely.
@@ -43,7 +43,7 @@ async fn prompt(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
                     "name must match [A-Za-z0-9._-]{{1,64}} (got {name:?})"
                 ));
             }
-            start_named(ctx, &peer, task, workdir, &name).await
+            start_named(ctx, &peer, task, workdir, &name, timeout_ms).await
         }
         (None, None) => {
             Err("peer_prompt without job_id requires peer (a peer template name)".to_owned())
@@ -57,6 +57,7 @@ async fn start_named(
     task: String,
     workdir: Option<String>,
     name: &str,
+    timeout_ms: Option<u64>,
 ) -> Result<String, String> {
     if let Some(err) = ctx.errors.iter().find(|e| e.name == peer) {
         return Err(format!(
@@ -70,10 +71,15 @@ async fn start_named(
             format!("unknown peer {peer:?} (available: {})", known.join(", "))
         })?
         .clone();
-    start_job(ctx, template, task, workdir, name).await
+    start_job(ctx, template, task, workdir, name, timeout_ms).await
 }
 
-fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, String> {
+fn continue_job(
+    ctx: &PeerCtx,
+    job_id: &str,
+    task: String,
+    timeout_ms: Option<u64>,
+) -> Result<String, String> {
     let cancel = CancellationToken::new();
     let (session, peer, name, parent_sid) = {
         let mut reg = lock_registry();
@@ -108,14 +114,27 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
                 ctx.max_parallel.max(1)
             ));
         }
-        let session = entry
-            .session
-            .take()
-            .ok_or_else(|| format!("peer job {job_id} has no live session; start a new job"))?;
+        if crate::kernel::jobs::owner_stopped(&ctx.parent_sid) {
+            return Err("owner session is stopped or inactive".to_owned());
+        }
+        if entry.session.is_none() {
+            return Err(format!(
+                "peer job {job_id} has no live session; start a new job"
+            ));
+        }
+        let row_name = entry.name.clone();
+        super::job_start::ensure_queued_row(job_id, &ctx.parent_sid, &row_name, timeout_ms)?;
+        let Some(session) = entry.session.take() else {
+            return Err(format!(
+                "peer job {job_id} has no live session; start a new job"
+            ));
+        };
         // Defensive: an idle job should never carry queued steers, but
         // drop any leftovers so they cannot run after the new task.
         entry.queue.clear();
         entry.running = true;
+        entry.settling = false;
+        entry.timed_out = false;
         entry.cancel = Some(cancel.clone());
         entry.steer = Some(session.conn());
         entry.touched = seq;
@@ -126,7 +145,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
             entry.parent_sid.clone(),
         )
     };
-    super::job_start::ensure_queued_row(job_id, &parent_sid, &name);
+    super::job_watchdog::arm(job_id);
     super::job_run::spawn_turn(
         ctx.store.clone(),
         job_id.to_owned(),
@@ -154,40 +173,9 @@ impl StartGuard {
 impl Drop for StartGuard {
     fn drop(&mut self) {
         if self.armed {
-            fail_start(&self.job_id, "peer job was aborted while starting");
+            super::job_start::fail_start(&self.job_id, "peer job was aborted while starting");
         }
     }
-}
-
-fn fail_start(job_id: &str, reason: &str) {
-    let mut reg = lock_registry();
-    if let Some(entry) = reg.jobs.remove(job_id)
-        && !entry.queue.is_empty()
-    {
-        push_completed(
-            &mut reg,
-            CompletedPeer {
-                parent_sid: entry.parent_sid,
-                job_id: job_id.to_owned(),
-                peer: entry.peer,
-                status: "error".to_owned(),
-                name: entry.name.clone(),
-                outcome: crate::kernel::jobs::JobOutcome::Error,
-                report: format!(
-                    "{reason}; dropped queued steer(s): {}",
-                    entry.queue.join(" | ")
-                ),
-                transcript_path: transcript_path_for(job_id).to_string_lossy().into_owned(),
-                usage: json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true }),
-                wake: true,
-            },
-        );
-    }
-    // S2: mirror under the peer lock, notify after releasing it.
-    super::job::mirror_cancelled(job_id, crate::kernel::jobs::JobOutcome::Error);
-    drop(reg);
-    crate::kernel::jobs::notify_completion();
-    super::job_report::notify_completion();
 }
 
 async fn start_job(
@@ -196,6 +184,7 @@ async fn start_job(
     task: String,
     workdir: Option<String>,
     name: &str,
+    timeout_ms: Option<u64>,
 ) -> Result<String, String> {
     // Resolve/validate cwd before minting an id or reserving a slot.
     let cwd = super::job_start::resolve_job_cwd(ctx, workdir.as_deref())?;
@@ -208,13 +197,19 @@ async fn start_job(
     // Reserve the slot before spawning so parallel prompts cannot
     // overshoot peer_max_parallel while the session starts.
     let first_cancel = CancellationToken::new();
-    let generation =
-        super::job_start::reserve_job(ctx, &job_id, &template.name, name, &first_cancel)?;
+    let generation = super::job_start::reserve_job(
+        ctx,
+        &job_id,
+        &template.name,
+        name,
+        &first_cancel,
+        timeout_ms,
+    )?;
     let mut guard = StartGuard {
         job_id: job_id.clone(),
         armed: true,
     };
-    match super::job_start::start_session(ctx, &job_id, &template, &cwd).await {
+    match super::job_start::start_session(ctx, &job_id, &template, &cwd, &first_cancel).await {
         Ok(session) => {
             let cancelled = first_cancel.is_cancelled() || {
                 let reg = lock_registry();
@@ -230,13 +225,13 @@ async fn start_job(
                 session.kill_child();
                 guard.disarm();
                 let reason = format!("peer job {job_id} was cancelled while starting");
-                fail_start(&job_id, &reason);
+                super::job_start::fail_start(&job_id, &reason);
                 return Err(reason);
             }
             if let Err(e) = super::job_start::record_started(ctx, &job_id, &template, &cwd, name) {
                 session.kill_child();
                 guard.disarm();
-                fail_start(&job_id, &e);
+                super::job_start::fail_start(&job_id, &e);
                 return Err(e);
             }
             let peer = template.name.clone();
@@ -261,7 +256,7 @@ async fn start_job(
                 session.kill_child();
                 guard.disarm();
                 let reason = format!("peer job {job_id} was cancelled while starting");
-                fail_start(&job_id, &reason);
+                super::job_start::fail_start(&job_id, &reason);
                 return Err(reason);
             }
             guard.disarm();
@@ -279,7 +274,7 @@ async fn start_job(
         }
         Err(e) => {
             guard.disarm();
-            fail_start(&job_id, &e);
+            super::job_start::fail_start(&job_id, &e);
             Err(e)
         }
     }
