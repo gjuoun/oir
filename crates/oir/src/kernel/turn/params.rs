@@ -10,7 +10,7 @@ use crate::kernel::store::StoreError;
 
 use crate::kernel::hooks::HookSpec;
 
-use super::SteerQueue;
+use super::{SessionRunFactory, SteerQueue};
 
 /// Parameters of one Turn.
 #[derive(Clone)]
@@ -38,6 +38,9 @@ pub struct TurnParams {
     /// Daemon seam: resolves a subagent template's `model:` to its spec
     /// and caps-derived limits at spawn (OIR-174); None outside the daemon.
     pub model_resolver: Option<crate::kernel::catalog::ModelResolver>,
+    /// Daemon seam (OIR-176): acquires the child session lease for
+    /// executor-run subagent jobs; None outside the daemon.
+    pub session_run: Option<SessionRunFactory>,
 }
 
 impl fmt::Debug for TurnParams {
@@ -56,6 +59,7 @@ impl fmt::Debug for TurnParams {
                 "model_resolver",
                 &self.model_resolver.as_ref().map(|_| "<fn>"),
             )
+            .field("session_run", &self.session_run.as_ref().map(|_| "<fn>"))
             .finish()
     }
 }
