@@ -30,4 +30,4 @@ mod values;
 
 pub use load::{apply_overrides, config_dir_from, load, load_base, load_with};
 pub use providers::{ModelConfig, ProviderConfig};
-pub use types::{CliOverrides, Config, ConfigError, PromptCache, Subagents};
+pub use types::{CacheRetention, CliOverrides, Config, ConfigError, Subagents};
