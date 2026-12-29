@@ -15,6 +15,7 @@ pub(super) enum JobStatus {
     Running,
     Completed { exit_code: i32 },
     Killed { exit_code: i32 },
+    TimedOut { exit_code: i32 },
 }
 
 impl JobStatus {
@@ -23,6 +24,7 @@ impl JobStatus {
             JobStatus::Running => "running".to_string(),
             JobStatus::Completed { exit_code } => format!("completed (exit {exit_code})"),
             JobStatus::Killed { .. } => "killed".to_string(),
+            JobStatus::TimedOut { .. } => "timeout".to_string(),
         }
     }
     pub(super) fn is_finished(&self) -> bool {
@@ -31,13 +33,14 @@ impl JobStatus {
     pub(super) fn exit_code(&self) -> Option<i32> {
         match self {
             JobStatus::Running => None,
-            JobStatus::Completed { exit_code } | JobStatus::Killed { exit_code } => {
-                Some(*exit_code)
-            }
+            JobStatus::Completed { exit_code }
+            | JobStatus::Killed { exit_code }
+            | JobStatus::TimedOut { exit_code } => Some(*exit_code),
         }
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Job {
     pub(super) id: String,
     pub(super) pid: u32,
@@ -47,8 +50,10 @@ pub(super) struct Job {
     pub(super) status: JobStatus,
     pub(super) output: Arc<Mutex<Capture>>,
     pub(super) kill_requested: Arc<AtomicBool>,
+    pub(super) timed_out: bool,
     pub(super) notified: bool,
     pub(super) notify: bool,
+    pub(super) foreground: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +63,7 @@ pub struct CompletedJob {
     pub exit_code: Option<i32>,
     pub status_label: String,
     pub tail: String,
+    pub outcome: crate::kernel::jobs::JobOutcome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +137,7 @@ pub(super) fn eviction_position(jobs: &[Job]) -> Option<usize> {
         .or_else(|| jobs.iter().position(|j| j.status.is_finished()))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_job(
     command: &str,
     pid: u32,
@@ -138,79 +145,41 @@ pub(super) fn push_job(
     output: Arc<Mutex<Capture>>,
     kill_requested: Arc<AtomicBool>,
     notify: bool,
+    started: Instant,
+    timeout_ms: Option<u64>,
+    foreground: bool,
 ) -> Result<String, String> {
     let mut reg = registry()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if reg.jobs.len() >= MAX_JOBS {
-        match eviction_position(&reg.jobs) {
-            Some(pos) => {
-                let evicted = reg.jobs.remove(pos);
-                super::mirror_job_removed(&evicted.id);
-            }
-            None => return Err(format!("too many background jobs (max {MAX_JOBS})")),
-        }
-    }
     let id = format!("j{}", reg.next);
+    if !super::mirror_job_registered(&id, owner.as_deref(), command, notify, timeout_ms) {
+        return Err("owner session is stopped or inactive".to_owned());
+    }
+    if reg.jobs.len() >= MAX_JOBS {
+        let Some(pos) = eviction_position(&reg.jobs) else {
+            super::mirror_job_removed(&id);
+            return Err(format!("too many background jobs (max {MAX_JOBS})"));
+        };
+        let evicted = reg.jobs.remove(pos);
+        super::mirror_job_removed(&evicted.id);
+    }
     reg.next += 1;
-    super::mirror_job_registered(&id, owner.as_deref(), command, notify);
     reg.jobs.push(Job {
         id: id.clone(),
         pid,
         command: command.to_string(),
         owner,
-        started: Instant::now(),
+        started,
         status: JobStatus::Running,
         output,
         kill_requested,
+        timed_out: false,
         notified: false,
         notify,
+        foreground,
     });
     Ok(id)
-}
-
-pub(super) fn record_finished(id: &str, code: i32, killed: bool) {
-    let mut notify_waiter = false;
-    {
-        if let Ok(mut reg) = registry().lock()
-            && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id)
-        {
-            job.status = if killed {
-                JobStatus::Killed { exit_code: code }
-            } else {
-                JobStatus::Completed { exit_code: code }
-            };
-            notify_waiter = job.notify;
-            let owner = job.owner.clone();
-            // B1: settle under the shell lock (shell -> jobs order)
-            // so `take_completed` cannot interleave between the
-            // finished status and the pending-wake note.
-            let (state, outcome) = if killed {
-                (
-                    crate::kernel::jobs::JobState::Cancelled,
-                    crate::kernel::jobs::JobOutcome::Killed,
-                )
-            } else {
-                (
-                    crate::kernel::jobs::JobState::Done,
-                    crate::kernel::jobs::JobOutcome::Ok,
-                )
-            };
-            crate::kernel::jobs::settle_bash(
-                id,
-                state,
-                outcome,
-                code,
-                notify_waiter,
-                owner.as_deref(),
-            );
-        }
-    }
-    // Wake turn loops waiting on this job (locks already released).
-    crate::kernel::jobs::notify_completion();
-    if notify_waiter {
-        completion_notify().notify_waiters();
-    }
 }
 
 /// Start a background shell; reader/waiter run on dedicated OS threads.
@@ -220,6 +189,19 @@ pub fn spawn_background(
     owner_session: Option<String>,
     notify: bool,
 ) -> Result<JobHandle, String> {
+    spawn_background_with_timeout(command, cwd, owner_session, notify, None)
+}
+
+/// Like [spawn_background] with an optional per-job timeout (ms from spawn).
+pub fn spawn_background_with_timeout(
+    command: &str,
+    cwd: &Path,
+    owner_session: Option<String>,
+    notify: bool,
+    timeout_ms: Option<u64>,
+) -> Result<JobHandle, String> {
+    let timeout_ms = timeout_ms.filter(|ms| crate::kernel::jobs::valid_timeout_ms(*ms));
+    let started = Instant::now();
     let mut child = shell_command(command, cwd)
         .spawn()
         .map_err(|err| format!("failed to start shell: {err}"))?;
@@ -227,71 +209,40 @@ pub fn spawn_background(
     let stdout = child.stdout.take();
     let output = Arc::new(Mutex::new(Capture::default()));
     let kill_requested = Arc::new(AtomicBool::new(false));
-    let id = push_job(
+    let id = match push_job(
         command,
         pid,
         owner_session,
         output.clone(),
         kill_requested.clone(),
         notify,
-    )?;
+        started,
+        timeout_ms,
+        false,
+    ) {
+        Ok(id) => id,
+        Err(err) => {
+            super::blocking::kill_group_sync(pid);
+            let _ = child.wait();
+            return Err(err);
+        }
+    };
+    if let Some(deadline) =
+        timeout_ms.and_then(|ms| started.checked_add(std::time::Duration::from_millis(ms)))
+    {
+        super::tail::spawn_watchdog(id.clone(), deadline);
+    }
     let reader = spawn_reader(stdout, output);
     let waiter_id = id.clone();
     thread::spawn(move || {
         let status = child.wait().ok();
         let code = exit_code(status);
         let _ = reader.join();
-        record_finished(&waiter_id, code, kill_requested.load(Ordering::SeqCst));
+        super::finish::record_finished(&waiter_id, code, kill_requested.load(Ordering::SeqCst));
     });
     Ok(JobHandle { id, pid })
 }
 
 pub(super) fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or("")
-}
-
-fn completion_notify() -> &'static tokio::sync::Notify {
-    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    NOTIFY.get_or_init(tokio::sync::Notify::new)
-}
-
-/// True when the session still has a running background job with notify=true.
-pub fn has_running_notify(owner: &str) -> bool {
-    let reg = registry()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    reg.jobs
-        .iter()
-        .any(|job| job.notify && job.owner.as_deref() == Some(owner) && !job.status.is_finished())
-}
-
-/// Waits for any notify=true job owned by `owner` to finish.
-pub async fn wait_completed(owner: &str) {
-    loop {
-        let notified = completion_notify().notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        let (running, ready) = {
-            let reg = registry()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut running = false;
-            let mut ready = false;
-            for job in &reg.jobs {
-                if !job.notify || job.owner.as_deref() != Some(owner) {
-                    continue;
-                }
-                if job.status.is_finished() {
-                    ready |= !job.notified;
-                } else {
-                    running = true;
-                }
-            }
-            (running, ready)
-        };
-        if !running || ready {
-            return;
-        }
-        notified.await;
-    }
 }
