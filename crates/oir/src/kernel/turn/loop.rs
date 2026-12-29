@@ -207,7 +207,7 @@ pub(super) async fn loop_impl(
             on_event,
         ))
         .await?;
-        if crate::tools::shell::has_running_notify(sid)
+        if crate::tools::shell::has_live_notify_job(sid)
             && crate::tools::shell::poll_limit_hit(sid)
             && let Some(outcome) = stop_on_poll_limit(
                 store,
