@@ -14,9 +14,9 @@ oir 内置子 Agent：通过 `agent_prompt` / `agent_steer` / `agent_kill` 三�
 
 | 工具           | 字段                                                                                                                                                                     | 作用                                                                          |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（新建 job 时必填；带 `job_id` 续跑时省略）、`context`（`fresh` / `fork`，默认 `fresh`）、`workdir`（可选，新 job 的工作目录） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
+| `agent_prompt` | `task`（必填）、`job_id`（可选）、`preset`（新建 job 时必填；带 `job_id` 续跑时省略）、`context`（`fresh` / `fork`，默认 `fresh`）、`workdir`（可选，新 job 的工作目录）、`timeout_ms`（可选，新起/续跑都生效，从 submit 计时，到期取消并结算 cancelled/outcome=timeout） | 不带 `job_id` 新起一个 job；带 `job_id` 给已结束的 job 再派一轮（保留上下文） |
 | `agent_steer`  | `task`、`job_id`（都必填）                                                                                                                                               | 给运行中或排队中的 job 追加指令                                               |
-| `agent_kill`   | `job_id`（必填）                                                                                                                                                         | 取消 job 的当前 turn；之后仍可用 `agent_prompt` 续跑                          |
+| `agent_kill`   | `job_id`（必填）                                                                                                                                                         | 取消 job 的当前 turn，连带杀其名下子 job 并丢弃排队 steer/pending；父收到一条 cancelled 报告；之后仍可用 `agent_prompt` 续跑 |
 
 - 新起的 job 始终在后台运行：调用只准备并入队，立即返回带 `job_id` 的 ack。用 `Promise.all` 可以一次派出一批子 agent：
 
@@ -31,7 +31,7 @@ log({ acks });
 - job 在独立执行器线程上立即并发运行（全 daemon 一个 FIFO 槽位计数，见下方上限）；父会话在后续步骤边界等待本会话的 notify job 全部结算，再把报告按顺序作为 `<agent-result job-id="…" name="…" outcome="…">` `context` 事件注入（正文即报告本身），Turn 结束时同样等待。
 - `context: fresh`（默认）只给子 agent 任务本身；`fork` 把父会话到派生时为止的历史一起带过去。
 - `workdir`（可选）：新起 job 的工作目录，即子 session 的 cwd（`read` / `write` / `edit` / `bash` 的相对路径都相对它）；相对路径相对父会话 cwd 解析，目录必须已存在，否则报错；不传（或纯空白）继承父会话 cwd；带 `job_id` 续跑时忽略，沿用原 session 的 cwd。
-- 带 `job_id` 续跑正在运行或排队的 job 会报错，改用 `agent_steer`；对空闲 job 调用 `agent_steer` 会报错，改用 `agent_prompt`；对空闲 job 调用 `agent_kill` 是幂等的空操作。
+- 带 `job_id` 续跑正在运行或排队的 job 会报错，改用 `agent_steer`；对空闲 job 调用 `agent_steer` 会报错，改用 `agent_prompt`；对空闲 job 调用 `agent_kill` 是幂等的空操作。`agent_kill` 会连带递归终止该 job 名下的子 job（bash/agent/peer），并丢弃排队的 steer 与 stale pending——排队 steer 之后不会再执行，父会话只收到一条 cancelled 报告。
 
 ## preset 模板
 
@@ -69,6 +69,7 @@ tools: [read, bash]
 - `subagent_max_parallel`：默认 **20**（≥ 1），全 daemon 一个计数：queued+running 的子 agent job 总数按每次调用各自的上限判断能否进入，超限时 FIFO 等槽（等槽可被取消），不是每会话或每批次单独一组槽位（codemode 内准备阶段同样适用）。
 - `subagent_max_depth` 配置键已删除（OIR-175）：subagent 不可嵌套，子 session 不声明 `agent_*` / `peer_*` 六个工具（`job_*` / `process` 仍可用；模板 `tools` 含 `process` 时三个 `job_*` 均放行，仅含单个 `job_*` 不放行 `process` alias）；配置里再写该键会报 removed 配置错误。
 - 每个 job 正常结束时，最终报告写到系统临时目录的 `oir/agent-<8hex>-report.md`，父会话消息里不再有 `report: <路径>` 行，路径只在结果事件 payload 的 `path` 字段里（指该 job 自己的路径）。结果 JSON 里的 `report_path` 是另一个文件：根会话本轮最终文本的落盘路径（仅 `--output-format json` / `stream-json`），与单个 job 的 report 不是同一个。
+- 子 session 终态结算前会回收它名下的活 job（含 `notify=false`）：子 session 退出时这些 job 被杀，所以在子 session 里起的常驻 server 随其退出被杀（root session 的 `notify=false` job 保留到注册表淘汰）。
 
 ## 与 Peer 的关系
 
