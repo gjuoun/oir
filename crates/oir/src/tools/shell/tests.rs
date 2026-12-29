@@ -256,3 +256,22 @@ async fn shell_poll_limit_kill_does_not_count() {
     assert!(poll_limit_hit(&sid));
     reset_poll_count(&sid);
 }
+
+#[tokio::test]
+async fn shell_job_mirrored_into_kernel_jobs() {
+    let handle = spawn_background(
+        "printf mirror-bg\n",
+        &std::env::temp_dir(),
+        Some("owner-mirror-bash".to_owned()),
+        true,
+    )
+    .expect("spawn");
+    let out = wait_status(&handle.id, "completed").await;
+    assert!(!out.is_error, "{}", out.content);
+    let detail = crate::kernel::jobs::get(&handle.id).expect("mirrored bash row");
+    assert_eq!(detail.kind, crate::kernel::jobs::JobKind::Bash);
+    assert_eq!(detail.state, crate::kernel::jobs::JobState::Done);
+    assert_eq!(detail.exit_code, Some(0));
+    assert_eq!(detail.owner_sid, "owner-mirror-bash");
+    assert!(detail.name.contains("printf mirror-bg"), "{}", detail.name);
+}
