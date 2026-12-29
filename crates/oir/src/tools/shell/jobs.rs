@@ -136,13 +136,15 @@ pub(super) fn push_job(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if reg.jobs.len() >= MAX_JOBS {
         if let Some(pos) = reg.jobs.iter().position(|j| j.status.is_finished()) {
-            reg.jobs.remove(pos);
+            let evicted = reg.jobs.remove(pos);
+            super::mirror_job_removed(&evicted.id);
         } else {
             return Err(format!("too many background jobs (max {MAX_JOBS})"));
         }
     }
     let id = format!("j{}", reg.next);
     reg.next += 1;
+    super::mirror_job_registered(&id, owner.as_deref(), command, notify);
     reg.jobs.push(Job {
         id: id.clone(),
         pid,
@@ -172,6 +174,7 @@ pub(super) fn record_finished(id: &str, code: i32, killed: bool) {
             notify_waiter = job.notify;
         }
     }
+    super::mirror_job_finished(id, code, killed);
     // Wake turn loops waiting on this job (lock already released).
     if notify_waiter {
         completion_notify().notify_waiters();
