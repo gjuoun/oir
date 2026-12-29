@@ -1,24 +1,22 @@
 //! Per-session daemon runtime state: running turns and pending
 //! steer/queue controls shared across connections.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
-use crate::kernel::turn::{SessionLease, SteerQueue};
-
 #[derive(Default)]
-struct Slot {
-    run: Option<RunState>,
-    steer: VecDeque<String>,
-    queue: VecDeque<String>,
+pub(super) struct Slot {
+    pub(super) run: Option<RunState>,
+    pub(super) steer: VecDeque<String>,
+    pub(super) queue: VecDeque<String>,
 }
 
-struct RunState {
-    id: u64,
-    token: CancellationToken,
+pub(super) struct RunState {
+    pub(super) id: u64,
+    pub(super) token: CancellationToken,
 }
 
 /// Outcome of `Sessions::enqueue_control` (single-lock check+push).
@@ -38,6 +36,12 @@ pub(crate) enum ControlPush {
 pub(crate) struct Sessions {
     next_id: AtomicU64,
     inner: Mutex<HashMap<String, Slot>>,
+    /// Woken on steer/queue enqueues (runner sampling, OIR-179).
+    changed: Arc<tokio::sync::Notify>,
+    /// Sessions stopped via `stop` whose slot is gone or going;
+    /// cleared by the next successful `begin_run_with`. Lock order:
+    /// inner -> stopped (never the reverse).
+    stopped: Mutex<HashSet<String>>,
 }
 
 /// Lease for one session run (a connection loop or detached control run).
@@ -56,9 +60,26 @@ impl Drop for RunLease {
     }
 }
 
+pub(super) fn pop_locked(slot: &mut Slot, id: u64) -> Option<String> {
+    if slot
+        .run
+        .as_ref()
+        .is_none_or(|run| run.id != id || run.token.is_cancelled())
+    {
+        return None;
+    }
+    slot.queue.pop_front().or_else(|| slot.steer.pop_front())
+}
+
 impl Sessions {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
         self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn lock_stopped(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.stopped
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -75,7 +96,31 @@ impl Sessions {
         sid: &str,
         parent: &CancellationToken,
     ) -> Result<RunLease, String> {
+        self.begin_run_inner(sid, parent, false)
+    }
+
+    /// Atomic stopped-check + lease acquisition for the wake
+    /// watchdog (S1): the stopped set is consulted and cleared
+    /// while the map lock is held (inner -> stopped order), so a
+    /// concurrent `stop` cannot slip between the check and the
+    /// lease (or be overwritten by one).
+    pub(crate) fn begin_run_if_not_stopped(
+        self: &Arc<Self>,
+        sid: &str,
+    ) -> Result<RunLease, String> {
+        self.begin_run_inner(sid, &CancellationToken::new(), true)
+    }
+
+    fn begin_run_inner(
+        self: &Arc<Self>,
+        sid: &str,
+        parent: &CancellationToken,
+        must_not_be_stopped: bool,
+    ) -> Result<RunLease, String> {
         let mut map = self.lock();
+        if must_not_be_stopped && self.lock_stopped().contains(sid) {
+            return Err(format!("session {sid} is stopped"));
+        }
         let slot = map.entry(sid.to_owned()).or_default();
         if slot.run.is_some() {
             return Err(format!("session {sid} is already running"));
@@ -86,6 +131,10 @@ impl Sessions {
             id,
             token: token.clone(),
         });
+        // S1: clear stopped under the map lock (inner -> stopped),
+        // never after releasing it where a racing stop could be
+        // overwritten.
+        self.lock_stopped().remove(sid);
         Ok(RunLease {
             sessions: Arc::clone(self),
             sid: sid.to_owned(),
@@ -116,17 +165,44 @@ impl Sessions {
     }
 
     /// Steer on a running session injects; on an idle session it queues.
-    /// Returns whether a turn is currently running.
+    /// Returns whether a turn is currently running. Production
+    /// steers go through enqueue_control (N1); kept for tests.
+    #[cfg(test)]
     pub(crate) fn steer(&self, sid: &str, text: String) -> bool {
-        let mut map = self.lock();
-        let slot = map.entry(sid.to_owned()).or_default();
-        let running = slot.run.is_some();
-        if running {
-            slot.steer.push_back(text);
-        } else {
-            slot.queue.push_back(text);
-        }
+        let running = {
+            let mut map = self.lock();
+            let slot = map.entry(sid.to_owned()).or_default();
+            let running = slot.run.is_some();
+            if running {
+                slot.steer.push_back(text);
+            } else {
+                slot.queue.push_back(text);
+            }
+            running
+        };
+        self.changed.notify_waiters();
         running
+    }
+
+    /// Wakeups for steer/queue enqueues; `enable` before sampling.
+    pub(crate) fn changed(&self) -> Arc<tokio::sync::Notify> {
+        self.changed.clone()
+    }
+
+    pub(crate) fn steer_len(&self, sid: &str) -> usize {
+        self.lock().get(sid).map_or(0, |slot| slot.steer.len())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn queue_len(&self, sid: &str) -> usize {
+        self.lock().get(sid).map_or(0, |slot| slot.queue.len())
+    }
+
+    // Production gating goes through begin_run_if_not_stopped (S1);
+    // this remains for tests/diagnostics.
+    #[cfg(test)]
+    pub(crate) fn is_stopped(&self, sid: &str) -> bool {
+        self.lock_stopped().contains(sid)
     }
 
     /// Single-lock control enqueue (S4): checks the running state
@@ -156,6 +232,8 @@ impl Sessions {
         } else {
             return ControlPush::RunningQueueRejected;
         }
+        drop(map);
+        self.changed.notify_waiters();
         ControlPush::Running
     }
 
@@ -167,6 +245,7 @@ impl Sessions {
             .or_default()
             .queue
             .push_back(text);
+        self.changed.notify_waiters();
     }
 
     pub(crate) fn stop(&self, sid: &str) -> Result<(), String> {
@@ -180,6 +259,8 @@ impl Sessions {
         run.token.cancel();
         slot.steer.clear();
         slot.queue.clear();
+        // S1: mark stopped under the map lock (inner -> stopped).
+        self.lock_stopped().insert(sid.to_owned());
         Ok(())
     }
 
@@ -190,63 +271,28 @@ impl Sessions {
             .map_or_else(Vec::new, |slot| slot.steer.drain(..).collect())
     }
 
+    /// Pops one queued (before steer) message for run `id` without
+    /// any finish decision; None when empty or the run is not ours.
+    pub(crate) fn pop_next(&self, sid: &str, id: u64) -> Option<String> {
+        let mut map = self.lock();
+        let slot = map.get_mut(sid)?;
+        pop_locked(slot, id)
+    }
+
     /// Pops the next queued/steer message, or atomically ends the run when
-    /// there is nothing left to deliver.
+    /// there is nothing left to deliver. Production uses
+    /// `next_or_finish_if_quiescent` (session_finish); kept for tests.
+    #[cfg(test)]
     pub(crate) fn next_or_finish(&self, sid: &str, id: u64) -> Option<String> {
         let mut map = self.lock();
         let slot = map.get_mut(sid)?;
-        if slot
-            .run
-            .as_ref()
-            .is_none_or(|run| run.id != id || run.token.is_cancelled())
-        {
-            return None;
-        }
-        if let Some(text) = slot.queue.pop_front().or_else(|| slot.steer.pop_front()) {
+        if let Some(text) = pop_locked(slot, id) {
             return Some(text);
         }
         slot.run = None;
         map.remove(sid);
         None
     }
-}
-
-/// Lease guard wrapping a daemon run lease: session show reads the
-/// slot, session steer/queue feed the child steer source, and the
-/// lease token is the child turn cancel (session stop cancels it).
-struct DaemonLease {
-    lease: RunLease,
-    sessions: Arc<Sessions>,
-    sid: String,
-}
-
-impl SessionLease for DaemonLease {
-    fn token(&self) -> CancellationToken {
-        self.lease.token.clone()
-    }
-
-    fn steer_source(&self) -> SteerQueue {
-        let sessions = self.sessions.clone();
-        let sid = self.sid.clone();
-        SteerQueue::new(move || sessions.take_steer(&sid))
-    }
-
-    fn push_steer(&self, text: String) {
-        self.sessions.steer(&self.sid, text);
-    }
-}
-
-pub(super) fn session_run_factory(
-    sessions: Arc<Sessions>,
-) -> crate::kernel::turn::SessionRunFactory {
-    Arc::new(move |sid: &str, parent: &CancellationToken| {
-        let lease = sessions.begin_run_with(sid, parent)?;
-        Ok(Box::new(DaemonLease {
-            lease,
-            sessions: sessions.clone(),
-            sid: sid.to_owned(),
-        }) as Box<dyn SessionLease>)
-    })
 }
 
 #[cfg(test)]

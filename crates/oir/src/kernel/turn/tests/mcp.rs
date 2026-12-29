@@ -1,4 +1,4 @@
-use super::agent_support::{child_body, parent_bodies, run_routed_seq_full, test_templates};
+use super::agent_support::{child_body, parent_bodies, run_routed_seq_full_impl, test_templates};
 use super::*;
 
 #[test]
@@ -68,7 +68,7 @@ async fn worker_child_inherits_mcp_and_calls_it() {
         "call_child_cm",
         r#"return await tools.mcp__slim__echo({ msg: "from-worker" });"#,
     );
-    let (_fx, bodies, outcome) = run_routed_seq_full(
+    let (_fx, bodies, outcome) = run_routed_seq_full_impl(
         "mcp-worker-inherit",
         "delegate mcp",
         vec![
@@ -95,6 +95,7 @@ async fn worker_child_inherits_mcp_and_calls_it() {
         &params(),
         test_templates(),
         Some(sup),
+        true,
     )
     .await;
     assert!((2..=4).contains(&outcome.steps), "{outcome:?}");

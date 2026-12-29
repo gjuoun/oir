@@ -1,7 +1,7 @@
 use super::agent_support::*;
 use super::*;
 use crate::kernel::catalog::{ModelResolver, ResolvedModel};
-use crate::kernel::turn::turn_subagent::{prepare_agent_call, run_prepared_child};
+use crate::kernel::turn::turn_subagent::{first_prompt, prepare_agent_call, run_prepared_child};
 
 fn model_template(name: &str, model: Option<&str>) -> subagent::Template {
     subagent::Template {
@@ -80,7 +80,15 @@ async fn agent_model_template_overrides_child_spec() {
         "caps-derived context_window"
     );
     let mut no_events = |_e: TurnEvent| {};
-    let out = run_prepared_child(&mut fx.store, &prep, &opts, &cancel, &mut no_events).await;
+    let out = run_prepared_child(
+        &mut fx.store,
+        &prep,
+        &opts,
+        first_prompt(&prep),
+        &cancel,
+        &mut no_events,
+    )
+    .await;
     assert_eq!(out.content, "PRO REPORT");
     server.abort();
     let bodies = bodies.lock().expect("bodies");
@@ -126,7 +134,15 @@ async fn agent_model_absent_keeps_parent_spec() {
     assert_eq!(prep.params.model, "group/flash");
     assert_eq!(prep.params.max_tokens, 1024, "parent max_tokens kept");
     let mut no_events = |_e: TurnEvent| {};
-    let out = run_prepared_child(&mut fx.store, &prep, &opts, &cancel, &mut no_events).await;
+    let out = run_prepared_child(
+        &mut fx.store,
+        &prep,
+        &opts,
+        first_prompt(&prep),
+        &cancel,
+        &mut no_events,
+    )
+    .await;
     assert_eq!(out.content, "PLAIN REPORT");
     server.abort();
     let bodies = bodies.lock().expect("bodies");

@@ -8,6 +8,8 @@ pub mod proto;
 pub mod server;
 pub mod session;
 pub mod session_control;
+pub mod session_finish;
+pub mod session_lease;
 pub mod session_run;
 pub mod session_turn;
 pub mod shared;

@@ -1,3 +1,9 @@
+//! Non-blocking completion injection at step boundaries plus the
+//! poll_limit turn end (OIR-179): this module never waits for live
+//! jobs — session runners own waiting and re-run wake turns, so a
+//! result that settles after the last injection stays pending in
+//! the jobs pending-wake table until the next turn.
+
 use super::hooks_notice::notify_turn_end;
 use super::*;
 
@@ -90,97 +96,8 @@ pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, Tur
     Ok(any)
 }
 
-/// Step-boundary drain (S1, old drain_background semantics restored):
-/// wait until NO notify agent job of this session is queued/running,
-/// so staggered completions batch into one injection and one next
-/// model request instead of one request per finished job. Returns
-/// true when a completed report is ready to inject.
-pub(super) async fn drain_agent_jobs(
-    sid: &str,
-    cancel: &CancellationToken,
-) -> Result<bool, TurnError> {
-    loop {
-        let notified = crate::kernel::jobs::completion_notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        if !crate::kernel::jobs::has_live_notify(sid, crate::kernel::jobs::JobKind::Agent) {
-            return Ok(
-                crate::kernel::jobs::wait_state(sid, crate::kernel::jobs::JobKind::Agent)
-                    == crate::kernel::jobs::WaitState::Ready,
-            );
-        }
-        tokio::select! {
-            () = &mut notified => {}
-            () = cancel.cancelled() => return Err(TurnError::Cancelled),
-        }
-    }
-}
-
-/// At a turn end (and at the turn-end branch), wait for a running notify
-/// subagent job of this session. Returns true when a completed report is
-/// ready to inject; false when no agent job is pending.
-pub(super) async fn wait_agent_jobs(
-    sid: &str,
-    cancel: &CancellationToken,
-) -> Result<bool, TurnError> {
-    loop {
-        let notified = crate::kernel::jobs::completion_notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        match crate::kernel::jobs::wait_state(sid, crate::kernel::jobs::JobKind::Agent) {
-            crate::kernel::jobs::WaitState::Ready => return Ok(true),
-            crate::kernel::jobs::WaitState::Idle => return Ok(false),
-            crate::kernel::jobs::WaitState::Running => {}
-        }
-        tokio::select! {
-            () = &mut notified => {}
-            () = cancel.cancelled() => return Err(TurnError::Cancelled),
-        }
-    }
-}
-
-/// At a turn end, wait for a running notify=true background bash job of this
-/// session. Returns true when a job finished (or was killed) so the loop
-/// continues and injects the <bash-result>; false when nothing is pending.
-pub(super) async fn wait_background_jobs(
-    sid: &str,
-    cancel: &CancellationToken,
-) -> Result<bool, TurnError> {
-    if !crate::tools::shell::has_running_notify(sid) {
-        return Ok(false);
-    }
-    tokio::select! {
-        () = crate::tools::shell::wait_completed(sid) => Ok(true),
-        () = cancel.cancelled() => Err(TurnError::Cancelled),
-    }
-}
-
-/// At a turn end, wait for a running peer job of this session (mirrors
-/// wait_background_jobs for bash). Returns true when a completed peer
-/// report is ready to inject; false when no peer job is running.
-pub(super) async fn wait_peer_jobs(
-    sid: &str,
-    cancel: &CancellationToken,
-) -> Result<bool, TurnError> {
-    loop {
-        let notified = crate::kernel::peer::completion_notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        match crate::kernel::peer::peer_wait_state(sid) {
-            crate::kernel::peer::PeerWait::Ready => return Ok(true),
-            crate::kernel::peer::PeerWait::Idle => return Ok(false),
-            crate::kernel::peer::PeerWait::Running => {}
-        }
-        tokio::select! {
-            () = &mut notified => {}
-            () = cancel.cancelled() => return Err(TurnError::Cancelled),
-        }
-    }
-}
-
 /// After a tool batch tripped the sliding-window process poll limit, stop
-/// asking the model for another step: wait for a running notify job so the
-/// loop can inject its <bash-result> and continue, or end the turn with
+/// asking the model for another step: end the turn immediately with
 /// stop_reason = poll_limit.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stop_on_poll_limit(
@@ -189,15 +106,14 @@ pub(super) async fn stop_on_poll_limit(
     params: &TurnParams,
     hook_ctx: &hooks::HookCtx<'_>,
     setup: &TurnSetup,
-    cancel: &CancellationToken,
+    _cancel: &CancellationToken,
     steps_done: usize,
     total: Usage,
     emit_events: bool,
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> Result<Option<TurnOutcome>, TurnError> {
-    if wait_background_jobs(sid, cancel).await? {
-        return Ok(None);
-    }
+    // OIR-179: do not wait for the bash job here; poll_limit ends
+    // this turn now and the runner wakes a fresh turn on settle.
     let outcome = TurnOutcome {
         stop_reason: Some("poll_limit".to_owned()),
         steps: steps_done,

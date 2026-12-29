@@ -18,29 +18,28 @@ mod codemode_agent_ctx;
 mod codemode_agent_limit;
 mod codemode_only;
 mod codemode_timeout;
+mod compact_prefix;
+mod compaction;
+mod events;
 mod hooks;
 mod hooks_e2e;
 mod hooks_e2e_more;
 mod hooks_stop;
 mod hooks_support;
+mod loops;
 #[cfg(feature = "tls")]
 mod mcp;
 mod media_read;
-mod peer_tools;
-
-mod compact_prefix;
-mod compaction;
 mod output_cut;
+mod peer_tools;
 mod perf_c1;
 mod project_context;
 mod retry;
 
-mod events;
-mod loops;
-
 mod agent_background;
 mod agent_executor;
 mod agent_executor_more;
+mod agent_executor_wait;
 mod agent_model;
 mod agent_report;
 mod agent_shared;
@@ -53,6 +52,7 @@ mod append_prompt;
 mod background_notify;
 mod background_notify_race;
 mod job_tools;
+mod runner_support;
 mod steer;
 
 async fn read_request(stream: &mut tokio::net::TcpStream) -> String {

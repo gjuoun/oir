@@ -59,7 +59,7 @@ async fn run_limit_turn(tag: &str, base: String, max_parallel: u32) -> (Fixture,
             "run all jobs",
             &params(),
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &opts_for(base.clone()),
             &cancel,
             Limits::from_parts(max_parallel),
             Subagents::On,
@@ -75,6 +75,18 @@ async fn run_limit_turn(tag: &str, base: String, max_parallel: u32) -> (Fixture,
     .await
     .expect("no hang")
     .expect("turn ok");
+    // OIR-179: no step-boundary drain; settle then a continue turn
+    // injects the reports (history still carries the parent marker).
+    super::runner_support::continue_after_settle(
+        &mut fx,
+        base,
+        &cancel,
+        Limits::from_parts(max_parallel),
+        &params(),
+        test_templates(),
+        None,
+    )
+    .await;
     (fx, outcome)
 }
 
@@ -110,10 +122,11 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
     let (base, bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2).await;
     server.abort();
-    // S1: the step boundary drains all notify jobs before the next
-    // parent request, so the turn is exactly 2 steps regardless of
-    // how staggered the completions are.
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    // OIR-179/S4+N3: first turn is 2 steps (acks, then final text),
+    // plus up to one reacting step per child settling after step 1
+    // (with max_parallel=2 the last two children can land on steps
+    // 3 and 4); reports also land via the continue turn.
+    assert!((2..=4).contains(&outcome.steps), "{outcome:?}");
     // S5 global pool: other parallel tests' jobs count against the
     // same daemon-wide slots, so this test's children may serialize
     // below 2 here; the limit itself (never above 2) plus progress
@@ -145,10 +158,13 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
         4,
         "four child sessions created"
     );
-    let n_bodies = bodies.lock().expect("bodies").len();
-    assert_eq!(
-        n_bodies, 6,
-        "2 parent requests (drain batches all reports) + 4 child requests: {n_bodies}"
+    let seen = bodies.lock().expect("bodies");
+    let child_n = seen.iter().filter(|b| b.contains("<active_agent")).count();
+    assert_eq!(child_n, 4, "one request per child: {child_n}");
+    let parent_n = seen.len() - child_n;
+    assert!(
+        (3..=5).contains(&parent_n),
+        "parent requests (initial, final, continue, +reacting steps): {parent_n}"
     );
 }
 
@@ -159,10 +175,10 @@ async fn codemode_agent_limit_parallel_one_serializes() {
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1).await;
     server.abort();
-    // S1: the step boundary drains all notify jobs before the next
-    // parent request, so the turn is exactly 2 steps regardless of
-    // how staggered the completions are.
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    // OIR-179/S4: first turn is 2 steps (acks, then final text),
+    // plus possibly one reacting step if a child settled before
+    // the final inject point; reports land via the continue turn.
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     assert_eq!(
         metrics.max.load(Ordering::SeqCst),
         1,
@@ -188,10 +204,10 @@ async fn codemode_agent_limit_error_does_not_block_queue() {
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1).await;
     server.abort();
-    // S1: the step boundary drains all notify jobs before the next
-    // parent request, so the turn is exactly 2 steps regardless of
-    // how staggered the completions are.
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    // OIR-179/S4: first turn is 2 steps (acks, then final text),
+    // plus possibly one reacting step if a child settled before
+    // the final inject point; reports land via the continue turn.
+    assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     assert_eq!(metrics.max.load(Ordering::SeqCst), 1, "limit still honored");
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);

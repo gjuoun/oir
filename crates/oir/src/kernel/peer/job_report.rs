@@ -35,6 +35,11 @@ pub fn take_completed(parent_sid: &str) -> Vec<CompletedPeer> {
         }
     }
     reg.completed = keep;
+    for done in &taken {
+        if done.wake {
+            crate::kernel::jobs::note_wake_taken(&done.job_id);
+        }
+    }
     taken
 }
 
@@ -61,6 +66,7 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
             report,
             transcript_path,
             usage,
+            wake,
         } = peer;
         let text = crate::kernel::jobs::result_text(
             crate::kernel::jobs::JobKind::Peer,
@@ -89,8 +95,8 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
         );
         if let Err(e) = result {
             let mut rest = vec![CompletedPeer {
-                parent_sid,
-                job_id,
+                parent_sid: parent_sid.clone(),
+                job_id: job_id.clone(),
                 peer: peer_name,
                 status,
                 name,
@@ -98,9 +104,18 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
                 report,
                 transcript_path,
                 usage,
+                wake,
             }];
             rest.extend(iter);
+            // B2: re-note every wake item (including repeated
+            // job_ids from earlier steered rounds) while holding
+            // the peer lock, before the queue is visible again.
             let mut reg = lock_registry();
+            for done in &rest {
+                if done.wake {
+                    crate::kernel::jobs::note_pending_wake(&done.job_id, &done.parent_sid, true);
+                }
+            }
             for done in rest.into_iter().rev() {
                 reg.completed.insert(0, done);
             }

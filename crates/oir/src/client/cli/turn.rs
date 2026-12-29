@@ -39,6 +39,8 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
                 &cwd_s,
                 SessionOptions {
                     id: Some(id.clone()),
+                    model: cfg.model.clone().unwrap_or_default(),
+                    effort: cfg.effort.clone(),
                     ..Default::default()
                 },
             )
@@ -52,6 +54,13 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
         return Ok(info.id);
     }
     store
-        .create_session(&cwd_s, SessionOptions::default())
+        .create_session(
+            &cwd_s,
+            SessionOptions {
+                model: cfg.model.clone().unwrap_or_default(),
+                effort: cfg.effort.clone(),
+                ..Default::default()
+            },
+        )
         .map_err(|e| format!("{e:?}"))
 }

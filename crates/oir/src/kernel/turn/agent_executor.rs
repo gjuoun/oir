@@ -10,54 +10,7 @@ use super::turn_subagent::{PreparedAgent, PreparedOutcome, run_prepared_child};
 use super::*;
 
 pub(super) use super::agent_slots::{SlotPermit, acquire_slot};
-
-fn outcome_state(
-    status: &str,
-) -> (
-    crate::kernel::jobs::JobState,
-    crate::kernel::jobs::JobOutcome,
-) {
-    use crate::kernel::jobs::{JobOutcome, JobState};
-    match status {
-        "cancelled" => (JobState::Cancelled, JobOutcome::Killed),
-        "error" => (JobState::Done, JobOutcome::Error),
-        "max_tokens" => (JobState::Done, JobOutcome::MaxTokens),
-        _ => (JobState::Done, JobOutcome::Ok),
-    }
-}
-
-fn settle(
-    parent_sid: &str,
-    job_id: &str,
-    template_name: &str,
-    template_description: &str,
-    job_name: &str,
-    outcome: PreparedOutcome,
-) {
-    let (state, job_outcome) = outcome_state(&outcome.status);
-    let transcript = job_id.to_owned();
-    // B2: terminal transition + outcome + transcript + report enqueue
-    // in one registry lock (see jobs::settle_agent).
-    crate::kernel::jobs::settle_agent(
-        job_id,
-        state,
-        job_outcome,
-        transcript,
-        crate::kernel::jobs::CompletedAgent {
-            parent_sid: parent_sid.to_owned(),
-            job_id: job_id.to_owned(),
-            template_name: template_name.to_owned(),
-            template_description: template_description.to_owned(),
-            status: outcome.status,
-            name: job_name.to_owned(),
-            outcome: job_outcome,
-            content: outcome.content,
-            report_path: outcome.report_path,
-            usage: outcome.usage,
-        },
-    );
-    crate::kernel::jobs::notify_completion();
-}
+pub(super) use super::agent_submit::submit;
 
 fn cancelled_before_run() -> PreparedOutcome {
     PreparedOutcome {
@@ -68,7 +21,7 @@ fn cancelled_before_run() -> PreparedOutcome {
     }
 }
 
-fn run_blocking(
+pub(super) fn run_blocking(
     mut store: Store,
     prep: PreparedAgent,
     opts: StreamOptions,
@@ -138,6 +91,11 @@ fn run_blocking(
                 }),
             );
         }
+        let lease_changed = lease_holder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|l| l.steer_changed());
         // L4: steer handles swapped before the Running transition, so
         // a steer arriving in between reaches the live child source
         // instead of the discarded VecSteer.
@@ -147,81 +105,110 @@ fn run_blocking(
             return cancelled_before_run();
         }
         let mut noop = |_e: TurnEvent| {};
-        let outcome = run_prepared_child(&mut store, &prep, &opts, &run_token, &mut noop).await;
+        let child_sid = prep.plan.job_id.clone();
+        let first_prompt = super::turn_subagent::first_prompt(&prep);
+        let mut total_usage = Usage::default();
+        let mut first = true;
+        // Runner loop (OIR-179 Step 5): hold prep/opts/lease across
+        // wake rounds; prompt=None after the first round.
+        let outcome = 'rounds: loop {
+            let prompt = if first { first_prompt } else { None };
+            first = false;
+            let mut round =
+                run_prepared_child(&mut store, &prep, &opts, prompt, &run_token, &mut noop).await;
+            total_usage += round.usage;
+            round.usage = total_usage;
+            if matches!(round.status.as_str(), "error" | "cancelled") {
+                break round;
+            }
+            'sample: loop {
+                // B5: enable both notifies BEFORE the single wake
+                // sample, so a settle or steer landing between the
+                // sample and the wait re-fires instead of being lost.
+                let notified = crate::kernel::jobs::completion_notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let changed_arc = prep
+                    .params
+                    .steer
+                    .changed()
+                    .or_else(|| lease_changed.clone());
+                let mut steer_n = changed_arc.as_ref().map(|n| Box::pin(n.notified()));
+                if let Some(f) = steer_n.as_mut() {
+                    f.as_mut().enable();
+                }
+                // B4: a cancel noticed while waiting for live jobs
+                // settles as cancelled, never as the prior round's
+                // Done/Ok (usage and report are preserved).
+                if run_token.is_cancelled() {
+                    round.status = "cancelled".to_owned();
+                    break 'rounds round;
+                }
+                match crate::kernel::jobs::wake_state(&child_sid) {
+                    crate::kernel::jobs::WakeCheck::PendingWake => {
+                        continue 'rounds;
+                    }
+                    crate::kernel::jobs::WakeCheck::LiveJobs => {
+                        if prep.params.steer.peek_len() > 0 {
+                            continue 'rounds;
+                        }
+                    }
+                    crate::kernel::jobs::WakeCheck::Quiescent => {
+                        if prep.params.steer.peek_len() > 0 {
+                            continue 'rounds;
+                        }
+                        // B5: release the lease only after its
+                        // atomic Sessions -> jobs confirm that no
+                        // steer landed after this sample.
+                        // N1: on release, take the lease out under this
+                        // same holder lock and clear the jobs steer
+                        // handle before unlocking, so a racing
+                        // push_steer either landed before
+                        // release_if_idle (blocking the release) or
+                        // finds no lease/handle afterwards and the
+                        // steer persists via the agent_steer fallback.
+                        let mut released_lease = None;
+                        let release = {
+                            let mut holder = lease_holder
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            match holder.as_ref() {
+                                Some(l) if l.release_if_idle() => {
+                                    crate::kernel::jobs::clear_steer(&job_id);
+                                    released_lease = holder.take();
+                                    true
+                                }
+                                Some(_) => false,
+                                None => true,
+                            }
+                        };
+                        if release {
+                            // Drop after the holder lock is released:
+                            // the lease drop re-locks Sessions.
+                            drop(released_lease.take());
+                            break 'rounds round;
+                        }
+                        continue 'sample;
+                    }
+                }
+                let steer_wait = async {
+                    match steer_n.as_mut() {
+                        Some(f) => f.as_mut().await,
+                        None => std::future::pending::<()>().await,
+                    }
+                };
+                let woke = tokio::select! {
+                    () = &mut notified => true,
+                    () = steer_wait => true,
+                    () = run_token.cancelled() => false,
+                };
+                if !woke {
+                    round.status = "cancelled".to_owned();
+                    break 'rounds round;
+                }
+            }
+        };
         drop(lease_holder);
         outcome
     }))
-}
-
-/// Register the job row (queued) and run it on a fresh OS thread.
-/// The caller acquired the slot permit before spawning the child
-/// session; the thread holds the permit until the report is enqueued.
-/// Returns false without spawning when a live row for this job
-/// already exists and was not claimed for this continue (B1): the
-/// live row is never covered. A claimed row is adopted in place.
-pub(super) fn submit(
-    store: Store,
-    parent_sid: &str,
-    prep: PreparedAgent,
-    opts: &StreamOptions,
-    parent_cancel: &CancellationToken,
-    permit: SlotPermit,
-) -> bool {
-    let job_id = prep.plan.job_id.clone();
-    let job_token = parent_cancel.child_token();
-    let registered = crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
-        id: job_id.clone(),
-        kind: crate::kernel::jobs::JobKind::Agent,
-        state: crate::kernel::jobs::JobState::Queued,
-        name: prep.plan.name.clone(),
-        notify: true,
-        owner_sid: parent_sid.to_owned(),
-        timeout_ms: None,
-    });
-    if !registered && !crate::kernel::jobs::take_claim(&job_id) {
-        return false;
-    }
-    crate::kernel::jobs::set_cancel(&job_id, job_token.clone());
-    let steer = prep.steer_handle.clone();
-    crate::kernel::jobs::set_steer_handle(&job_id, Arc::new(move |text: String| steer.push(text)));
-    let template_name = prep.plan.template.name.clone();
-    let template_description = prep.plan.template.description.clone();
-    let job_name = prep.plan.name.clone();
-    let parent_sid = parent_sid.to_owned();
-    let err_parent = parent_sid.clone();
-    let err_job = job_id.clone();
-    let err_name = template_name.clone();
-    let err_desc = template_description.clone();
-    let err_job_name = job_name.clone();
-    let opts = opts.clone();
-    let spawned = std::thread::Builder::new()
-        .name(format!("oir-agent-{job_id}"))
-        .spawn(move || {
-            let outcome = run_blocking(store, prep, opts, job_token);
-            settle(
-                &parent_sid,
-                &job_id,
-                &template_name,
-                &template_description,
-                &job_name,
-                outcome,
-            );
-            drop(permit);
-        });
-    if let Err(e) = spawned {
-        settle(
-            &err_parent,
-            &err_job,
-            &err_name,
-            &err_desc,
-            &err_job_name,
-            PreparedOutcome {
-                content: format!("subagent job failed: executor thread: {e}"),
-                status: "error".to_owned(),
-                usage: Usage::default(),
-                report_path: String::new(),
-            },
-        );
-    }
-    true
 }

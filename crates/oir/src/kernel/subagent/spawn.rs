@@ -238,6 +238,11 @@ fn prepare_spawn_mode(
             head,
             title,
             name: request.name.clone().unwrap_or_default(),
+            model: template
+                .model
+                .clone()
+                .unwrap_or_else(|| effective_model.to_owned()),
+            effort: template.effort.clone().unwrap_or_default(),
         },
     )?;
     let job_name = request.name.clone().unwrap_or_default();

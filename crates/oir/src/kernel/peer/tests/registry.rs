@@ -16,6 +16,7 @@ fn done(parent: &str, job: &str) -> CompletedPeer {
         report: String::new(),
         transcript_path: String::new(),
         usage: serde_json::json!({}),
+        wake: false,
     }
 }
 
@@ -221,4 +222,76 @@ fn peer_kill_by_id_clears_queue_before_cancel() {
     assert!(e.steer.is_none(), "steer handle cleared on kill");
     drop(reg);
     lock_registry().jobs.remove(job);
+}
+
+#[test]
+fn peer_push_take_and_failed_inject_keep_pending_wake() {
+    use super::super::job::lock_registry;
+    use super::super::job_report::{inject_completed_peer, take_completed};
+    use crate::kernel::jobs::{WakeCheck, wake_state};
+    let parent = "parent-wake-peer-1";
+    let job = "peer-wake-job-1";
+    crate::kernel::jobs::drop_pending_wake(job);
+    let _ = take_completed(parent);
+    {
+        let mut d = done(parent, job);
+        d.wake = true;
+        push_completed(&mut lock_registry(), d);
+    }
+    assert_eq!(wake_state(parent), WakeCheck::PendingWake);
+    let taken = take_completed(parent);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(wake_state(parent), WakeCheck::Quiescent, "take clears");
+    // Failed inject (parent session missing in store) requeues + re-notes.
+    {
+        let mut d = done(parent, job);
+        d.wake = true;
+        push_completed(&mut lock_registry(), d);
+    }
+    assert_eq!(wake_state(parent), WakeCheck::PendingWake);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let db = std::env::temp_dir().join(format!("oir-peer-wake-{}-{nanos}.db", std::process::id()));
+    let store = crate::kernel::store::Store::open(&db).expect("store");
+    let res = inject_completed_peer(&store, parent);
+    assert!(
+        res.is_err(),
+        "missing parent session inject must fail: {res:?}"
+    );
+    assert_eq!(
+        wake_state(parent),
+        WakeCheck::PendingWake,
+        "requeue re-notes"
+    );
+    let _ = take_completed(parent);
+    assert_eq!(wake_state(parent), WakeCheck::Quiescent);
+    // Logged (r2/B2): several rounds of the SAME job_id requeued by
+    // one failed inject must re-note every round (count conserved),
+    // not just the first.
+    for _ in 0..3 {
+        let mut d = done(parent, job);
+        d.wake = true;
+        push_completed(&mut lock_registry(), d);
+    }
+    assert_eq!(wake_state(parent), WakeCheck::PendingWake);
+    assert!(
+        inject_completed_peer(&store, parent).is_err(),
+        "still fails"
+    );
+    assert_eq!(
+        wake_state(parent),
+        WakeCheck::PendingWake,
+        "requeue re-notes"
+    );
+    crate::kernel::jobs::note_wake_taken(job);
+    assert_eq!(
+        wake_state(parent),
+        WakeCheck::PendingWake,
+        "count is 3 rounds, one take leaves 2"
+    );
+    assert_eq!(take_completed(parent).len(), 3, "all rounds requeued");
+    crate::kernel::jobs::drop_pending_wake(job);
+    assert_eq!(wake_state(parent), WakeCheck::Quiescent);
 }

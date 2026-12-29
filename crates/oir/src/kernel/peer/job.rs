@@ -45,6 +45,9 @@ pub struct CompletedPeer {
     pub transcript_path: String,
     /// Normalized usage (external ledger shape).
     pub usage: Value,
+    /// Whether this report may wake the parent runner (peer jobs are
+    /// notify=true; owner-stopped is gated by the parent runner token).
+    pub wake: bool,
 }
 
 pub(super) struct JobEntry {
@@ -92,9 +95,18 @@ pub(super) fn push_completed(reg: &mut Registry, done: CompletedPeer) {
             .iter()
             .position(|c| c.parent_sid == done.parent_sid)
     {
-        reg.completed.remove(pos);
+        let evicted = reg.completed.remove(pos);
+        if evicted.wake {
+            crate::kernel::jobs::note_wake_taken(&evicted.job_id);
+        }
+    }
+    if done.wake {
+        crate::kernel::jobs::note_pending_wake(&done.job_id, &done.parent_sid, true);
     }
     reg.completed.push(done);
+    // S2: no notify here. Callers mirror the terminal jobs row
+    // first (still under the peer lock), then notify both the
+    // peer and jobs waiters after releasing it.
 }
 
 pub(super) fn lock_registry() -> std::sync::MutexGuard<'static, Registry> {
@@ -177,7 +189,7 @@ pub(super) fn mirror_settled(job_id: &str, status: &str) {
     if crate::kernel::jobs::transition(job_id, state) {
         crate::kernel::jobs::set_outcome(job_id, outcome);
     }
-    crate::kernel::jobs::notify_completion();
+    // S2: caller notifies (peer + jobs) after releasing the peer lock.
 }
 
 /// Mirror an abnormal peer settle (shutdown, stale generation, guard).
@@ -185,5 +197,5 @@ pub(super) fn mirror_cancelled(job_id: &str, outcome: crate::kernel::jobs::JobOu
     if crate::kernel::jobs::transition(job_id, crate::kernel::jobs::JobState::Cancelled) {
         crate::kernel::jobs::set_outcome(job_id, outcome);
     }
-    crate::kernel::jobs::notify_completion();
+    // S2: caller notifies (peer + jobs) after releasing the peer lock.
 }

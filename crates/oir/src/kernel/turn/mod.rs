@@ -37,6 +37,7 @@ mod agent_control;
 mod agent_executor;
 mod agent_host;
 mod agent_slots;
+mod agent_submit;
 mod background;
 mod codemode_prompt;
 mod compact;
@@ -64,7 +65,10 @@ mod turn_loop;
 mod turn_subagent;
 
 pub(crate) use entry::run_child_boxed;
-pub use entry::{run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_limits};
+pub use entry::{
+    run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_events_mcp_opt,
+    run_turn_with_limits,
+};
 pub use params::TurnParams;
 pub use params::{TurnError, TurnEvent, TurnOutcome};
 pub(crate) use prompt_sections::context_fingerprint;

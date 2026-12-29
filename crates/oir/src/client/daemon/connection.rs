@@ -250,6 +250,15 @@ pub(crate) async fn handle_connection<S>(
     }
     if !completed {
         let _ = session_task.await;
+        // B6: the runner is gone (task aborted above, lease dropped
+        // by the await). If any owner still has a pending wake,
+        // nudge the jobs notify so the watchdog starts a detached
+        // wake turn instead of the result stranding. The watchdog
+        // re-checks running/stopped per owner, and this fires once
+        // per disconnect — no self-sustaining loop.
+        if !crate::kernel::jobs::pending_wake_owners().is_empty() {
+            crate::kernel::jobs::notify_completion();
+        }
     }
     queue.close();
     let _ = writer.await;

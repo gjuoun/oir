@@ -57,52 +57,43 @@ async fn run_bg_turn(
     (fx, bodies, outcome, elapsed)
 }
 #[tokio::test]
-async fn turn_end_waits_for_notify_job_and_continues() {
+async fn turn_ends_before_notify_job_and_next_turn_injects() {
     let args = serde_json::to_string(&json!({
-        "command": "sleep 0.5; printf done",
+        "command": "sleep 2; printf done",
         "background": true
     }))
     .unwrap();
     let responses = vec![
         sse_resp(&tool_call_sse("call_bash", "bash", &args)),
         sse_resp(&text_sse("waiting")),
-        sse_resp(&text_sse("all done")),
     ];
-    let (fx, bodies, outcome, elapsed) = run_bg_turn("bg-notify-wait", responses, "run bg").await;
+    let (mut fx, bodies, outcome, elapsed) =
+        run_bg_turn("bg-notify-wait", responses, "run bg").await;
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 3, "3 model requests: {seen:?}");
+    assert_eq!(seen.len(), 2, "turn ends without waiting: {seen:?}");
     assert!(
-        seen[2].contains(r#"<bash-result job-id=\"j"#) && seen[2].contains("completed (exit 0)"),
-        "third request carries the bash-result: {}",
-        seen[2]
-    );
-    assert!(
-        elapsed >= Duration::from_millis(400) && elapsed < Duration::from_secs(5),
-        "waited for the notify job: {elapsed:?}"
+        elapsed < Duration::from_secs(1),
+        "did not wait 2s job: {elapsed:?}"
     );
     assert_eq!(outcome.stop_reason.as_deref(), Some("end_turn"));
-    let events = fx.store.head_path(&fx.sid).expect("head path");
-    let notes: Vec<&str> = events
-        .iter()
-        .filter(|e| e.kind == "context" && e.payload.contains(r#"<bash-result job-id=\"j"#))
-        .map(|e| e.payload.as_str())
-        .collect();
-    assert!(!notes.is_empty(), "bash-result context event recorded");
+    crate::tools::shell::wait_completed(&fx.sid).await;
+    let (bodies2, outcome2, _) =
+        run_turn_on(&mut fx, vec![sse_resp(&text_sse("all done"))], "continue").await;
+    let seen2 = bodies2.lock().expect("bodies").clone();
+    assert_eq!(seen2.len(), 1, "{seen2:?}");
     assert!(
-        notes
-            .iter()
-            .any(|p| p.contains(r#"<bash-result job-id=\"j"#)),
-        "{notes:?}"
+        seen2[0].contains(r#"<bash-result job-id=\"j"#) && seen2[0].contains("completed (exit 0)"),
+        "next turn first step injects bash-result: {}",
+        seen2[0]
     );
-    for ev in &events {
-        if ev.kind == "tool_result" {
-            let payload: serde_json::Value = serde_json::from_str(&ev.payload).unwrap();
-            assert_ne!(
-                payload["name"], "process",
-                "model never called process: {payload}"
-            );
-        }
-    }
+    assert_eq!(outcome2.stop_reason.as_deref(), Some("end_turn"));
+    let events = fx.store.head_path(&fx.sid).expect("head path");
+    assert!(
+        events
+            .iter()
+            .any(|e| e.kind == "context" && e.payload.contains(r#"<bash-result job-id=\"j"#)),
+        "bash-result context event recorded"
+    );
 }
 #[tokio::test]
 async fn turn_end_skips_notify_false_job() {
@@ -236,33 +227,35 @@ async fn repeated_status_reads_of_completed_job_do_not_trigger() {
 }
 
 #[tokio::test]
-async fn turn_poll_limit_waits_for_notify_job_then_continues() {
+async fn turn_poll_limit_ends_immediately_and_next_turn_injects() {
     let mut fx = fixture("bg-poll-wait");
     let job = crate::tools::shell::spawn_background(
-        "sleep 0.8; printf done",
+        "sleep 2; printf done",
         &fx.dir,
         Some(fx.sid.clone()),
         true,
     )
     .expect("spawn");
-    let responses = vec![
-        sse_resp(&status_calls_sse(&job.id, 5)),
-        sse_resp(&text_sse("all done")),
-    ];
+    let responses = vec![sse_resp(&status_calls_sse(&job.id, 5))];
     let (bodies, outcome, elapsed) = run_turn_on(&mut fx, responses, "poll").await;
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 2, "2 model requests: {seen:?}");
+    assert_eq!(seen.len(), 1, "only the poll batch request: {seen:?}");
     assert!(
-        seen[1].contains(r#"<bash-result job-id=\"j"#) && seen[1].contains("completed (exit 0)"),
-        "second request carries the bash-result: {}",
-        seen[1]
+        elapsed < Duration::from_secs(1),
+        "poll_limit did not wait: {elapsed:?}"
     );
-    assert!(
-        elapsed >= Duration::from_millis(600) && elapsed < Duration::from_secs(5),
-        "waited for the notify job: {elapsed:?}"
-    );
-    assert_eq!(outcome.stop_reason.as_deref(), Some("end_turn"));
+    assert_eq!(outcome.stop_reason.as_deref(), Some("poll_limit"));
     assert_poll_limit_results(&tool_results(&fx));
+    crate::tools::shell::wait_completed(&fx.sid).await;
+    let (bodies2, outcome2, _) =
+        run_turn_on(&mut fx, vec![sse_resp(&text_sse("all done"))], "continue").await;
+    let seen2 = bodies2.lock().expect("bodies").clone();
+    assert!(
+        seen2[0].contains(r#"<bash-result job-id=\"j"#) && seen2[0].contains("completed (exit 0)"),
+        "next turn injects bash-result: {}",
+        seen2[0]
+    );
+    assert_eq!(outcome2.stop_reason.as_deref(), Some("end_turn"));
 }
 #[tokio::test]
 async fn bash_result_tail_carries_last_lines_escaped() {
@@ -272,7 +265,9 @@ async fn bash_result_tail_carries_last_lines_escaped() {
         sse_resp(&text_sse("waiting")),
         sse_resp(&text_sse("all done")),
     ];
-    let (fx, _bodies, _outcome, _elapsed) = run_bg_turn("bg-tail", responses, "run bg").await;
+    let (mut fx, _bodies, _outcome, _elapsed) = run_bg_turn("bg-tail", responses, "run bg").await;
+    crate::tools::shell::wait_completed(&fx.sid).await;
+    let _ = run_turn_on(&mut fx, vec![sse_resp(&text_sse("all done"))], "continue").await;
     let events = fx.store.head_path(&fx.sid).expect("head path");
     let ev = events
         .iter()

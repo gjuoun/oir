@@ -223,7 +223,7 @@ async fn peer_tools_steer_and_kill_flow() {
 
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
-async fn peer_turn_end_waits_for_completion() {
+async fn peer_completion_arrives_for_injection() {
     let _gate = crate::kernel::peer::job_gate("gate");
     let db = tmp_path("wait-db");
     let mut store = Store::open(&db).expect("store");
@@ -242,17 +242,22 @@ async fn peer_turn_end_waits_for_completion() {
     .expect("prompt ack");
     assert!(ack.contains("running"), "{ack}");
     assert!(!crate::kernel::peer::has_completed_for(&parent));
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let ready = super::super::background::wait_peer_jobs(&parent, &cancel)
-        .await
-        .expect("wait");
-    assert!(ready, "turn-end wait must wake on peer completion");
+    // OIR-179: turn loop no longer waits; poll peer wait-state like a runner.
+    let mut ready = false;
+    for _ in 0..200 {
+        if crate::kernel::peer::peer_wait_state(&parent) == crate::kernel::peer::PeerWait::Ready {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(ready, "peer completion becomes ready to inject");
     assert!(crate::kernel::peer::inject_completed_peer(&store, &parent).unwrap_or(false));
     let events = store.head_path(&parent).expect("parent events");
     assert!(
         events
             .iter()
             .any(|e| e.kind == "context" && e.payload.contains("<peer-result")),
-        "peer-result injected after the turn-end wait"
+        "peer-result injected after completion"
     );
 }

@@ -4,7 +4,7 @@ use super::*;
 #[tokio::test]
 async fn turn_agent_tool_runs_child_session_fresh() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "agent-fresh",
         "delegate",
         vec![
@@ -73,7 +73,7 @@ async fn turn_agent_worker_direct_call_cannot_spawn() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
     let nested_args =
         serde_json::to_string(&json!({"preset": "worker", "task": "nested"})).unwrap();
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "agent-worker-nested",
         "delegate",
         vec![
@@ -123,7 +123,7 @@ async fn turn_agent_worker_inherits_parent_read_only() {
     let write_args =
         serde_json::to_string(&json!({"path": target.to_string_lossy(), "content": "bad"}))
             .unwrap();
-    let (fx, _bodies, _outcome) = run_routed_seq(
+    let (fx, _bodies, _outcome) = run_routed_seq_continue(
         "agent-readonly",
         "delegate search",
         vec![
@@ -166,7 +166,7 @@ async fn turn_agent_fork_inherits_parent_history() {
     let agent_args =
         serde_json::to_string(&json!({"preset": "worker", "task": "continue", "context": "fork"}))
             .unwrap();
-    let (fx, bodies, _outcome) = run_routed_seq(
+    let (fx, bodies, _outcome) = run_routed_seq_continue(
         "agent-fork",
         "parent unique-history-marker",
         vec![
@@ -239,7 +239,7 @@ async fn turn_agent_always_background_ack() {
         ),
     ] {
         let agent_args = serde_json::to_string(&input).unwrap();
-        let (fx, bodies, outcome) = run_routed_seq(
+        let (fx, bodies, outcome) = run_routed_seq_continue(
             tag,
             "delegate",
             vec![

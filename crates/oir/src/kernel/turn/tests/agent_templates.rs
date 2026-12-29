@@ -1,8 +1,7 @@
 use super::agent_support::*;
 use super::*;
 use crate::kernel::turn::agent_control::{kill_agent, prompt_active_error, steer_agent};
-use crate::kernel::turn::turn_subagent::{prepare_agent_call, run_prepared_child};
-
+use crate::kernel::turn::turn_subagent::{first_prompt, prepare_agent_call, run_prepared_child};
 fn finder_template() -> subagent::Template {
     subagent::Template {
         name: "finder".to_owned(),
@@ -14,7 +13,6 @@ fn finder_template() -> subagent::Template {
         prompt: "FINDER BODY: only find and report, never edit".to_owned(),
     }
 }
-
 #[tokio::test]
 async fn turn_custom_template_child_gets_body_and_name() {
     let agent_args = serde_json::to_string(&json!({
@@ -22,7 +20,7 @@ async fn turn_custom_template_child_gets_body_and_name() {
         "preset": "finder",
     }))
     .unwrap();
-    let (fx, bodies, _outcome) = run_routed_seq_full(
+    let (fx, bodies, _outcome) = run_routed_seq_full_impl(
         "agent-template",
         "delegate",
         vec![
@@ -34,6 +32,7 @@ async fn turn_custom_template_child_gets_body_and_name() {
         &params(),
         Arc::new(vec![finder_template()]),
         None,
+        true,
     )
     .await;
     let (job_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
@@ -53,7 +52,6 @@ async fn turn_custom_template_child_gets_body_and_name() {
         "parent prompt lists the agent_prompt tool"
     );
 }
-
 #[tokio::test]
 async fn turn_no_templates_hides_agent_tool() {
     let fx = fixture("agent-no-templates");
@@ -92,7 +90,6 @@ async fn turn_no_templates_hides_agent_tool() {
         "{err}"
     );
 }
-
 #[tokio::test]
 async fn turn_resume_steer_and_kill_queued_child() {
     let mut fx = fixture("agent-resume-steer-kill");
@@ -118,7 +115,6 @@ async fn turn_resume_steer_and_kill_queued_child() {
     let tctx = tool_ctx(&fx.dir);
     let cancel = CancellationToken::new();
     let opts = opts_for(base);
-
     // First run, then continue the same child by child.
     let prep = prepare_agent_call(
         &mut fx.store,
@@ -135,9 +131,16 @@ async fn turn_resume_steer_and_kill_queued_child() {
     .expect("prepare first");
     let job_id = prep.plan.job_id.clone();
     let mut no_events = |_e: TurnEvent| {};
-    let out = run_prepared_child(&mut fx.store, &prep, &opts, &cancel, &mut no_events).await;
+    let out = run_prepared_child(
+        &mut fx.store,
+        &prep,
+        &opts,
+        first_prompt(&prep),
+        &cancel,
+        &mut no_events,
+    )
+    .await;
     assert_eq!(out.content, "FIRST");
-
     let prep2 = prepare_agent_call(
         &mut fx.store,
         &fx.sid,
@@ -153,21 +156,27 @@ async fn turn_resume_steer_and_kill_queued_child() {
     .expect("prepare resume");
     assert!(prep2.plan.resumed);
     assert_eq!(prep2.plan.job_id, job_id);
-    let out2 = run_prepared_child(&mut fx.store, &prep2, &opts, &cancel, &mut no_events).await;
+    let out2 = run_prepared_child(
+        &mut fx.store,
+        &prep2,
+        &opts,
+        first_prompt(&prep2),
+        &cancel,
+        &mut no_events,
+    )
+    .await;
     assert_eq!(out2.content, "SECOND");
     assert_eq!(
         kinds(&fx.store, &job_id),
         ["user", "assistant", "user", "assistant"],
         "resume continues the same child session"
     );
-
     // A finished child is not active: prompt falls through to continue
     // (already exercised above), never to steer.
     assert_eq!(prompt_active_error(&fx.sid, &job_id), None);
     let err = steer_agent(&mut fx.store, &fx.sid, &job_id, "later")
         .expect_err("steer on a finished child must fail");
     assert!(err.contains("agent_prompt"), "{err}");
-
     // Queued kill goes through the REAL executor (S6): submit, then
     // kill while the slow child is still in flight; the executor
     // must settle cancelled and enqueue the cancelled report.
@@ -216,6 +225,9 @@ async fn turn_resume_steer_and_kill_queued_child() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
     assert_eq!(report.status, "cancelled", "{}", report.content);
+    // Logged (r2): agent_kill cancels only job_token, so the
+    // parent-stopped wake suppression must not fire.
+    assert!(report.wake, "agent_kill report wakes the parent");
     let row = crate::kernel::jobs::get(&queued_id).expect("row");
     assert_eq!(row.state, crate::kernel::jobs::JobState::Cancelled);
     assert_eq!(row.outcome, Some(crate::kernel::jobs::JobOutcome::Killed));
@@ -224,7 +236,6 @@ async fn turn_resume_steer_and_kill_queued_child() {
     crate::kernel::jobs::remove(&queued_id);
     server.abort();
 }
-
 #[test]
 fn turn_steer_and_kill_running_child_via_registry() {
     let mut fx = fixture("agent-running-registry");

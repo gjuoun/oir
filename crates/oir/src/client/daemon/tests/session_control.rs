@@ -43,7 +43,7 @@ pub(super) fn fixture(tag: &str, base_url: &str) -> Fixture {
     Fixture { tree, shared, cfg }
 }
 
-async fn wait_idle(shared: &Shared, sid: &str) {
+pub(super) async fn wait_idle(shared: &Shared, sid: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while shared.sessions.is_running(sid) {
         assert!(Instant::now() < deadline, "session {sid} did not finish");
@@ -51,7 +51,7 @@ async fn wait_idle(shared: &Shared, sid: &str) {
     }
 }
 
-fn read_body(stream: &mut TcpStream) -> String {
+pub(super) fn read_body(stream: &mut TcpStream) -> String {
     let mut buf = [0u8; 8192];
     let mut seen = Vec::new();
     loop {
@@ -114,7 +114,7 @@ pub(super) fn mock_sse(text: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
     (port, bodies)
 }
 
-fn event_kinds(shared: &Shared, cfg: &Config, sid: &str) -> Vec<String> {
+pub(super) fn event_kinds(shared: &Shared, cfg: &Config, sid: &str) -> Vec<String> {
     shared
         .store(cfg)
         .unwrap()

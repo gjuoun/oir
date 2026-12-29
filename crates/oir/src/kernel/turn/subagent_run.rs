@@ -1,22 +1,28 @@
 use super::turn_subagent::{PreparedAgent, PreparedOutcome};
 use super::*;
 
-/// Run a prepared child's turn (fresh appends its task user event;
+/// Run one prepared child turn with caller-chosen prompt (executor's runner loop: first round per fresh/fork/resumed, wake rounds None;
 /// fork loops on the seeded session). Child text is suppressed.
+/// First-round prompt for a prepared child: fork-fresh children
+/// already carry the parent history (None); every other first
+/// round appends its task. Wake rounds always pass None.
+pub(super) fn first_prompt(prep: &PreparedAgent) -> Option<&str> {
+    if !prep.plan.resumed && prep.plan.request.context == subagent::Context::Fork {
+        None
+    } else {
+        Some(prep.plan.request.task.as_str())
+    }
+}
+
 pub(super) async fn run_prepared_child(
     store: &mut Store,
     prep: &PreparedAgent,
     opts: &StreamOptions,
+    prompt: Option<&str>,
     cancel: &CancellationToken,
     on_event: &mut dyn FnMut(TurnEvent),
 ) -> PreparedOutcome {
     let child_cancel = cancel.child_token();
-    let prompt: Option<&str> =
-        if !prep.plan.resumed && prep.plan.request.context == subagent::Context::Fork {
-            None
-        } else {
-            Some(prep.plan.request.task.as_str())
-        };
     let mut child_opts = opts.clone();
     if let Some(effort) = &prep.plan.template.effort {
         child_opts.effort = effort.clone();

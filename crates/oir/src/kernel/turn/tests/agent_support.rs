@@ -1,9 +1,7 @@
 use super::*;
-
 /// Body of the user template named `worker` these tests install
 /// explicitly (there is no built-in template any more).
 pub(super) const TEST_WORKER_PROMPT: &str = "<role>\n\nYou are a worker agent: an isolated-context subagent that completes the task you were given.\n\nWhen finished, reply with a concise report.\n\n</role>";
-
 pub(super) fn test_templates() -> Arc<Vec<subagent::Template>> {
     Arc::new(vec![subagent::Template {
         name: "worker".to_owned(),
@@ -15,17 +13,14 @@ pub(super) fn test_templates() -> Arc<Vec<subagent::Template>> {
         prompt: TEST_WORKER_PROMPT.to_owned(),
     }])
 }
-
 pub(super) fn sse_resp(body: &str) -> Vec<u8> {
     http_response("200 OK", "content-type: text/event-stream\r\n", body)
 }
-
 #[test]
 fn prepared_agent_is_send() {
     fn assert_send<T: Send>() {}
     assert_send::<crate::kernel::turn::turn_subagent::PreparedAgent>();
 }
-
 pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, String) {
     let events = store.head_path(sid).expect("head path");
     let spawn = events
@@ -38,7 +33,6 @@ pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, String) {
         spawn.id.clone(),
     )
 }
-
 pub(super) fn two_agent_calls_sse(args1: &str, args2: &str) -> String {
     let (h1, t1) = args1.split_at(args1.len() / 2);
     let (h2, t2) = args2.split_at(args2.len() / 2);
@@ -49,7 +43,6 @@ pub(super) fn two_agent_calls_sse(args1: &str, args2: &str) -> String {
         json!({"id":"chatcmpl-turn","model":"group/flash","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}),
     ])
 }
-
 /// Body-routed mock for executor tests: parent requests (no active_agent
 /// marker) get the tool script first, then a final text; child requests
 /// get sequential reports, optionally delayed while tracking the max
@@ -128,7 +121,7 @@ pub(super) async fn run_routed(
             parent_prompt,
             &params(),
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &opts_for(base.clone()),
             &cancel,
             limits,
             Subagents::On,
@@ -145,42 +138,31 @@ pub(super) async fn run_routed(
     .expect("no hang")
     .expect("turn ok");
     let _ = outcome;
-    server.abort();
-    (fx, bodies, max_active)
-}
-
-pub(super) fn parent_bodies(seen: &[String]) -> Vec<&String> {
-    seen.iter()
-        .filter(|b| !b.contains("<active_agent"))
-        .collect()
-}
-
-/// Per-stream routed harness: parent requests (no active_agent marker in
-/// the body) draw from parent_responses in order, child requests from
-/// child_responses in order (each clamped to its last entry). Deterministic
-/// under the independent executor, where parent and child requests race.
-pub(super) async fn run_routed_seq(
-    tag: &str,
-    parent_prompt: &str,
-    parent_responses: Vec<Vec<u8>>,
-    child_responses: Vec<Vec<u8>>,
-    limits: Limits,
-) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
-    run_routed_seq_full(
-        tag,
-        parent_prompt,
-        parent_responses,
-        child_responses,
+    super::runner_support::continue_after_settle(
+        &mut fx,
+        base.clone(),
+        &cancel,
         limits,
         &params(),
         test_templates(),
         None,
     )
-    .await
+    .await;
+    server.abort();
+    (fx, bodies, max_active)
 }
-
+pub(super) use super::runner_support::run_routed_seq_continue;
+pub(super) fn parent_bodies(seen: &[String]) -> Vec<&String> {
+    seen.iter()
+        .filter(|b| !b.contains("<active_agent"))
+        .collect()
+}
+/// Per-stream routed harness: parent requests (no active_agent marker in
+/// the body) draw from parent_responses in order, child requests from
+/// child_responses in order (each clamped to its last entry). Deterministic
+/// under the independent executor, where parent and child requests race.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn run_routed_seq_full(
+pub(super) async fn run_routed_seq_full_impl(
     tag: &str,
     parent_prompt: &str,
     parent_responses: Vec<Vec<u8>>,
@@ -189,6 +171,7 @@ pub(super) async fn run_routed_seq_full(
     turn_params: &TurnParams,
     templates: Arc<Vec<subagent::Template>>,
     mcp: Option<Arc<Supervisor>>,
+    continue_after_settle: bool,
 ) -> (Fixture, Arc<Mutex<Vec<String>>>, TurnOutcome) {
     let mut fx = fixture(tag);
     let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -225,12 +208,12 @@ pub(super) async fn run_routed_seq_full(
             parent_prompt,
             turn_params,
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &opts_for(base.clone()),
             &cancel,
             limits,
             Subagents::On,
-            mcp,
-            templates,
+            mcp.clone(),
+            templates.clone(),
             Arc::new(Vec::new()),
             Arc::new(Vec::new()),
             4,
@@ -241,15 +224,25 @@ pub(super) async fn run_routed_seq_full(
     .await
     .expect("no hang")
     .expect("turn ok");
+    if continue_after_settle {
+        super::runner_support::continue_after_settle(
+            &mut fx,
+            base.clone(),
+            &cancel,
+            limits,
+            turn_params,
+            templates.clone(),
+            mcp.clone(),
+        )
+        .await;
+    }
     server.abort();
     (fx, bodies, outcome)
 }
-
 /// First request body belonging to a child session (active_agent marker).
 pub(super) fn child_body(seen: &[String]) -> Option<&String> {
     seen.iter().find(|b| b.contains("<active_agent"))
 }
-
 pub(super) fn multi_tool_calls_sse(calls: &[(&str, &str, &str)]) -> String {
     let halves: Vec<(&str, &str)> = calls
         .iter()

@@ -3,7 +3,7 @@ use super::*;
 
 #[tokio::test]
 async fn codemode_agent_ctx_fork_inherits_parent_history() {
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "cm-agent-fork",
         "parent history marker",
         vec![

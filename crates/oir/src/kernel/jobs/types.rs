@@ -83,6 +83,14 @@ pub struct JobSpec {
     pub timeout_ms: Option<u64>,
 }
 
+/// Runner sampling outcome (OIR-179): pending wake beats live jobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeCheck {
+    PendingWake,
+    LiveJobs,
+    Quiescent,
+}
+
 /// One finished agent turn whose report awaits injection into the parent.
 #[derive(Debug, Clone)]
 pub struct CompletedAgent {
@@ -96,6 +104,9 @@ pub struct CompletedAgent {
     pub content: String,
     pub report_path: String,
     pub usage: Usage,
+    /// Whether this report may wake the owner runner (rule 7):
+    /// false when the owner itself was stopped producing it.
+    pub wake: bool,
 }
 
 pub type SteerHandle = Arc<dyn Fn(String) + Send + Sync>;

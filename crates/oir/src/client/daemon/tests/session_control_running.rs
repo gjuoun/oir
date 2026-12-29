@@ -94,3 +94,71 @@ fn running_child_session_queue_rejected_steer_still_ok() {
     );
     drop(lease);
 }
+
+fn show_state(f: &super::tests::Fixture, sid: &str) -> String {
+    let line = handle_control(
+        &Request::Show {
+            session_id: sid.to_owned(),
+        },
+        &f.cfg,
+        &f.shared,
+    );
+    let Line::Session { session } = line else {
+        panic!("show must return session: {line:?}")
+    };
+    session.state
+}
+
+#[test]
+fn show_state_running_with_live_notify_job_only() {
+    let (port, _b) = mock_sse("x");
+    let f = fixture("show-running", &format!("http://127.0.0.1:{port}/v1"));
+    let mut store = f.shared.store(&f.cfg).expect("store");
+    let sid = store
+        .create_session(&f.tree.work().to_string_lossy(), SessionOptions::default())
+        .expect("session");
+    drop(store);
+    assert_eq!(show_state(&f, &sid), "idle");
+    let job = "j-show-running-1";
+    crate::kernel::jobs::remove(job);
+    assert!(crate::kernel::jobs::register(
+        crate::kernel::jobs::JobSpec {
+            id: job.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Bash,
+            state: crate::kernel::jobs::JobState::Running,
+            name: "sleep".to_owned(),
+            notify: true,
+            owner_sid: sid.clone(),
+            timeout_ms: None
+        }
+    ));
+    assert_eq!(
+        show_state(&f, &sid),
+        "running",
+        "live notify job shows running"
+    );
+    assert!(crate::kernel::jobs::transition(
+        job,
+        crate::kernel::jobs::JobState::Done
+    ));
+    assert_eq!(show_state(&f, &sid), "idle", "done job no longer running");
+    crate::kernel::jobs::remove(job);
+    let quiet = "j-show-running-2";
+    assert!(crate::kernel::jobs::register(
+        crate::kernel::jobs::JobSpec {
+            id: quiet.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Bash,
+            state: crate::kernel::jobs::JobState::Running,
+            name: "sleep".to_owned(),
+            notify: false,
+            owner_sid: sid.clone(),
+            timeout_ms: None
+        }
+    ));
+    assert_eq!(
+        show_state(&f, &sid),
+        "idle",
+        "notify=false live job does not prop running"
+    );
+    crate::kernel::jobs::remove(quiet);
+}

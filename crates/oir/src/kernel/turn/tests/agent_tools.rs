@@ -119,12 +119,12 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
             "delegate restricted",
             &params(),
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &opts_for(base.clone()),
             &cancel,
             Limits::default(),
             Subagents::On,
             None,
-            templates,
+            templates.clone(),
             Arc::new(Vec::new()),
             Arc::new(Vec::new()),
             4,
@@ -135,6 +135,16 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
     .await
     .expect("no hang")
     .expect("turn ok");
+    super::runner_support::continue_after_settle(
+        &mut fx,
+        base,
+        &cancel,
+        Limits::default(),
+        &params(),
+        templates,
+        None,
+    )
+    .await;
     server.abort();
     assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
     assert_eq!(
@@ -143,8 +153,8 @@ async fn worker_template_tools_reject_disallowed_codemode_and_direct_calls() {
     );
     let seen = bodies.lock().expect("bodies");
     assert!(
-        (5..=6).contains(&seen.len()),
-        "parent + child(3) + parent: {}",
+        (6..=7).contains(&seen.len()),
+        "parent + child(3) + parent + continue: {}",
         seen.len()
     );
     let child_req = child_body(&seen).expect("child request");

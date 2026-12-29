@@ -25,6 +25,7 @@ fn completed(parent: &str, job: &str) -> CompletedAgent {
         content: "REPORT".to_owned(),
         report_path: String::new(),
         usage: Usage::default(),
+        wake: true,
     }
 }
 

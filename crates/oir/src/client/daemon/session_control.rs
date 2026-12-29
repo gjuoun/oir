@@ -138,7 +138,9 @@ fn session_line(
         created_ns: info.created_ns,
         updated_ns: info.updated_ns,
         events: info.n_events,
-        state: if shared.sessions.is_running(&info.id) {
+        state: if shared.sessions.is_running(&info.id)
+            || crate::kernel::jobs::has_live_wake_job(&info.id)
+        {
             "running".to_owned()
         } else {
             "idle".to_owned()
@@ -158,9 +160,7 @@ fn spawn_detached(cfg: Arc<Config>, shared: Arc<Shared>, sid: String, lease: Run
     });
 }
 
-/// Dispatches one control request synchronously, returning the response line.
-/// An idle steer/queue starts a detached turn so the session makes progress
-/// even without an open Run connection.
+/// Dispatches one control request; an idle steer/queue starts a detached turn.
 pub(crate) fn handle_control(request: &Request, cfg: &Arc<Config>, shared: &Arc<Shared>) -> Line {
     match request {
         Request::List => list_sessions(cfg, shared),
@@ -220,9 +220,7 @@ fn stop_session(cfg: &Arc<Config>, shared: &Arc<Shared>, session_id: &str) -> Li
     }
 }
 
-/// Hint for a child session with no live runner (OIR-176 rule 5):
-/// detached and Run turns are refused, continuation goes through the
-/// owning job tool.
+/// Hint for a child session with no live runner (OIR-176 rule 5): continue via the owning job tool.
 pub(super) fn child_session_hint(info: &SessionInfo) -> String {
     let tool = if info.agent.starts_with("peer:") {
         "peer_prompt"
@@ -292,5 +290,11 @@ mod tests;
 #[path = "tests/session_control_peer.rs"]
 mod tests_peer;
 #[cfg(test)]
+#[path = "tests/session_control_runner.rs"]
+mod tests_runner;
+#[cfg(test)]
 #[path = "tests/session_control_running.rs"]
 mod tests_running;
+#[cfg(test)]
+#[path = "tests/session_control_watchdog.rs"]
+mod tests_watchdog;

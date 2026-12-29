@@ -7,7 +7,7 @@ use super::{Store, StoreError};
 
 impl Store {
     /// Opens (creating) the store at path. Runs the schema DDL and then
-    /// migrates PRAGMA user_version up to 6. The per-connection page
+    /// migrates PRAGMA user_version up to 7. The per-connection page
     /// cache is kept tiny (-8 = 8 KiB): the daemon shares one Store
     /// across sessions, and a CLI store is single-session anyway. After
     /// migration the per-Store background flusher thread is started.
@@ -81,6 +81,13 @@ impl Store {
             conn.execute_batch(
                 "ALTER TABLE sessions ADD COLUMN name TEXT;
                  PRAGMA user_version = 6;",
+            )?;
+        }
+        if v < 7 {
+            conn.execute_batch(
+                "ALTER TABLE sessions ADD COLUMN model TEXT;
+                 ALTER TABLE sessions ADD COLUMN effort TEXT;
+                 PRAGMA user_version = 7;",
             )?;
         }
         Ok(())
