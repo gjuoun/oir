@@ -43,6 +43,21 @@ pub(super) async fn run_tool_calls(
             .to_string()
         } else {
             match call.args() {
+                // Rule 14 (OIR-175): a subagent session rejects the
+                // six agent_*/peer_* tools before any parsing.
+                Some(_input)
+                    if setup.depth > 0
+                        && (subagent::is_agent_tool(&call.name)
+                            || call.name == subagent::LEGACY_TOOL_NAME
+                            || crate::kernel::peer::is_peer_tool(&call.name)) =>
+                {
+                    agent_payload(
+                        &call.id,
+                        &call.name,
+                        "subagents cannot spawn subagents".to_owned(),
+                        true,
+                    )
+                }
                 Some(input)
                     if subagent::is_agent_tool(&call.name)
                         || call.name == subagent::LEGACY_TOOL_NAME =>
