@@ -4,6 +4,8 @@ use std::time::Instant;
 
 use tokio_util::sync::CancellationToken;
 
+use super::view::{detail_of, row_of};
+
 pub use super::types::{
     ClaimOutcome, CompletedAgent, JobDetail, JobKind, JobOutcome, JobRow, JobSpec, JobState,
     SteerHandle, WaitState, WakeCheck,
@@ -13,6 +15,7 @@ pub use super::types::{
 const MAX_AGENT_ROWS: usize = 512;
 /// Most pending completed reports kept per parent (L2, mirrors peer).
 pub(super) const COMPLETED_PER_PARENT: usize = 64;
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Entry {
     pub(super) kind: JobKind,
     pub(super) state: JobState,
@@ -32,6 +35,10 @@ pub(super) struct Entry {
     /// Set by `claim` (atomic continue): a claimed Queued row is
     /// adopted by `submit` instead of being re-registered.
     pub(super) claimed: bool,
+    /// External kill/stop won the race: timeout watchers must not fire.
+    pub(super) cancelled: bool,
+    /// Timeout claim won: further timeout watchers are no-ops.
+    pub(super) timeout_fired: bool,
 }
 
 #[derive(Default)]
@@ -95,41 +102,6 @@ fn evict_terminal_agent_rows(reg: &mut Registry) {
     }
 }
 
-fn elapsed(entry: &Entry) -> u64 {
-    entry
-        .finished_elapsed_ms
-        .unwrap_or_else(|| u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX))
-}
-
-fn row_of(id: &str, entry: &Entry) -> JobRow {
-    JobRow {
-        id: id.to_owned(),
-        kind: entry.kind,
-        state: entry.state,
-        elapsed_ms: elapsed(entry),
-        name: entry.name.clone(),
-        notify: entry.notify,
-        owner_sid: entry.owner_sid.clone(),
-    }
-}
-
-fn detail_of(id: &str, entry: &Entry) -> JobDetail {
-    JobDetail {
-        id: id.to_owned(),
-        kind: entry.kind,
-        state: entry.state,
-        elapsed_ms: elapsed(entry),
-        name: entry.name.clone(),
-        notify: entry.notify,
-        owner_sid: entry.owner_sid.clone(),
-        tail: entry.tail.clone(),
-        outcome: entry.outcome,
-        exit_code: entry.exit_code,
-        transcript: entry.transcript.clone(),
-        timeout_ms: entry.timeout_ms,
-    }
-}
-
 /// Register a fresh row. Returns false (row untouched) when a live
 /// row with this id already exists: registering must never cover a
 /// queued/running row back to a fresh state (B1). A terminal row is
@@ -137,6 +109,15 @@ fn detail_of(id: &str, entry: &Entry) -> JobDetail {
 pub fn register(spec: JobSpec) -> bool {
     let mut reg = lock();
     if reg.jobs.get(&spec.id).is_some_and(|e| is_live(e.state)) {
+        return false;
+    }
+    if !spec.owner_sid.is_empty()
+        && (super::timeout::owner_stopped(&spec.owner_sid)
+            || reg
+                .jobs
+                .get(&spec.owner_sid)
+                .is_some_and(|e| e.cancelled || e.timeout_fired))
+    {
         return false;
     }
     evict_terminal_agent_rows(&mut reg);
@@ -161,6 +142,8 @@ pub fn register(spec: JobSpec) -> bool {
             steer: None,
             seq,
             claimed: false,
+            cancelled: false,
+            timeout_fired: false,
         },
     );
     true
@@ -254,6 +237,27 @@ pub fn set_tail(id: &str, tail: String) {
 
 pub fn set_cancel(id: &str, token: CancellationToken) {
     with_entry(id, |e| e.cancel = Some(token));
+}
+
+/// Backfill or clear a row's timeout_ms (no-op on missing row or foreign
+/// owner). Continue claims clear the field, so producers re-set it here.
+pub fn set_timeout_ms(id: &str, owner_sid: &str, timeout_ms: Option<u64>) {
+    let mut reg = lock();
+    if let Some(entry) = reg.jobs.get_mut(id).filter(|e| e.owner_sid == owner_sid) {
+        entry.timeout_ms = timeout_ms;
+    }
+}
+
+/// Absolute deadline for a row's timeout (None when unset or row missing).
+pub fn deadline_of(id: &str) -> Option<Instant> {
+    let reg = lock();
+    let entry = reg.jobs.get(id)?;
+    let ms = entry
+        .timeout_ms
+        .filter(|ms| super::types::valid_timeout_ms(*ms))?;
+    entry
+        .started
+        .checked_add(std::time::Duration::from_millis(ms))
 }
 
 pub fn cancel_token(id: &str) -> Option<CancellationToken> {
