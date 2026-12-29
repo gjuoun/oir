@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::super::tests::{fixture, read_body, wait_idle};
+use super::start_live_runner;
 use crate::client::daemon::proto::{Line, Request};
 use crate::client::daemon::session_control::handle_control;
 use crate::kernel::config::CliOverrides;
@@ -98,15 +99,7 @@ async fn stop_kills_registered_foreground_bash() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: sid.clone(),
-                    text: "run".to_owned(),
-                },
-                &f.cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+            start_live_runner(&f.cfg, &f.shared, &sid, "run");
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 if crate::kernel::jobs::list_for_owner(&sid)
@@ -210,15 +203,7 @@ async fn stop_child_session_real_executor_wakes_parent_once() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: parent.clone(),
-                    text: "run".to_owned(),
-                },
-                &cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+            start_live_runner(&cfg, &f.shared, &parent, "run");
             let deadline = Instant::now() + Duration::from_secs(10);
             let child = loop {
                 if let Some(row) = crate::kernel::jobs::list_for_owner(&parent)

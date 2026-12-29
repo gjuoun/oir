@@ -13,7 +13,6 @@ use crate::client::daemon::shared::Shared;
 use crate::client::daemon::test_support::TempTree;
 use crate::kernel::config::{CliOverrides, Config};
 use crate::kernel::store::SessionOptions;
-use crate::kernel::types::kind;
 
 pub(super) struct Fixture {
     pub(super) tree: TempTree,
@@ -125,8 +124,8 @@ pub(super) fn event_kinds(shared: &Shared, cfg: &Config, sid: &str) -> Vec<Strin
         .collect()
 }
 
-#[tokio::test]
-async fn idle_plain_session_queue_wake_runs_normal_turn() {
+#[test]
+fn idle_plain_session_queue_steer_rejected_without_detached_turn() {
     let (port, bodies) = mock_sse("plain answer");
     let f = fixture("plain", &format!("http://127.0.0.1:{port}/v1"));
     let mut store = f.shared.store(&f.cfg).unwrap();
@@ -134,29 +133,39 @@ async fn idle_plain_session_queue_wake_runs_normal_turn() {
         .create_session(&f.tree.work().to_string_lossy(), SessionOptions::default())
         .unwrap();
     drop(store);
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: sid.clone(),
-                    text: "plain queued".to_owned(),
-                },
-                &f.cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
-            wait_idle(&f.shared, &sid).await;
-        })
-        .await;
-    {
-        let bodies = bodies.lock().unwrap();
-        assert_eq!(bodies.len(), 1);
-        assert!(bodies[0].contains("plain queued"), "{}", bodies[0]);
+    for request in [
+        Request::Queue {
+            session_id: sid.clone(),
+            text: "plain queued".to_owned(),
+        },
+        Request::Steer {
+            session_id: sid.clone(),
+            text: "plain steered".to_owned(),
+        },
+    ] {
+        let line = handle_control(&request, &f.cfg, &f.shared);
+        let Line::Error { message, .. } = line else {
+            panic!("idle plain control must be refused: {line:?}");
+        };
+        assert!(
+            message.contains(&format!("-s {sid}")),
+            "refusal points at -s resume: {message}"
+        );
+        assert!(!f.shared.sessions.is_running(&sid), "no detached lease");
+        let lease = f
+            .shared
+            .sessions
+            .begin_run(&sid)
+            .expect("slot-free begin_run");
+        assert!(
+            f.shared.sessions.next_or_finish(&sid, lease.id).is_none(),
+            "rejected text must not sit in the slot queue"
+        );
     }
-    let kinds = event_kinds(&f.shared, &f.cfg, &sid);
-    assert!(kinds.iter().any(|k| k == kind::USER), "{kinds:?}");
-    assert!(kinds.iter().any(|k| k == kind::ASSISTANT), "{kinds:?}");
+    assert!(
+        bodies.lock().expect("bodies").is_empty(),
+        "no model request for refused idle turns"
+    );
     drop(f.tree);
 }
 

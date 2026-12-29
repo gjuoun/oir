@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use super::super::tests::{fixture, mock_sse, wait_idle};
+use super::start_live_runner;
 use crate::client::daemon::proto::{Line, Request};
 use crate::client::daemon::session_control::handle_control;
 use crate::kernel::jobs::{
@@ -51,15 +52,7 @@ async fn stop_child_session_wakes_parent_once_with_cancelled_report() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: parent.clone(),
-                    text: "run".to_owned(),
-                },
-                &f.cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+            start_live_runner(&f.cfg, &f.shared, &parent, "run");
             let deadline = Instant::now() + Duration::from_secs(10);
             while bodies.lock().unwrap().is_empty() {
                 assert!(Instant::now() < deadline, "parent turn never ran");

@@ -23,7 +23,7 @@ export const cli = area("CLI 命令", {
 		],
 		api: "__daemon",
 		fields: ["oi: src/main.zig"],
-		expect: "cargo test -p oir --test daemon_e2e → daemon e2e 用例绿；cargo test -p oir daemon → 并发启动只绑一个 daemon、启动锁内不误删 socket 用例绿；cargo test -p oir client::daemon::session_control::tests_watchdog → 断开杀 bash 进程组且无 detached 唤醒轮用例绿；oir serve status → daemon running/not running",
+		expect: "cargo test -p oir --test daemon_e2e → daemon e2e 用例绿；cargo test -p oir daemon → 并发启动只绑一个 daemon、启动锁内不误删 socket 用例绿；cargo test -p oir client::daemon::session_control::tests_disconnect → 断开杀 bash 进程组且无 detached 唤醒轮用例绿；oir serve status → daemon running/not running",
 	}),
 	"sub-sessions": feature({
 		status: "done",

@@ -7,8 +7,6 @@ use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
-use crate::kernel::config::CacheRetention;
-
 #[derive(Default)]
 pub(super) struct Slot {
     pub(super) run: Option<RunState>,
@@ -44,12 +42,9 @@ pub(crate) struct Sessions {
     /// cleared by the next successful `begin_run_with`. Lock order:
     /// inner -> stopped (never the reverse).
     stopped: Mutex<HashSet<String>>,
-    /// Last-run cache retention per session, kept after the slot is
-    /// removed so a watchdog wake can reuse it (OIR-183 follow-up).
-    pub(super) last_retentions: Mutex<HashMap<String, CacheRetention>>,
 }
 
-/// Lease for one session run (a connection loop or detached control run).
+/// Lease for one session run (a connection loop).
 /// Dropping it clears the running state if this lease still owns it.
 pub(crate) struct RunLease {
     sessions: Arc<Sessions>,
@@ -101,31 +96,15 @@ impl Sessions {
         sid: &str,
         parent: &CancellationToken,
     ) -> Result<RunLease, String> {
-        self.begin_run_inner(sid, parent, false)
-    }
-
-    /// Atomic stopped-check + lease acquisition for the wake
-    /// watchdog (S1): the stopped set is consulted and cleared
-    /// while the map lock is held (inner -> stopped order), so a
-    /// concurrent `stop` cannot slip between the check and the
-    /// lease (or be overwritten by one).
-    pub(crate) fn begin_run_if_not_stopped(
-        self: &Arc<Self>,
-        sid: &str,
-    ) -> Result<RunLease, String> {
-        self.begin_run_inner(sid, &CancellationToken::new(), true)
+        self.begin_run_inner(sid, parent)
     }
 
     fn begin_run_inner(
         self: &Arc<Self>,
         sid: &str,
         parent: &CancellationToken,
-        must_not_be_stopped: bool,
     ) -> Result<RunLease, String> {
         let mut map = self.lock();
-        if must_not_be_stopped && self.lock_stopped().contains(sid) {
-            return Err(format!("session {sid} is stopped"));
-        }
         let slot = map.entry(sid.to_owned()).or_default();
         if slot.run.is_some() {
             return Err(format!("session {sid} is already running"));
@@ -204,8 +183,7 @@ impl Sessions {
         self.lock().get(sid).map_or(0, |slot| slot.queue.len())
     }
 
-    // Production gating goes through begin_run_if_not_stopped (S1);
-    // this remains for tests/diagnostics.
+    // Kept for tests/diagnostics.
     #[cfg(test)]
     pub(crate) fn is_stopped(&self, sid: &str) -> bool {
         self.lock_stopped().contains(sid)
@@ -213,8 +191,8 @@ impl Sessions {
 
     /// Single-lock control enqueue (S4): checks the running state
     /// and enqueues under the same lock acquisition, so a run ending
-    /// in between can never divert the text into an idle slot (which
-    /// would start a detached root turn on a child session). When
+    /// in between can never land the text in a slot with no live
+    /// runner to deliver it. When
     /// queue_ok is false (child session, S3) a queue message on a
     /// running child is rejected without enqueueing.
     pub(crate) fn enqueue_control(
@@ -241,17 +219,6 @@ impl Sessions {
         drop(map);
         self.changed.notify_waiters();
         ControlPush::Running
-    }
-
-    /// Enqueue into an idle slot's follow-up queue (detached wake path;
-    /// the caller immediately begins the run that consumes it).
-    pub(crate) fn queue_idle(&self, sid: &str, text: String) {
-        self.lock()
-            .entry(sid.to_owned())
-            .or_default()
-            .queue
-            .push_back(text);
-        self.changed.notify_waiters();
     }
 
     /// Drains pending steer messages for the turn loop step boundary.

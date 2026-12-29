@@ -87,6 +87,12 @@ pub fn has_pending_wake(owner: &str) -> bool {
 }
 
 /// Owners with at least one pending wake report (deduped, sorted).
+///
+/// Invariant (OIR-184): a pending wake's owner always has a live
+/// runner holding it (waiting in place or injecting at the next
+/// step boundary). "Pending wake but no runner" is a bug, not a
+/// state to recover from: nothing resurrects a runner for it; the
+/// result is injected when the owner next resumes with oir -s.
 pub fn pending_wake_owners() -> Vec<String> {
     let reg = lock();
     let mut owners: Vec<String> = reg

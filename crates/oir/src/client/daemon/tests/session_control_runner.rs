@@ -1,7 +1,6 @@
 //! Root runner wake tests (OIR-179 Step 6, split from
 //! session_control tests for the 300-line gate).
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -11,8 +10,7 @@ use super::tests::{event_kinds, fixture, read_body, wait_idle};
 use crate::client::daemon::proto::{Line, Request};
 use crate::client::daemon::session_control::handle_control;
 use crate::client::daemon::shared::Shared;
-use crate::client::daemon::test_support::TempTree;
-use crate::kernel::config::{CliOverrides, Config};
+use crate::kernel::config::Config;
 use crate::kernel::store::SessionOptions;
 
 fn sse_chunks(chunks: &[serde_json::Value]) -> String {
@@ -70,8 +68,29 @@ fn mock_scripted(command: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
     (port, bodies)
 }
 
+/// Starts a live runner for a pre-created session the way a Run
+/// connection would; queue/steer no longer start idle sessions.
+pub(super) fn start_live_runner(cfg: &Arc<Config>, shared: &Arc<Shared>, sid: &str, text: &str) {
+    let mut run_cfg = (**cfg).clone();
+    run_cfg.session = Some(sid.to_owned());
+    let prompt = crate::client::cli::PromptParts {
+        prefix: String::new(),
+        base: text.to_owned(),
+    };
+    let sid_slot = Arc::new(Mutex::new(None));
+    let shared = Arc::clone(shared);
+    let cfg = Arc::new(run_cfg);
+    tokio::task::spawn_local(async move {
+        let mut emit = |_line: Line| {};
+        crate::client::daemon::session_run::run_session(
+            &cfg, &shared, &prompt, &mut emit, &sid_slot,
+        )
+        .await;
+    });
+}
+
 #[tokio::test]
-async fn detached_runner_wakes_on_bash_completion_and_goes_idle() {
+async fn live_runner_wakes_on_bash_completion_and_goes_idle() {
     let (port, bodies) = mock_scripted("sleep 0.3; printf done");
     let f = fixture("runner-wake", &format!("http://127.0.0.1:{port}/v1"));
     let mut store = f.shared.store(&f.cfg).unwrap();
@@ -82,15 +101,12 @@ async fn detached_runner_wakes_on_bash_completion_and_goes_idle() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: sid.clone(),
-                    text: "run bg".to_owned(),
-                },
-                &f.cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+            start_live_runner(&f.cfg, &f.shared, &sid, "run bg");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while bodies.lock().unwrap().is_empty() {
+                assert!(Instant::now() < deadline, "runner never started");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             wait_idle(&f.shared, &sid).await;
         })
         .await;
@@ -119,7 +135,7 @@ async fn detached_runner_wakes_on_bash_completion_and_goes_idle() {
 }
 
 #[tokio::test]
-async fn detached_runner_stop_during_live_job_wait_suppresses_wake() {
+async fn live_runner_stop_during_live_job_wait_suppresses_wake() {
     let (port, bodies) = mock_scripted("sleep 2; printf done");
     let f = fixture("runner-stop", &format!("http://127.0.0.1:{port}/v1"));
     let mut store = f.shared.store(&f.cfg).unwrap();
@@ -130,15 +146,7 @@ async fn detached_runner_stop_during_live_job_wait_suppresses_wake() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: sid.clone(),
-                    text: "run bg".to_owned(),
-                },
-                &f.cfg,
-                &f.shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+            start_live_runner(&f.cfg, &f.shared, &sid, "run bg");
             let deadline = Instant::now() + Duration::from_secs(10);
             while bodies.lock().unwrap().len() < 2 {
                 assert!(
@@ -171,86 +179,6 @@ async fn detached_runner_stop_during_live_job_wait_suppresses_wake() {
         crate::kernel::jobs::remove(&row.id);
     }
     drop(f.tree);
-}
-
-fn fixture_two_models(tag: &str, base_url: &str) -> (TempTree, Arc<Shared>, Arc<Config>) {
-    let tree = TempTree::new("oir-control", tag);
-    let cfg_json = serde_json::json!({
-        "model": "m/one",
-        "providers": {"p": {"api": "openai-compatible", "base_url": base_url, "api_key": "k"}},
-        "models": {"m/one": {"provider": "p"}, "m/two": {"provider": "p"}}
-    });
-    std::fs::write(tree.cfg().join("config.json"), cfg_json.to_string()).unwrap();
-    let env = BTreeMap::from([
-        (
-            "OIR_CONFIG_DIR".to_owned(),
-            tree.cfg().display().to_string(),
-        ),
-        ("HOME".to_owned(), tree.home().display().to_string()),
-    ]);
-    let shared = Arc::new(Shared::default());
-    let cfg = shared
-        .config(tree.work(), &CliOverrides::default(), &env)
-        .unwrap();
-    (tree, shared, cfg)
-}
-
-#[tokio::test]
-async fn detached_wake_uses_row_model_and_cwd_over_cfg() {
-    let (port, bodies) = mock_scripted("pwd");
-    let (tree, shared, cfg) =
-        fixture_two_models("runner-row", &format!("http://127.0.0.1:{port}/v1"));
-    let sub = tree.work().join("sub-row");
-    std::fs::create_dir_all(&sub).unwrap();
-    let sub_s = sub.to_string_lossy().into_owned();
-    let mut store = shared.store(&cfg).unwrap();
-    let sid = store
-        .create_session(
-            &sub_s,
-            SessionOptions {
-                model: "m/two".to_owned(),
-                effort: "high".to_owned(),
-                ..SessionOptions::default()
-            },
-        )
-        .unwrap();
-    drop(store);
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let line = handle_control(
-                &Request::Queue {
-                    session_id: sid.clone(),
-                    text: "run bg".to_owned(),
-                },
-                &cfg,
-                &shared,
-            );
-            assert!(matches!(line, Line::Ack { .. }), "{line:?}");
-            wait_idle(&shared, &sid).await;
-        })
-        .await;
-    {
-        let bodies = bodies.lock().unwrap();
-        assert_eq!(bodies.len(), 3, "tool + waiting + wake: {}", bodies.len());
-        assert!(
-            bodies[0].contains("m/two"),
-            "row model wins over cfg m/one: {}",
-            &bodies[0][..600.min(bodies[0].len())]
-        );
-        assert!(
-            bodies[0].contains("\"reasoning_effort\":\"high\""),
-            "row effort high reaches the wire: {}",
-            &bodies[0][..600.min(bodies[0].len())]
-        );
-        assert!(bodies[2].contains("bash-result"), "wake injects pwd result");
-        assert!(
-            bodies[2].contains(&sub_s),
-            "bash pwd ran in row cwd {sub_s}: {}",
-            &bodies[2][bodies[2].len().saturating_sub(800)..]
-        );
-    }
-    drop(tree);
 }
 
 #[path = "session_control_stop_child.rs"]

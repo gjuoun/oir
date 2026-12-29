@@ -101,7 +101,7 @@ async fn e2e_directory_session_list_show_and_session_flag() {
 }
 
 #[tokio::test]
-async fn e2e_queue_idle_starts_detached_turn() {
+async fn e2e_queue_steer_on_idle_session_errors() {
     let root = temp_root("queue");
     let (base, bodies, server) = start_mock(reply_for).await;
     write_config(&root, &base);
@@ -109,42 +109,32 @@ async fn e2e_queue_idle_starts_detached_turn() {
     let out = run_oir(&root, &["-p", "hi", "--output-format", "json"]).await;
     assert!(out.status.success(), "{out:?}");
     let sid = result_json(&out)["session_id"].as_str().unwrap().to_owned();
+    let bodies_before = bodies.lock().unwrap().len();
 
-    let out = run_oir(&root, &["session", "queue", &sid, "queued hi"]).await;
-    assert!(out.status.success(), "{out:?}");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("queued"), "{stdout}");
-    assert!(stdout.contains(&sid), "{stdout}");
-
-    let start = tokio::time::Instant::now();
-    loop {
-        if bodies
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|b| b.contains("queued hi"))
-        {
-            break;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "detached turn did not run"
+    for args in [
+        vec!["session", "queue", sid.as_str(), "queued hi"],
+        vec!["session", "steer", sid.as_str(), "steered hi"],
+    ] {
+        let out = run_oir(&root, &args).await;
+        let combined = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
-    loop {
-        let out = run_oir(&root, &["session", "show", &sid]).await;
-        let shown = String::from_utf8_lossy(&out.stdout);
-        if shown.contains("state: idle") && shown.contains("events: 4") {
-            break;
-        }
         assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "detached turn did not settle: {shown}"
+            !out.status.success(),
+            "{args:?} on an idle session must fail: {combined}"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            combined.contains(&format!("-s {sid}")),
+            "refusal points at -s resume: {combined}"
+        );
     }
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        bodies_before,
+        "refused idle turns made no model request"
+    );
 
     server.abort();
     stop_daemon(&root).await;

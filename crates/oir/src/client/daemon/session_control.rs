@@ -10,7 +10,7 @@ use crate::kernel::store::{SessionInfo, Store};
 use crate::kernel::types::kind;
 
 use super::proto::{CostLine, ErrorKind, Line, PeerEventLine, Request, SessionLine, UsageLine};
-use super::session::{ControlPush, RunLease};
+use super::session::ControlPush;
 use super::shared::Shared;
 
 fn runtime_error(message: String) -> Line {
@@ -154,13 +154,7 @@ fn session_line(
     }
 }
 
-fn spawn_detached(cfg: Arc<Config>, shared: Arc<Shared>, sid: String, lease: RunLease) {
-    tokio::task::spawn_local(async move {
-        super::session_run::run_detached(cfg, shared, sid, lease).await;
-    });
-}
-
-/// Dispatches one control request; an idle steer/queue starts a detached turn.
+/// Dispatches one control request; steer/queue only deliver to a live runner.
 pub(crate) fn handle_control(request: &Request, cfg: &Arc<Config>, shared: &Arc<Shared>) -> Line {
     match request {
         Request::List => list_sessions(cfg, shared),
@@ -268,13 +262,12 @@ fn control_message(
             if is_child {
                 return runtime_error(child_session_hint(&info));
             }
-            // Idle root session: queue the text, then start the
-            // detached turn that consumes it. If a run raced in
-            // first, the queued text is delivered as its follow-up.
-            shared.sessions.queue_idle(&info.id, text.to_owned());
-            if let Ok(lease) = shared.sessions.begin_run(&info.id) {
-                spawn_detached(Arc::clone(cfg), Arc::clone(shared), info.id.clone(), lease);
-            }
+            // Idle root session: no live runner to deliver to, so
+            // steer/queue cannot start a turn; a new Run resumes it.
+            return runtime_error(format!(
+                "session {} is not running; resume it with: oir -s {} -p \"…\"",
+                info.id, info.id
+            ));
         }
     }
     Line::Ack {
@@ -287,6 +280,12 @@ fn control_message(
 #[path = "tests/session_control.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "tests/session_control_disconnect.rs"]
+mod tests_disconnect;
+#[cfg(test)]
+#[path = "tests/session_control_disconnect_b1.rs"]
+mod tests_disconnect_b1;
+#[cfg(test)]
 #[path = "tests/session_control_peer.rs"]
 mod tests_peer;
 #[cfg(test)]
@@ -295,6 +294,3 @@ mod tests_runner;
 #[cfg(test)]
 #[path = "tests/session_control_running.rs"]
 mod tests_running;
-#[cfg(test)]
-#[path = "tests/session_control_watchdog.rs"]
-mod tests_watchdog;

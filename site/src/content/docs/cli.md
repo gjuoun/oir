@@ -54,17 +54,17 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 - daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或 `Run` 请求检测到二进制升级导致版本不一致时，客户端会清理并重新拉起（仅 `Run` 请求携带版本并自动重试一次；控制子命令与 `serve` 不做版本校验）。
 - daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon。
-- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`，含空闲会话上由 `steer` / `queue` 拉起的 turn）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
+- daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
 - CLI 没有进程内执行模式；所有 prompt 运行均经 daemon 执行。
-- 断开 = Run 连接进行中的 abort：客户端断开 `Run` 连接（含 Ctrl-C 丢连接）时，daemon 立即把该 session 标记为 stopped、杀光其名下全部 job（含 notify=false 与子孙 job）并丢弃 pending，**不**再启动 detached 唤醒轮；控制连接（`list/show/steer/queue/stop` 等）断开不受影响，quiescent 后连接自然结束仍由看守接唤醒。重连新 `Run` 会清掉 stopped 标记。
+- 断开 = Run 连接进行中的 abort：客户端断开 `Run` 连接（含 Ctrl-C 丢连接）时，daemon 立即把该 session 标记为 stopped、杀光其名下全部 job（含 notify=false 与子孙 job）并丢弃 pending，**不**再启动 detached 唤醒轮；控制连接（`list/show/steer/queue/stop` 等）断开不受影响。重连新 `Run` 会清掉 stopped 标记。
 - 重启丢 job：job 注册表只在内存里、不落盘；daemon 重启后此前所有活 job 全部丢失，其遗留进程组也不由 daemon 代管（正常 `serve stop` 会同步杀掉全部活 bash 进程组与 peer 子进程）。
 
 ## Session 子命令
 
 - `oir session list`：每行一个会话（最多 1,000 条）：id、状态（`running` / `idle`）、created/updated 时间与标题（无标题时显示 cwd）。
 - `oir session show <ID>`：key: value 块，含 id、title、cwd、created/updated、events 数、状态、最后 stop_reason、model、usage 汇总（落库不含缓存 token，`cache_read` / `cache_write` 恒为 0）、cost（可用时，不含缓存）与 stats（tool_calls/tool_errors、inner_tool_calls/inner_tool_errors、poll_calls、retries、steps、stop_reasons）。忽略多余尾部位置参数。
-- `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话空闲时行为同 `queue`。子会话（subagent/peer job 的 session）空闲时拒绝 steer/queue，提示改用 `agent_prompt`/`peer_prompt` 续跑；运行中的子会话可 steer，但 `queue` 直接报错（子 session 没有 follow-up 循环，文本不会被投递）。
-- `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；daemon 会用它开始新一轮 turn。子会话的 queue 拒绝规则同 steer（见上）。
+- `oir session steer <ID> <TEXT...>`：在当前 turn 的下一个 step 边界（当前工具批之后、下次模型调用之前）注入一条 user 消息（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话没有活着的 runner 时（空闲）直接报错，提示用 `oir -s <ID> -p "…"` 续跑（steer/queue 同）。子会话（subagent/peer job 的 session）空闲时拒绝 steer/queue，提示改用 `agent_prompt`/`peer_prompt` 续跑；运行中的子会话可 steer，但 `queue` 直接报错（子 session 没有 follow-up 循环，文本不会被投递）。
+- `oir session queue <ID> <TEXT...>`：当前 turn 结束后投递（多个 `<TEXT...>` 以空格拼接，`-` 读 stdin）；会话没有活着的 runner 时（空闲）直接报错，提示用 `oir -s <ID> -p "…"` 续跑。子会话的 queue 拒绝规则同 steer（见上）。
 - `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；只剩活 job（无活 run）时同样 success 并杀光这些 job；级联递归杀其名下子 job 并丢弃 pending。stop 子 session 时父不被标记 stopped，父照常收到一条 cancelled 报告并被唤醒；peer job 没有 daemon session 租约，`session stop <peer_job_id>` 会报 not running，终止 peer 请用 `peer_kill` / `job_kill`。会话仍可继续；忽略多余尾部位置参数。
 
 `session list` / `show` / `steer` / `queue` / `stop` 也支持 `--output-format json|stream-json`，输出 `sessions` / `session` / `ack` JSON 行。
