@@ -33,6 +33,10 @@ pub struct SessionInfo {
     pub agent: String,
     /// User-chosen job name (empty = unnamed).
     pub name: String,
+    /// Model recorded for detached runs (empty = none recorded).
+    pub model: String,
+    /// Effort recorded for detached runs (empty = none recorded).
+    pub effort: String,
 }
 
 /// Options for [`Store::create_session`].
@@ -49,6 +53,10 @@ pub struct SessionOptions {
     pub title: String,
     /// User-chosen job name (empty = unnamed).
     pub name: String,
+    /// Model to record on the row (empty = none).
+    pub model: String,
+    /// Effort to record on the row (empty = none).
+    pub effort: String,
 }
 
 /// Options for [`Store::append`].
