@@ -4,7 +4,7 @@ use super::*;
 #[tokio::test]
 async fn subagent_report_file_written_and_payload_path() {
     let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
-    let (fx, _bodies, _outcome) = run_routed_seq(
+    let (fx, _bodies, _outcome) = run_routed_seq_continue(
         "agent-report-path",
         "delegate",
         vec![
