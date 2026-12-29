@@ -156,7 +156,7 @@ fn peer_template_max_parallel_key() {
     let env = env_with(&home, &xdg_config, &xdg_data);
     let none_cli = CliOverrides::default();
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.peer_max_parallel, 4);
+    assert_eq!(cfg.peer_max_parallel, 10);
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{"peer_max_parallel": 2}"#,
