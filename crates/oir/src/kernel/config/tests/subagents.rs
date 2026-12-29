@@ -18,23 +18,29 @@ fn config_subagent_keys_defaults_and_overrides() {
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.subagents, Subagents::On);
     assert_eq!(cfg.subagent_max_parallel, 20);
-    assert_eq!(cfg.subagent_max_depth, 1);
     write(
         &cwd.join(".oir").join("config.json"),
-        r#"{"subagents": true, "subagent_max_parallel": 2, "subagent_max_depth": 0}"#,
+        r#"{"subagents": true, "subagent_max_parallel": 2}"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.subagents, Subagents::On);
     assert_eq!(cfg.subagent_max_parallel, 2);
-    assert_eq!(cfg.subagent_max_depth, 0);
     write(
         &cwd.join(".oir").join("config.json"),
-        r#"{"subagents": "explicit", "subagent_max_parallel": 9, "subagent_max_depth": 3}"#,
+        r#"{"subagents": "explicit", "subagent_max_parallel": 9}"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.subagents, Subagents::Explicit);
     assert_eq!(cfg.subagent_max_parallel, 9);
-    assert_eq!(cfg.subagent_max_depth, 3);
+    // The removed subagent_max_depth key is an explicit error (OIR-175).
+    write(
+        &cwd.join(".oir").join("config.json"),
+        r#"{"subagent_max_depth": 3}"#,
+    );
+    let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
+    assert!(err.contains("subagent_max_depth"), "{err}");
+    assert!(err.contains("removed"), "{err}");
+    assert!(err.contains("OIR-175"), "{err}");
     write(
         &cwd.join(".oir").join("config.json"),
         r#"{"subagents": true}"#,
@@ -62,8 +68,6 @@ fn config_subagent_keys_invalid() {
             r#"{"subagent_max_parallel": "six"}"#,
             "subagent_max_parallel",
         ),
-        (r#"{"subagent_max_depth": 300}"#, "subagent_max_depth"),
-        (r#"{"subagent_max_depth": "deep"}"#, "subagent_max_depth"),
     ] {
         write(&cwd.join(".oir").join("config.json"), body);
         let err = load_with(&cwd, &none_cli, &env).unwrap_err().to_string();
