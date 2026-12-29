@@ -1,10 +1,7 @@
+use super::{ToolCtx, execute, specs};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-use serde_json::{Value, json};
-
-use super::{ToolCtx, execute, specs};
-
 mod bash;
 mod edit;
 mod media_read;
@@ -12,11 +9,8 @@ mod output;
 mod read;
 mod read_image;
 mod read_image_resize;
-
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
-
 struct TempDir(PathBuf);
-
 impl TempDir {
     fn new(tag: &str) -> Self {
         let nanos = std::time::SystemTime::now()
@@ -32,11 +26,9 @@ impl TempDir {
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
         Self(dir)
     }
-
     fn path(&self) -> &Path {
         &self.0
     }
-
     fn ctx(&self) -> ToolCtx {
         ToolCtx {
             cwd: self.0.clone(),
@@ -44,13 +36,11 @@ impl TempDir {
         }
     }
 }
-
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-
 #[tokio::test]
 async fn tools_specs_in_order() {
     let list = specs();
@@ -60,6 +50,9 @@ async fn tools_specs_in_order() {
         ("write", vec!["path", "content"]),
         ("edit", vec!["path", "edits"]),
         ("bash", vec!["command"]),
+        ("job_list", vec![]),
+        ("job_status", vec!["job_id"]),
+        ("job_kill", vec!["job_id"]),
         ("process", vec!["action"]),
         ("agent_prompt", vec!["task"]),
         ("agent_steer", vec!["task", "job_id"]),
@@ -89,7 +82,11 @@ async fn tools_specs_in_order() {
         "{}",
         bash.description
     );
-    assert!(bash.description.contains("process"), "{}", bash.description);
+    assert!(
+        bash.description.contains("job_status"),
+        "{}",
+        bash.description
+    );
     let notify = &bash.schema["properties"]["notify"];
     assert_eq!(notify["type"], json!("boolean"), "{notify}");
     let notify_desc = notify["description"].as_str().unwrap_or("");
@@ -110,7 +107,29 @@ async fn tools_specs_in_order() {
         "{}",
         bash.description
     );
-    let process = &list[5];
+    let job_status = &list[6];
+    assert!(
+        job_status.description.contains("tail_lines"),
+        "{}",
+        job_status.description
+    );
+    assert!(
+        job_status.schema["properties"]["tail_lines"]["description"]
+            .as_str()
+            .unwrap_or("")
+            .contains("default 50")
+    );
+    let process = &list[8];
+    assert!(
+        process.description.contains("alias"),
+        "{}",
+        process.description
+    );
+    assert!(
+        process.description.contains("bash-only"),
+        "{}",
+        process.description
+    );
     assert!(
         process.description.contains("bash-result"),
         "{}",
@@ -122,12 +141,12 @@ async fn tools_specs_in_order() {
         process.description
     );
     assert!(
-        process.description.contains("3 consecutive status/list"),
+        process.description.contains("5 status/list job queries"),
         "{}",
         process.description
     );
-    assert_eq!(list[9].name, "codemode");
-    let required: Vec<&str> = list[9].schema["required"]
+    assert_eq!(list[12].name, "codemode");
+    let required: Vec<&str> = list[12].schema["required"]
         .as_array()
         .expect("required array")
         .iter()
@@ -147,17 +166,23 @@ async fn tools_specs_in_order() {
             .contains("codemode must be invoked through the turn loop")
     );
 }
-
 #[tokio::test]
 async fn tools_agent_execute_points_to_turn() {
     let ctx = ToolCtx::default();
-    for name in ["agent_prompt", "agent_steer", "agent_kill", "agent"] {
+    for name in [
+        "agent_prompt",
+        "agent_steer",
+        "agent_kill",
+        "agent",
+        "job_list",
+        "job_status",
+        "job_kill",
+    ] {
         let out = execute(name, &json!({"task": "x", "job_id": "s_1"}), &ctx).await;
         assert!(out.is_error, "{name}");
         assert!(out.content.contains("turn loop"), "{name}: {}", out.content);
     }
 }
-
 #[tokio::test]
 async fn tools_read_text_window_and_dir() {
     let tmp = TempDir::new("read");
@@ -167,11 +192,9 @@ async fn tools_read_text_window_and_dir() {
     std::fs::create_dir(tmp.path().join("sub")).unwrap();
     std::fs::write(tmp.path().join("sub/x.txt"), "x\n").unwrap();
     let ctx = tmp.ctx();
-
     let full = execute("read", &json!({"path": "a.txt"}), &ctx).await;
     assert!(!full.is_error, "{}", full.content);
     assert_eq!(full.content, "a.txt#L1-3\n1:one\n2:two\n3:three");
-
     let window = execute(
         "read",
         &json!({"path": "a.txt", "start_line": 2, "end_line": 2}),
@@ -180,11 +203,9 @@ async fn tools_read_text_window_and_dir() {
     .await;
     assert!(!window.is_error);
     assert_eq!(window.content, "a.txt#L2 of 3\n2:two");
-
     let empty = execute("read", &json!({"path": "empty.txt"}), &ctx).await;
     assert!(!empty.is_error);
     assert_eq!(empty.content, "empty.txt (empty)");
-
     let binary = execute("read", &json!({"path": "b.bin"}), &ctx).await;
     assert!(binary.is_error);
     assert!(
@@ -194,18 +215,15 @@ async fn tools_read_text_window_and_dir() {
         "{}",
         binary.content
     );
-
     let dir = execute("read", &json!({"path": "."}), &ctx).await;
     assert!(!dir.is_error);
     assert_eq!(dir.content, "a.txt\nb.bin\nempty.txt\nsub/\n");
 }
-
 #[tokio::test]
 async fn tools_read_write_edit_roundtrip() {
     let tmp = TempDir::new("rw");
     let ctx = tmp.ctx();
     let target = tmp.path().join("d/f.txt");
-
     let written = execute(
         "write",
         &json!({"path": "d/f.txt", "content": "one\ntwo\n"}),
