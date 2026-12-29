@@ -70,50 +70,12 @@ async fn codemode_agent_fresh_child_report_isolated() {
 }
 
 #[tokio::test]
-async fn codemode_agent_depth_error_string_in_js() {
-    let script = "return await tools.agent_prompt({ preset: 'worker', task: 'x' });";
-    for (tag, limits, mode, needle) in [(
-        "cm-agent-depth",
-        Limits::from_parts(6, 0),
-        Subagents::On,
-        "subagent_max_depth",
-    )] {
-        let responses = vec![
-            codemode_sse("call_cm", script),
-            sse_resp(&text_sse("FINAL")),
-        ];
-        let (fx, bodies, _outcome) =
-            run_with_responses(tag, responses, "delegate via codemode", limits, mode).await;
-        assert_eq!(
-            bodies.lock().expect("bodies").len(),
-            2,
-            "{tag}: no child request"
-        );
-        assert_eq!(
-            kinds(&fx.store, &fx.sid),
-            ["user", "assistant", "tool_result", "assistant"],
-            "{tag}"
-        );
-        let events = fx.store.head_path(&fx.sid).unwrap();
-        let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
-        let content = payload["content"].as_str().unwrap_or_default();
-        assert!(
-            content.contains("error:") && content.contains(needle),
-            "{tag}: error string mentions {needle}: {content}"
-        );
-        assert_eq!(payload["is_error"], false, "{tag}: {payload}");
-        assert!(
-            child_sessions(&fx.store, &fx.sid).is_empty(),
-            "{tag}: rejection creates no child session"
-        );
-    }
-}
-
-#[tokio::test]
-async fn codemode_agent_worker_child_cannot_spawn() {
+async fn codemode_agent_worker_child_cannot_peer() {
+    // Rule 14 (OIR-175): a worker child codemode peer_prompt call is
+    // rejected the same way agent_prompt is.
     let agent_args =
         serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
-    let script = "return await tools.agent_prompt({ preset: 'worker', task: 'nested' });";
+    let script = "return await tools.peer_prompt({ peer: 'worker', task: 'nested' });";
     let responses = vec![
         sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
         codemode_sse("call_cm", script),
@@ -121,10 +83,10 @@ async fn codemode_agent_worker_child_cannot_spawn() {
         sse_resp(&text_sse("PARENT DONE")),
     ];
     let (fx, bodies, outcome) = run_with_responses(
-        "cm-agent-worker",
+        "cm-agent-worker-peer",
         responses,
-        "delegate nested via codemode",
-        Limits::from_parts(6, 3),
+        "delegate nested peer via codemode",
+        Limits::default(),
         Subagents::On,
     )
     .await;
@@ -143,7 +105,49 @@ async fn codemode_agent_worker_child_cannot_spawn() {
     let payload: serde_json::Value = serde_json::from_str(&cm.payload).unwrap();
     let content = payload["content"].as_str().unwrap_or_default();
     assert!(
-        content.contains("error:") && content.contains("does not allow starting subagent jobs"),
+        content.contains("error:") && content.contains("subagents cannot spawn subagents"),
+        "worker child cannot peer: {content}"
+    );
+    assert!(
+        child_sessions(&fx.store, &child_id).is_empty(),
+        "no peer session created from the worker child"
+    );
+}
+#[tokio::test]
+async fn codemode_agent_worker_child_cannot_spawn() {
+    let agent_args =
+        serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
+    let script = "return await tools.agent_prompt({ preset: 'worker', task: 'nested' });";
+    let responses = vec![
+        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+        codemode_sse("call_cm", script),
+        sse_resp(&text_sse("CHILD REPORT")),
+        sse_resp(&text_sse("PARENT DONE")),
+    ];
+    let (fx, bodies, outcome) = run_with_responses(
+        "cm-agent-worker",
+        responses,
+        "delegate nested via codemode",
+        Limits::from_parts(6),
+        Subagents::On,
+    )
+    .await;
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert_eq!(
+        bodies.lock().expect("bodies").len(),
+        4,
+        "parent + child(codemode, coderesult) + parent"
+    );
+    let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
+    let child_events = fx.store.head_path(&child_id).unwrap();
+    let cm = child_events
+        .iter()
+        .find(|e| e.kind == "tool_result" && e.payload.contains("codemode"))
+        .expect("child codemode tool_result");
+    let payload: serde_json::Value = serde_json::from_str(&cm.payload).unwrap();
+    let content = payload["content"].as_str().unwrap_or_default();
+    assert!(
+        content.contains("error:") && content.contains("subagents cannot spawn subagents"),
         "worker child cannot spawn: {content}"
     );
     assert!(
