@@ -108,29 +108,6 @@ pub(super) fn u32_value(
     Ok(v)
 }
 
-pub(super) fn u8_value(path: &Path, key: &str, value: &Value) -> Result<u8, ConfigError> {
-    let Some(n) = value.as_u64() else {
-        return Err(if value.is_number() {
-            ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                message: format!("{key} must be an integer between 0 and 255"),
-            }
-        } else {
-            ConfigError::InvalidType {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                expected: "an integer",
-            }
-        });
-    };
-    u8::try_from(n).map_err(|_| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message: format!("{key} must be an integer between 0 and 255"),
-    })
-}
-
 pub(super) fn nonneg_u32(path: &Path, key: &str, value: &Value) -> Result<u32, ConfigError> {
     let n = value.as_u64().ok_or_else(|| ConfigError::InvalidType {
         path: path.to_path_buf(),
