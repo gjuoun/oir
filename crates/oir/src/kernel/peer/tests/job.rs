@@ -130,3 +130,109 @@ async fn peer_job_validation_errors() {
         assert!(err.contains(needle), "{tool}: {err}");
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_prompt_rejects_bad_name() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("job-bad-name");
+    let db = record_path("job-bad-name-db");
+    let store = Store::open(&db).expect("store");
+    let mut store_mut = store.clone();
+    let parent = store_mut
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent session");
+    let ctx = ctx_for(store.clone(), &parent, job_template(&record, &[]));
+    let before = store.head_path(&parent).expect("parent events").len();
+    let running_before = crate::kernel::peer::running_count();
+    let err = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "x", "peer": "agy", "name": "a b" }),
+    )
+    .await
+    .expect_err("bad name must error");
+    assert!(err.contains("name must match"), "{err}");
+    assert_eq!(
+        crate::kernel::peer::running_count(),
+        running_before,
+        "no slot taken"
+    );
+    assert_eq!(
+        store.head_path(&parent).expect("parent events").len(),
+        before,
+        "no session/events created"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_prompt_name_persists_and_renders() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("job-name");
+    let db = record_path("job-name-db");
+    let store = Store::open(&db).expect("store");
+    let mut store_mut = store.clone();
+    let parent = store_mut
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent session");
+    let ctx = ctx_for(store.clone(), &parent, job_template(&record, &[]));
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "named task", "peer": "agy", "name": "w1-peer" }),
+    )
+    .await
+    .expect("prompt ack");
+    let job_id = serde_json::from_str::<serde_json::Value>(&ack).expect("ack json")["job_id"]
+        .as_str()
+        .expect("job_id")
+        .to_owned();
+    assert!(wait_injected(&store, &parent).await, "completion injected");
+    let session = store
+        .get_session(&job_id)
+        .expect("job session")
+        .expect("row");
+    assert_eq!(session.name, "w1-peer");
+    let row = crate::kernel::jobs::get(&job_id).expect("jobs row");
+    assert_eq!(row.name, "w1-peer");
+    let texts = |store: &Store| -> Vec<String> {
+        store
+            .head_path(&parent)
+            .expect("parent events")
+            .iter()
+            .filter(|e| e.kind == "context" && e.payload.contains("<peer-result"))
+            .map(|e| {
+                serde_json::from_str::<serde_json::Value>(&e.payload).expect("payload")["text"]
+                    .as_str()
+                    .expect("text")
+                    .to_owned()
+            })
+            .collect()
+    };
+    let results = texts(&store);
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert!(results[0].contains(r#"name="w1-peer""#), "{}", results[0]);
+    assert!(results[0].contains(r#"outcome="ok""#), "{}", results[0]);
+    // Continue with a different name: ignored, stored name kept.
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "again", "job_id": job_id, "name": "other" }),
+    )
+    .await
+    .expect("continue ack");
+    assert!(ack.contains("running"), "{ack}");
+    assert!(
+        wait_injected(&store, &parent).await,
+        "second completion injected"
+    );
+    let results = texts(&store);
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert!(results[1].contains(r#"name="w1-peer""#), "{}", results[1]);
+    crate::kernel::jobs::remove(&job_id);
+}
