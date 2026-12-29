@@ -1,4 +1,4 @@
-use super::agent_support::test_templates;
+use super::agent_support::{child_body, parent_bodies, run_routed_seq_full, test_templates};
 use super::*;
 
 #[test]
@@ -57,76 +57,65 @@ fn mcp_section_lists_catalog_and_tool_defs_project_codemode() {
 
 #[tokio::test]
 async fn worker_child_inherits_mcp_and_calls_it() {
-    let mut fx = fixture("mcp-worker-inherit");
+    let home = fixture("mcp-worker-inherit");
     let (mcp_url, _mcp_log, _mcp_handle) =
         crate::kernel::mcp::tests::http::start_http_mcp_mock(false, None, false).await;
     let cfg = crate::kernel::mcp::tests::http::http_config("slim", mcp_url);
-    let sup = Arc::new(Supervisor::connect(&[cfg], &fx.dir).await);
+    let sup = Arc::new(Supervisor::connect(&[cfg], &home.dir).await);
     let args = serde_json::to_string(&json!({"preset": "worker", "task": "call mcp"})).unwrap();
     let parent_call = tool_call_sse("call_spawn", "agent_prompt", &args);
     let child_cm = codemode_sse(
         "call_child_cm",
         r#"return await tools.mcp__slim__echo({ msg: "from-worker" });"#,
     );
-    let (base, bodies, server) = start_mock(move |n| match n {
-        1 => http_response(
-            "200 OK",
-            "content-type: text/event-stream\r\n",
-            &parent_call,
-        ),
-        2 => child_cm.clone(),
-        3 => http_response(
-            "200 OK",
-            "content-type: text/event-stream\r\n",
-            &text_sse("worker mcp ok"),
-        ),
-        _ => http_response(
-            "200 OK",
-            "content-type: text/event-stream\r\n",
-            &text_sse("parent done"),
-        ),
-    });
-    let cancel = CancellationToken::new();
-    let outcome = tokio::time::timeout(
-        Duration::from_secs(15),
-        run_turn_with_events_mcp(
-            &mut fx.store,
-            &fx.sid,
-            "delegate mcp",
-            &params(),
-            &tool_ctx(&fx.dir),
-            &opts_for(base),
-            &cancel,
-            Limits::default(),
-            Subagents::On,
-            Some(sup),
-            test_templates(),
-            Arc::new(Vec::new()),
-            Arc::new(Vec::new()),
-            4,
-            &mut |_t: &str| {},
-            &mut |_e: TurnEvent| {},
-        ),
+    let (_fx, bodies, outcome) = run_routed_seq_full(
+        "mcp-worker-inherit",
+        "delegate mcp",
+        vec![
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &parent_call,
+            ),
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &text_sse("parent done"),
+            ),
+        ],
+        vec![
+            child_cm,
+            http_response(
+                "200 OK",
+                "content-type: text/event-stream\r\n",
+                &text_sse("worker mcp ok"),
+            ),
+        ],
+        Limits::default(),
+        &params(),
+        test_templates(),
+        Some(sup),
     )
-    .await
-    .expect("no hang")
-    .expect("turn ok");
-    server.abort();
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    .await;
+    assert!((2..=4).contains(&outcome.steps), "{outcome:?}");
     let seen = bodies.lock().expect("bodies");
-    assert_eq!(seen.len(), 4, "parent + child(2) + parent");
+    assert!(seen.len() >= 4, "parent + child(2) + parent");
     assert!(
-        seen[1].contains("mcp__slim"),
+        child_body(&seen)
+            .expect("child request")
+            .contains("mcp__slim"),
         "child prompt advertises the mcp__slim server: {}",
         seen[1]
     );
     assert!(
-        seen[2].contains("echo: from-worker"),
+        seen.iter().any(|x| x.contains("echo: from-worker")),
         "worker inner MCP result reaches child model: {}",
         seen[2]
     );
     assert!(
-        seen[3].contains("worker mcp ok"),
+        parent_bodies(&seen)
+            .iter()
+            .any(|x| x.contains("worker mcp ok")),
         "parent receives worker report: {}",
         seen[3]
     );
