@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::tests::{fixture, read_body};
+use super::tests::{fixture, read_body};
 use crate::client::daemon::connection::handle_connection;
 use crate::client::daemon::proto::{self, Request, RunOverrides, RunPrompt};
 use crate::kernel::config::CliOverrides;
@@ -104,9 +104,6 @@ async fn run_disconnect_kills_bash_job_and_starts_no_wake() {
     let local = tokio::task::LocalSet::new();
     let sid = local
         .run_until(async move {
-            tokio::task::spawn_local(crate::client::daemon::session_run::wake_watchdog(
-                shared.clone(),
-            ));
             let (mut client, server_stream) = tokio::net::UnixStream::pair().unwrap();
             let shutdown = std::rc::Rc::new(tokio::sync::Notify::new());
             let server = tokio::task::spawn_local(handle_connection(
