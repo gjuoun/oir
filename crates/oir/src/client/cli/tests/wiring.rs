@@ -29,6 +29,7 @@ fn prompt_sent_verbatim_without_command_expansion() {
         system_prebuilt: None,
         steer: crate::kernel::turn::SteerQueue::default(),
         oir_host: None,
+        model_resolver: None,
     };
     assert_eq!(params.model, "group/flash");
 }
