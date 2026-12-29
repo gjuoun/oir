@@ -27,10 +27,7 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
     );
     let kinds = kinds(&fx.store, &fx.sid);
     let tool_result_pos = kinds.iter().position(|k| k == "tool_result").expect("ack");
-    let report_pos = kinds
-        .iter()
-        .position(|k| k == "agent_report")
-        .expect("report");
+    let report_pos = kinds.iter().position(|k| k == "context").expect("report");
     assert!(report_pos > tool_result_pos, "report after ack: {kinds:?}");
     let events = fx.store.head_path(&fx.sid).unwrap();
     let ack: serde_json::Value = serde_json::from_str(&events[3].payload).unwrap();
@@ -46,7 +43,10 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
         !ack["content"].as_str().unwrap().contains("BG REPORT"),
         "{ack}"
     );
-    let report_ev = events.iter().find(|e| e.kind == "agent_report").unwrap();
+    let report_ev = events
+        .iter()
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+        .unwrap();
     let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
     let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
     assert_eq!(report["job_id"], child_id);
@@ -55,11 +55,33 @@ async fn turn_agent_background_returns_ack_and_delivers_report() {
         1,
         "background ack mentions the child id once: {ack}"
     );
-    assert_eq!(report["report"], "BG REPORT");
-    assert_eq!(report["preset"], "worker");
-    assert!(!report["status"].as_str().unwrap().is_empty(), "{report}");
+    assert!(
+        report["text"].as_str().unwrap().contains("BG REPORT"),
+        "{report}"
+    );
+    assert!(
+        report["text"].as_str().unwrap().contains(&format!(
+            "<agent-result job-id=\"{child_id}\" outcome=\"ok\">"
+        )),
+        "{report}"
+    );
+    assert!(
+        report["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("</agent-result>"),
+        "{report}"
+    );
+    assert_eq!(report["outcome"], "ok");
+    assert!(report["usage"]["input_tokens"].is_number(), "{report}");
+    assert_eq!(report["source"], "harness");
+    assert!(
+        !report["text"].as_str().unwrap().contains("report:"),
+        "{report}"
+    );
     assert_eq!(report["usage"]["input_tokens"], 13, "{report}");
-    assert!(report_ev.tainted, "agent_report appended tainted");
+    assert!(report_ev.tainted, "agent-result appended tainted");
+    assert_eq!(report_ev.tokens_in + report_ev.tokens_out, 0);
     let _ = &mut fx;
 }
 
@@ -89,7 +111,7 @@ async fn turn_agent_background_parallel_limit_queues() {
     let events = fx.store.head_path(&fx.sid).unwrap();
     let reports: Vec<serde_json::Value> = events
         .iter()
-        .filter(|e| e.kind == "agent_report")
+        .filter(|e| e.kind == "context" && e.payload.contains("<agent-result"))
         .map(|e| serde_json::from_str(&e.payload).unwrap())
         .collect();
     assert_eq!(
@@ -97,8 +119,14 @@ async fn turn_agent_background_parallel_limit_queues() {
         2,
         "both reports present after end-of-turn wait: {events:?}"
     );
-    assert_eq!(reports[0]["report"], "BG ONE");
-    assert_eq!(reports[1]["report"], "BG TWO");
+    assert!(
+        reports[0]["text"].as_str().unwrap().contains("BG ONE"),
+        "{reports:?}"
+    );
+    assert!(
+        reports[1]["text"].as_str().unwrap().contains("BG TWO"),
+        "{reports:?}"
+    );
     assert_ne!(
         reports[0]["job_id"], reports[1]["job_id"],
         "call order preserved"
@@ -185,4 +213,39 @@ async fn turn_step_boundary_drain_batches_staggered_reports() {
             "second parent request carries report {i}"
         );
     }
+}
+
+#[tokio::test]
+async fn name_written_to_session_row_and_result_message() {
+    let agent_args =
+        serde_json::to_string(&json!({"preset": "worker", "task": "bg work", "name": "w1-qa"}))
+            .unwrap();
+    let (fx, _bodies, _max) = run_routed(
+        "agent-name",
+        "delegate bg named",
+        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+        "FINAL",
+        &["BG REPORT"],
+        Limits::default(),
+        0,
+    )
+    .await;
+    let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
+    let child = fx.store.get_session(&child_id).unwrap().expect("child");
+    assert_eq!(child.name, "w1-qa");
+    let events = fx.store.head_path(&fx.sid).unwrap();
+    let report_ev = events
+        .iter()
+        .find(|e| e.kind == "context" && e.payload.contains("<agent-result"))
+        .expect("agent-result context");
+    let report: serde_json::Value = serde_json::from_str(&report_ev.payload).unwrap();
+    assert_eq!(report["name"], "w1-qa", "{report}");
+    assert!(
+        report["text"].as_str().unwrap().contains(r#"name="w1-qa""#),
+        "{report}"
+    );
+    assert!(
+        report["text"].as_str().unwrap().contains("BG REPORT"),
+        "{report}"
+    );
 }
