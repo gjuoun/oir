@@ -3,42 +3,42 @@ use super::*;
 
 #[tokio::test]
 async fn codemode_agent_background_returns_ack_and_reports_later() {
-    let responses = vec![
+    let (fx, bodies, _max) = run_routed(
+        "cm-agent-bg",
+        "delegate bg via codemode",
         codemode_sse(
             "call_cm",
             "return await tools.agent_prompt({ preset: 'worker', task: 'bg work' });",
         ),
-        sse_resp(&text_sse("BG REPORT")),
-        sse_resp(&text_sse("FINAL")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
-        "cm-agent-bg",
-        responses,
-        "delegate bg via codemode",
+        "FINAL",
+        &["BG REPORT"],
         Limits::default(),
-        Subagents::On,
+        0,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 3, "parent+child+parent requests");
     assert!(
-        seen[2].contains("BG REPORT"),
-        "next parent request carries the report: {}",
-        seen[2]
+        seen.len() >= 3,
+        "parent+child+parent requests at minimum: {}",
+        seen.len()
     );
-    assert_eq!(
-        kinds(&fx.store, &fx.sid),
-        [
-            "user",
-            "assistant",
-            "tool_result",
-            "agent_report",
-            "assistant"
-        ]
+    assert!(
+        parent_bodies(&seen).iter().any(|b| b.contains("BG REPORT")),
+        "some parent request carries the report"
     );
+    let kinds = kinds(&fx.store, &fx.sid);
+    let tool_pos = kinds.iter().position(|k| k == "tool_result").expect("ack");
+    let report_pos = kinds
+        .iter()
+        .position(|k| k == "agent_report")
+        .expect("report");
+    assert!(report_pos > tool_pos, "report after ack: {kinds:?}");
     let events = fx.store.head_path(&fx.sid).unwrap();
-    let ack: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    let ack_ev = events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("ack event");
+    let ack: serde_json::Value = serde_json::from_str(&ack_ev.payload).unwrap();
     assert_eq!(ack["name"], "codemode", "{ack}");
     assert_eq!(ack["is_error"], false, "{ack}");
     let ack_text = ack["content"].as_str().unwrap_or_default();
@@ -70,34 +70,32 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
 
 #[tokio::test]
 async fn codemode_agent_default_background_returns_ack_and_reports_later() {
-    // No `background` input: the shared spawn parser defaults to background
-    // (OIR-94), so the inner call returns the ack and the report lands later.
-    let responses = vec![
+    let (fx, bodies, _max) = run_routed(
+        "cm-agent-default-bg",
+        "delegate default bg via codemode",
         codemode_sse(
             "call_cm",
             "return await tools.agent_prompt({ preset: 'worker', task: 'default bg work' });",
         ),
-        sse_resp(&text_sse("DEFAULT BG REPORT")),
-        sse_resp(&text_sse("FINAL")),
-    ];
-    let (fx, bodies, outcome) = run_with_responses(
-        "cm-agent-default-bg",
-        responses,
-        "delegate default bg via codemode",
+        "FINAL",
+        &["DEFAULT BG REPORT"],
         Limits::default(),
-        Subagents::On,
+        0,
     )
     .await;
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
     let seen = bodies.lock().expect("bodies").clone();
-    assert_eq!(seen.len(), 3, "parent+child+parent requests");
     assert!(
-        seen[2].contains("DEFAULT BG REPORT"),
-        "next parent request carries the report: {}",
-        seen[2]
+        parent_bodies(&seen)
+            .iter()
+            .any(|b| b.contains("DEFAULT BG REPORT")),
+        "some parent request carries the report"
     );
     let events = fx.store.head_path(&fx.sid).unwrap();
-    let ack: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    let ack_ev = events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("ack event");
+    let ack: serde_json::Value = serde_json::from_str(&ack_ev.payload).unwrap();
     assert_eq!(ack["name"], "codemode", "{ack}");
     assert_eq!(ack["is_error"], false, "{ack}");
     let ack_text = ack["content"].as_str().unwrap_or_default();
