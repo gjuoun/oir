@@ -84,7 +84,7 @@ pub struct Config {
     /// load time: listed by `oir peers`, excluded from the tools,
     /// and reported when named in `peer_prompt`. Never fatal.
     pub peer_errors: Arc<Vec<PeerLoadError>>,
-    /// Max peers running at once (`peer_max_parallel`, default 4).
+    /// Max peers running at once (`peer_max_parallel`, default 10).
     /// Independent of `subagent_max_parallel`.
     pub peer_max_parallel: u32,
     /// MCP servers from the config.json mcp key (user layer, then project).
