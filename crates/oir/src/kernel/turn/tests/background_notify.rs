@@ -1,4 +1,4 @@
-use super::agent_support::sse_resp;
+use super::agent_support::{multi_tool_calls_sse, sse_resp};
 use super::*;
 
 fn job_id_from_body(body: &str) -> String {
@@ -146,29 +146,6 @@ async fn turn_end_skips_notify_false_job() {
     assert!(!killed.is_error, "{}", killed.content);
 }
 
-fn multi_tool_calls_sse(calls: &[(&str, &str, &str)]) -> String {
-    let halves: Vec<(&str, &str)> = calls
-        .iter()
-        .map(|(_, _, args)| args.split_at(args.len() / 2))
-        .collect();
-    let heads: Vec<serde_json::Value> = calls
-        .iter()
-        .enumerate()
-        .map(|(i, (id, name, _))| {
-            json!({"index": i, "id": id, "type": "function", "function": {"name": name, "arguments": halves[i].0}})
-        })
-        .collect();
-    let tails: Vec<serde_json::Value> = (0..calls.len())
-        .map(|i| json!({"index": i, "function": {"arguments": halves[i].1}}))
-        .collect();
-    sse(&[
-        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{"tool_calls":heads},"finish_reason":null}],"usage":null}),
-        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{"tool_calls":tails},"finish_reason":null}],"usage":null}),
-        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":null}),
-        json!({"id":"chatcmpl-turn","model":"group/flash","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}),
-    ])
-}
-
 fn four_status_calls_sse(job_id: &str) -> String {
     let args = serde_json::to_string(&json!({"action": "status", "job_id": job_id})).unwrap();
     let ids = ["call_s0", "call_s1", "call_s2", "call_s3"];
@@ -286,4 +263,34 @@ async fn turn_poll_limit_waits_for_notify_job_then_continues() {
     );
     assert_eq!(outcome.stop_reason.as_deref(), Some("end_turn"));
     assert_poll_limit_results(&tool_results(&fx));
+}
+#[tokio::test]
+async fn bash_result_tail_carries_last_lines_escaped() {
+    let args = serde_json::to_string(&json!({"command": "for i in $(seq 1 100); do echo line$i; done; echo '<tag> sentinel-marker'", "background": true})).unwrap();
+    let responses = vec![
+        sse_resp(&tool_call_sse("call_bash", "bash", &args)),
+        sse_resp(&text_sse("waiting")),
+        sse_resp(&text_sse("all done")),
+    ];
+    let (fx, _bodies, _outcome, _elapsed) = run_bg_turn("bg-tail", responses, "run bg").await;
+    let events = fx.store.head_path(&fx.sid).expect("head path");
+    let ev = events
+        .iter()
+        .find(|e| e.kind == "context" && e.payload.contains("<bash-result"))
+        .expect("bash-result");
+    assert!(ev.tainted, "bash tail tainted");
+    assert_eq!(ev.tokens_in + ev.tokens_out, 0);
+    let payload: serde_json::Value = serde_json::from_str(&ev.payload).unwrap();
+    let text = payload["text"].as_str().unwrap();
+    assert!(text.contains("line100"), "{text}");
+    assert!(text.contains("line52"), "tail keeps last 50 lines: {text}");
+    assert!(!text.contains("line1\n"), "first line excluded: {text}");
+    assert!(text.contains("&lt;tag&gt; sentinel-marker"), "{text}");
+    // The only literal <tag> left is inside the echoed command line.
+    assert_eq!(text.matches("<tag>").count(), 1, "{text}");
+    assert!(
+        text.chars().count() <= 6_200,
+        "tail clipped: {}",
+        text.chars().count()
+    );
 }
