@@ -108,7 +108,7 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.queue.clear();
         entry.running = true;
         entry.cancel = Some(cancel.clone());
-        entry.steer = Some(session.steer_handle());
+        entry.steer = Some(session.conn());
         entry.touched = seq;
         (session, entry.peer.clone(), entry.parent_sid.clone())
     };
@@ -179,7 +179,7 @@ async fn start_job(
     workdir: Option<String>,
 ) -> Result<String, String> {
     // Resolve/validate cwd before minting an id or reserving a slot.
-    let cwd = super::job_start::resolve_job_cwd(ctx, &template, workdir.as_deref())?;
+    let cwd = super::job_start::resolve_job_cwd(ctx, workdir.as_deref())?;
     let job_id = {
         let store = ctx.store.clone();
         store
@@ -266,7 +266,7 @@ async fn start_job(
                 !first_cancel.is_cancelled()
                     && match reg.jobs.get_mut(&job_id) {
                         Some(entry) if entry.generation == generation_now => {
-                            entry.steer = Some(session.steer_handle());
+                            entry.steer = Some(session.conn());
                             true
                         }
                         _ => false,
