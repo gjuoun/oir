@@ -56,8 +56,8 @@ root 会话的 system prompt 按以下顺序组装：`base` → `<codemode>` →
 
 ## 子 Agent 与后台任务
 
-- `tools.agent_prompt({ task, preset, workdir? })`（新起 job 时 `preset` 必填，续跑带 `job_id` 时省略）立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [子 Agent](/zh/docs/subagents/)。
-- `tools.peer_prompt({ task, job_id?, peer?, workdir? })` 立即返回带 `job_id` 的 ack，peer job 在后台运行（独立槽位 `peer_max_parallel`，默认 10，满额立即报错不排队），完成后以 `<peer-result job-id="…">` 在后续 step 边界注入父会话（含 `status` / `report` / `transcript_path` / `usage`）。`tools.peer_steer({ task, job_id })` 以同一 session 的第二条 `session/prompt` 送达运行中的 job（送达时无 `fallback`；未在跑的 job 则排队并带 `fallback: true`）；`tools.peer_kill({ job_id })` 取消当前 turn，详见 [Peer 同事](/zh/docs/peers/)。
+- `tools.agent_prompt({ task, preset, workdir?, timeout_ms? })`（新起 job 时 `preset` 必填，续跑带 `job_id` 时省略；可选 `timeout_ms` 到期结算 cancelled/outcome=timeout）立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消——kill 连带递归终止其名下子 job 并丢弃排队 steer 与 stale pending（排队 steer 之后不会再跑），父收到一条 cancelled 报告，详见 [子 Agent](/zh/docs/subagents/)。
+- `tools.peer_prompt({ task, job_id?, peer?, workdir?, timeout_ms? })`（可选 `timeout_ms` 到期取消当前轮并推一条终态 `outcome=timeout` 报告）立即返回带 `job_id` 的 ack，peer job 在后台运行（独立槽位 `peer_max_parallel`，默认 10，满额立即报错不排队），完成后以 `<peer-result job-id="…">` 在后续 step 边界注入父会话（含 `status` / `report` / `transcript_path` / `usage`）。`tools.peer_steer({ task, job_id })` 以同一 session 的第二条 `session/prompt` 送达运行中的 job（送达时无 `fallback`；未在跑的 job 则排队并带 `fallback: true`）；`tools.peer_kill({ job_id })` 取消当前 turn，连带递归终止其名下子 job 并丢弃排队 steer 与 stale pending（排队 steer 之后不会再跑），父收到一条 cancelled 报告，详见 [Peer 同事](/zh/docs/peers/)。
 - `tools.bash` 同步等待最多 30 秒，到点还在跑会自动转成后台 job；也可以直接 `background: true`。后台 job 完成后以 `<bash-result job-id="…">` 唤醒会话，不要轮询，详见 [内建工具](/zh/docs/tools/)。
 
 ## 限额
