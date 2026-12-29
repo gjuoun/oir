@@ -7,11 +7,13 @@ mod acp_prompt;
 mod acp_reader;
 mod acp_session;
 mod job;
+mod job_guard;
 mod job_ops;
 mod job_report;
 mod job_run;
 mod job_start;
 mod job_tool;
+mod job_watchdog;
 mod payload;
 mod session;
 mod session_prompt;
@@ -41,12 +43,14 @@ pub fn is_peer_tool(name: &str) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) use job_ops::job_test_gate;
+pub(crate) use job::job_test_gate;
+pub(crate) use job::{discard_completed_if_live, discard_for_parent};
 pub(crate) use job_ops::kill_by_id;
 
 pub use acp::AcpConn;
+pub use job::running_count;
 pub use job::{CompletedPeer, KIND_MESSAGE, KIND_REPORT, KIND_SPAWN, KIND_TOOL, KIND_TURN};
-pub use job_ops::{PeerCtx, kill_all_children, running_count};
+pub use job_ops::{PeerCtx, kill_all_children};
 pub use job_report::{
     PeerWait, completion_notified, has_completed_for, has_running_for, inject_completed_peer,
     peer_wait_state,
