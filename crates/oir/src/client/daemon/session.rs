@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
+use crate::kernel::config::CacheRetention;
+
 #[derive(Default)]
 pub(super) struct Slot {
     pub(super) run: Option<RunState>,
@@ -42,6 +44,9 @@ pub(crate) struct Sessions {
     /// cleared by the next successful `begin_run_with`. Lock order:
     /// inner -> stopped (never the reverse).
     stopped: Mutex<HashSet<String>>,
+    /// Last-run cache retention per session, kept after the slot is
+    /// removed so a watchdog wake can reuse it (OIR-183 follow-up).
+    pub(super) last_retentions: Mutex<HashMap<String, CacheRetention>>,
 }
 
 /// Lease for one session run (a connection loop or detached control run).

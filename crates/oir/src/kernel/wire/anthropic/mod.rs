@@ -6,6 +6,8 @@
 
 mod block;
 mod build;
+#[cfg(test)]
+mod cache_last_tests;
 mod parser;
 #[cfg(test)]
 mod tests;
