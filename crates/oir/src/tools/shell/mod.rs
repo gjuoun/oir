@@ -60,18 +60,6 @@ pub(super) fn mirror_job_registered(id: &str, owner: Option<&str>, command: &str
     });
 }
 
-pub(super) fn mirror_job_finished(id: &str, code: i32, killed: bool) {
-    crate::kernel::jobs::set_exit_code(id, code);
-    if killed {
-        if crate::kernel::jobs::transition(id, crate::kernel::jobs::JobState::Cancelled) {
-            crate::kernel::jobs::set_outcome(id, crate::kernel::jobs::JobOutcome::Killed);
-        }
-    } else if crate::kernel::jobs::transition(id, crate::kernel::jobs::JobState::Done) {
-        crate::kernel::jobs::set_outcome(id, crate::kernel::jobs::JobOutcome::Ok);
-    }
-    crate::kernel::jobs::notify_completion();
-}
-
 pub(super) fn mirror_job_removed(id: &str) {
     crate::kernel::jobs::remove(id);
 }
