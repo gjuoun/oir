@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
 mod caps;
 pub use caps::*;
@@ -107,6 +108,19 @@ pub struct ModelSpec {
     /// Capability gates for effort / fast / thinking options.
     pub caps: ModelCaps,
 }
+
+/// A model id fully resolved for one turn: the wire spec plus the
+/// caps-derived turn limits (`max_tokens` / `context_window`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedModel {
+    pub spec: ModelSpec,
+    pub max_tokens: u32,
+    pub context_window: i64,
+}
+
+/// Resolves a configured model id to its `ResolvedModel` (daemon seam;
+/// `Err` names the model id — callers must not fall back silently).
+pub type ModelResolver = Arc<dyn Fn(&str) -> Result<ResolvedModel, String> + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
