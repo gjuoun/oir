@@ -47,6 +47,7 @@ impl Drop for SettleGuard {
                     .to_string_lossy()
                     .into_owned(),
                 usage: zero_usage(),
+                wake: true,
             },
         );
         if let Some(entry) = reg.jobs.get_mut(&self.job_id) {
@@ -59,9 +60,12 @@ impl Drop for SettleGuard {
             entry.steer = None;
             entry.running = false;
         }
-        drop(reg);
-        notify_completion();
+        // S2: mirror the terminal row under the peer lock, then
+        // notify both waiters after releasing it.
         mirror_cancelled(&self.job_id, crate::kernel::jobs::JobOutcome::Error);
+        drop(reg);
+        crate::kernel::jobs::notify_completion();
+        notify_completion();
     }
 }
 
@@ -153,8 +157,9 @@ async fn run_turns(
             // session (kills a live child) instead of respawning, and
             // wake turn-end waiters now that running is cleared.
             drop(session);
-            notify_completion();
             mirror_cancelled(&job_id, crate::kernel::jobs::JobOutcome::Killed);
+            crate::kernel::jobs::notify_completion();
+            notify_completion();
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
@@ -178,6 +183,7 @@ async fn run_turns(
                 report,
                 transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
                 usage,
+                wake: true,
             },
         );
         let generation = reg.generation;
@@ -205,11 +211,18 @@ async fn run_turns(
                 Some(entry.queue.remove(0))
             }
         });
-        drop(reg);
-        notify_completion();
+        // S2: final round mirrors to its terminal row under the
+        // peer lock (peer -> jobs) before either notify, so a
+        // parent runner sampling on the wake already sees the
+        // terminal row, and a concurrent continue cannot race a
+        // late mirror. Intermediate rounds already recorded their
+        // pending wake in push_completed under this same lock.
         if next.is_none() {
             mirror_settled(&job_id, &mirror_status);
         }
+        drop(reg);
+        crate::kernel::jobs::notify_completion();
+        notify_completion();
         match next {
             Some(next_task) => {
                 task = next_task;
