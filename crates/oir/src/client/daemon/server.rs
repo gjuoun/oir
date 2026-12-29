@@ -187,6 +187,7 @@ async fn run_daemon() -> ExitCode {
         }
     }
     crate::kernel::peer::kill_all_children();
+    crate::tools::shell::kill_all_live_bash();
     shared.flush_stores();
     drop(listener);
     transport::remove_socket_file(&paths.socket);
