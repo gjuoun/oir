@@ -38,7 +38,7 @@ A project can put a project-layer config (untrusted) at `<cwd>/.oir/config.json`
 - Ordinary keys override the user layer; `providers`, `models` and `media_read` merge key by key (same name overrides, other entries are kept); `mcp` accumulates across layers (user first, then project).
 - Any removed key is a config error naming the file and key; unknown top-level keys are ignored.
 - The project layer cannot set `append_system_prompt` or `append_system_prompt_file`; setting either is a config error saying only the user config layer is allowed.
-- A project may also place project-level subagent templates at `<cwd>/.oir/agents/*.md` (see [Subagents](/docs/subagents/)) and project-level peer templates at `<cwd>/.oir/peers/*.md` (project layer allows `type: oir` only; `type: acp` is allowed in the user-layer `peers/` only; both `peers/` directories are included in the daemon config cache fingerprint; see [Peer templates](/docs/peer-templates/)).
+- A project may also place project-level subagent templates at `<cwd>/.oir/agents/*.md` (see [Subagents](/docs/subagents/)) and project-level peer templates at `<cwd>/.oir/peers/*.md` (`type: acp` is allowed in the user-layer `peers/` only (project-layer peer templates are always rejected); both `peers/` directories are included in the daemon config cache fingerprint; see [Peer templates](/docs/peer-templates/)).
 - Each model's `provider` is checked only after all layers merge, so a project model may use a user provider and vice versa.
 
 ## JSON Schema
