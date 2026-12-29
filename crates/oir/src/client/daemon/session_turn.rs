@@ -16,6 +16,7 @@ use crate::kernel::turn::{self, SteerQueue, TurnError, TurnEvent, TurnParams};
 use crate::tools::ToolCtx;
 
 use super::proto::{CostLine, Line, UsageLine};
+use super::session::session_run_factory;
 use super::session_run::runtime_error;
 use super::shared::Shared;
 use super::turn_helpers::{model_resolver, report_path};
@@ -141,6 +142,7 @@ pub(super) async fn prepare_turn<'a>(
         system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::new(move || sessions.take_steer(&steer_sid)),
         model_resolver: Some(model_resolver(cfg)),
+        session_run: Some(session_run_factory(shared.sessions.clone())),
     };
     Some(TurnCtx {
         cfg,
