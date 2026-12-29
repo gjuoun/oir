@@ -192,8 +192,8 @@ export const flags = area("flags", {
 		status: "done",
 		does: "flag -v/--version：打印版本（手写解析器读 CARGO_PKG_VERSION（version_text））",
 		entry: "Cargo.toml",
-		api: 'version = "0.0.11"',
+		api: 'version = "0.0.12"',
 		fields: ["oi: src/main.zig"],
-		expect: "cargo run -p oir -- --version → oir 0.0.11",
+		expect: "cargo run -p oir -- --version → oir 0.0.12",
 	}),
 });
