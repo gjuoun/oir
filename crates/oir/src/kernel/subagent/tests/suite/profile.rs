@@ -173,7 +173,10 @@ mod suite {
         let props = schema["properties"].as_object().unwrap();
         let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["context", "job_id", "preset", "task", "workdir"]);
+        assert_eq!(
+            keys,
+            ["context", "job_id", "name", "preset", "task", "workdir"]
+        );
         assert_eq!(schema["properties"]["workdir"]["type"], json!("string"));
         assert_eq!(schema["required"], json!(["task"]));
         assert_eq!(steer_schema()["required"], json!(["task", "job_id"]));
