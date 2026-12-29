@@ -36,6 +36,8 @@ pub struct CompletedPeer {
     pub peer: String,
     /// completed | cancelled | error | stopReason passthrough.
     pub status: String,
+    pub name: String,
+    pub outcome: crate::kernel::jobs::JobOutcome,
     /// Assistant text summary of the turn.
     pub report: String,
     /// Transcript JSONL path.
@@ -46,6 +48,7 @@ pub struct CompletedPeer {
 
 pub(super) struct JobEntry {
     pub(super) peer: String,
+    pub(super) name: String,
     pub(super) parent_sid: String,
     pub(super) session: Option<PeerSession>,
     /// Native steer handle while the job is running.
@@ -120,20 +123,42 @@ pub(super) fn evict_idle(reg: &mut Registry) -> Vec<JobEntry> {
     evicted
 }
 
+/// Map a settled peer status to a job outcome. The session layer
+/// normalizes end_turn/empty stopReasons to "completed"; any other
+/// non-empty stopReason (max_turn_requests, refusal, ...) is an error.
+pub(super) fn peer_outcome(status: &str) -> crate::kernel::jobs::JobOutcome {
+    use crate::kernel::jobs::JobOutcome;
+    match status {
+        "" | "completed" | "end_turn" => JobOutcome::Ok,
+        "max_tokens" => JobOutcome::MaxTokens,
+        "cancelled" => JobOutcome::Killed,
+        _ => JobOutcome::Error,
+    }
+}
+
 /// Mirror a peer job entering the running state into kernel jobs.
 /// Called at spawn_turn entry in job_run.rs (start and continue both
 /// route through spawn_turn; the brief starting window before a live
 /// session exists has no row yet and the peer registry stays
 /// authoritative during it).
-pub(super) fn mirror_registered(job_id: &str, parent_sid: &str) {
-    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
-        id: job_id.to_owned(),
-        kind: crate::kernel::jobs::JobKind::Peer,
-        state: crate::kernel::jobs::JobState::Running,
-        name: String::new(),
-        notify: true,
-        owner_sid: parent_sid.to_owned(),
-    });
+pub(super) fn mirror_registered(job_id: &str, parent_sid: &str, name: &str) {
+    use crate::kernel::jobs::JobState;
+    let live = matches!(
+        crate::kernel::jobs::get(job_id).map(|d| d.state),
+        Some(JobState::Queued | JobState::Running)
+    );
+    if live {
+        crate::kernel::jobs::transition(job_id, JobState::Running);
+    } else {
+        crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
+            id: job_id.to_owned(),
+            kind: crate::kernel::jobs::JobKind::Peer,
+            state: JobState::Running,
+            name: name.to_owned(),
+            notify: true,
+            owner_sid: parent_sid.to_owned(),
+        });
+    }
     crate::kernel::jobs::set_transcript(
         job_id,
         transcript_path_for(job_id).to_string_lossy().into_owned(),
@@ -142,19 +167,11 @@ pub(super) fn mirror_registered(job_id: &str, parent_sid: &str) {
 
 /// Mirror one peer turn settling with no follow-up turn queued.
 pub(super) fn mirror_settled(job_id: &str, status: &str) {
-    let (state, outcome) = match status {
-        "cancelled" => (
-            crate::kernel::jobs::JobState::Cancelled,
-            crate::kernel::jobs::JobOutcome::Killed,
-        ),
-        "error" => (
-            crate::kernel::jobs::JobState::Done,
-            crate::kernel::jobs::JobOutcome::Error,
-        ),
-        _ => (
-            crate::kernel::jobs::JobState::Done,
-            crate::kernel::jobs::JobOutcome::Ok,
-        ),
+    let outcome = peer_outcome(status);
+    let state = if outcome == crate::kernel::jobs::JobOutcome::Killed {
+        crate::kernel::jobs::JobState::Cancelled
+    } else {
+        crate::kernel::jobs::JobState::Done
     };
     if crate::kernel::jobs::transition(job_id, state) {
         crate::kernel::jobs::set_outcome(job_id, outcome);
