@@ -1,14 +1,14 @@
 ---
 
 title: Models and providers
-description: Explicit provider and model config, the four api values, credentials, model capability fields, effort/fast/prompt_cache and retry policy.
+description: Explicit provider and model config, the four api values, credentials, model capability fields, effort/fast and prompt cache, and retry policy.
 order: 8
 section: config
 ---
 
 # Models and providers
 
-Models are selected only from config: in `config.json`, `providers` declares each endpoint's api, address and credential, and `models` binds model ids to providers with their capabilities; reasoning effort, fast mode and prompt caching are controlled by config keys and flags.
+Models are selected only from config: in `config.json`, `providers` declares each endpoint's api, address and credential, and `models` binds model ids to providers with their capabilities; reasoning effort and fast mode are controlled by config keys and flags, while prompt cache retention is resolved at runtime (an explicit option, or the `PI_CACHE_RETENTION=long` environment variable) and `prompt_cache_key` is controlled per model by `compat.promptCacheKeyMode`.
 
 ## Provider and model config
 
@@ -73,7 +73,17 @@ Each of the remaining `models.<id>` fields changes runtime behavior:
 
 - `cost` and the result JSON: both `--output-format json` and `stream-json` results always carry `cost: {input, output, cacheRead, cacheWrite, total}` (USD, all `0` when `cost` is unconfigured); usage `input_tokens` excludes cache tokens, with cache reads and writes reported as `cache_read_tokens` / `cache_write_tokens`.
 - `thinkingLevelMap`: when non-empty it takes precedence over `efforts` (`efforts` remains a compatibility fallback). `low` / `medium` / `high` default to identity-available, `xhigh` / `max` default to unsupported (selectable only when explicitly mapped to a string), and any `null` entry hides that level. An unavailable selection clamps down to the nearest available level, else the lowest available, else nothing is sent. `off` / `minimal` keys parse but do not participate in oir's five effort levels. Gemini uppercases the result when sending.
-- The six `compat` switches: `maxTokensField` (`max_tokens` default / `max_completion_tokens`), `supportsDeveloperRole` (default `false`; when `true` the system message uses the `developer` role), `supportsReasoningEffort` (default `true`; when `false` no `reasoning_effort` is sent) and `supportsUsageInStreaming` (default `true`; when `false` no `stream_options` is sent) apply only to OpenAI Completions; `supportsStrictMode` (default `false`; emits `strict: true` when `true` and still explicitly emits `strict: false` when `false`) applies only to OpenAI Responses; `sendSessionAffinityHeaders` (default `false`; when `true` and a session id is set, appends session affinity headers per wire with the full untruncated session id as the value: Completions sends `session_id` / `x-client-request-id` / `x-session-affinity`, Anthropic sends `x-session-affinity`, Responses sends `session-id` / `x-client-request-id`, Gemini sends none; the body `prompt_cache_key` is unchanged). Unknown compat keys are ignored.
+- The nine `compat` switches: `maxTokensField` (`max_tokens` default / `max_completion_tokens`), `supportsDeveloperRole` (default `false`; when `true` the system message uses the `developer` role), `supportsReasoningEffort` (default `true`; when `false` no `reasoning_effort` is sent) and `supportsUsageInStreaming` (default `true`; when `false` no `stream_options` is sent) apply only to OpenAI Completions; `supportsStrictMode` (default `false`; emits `strict: true` when `true` and still explicitly emits `strict: false` when `false`) applies only to OpenAI Responses; `sendSessionAffinityHeaders` (default `false`), `sessionAffinityFormat` (default `"openai"`; also `"openai-nosession"` / `"openrouter"`), `promptCacheKeyMode` (default `"auto"`; also `"enabled"` / `"disabled"`) and `supportsLongCacheRetention` (bool, default `true`) control the session affinity headers, the body `prompt_cache_key` / `prompt_cache_retention` fields, and the Anthropic `cache_control` ttl (see "effort, fast and prompt cache" below). Invalid values are config errors naming `models.<id>.compat.<field>`; unknown compat keys are ignored.
+- Session affinity header values are the full untruncated session id, sent only when the session id is non-empty and retention is not `none`. `sendSessionAffinityHeaders` gates Completions and Anthropic (nothing is sent when it is `false`); Responses has no boolean gate — `sendSessionAffinityHeaders` is ignored there and headers are sent whenever a session id exists (and retention is not `none`).
+
+  | wire        | Gate                                                   | `openai`                                                  | `openai-nosession`                          | `openrouter`   |
+  | ----------- | ------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------- | -------------- |
+  | Completions | `sendSessionAffinityHeaders`                           | `session_id`, `x-client-request-id`, `x-session-affinity` | `x-client-request-id`, `x-session-affinity` | `x-session-id` |
+  | Responses   | no boolean gate (`sendSessionAffinityHeaders` ignored) | `session-id` (hyphen), `x-client-request-id`              | `x-client-request-id`                       | `x-session-id` |
+  | Anthropic   | `sendSessionAffinityHeaders`                           | `x-session-affinity`                                      | `x-session-affinity`                        | `x-session-id` |
+  | Gemini      | —                                                      | none                                                      | none                                        | none           |
+
+  When retention is `none` none of these are sent.
 
 Behavior of the four wire APIs:
 
@@ -95,11 +105,14 @@ Each provider supplies its credential in exactly one of two ways:
 
 Secret values are never logged and never placed in error messages.
 
-## effort, fast and prompt_cache
+## effort, fast and prompt cache
 
 - `effort`: `low` / `medium` / `high` / `xhigh` / `max`, set by the `effort` config key or `--effort`; sent according to the selected model's declared capabilities in `models` (Anthropic `output_config`, Responses `reasoning.effort`, Completions `reasoning_effort`; not sent when the model's `reasoning` is `false`). `thinkingLevelMap` takes precedence over `efforts`; a declared `efforts` list clamps the value; see above for Gemini's `thinkingConfig`.
 - `fast`: config key `fast` or `--fast`, then sent per the model's `fast` capability. Anthropic `speed` models send `speed: "fast"`; Responses and Completions `service_tier` models send `service_tier` (from `fast_tier`, default `priority`); `none` models send no fast field.
-- `prompt_cache`: `5m` (default) / `1h` / `off`. Anthropic puts `cache_control` ephemeral on both the system text block and the top-level request body only when `system` is non-empty (`1h` with ttl 1h; `off` sends none and keeps system as a plain string; no top-level `cache_control` is written when `system` is empty); Responses/Completions send `prompt_cache_key` (taking the first line of the cache key, truncated to 64 bytes on a UTF-8 char boundary), and with `1h` also send `prompt_cache_retention: "24h"`; the cache key is the session id. Gemini ignores `prompt_cache` and `fast`.
+- `prompt cache`: retention is resolved at runtime; there is no retention config key and no global `prompt_cache` config key (a `prompt_cache` key in `config.json` is a config error naming `prompt_cache`; see [Configuration guide](/docs/configuration/) for the migration). Resolution order: explicit option → the `PI_CACHE_RETENTION=long` environment variable → `short` (default); `none` comes only from an explicit option — compaction's Condensed form uses `none`, while Cached keeps the session retention. The cache key is the session id: in request bodies it is clamped to the first line of the session id, truncated to 64 bytes on a UTF-8 char boundary; headers carry the full untruncated session id. Gemini ignores all cache fields and `fast`.
+  - Completions body: send `prompt_cache_key` when retention is not `none` and the session id is non-empty and (`compat.promptCacheKeyMode` is `"enabled"`, or it is `"auto"` and (the provider `base_url` contains `api.openai.com`, or retention is `long` and `compat.supportsLongCacheRetention` is true)); send `prompt_cache_retention: "24h"` when retention is `long` and `supportsLongCacheRetention` is true (independent of `promptCacheKeyMode`, including `"disabled"`).
+  - Responses body: send `prompt_cache_key` when retention is not `none` and the session id is non-empty and `compat.promptCacheKeyMode` is not `"disabled"` (`"auto"` behaves like `"enabled"`); send `prompt_cache_retention: "24h"` when retention is `long` and `compat.supportsLongCacheRetention` is true.
+  - Anthropic: when retention is not `none`, put `cache_control` `{"type":"ephemeral"}` (plus `"ttl":"1h"` when retention is `long` and `compat.supportsLongCacheRetention` is true) in exactly three places: the system prompt block, the last tool definition, and the last block of the last message (role user/system; block types text/image/tool_result); no top-level body `cache_control` is written. When retention is `none` no markers are sent and the system prompt is a plain string.
 
 ## Retries and transport
 
