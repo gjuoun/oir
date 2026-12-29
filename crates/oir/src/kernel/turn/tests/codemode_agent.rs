@@ -3,7 +3,7 @@ use super::*;
 
 #[tokio::test]
 async fn codemode_agent_fresh_child_report_isolated() {
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "cm-agent-fresh",
         "delegate via codemode",
         vec![
@@ -76,7 +76,7 @@ async fn codemode_agent_worker_child_cannot_peer() {
     let agent_args =
         serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
     let script = "return await tools.peer_prompt({ peer: 'worker', task: 'nested' });";
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "cm-agent-worker-peer",
         "delegate nested peer via codemode",
         vec![
@@ -117,7 +117,7 @@ async fn codemode_agent_worker_child_cannot_spawn() {
     let agent_args =
         serde_json::to_string(&json!({ "preset": "worker", "task": "child work" })).unwrap();
     let script = "return await tools.agent_prompt({ preset: 'worker', task: 'nested' });";
-    let (fx, bodies, outcome) = run_routed_seq(
+    let (fx, bodies, outcome) = run_routed_seq_continue(
         "cm-agent-worker",
         "delegate nested via codemode",
         vec![
