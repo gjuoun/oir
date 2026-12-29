@@ -159,7 +159,6 @@ async fn run_daemon() -> ExitCode {
         transport::remove_socket_file(&paths.socket);
         return ExitCode::from(1);
     }
-    tokio::task::spawn_local(super::session_run::wake_watchdog(shared.clone()));
     let shutdown = Rc::new(Notify::new());
     let shut = shutdown.notified();
     tokio::pin!(shut);
