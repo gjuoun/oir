@@ -1,5 +1,7 @@
 use super::super::render::Renderer;
-use crate::client::daemon::proto::{CostLine, ErrorKind, Line, UsageLine};
+use crate::client::daemon::proto::{
+    CostLine, ErrorKind, Line, PeerEventLine, SessionLine, UsageLine,
+};
 use crate::kernel::stats::SessionStats;
 
 fn usage() -> UsageLine {
@@ -182,4 +184,46 @@ fn render_config_error_exits_2() {
     assert_eq!(out_json, "");
     assert_eq!(err_json, "oir: invalid config\n");
     assert_eq!(exit_json, 2);
+}
+
+fn session_line_for_test(peer_events: Vec<PeerEventLine>) -> SessionLine {
+    SessionLine {
+        id: "s1".to_owned(),
+        title: "t".to_owned(),
+        cwd: "/tmp".to_owned(),
+        created_ns: 1,
+        updated_ns: 2,
+        events: 3,
+        state: "idle".to_owned(),
+        stop_reason: None,
+        model: None,
+        usage: usage(),
+        cost: None,
+        stats: SessionStats::default(),
+        peer_events,
+    }
+}
+
+#[test]
+fn render_session_peer_events_segment_only_when_present() {
+    let with_peer = vec![PeerEventLine {
+        kind: "peer_message".to_owned(),
+        text: "hello".to_owned(),
+    }];
+    let (out, _, _) = render(
+        "text",
+        &[Line::Session {
+            session: session_line_for_test(with_peer),
+        }],
+    );
+    assert!(out.contains("peer_events:"), "{out}");
+    assert!(out.contains("- peer_message: hello"), "{out}");
+    let (out, _, _) = render(
+        "text",
+        &[Line::Session {
+            session: session_line_for_test(Vec::new()),
+        }],
+    );
+    assert!(!out.contains("peer_events:"), "{out}");
+    assert!(out.contains("stop_reasons: -"), "{out}");
 }

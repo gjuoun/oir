@@ -12,7 +12,7 @@ use crate::kernel::stats::SessionStats;
 use crate::kernel::turn::TurnEvent;
 
 mod session_line;
-pub use session_line::SessionLine;
+pub use session_line::{PeerEventLine, SessionLine};
 
 /// Binary/daemon version checked on every request.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

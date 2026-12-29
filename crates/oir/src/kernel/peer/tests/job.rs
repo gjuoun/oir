@@ -134,9 +134,7 @@ async fn peer_job_validation_errors() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_prompt_rejects_bad_name() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-bad-name");
     let db = record_path("job-bad-name-db");
     let store = Store::open(&db).expect("store");
@@ -170,9 +168,7 @@ async fn peer_prompt_rejects_bad_name() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_prompt_name_persists_and_renders() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-name");
     let db = record_path("job-name-db");
     let store = Store::open(&db).expect("store");
@@ -240,9 +236,7 @@ async fn peer_prompt_name_persists_and_renders() {
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn queued_visible_during_startup_and_max_tokens_outcome() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("job-queued-max");
     let db = record_path("job-queued-max-db");
     let store = Store::open(&db).expect("store");

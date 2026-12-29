@@ -9,6 +9,10 @@ mod acp_probe;
 mod acp_reader;
 #[path = "tests/config_options.rs"]
 mod config_options;
+#[path = "tests/events.rs"]
+mod events;
+#[path = "tests/events_job.rs"]
+mod events_job;
 #[path = "tests/hardening.rs"]
 mod hardening;
 #[path = "tests/job_cross.rs"]
@@ -56,16 +60,51 @@ pub(super) fn record_path(tag: &str) -> PathBuf {
     ))
 }
 
-/// Transcript path for tests: under `<temp_dir>/oir/` (a private per-user
-/// directory), the same parent layout `transcript_path_for` uses —
-/// `open_private` rejects a world-writable parent such as Linux's root-owned
-/// `/tmp`.
+/// Transcript path for tests that start a PeerSession directly:
+/// under `<temp_dir>/oir/` (a private per-user directory), never the
+/// host config dir — `open_private` rejects a world-writable parent
+/// such as Linux's root-owned `/tmp`.
 pub(super) fn transcript_path(tag: &str) -> PathBuf {
     let name = record_path(tag).file_name().map_or_else(
         || format!("peer-{tag}-transcript.jsonl"),
         |n| n.to_string_lossy().replace(".jsonl", ".transcript.jsonl"),
     );
     std::env::temp_dir().join("oir").join(name)
+}
+
+/// Serializes job-level tests AND points transcript resolution at a
+/// private temp root (removed on drop), so `cargo test` never writes
+/// into the host's `$HOME/.config/oir/transcripts/`.
+pub(crate) struct JobGate {
+    _guard: std::sync::MutexGuard<'static, ()>,
+    root: PathBuf,
+}
+
+impl Drop for JobGate {
+    fn drop(&mut self) {
+        crate::kernel::peer::transcript::set_test_transcript_root(None);
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Acquire the peer job test gate with a temp transcript root in place.
+pub(crate) fn job_gate(tag: &str) -> JobGate {
+    let guard = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let root = record_path(&format!("txroot-{tag}")).with_extension("d");
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(&root).expect("transcript root");
+    crate::kernel::peer::transcript::set_test_transcript_root(Some(root.clone()));
+    JobGate {
+        _guard: guard,
+        root,
+    }
 }
 
 pub(super) fn env_with(key: &str, value: &std::path::Path) -> BTreeMap<String, String> {

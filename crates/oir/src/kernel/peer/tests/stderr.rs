@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::json;
 
 use super::super::acp::AcpConn;
-use super::super::transcript::stderr_tail_note;
+use super::super::transcript::{stderr_tail_note, transcript_path_from, transcript_path_in};
 
 struct TempDir(PathBuf);
 
@@ -45,6 +45,63 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn transcript_path_in_uses_injected_config_dir() {
+    let dir = Path::new("/tmp/injected-config");
+    let path = transcript_path_in(dir, "s_abc-1");
+    assert_eq!(
+        path,
+        dir.join("transcripts")
+            .join("peer-s_abc-1-transcript.jsonl")
+    );
+    assert_eq!(path.parent().and_then(Path::parent), Some(dir));
+    // Unsafe job-id characters are dropped from the file name.
+    let path = transcript_path_in(dir, "a/b c.d");
+    assert_eq!(
+        path.file_name().expect("name"),
+        "peer-abcd-transcript.jsonl"
+    );
+}
+
+#[test]
+fn transcript_path_from_uses_config_dir_or_temp_fallback() {
+    let env = BTreeMap::from([("OIR_CONFIG_DIR".to_owned(), "/cfg/oir".to_owned())]);
+    assert_eq!(
+        transcript_path_from(&env, "s_cfg"),
+        Path::new("/cfg/oir")
+            .join("transcripts")
+            .join("peer-s_cfg-transcript.jsonl")
+    );
+    // No config dir resolves: fall back to the legacy temp_dir/oir root.
+    let fallback = transcript_path_from(&BTreeMap::new(), "s_fb");
+    assert_eq!(
+        fallback,
+        std::env::temp_dir()
+            .join("oir")
+            .join("peer-s_fb-transcript.jsonl")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn open_private_append_creates_nested_transcript_dirs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TempDir::new("nested");
+    let path = dir
+        .path()
+        .join("cfg")
+        .join("transcripts")
+        .join("peer-s_nest-transcript.jsonl");
+    let file = super::super::job::open_private_append(&path).expect("open nested");
+    drop(file);
+    assert!(path.is_file(), "{}", path.display());
+    let parent = path.parent().expect("parent");
+    assert_eq!(
+        std::fs::metadata(parent).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
 }
 
 #[test]

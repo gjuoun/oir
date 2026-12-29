@@ -71,6 +71,24 @@ pub(super) fn ack(job_id: &str, peer: &str, status: &str, extra: Value) -> Strin
     body.to_string()
 }
 
+/// Append folded peer_message/peer_tool events for one settled turn.
+/// Write failures are swallowed (same let _ = precedent as
+/// append_turn_record): observability must not stall turn settlement.
+pub(super) fn append_peer_events(store: &Store, job_id: &str, updates: &[Value]) {
+    let mut store = store.clone();
+    for (kind, payload) in super::session_report::peer_event_records(updates) {
+        let _ = store.append(
+            job_id,
+            kind,
+            &payload,
+            AppendOptions {
+                tainted: true,
+                ..AppendOptions::default()
+            },
+        );
+    }
+}
+
 pub(super) fn append_turn_record(
     store: &Store,
     job_id: &str,

@@ -3,6 +3,14 @@ use serde::{Deserialize, Serialize};
 use super::{CostLine, UsageLine};
 use crate::kernel::stats::SessionStats;
 
+/// One rendered peer conversation/tool line for `oir session show`
+/// (peer sessions only; clipped text derived from peer events).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerEventLine {
+    pub kind: String,
+    pub text: String,
+}
+
 /// One session summary as serialized in list/show lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionLine {
@@ -29,4 +37,8 @@ pub struct SessionLine {
     /// Stats derived from the session head event path.
     #[serde(default)]
     pub stats: SessionStats,
+    /// Clipped peer_message/peer_tool lines (peer sessions only;
+    /// empty for ordinary sessions and old daemons without the field).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peer_events: Vec<PeerEventLine>,
 }

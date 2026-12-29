@@ -9,9 +9,7 @@ use crate::kernel::peer::AcpConn;
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
 async fn peer_acp_probe_handshake() {
-    let _gate = crate::kernel::peer::job_test_gate()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _gate = super::job_gate("gate");
     let record = record_path("probe");
     let conn = AcpConn::spawn(
         &fixture_command(),

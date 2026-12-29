@@ -9,7 +9,7 @@ use crate::kernel::stats::SessionStats;
 use crate::kernel::store::{SessionInfo, Store};
 use crate::kernel::types::kind;
 
-use super::proto::{CostLine, ErrorKind, Line, Request, SessionLine, UsageLine};
+use super::proto::{CostLine, ErrorKind, Line, PeerEventLine, Request, SessionLine, UsageLine};
 use super::session::{ControlPush, RunLease};
 use super::shared::Shared;
 
@@ -32,13 +32,73 @@ fn open_store(cfg: &Config, shared: &Shared) -> Result<Store, String> {
         .map_err(|e| format!("failed to open db {}: {e:?}", cfg.db.display()))
 }
 
-fn session_line(cfg: &Config, store: &Store, shared: &Shared, info: &SessionInfo) -> SessionLine {
+fn clip_chars(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// Per-field render caps for one show line (peer payloads are bounded
+/// only by the 16 MiB update budget): text, thought, title, status, output.
+const CLIPS: [usize; 5] = [500, 500, 200, 64, 200];
+
+/// Derive one clipped show line from a peer_message/peer_tool event
+/// payload (controls already cleaned at write time; clipped here).
+fn peer_event_line(event_kind: &str, payload: &str) -> Option<PeerEventLine> {
+    // Reject other event kinds (peer_turn etc.) before parsing JSON.
+    if event_kind != kind::PEER_MESSAGE && event_kind != kind::PEER_TOOL {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let field = |key: &str| v.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
+    let [text_max, thought_max, title_max, status_max, output_max] = CLIPS;
+    let text = if event_kind == kind::PEER_MESSAGE {
+        let body = clip_chars(field("text"), text_max);
+        let thought = clip_chars(field("thought"), thought_max);
+        if thought.is_empty() {
+            body
+        } else if body.is_empty() {
+            format!("thought: {thought}")
+        } else {
+            format!("{body} thought: {thought}")
+        }
+    } else {
+        let head = format!(
+            "{} [{}]",
+            clip_chars(field("title"), title_max),
+            clip_chars(field("status"), status_max)
+        );
+        let output = clip_chars(field("output"), output_max);
+        if output.is_empty() {
+            head
+        } else {
+            format!("{head} {output}")
+        }
+    };
+    Some(PeerEventLine {
+        kind: event_kind.to_owned(),
+        text,
+    })
+}
+
+fn session_line(
+    cfg: &Config,
+    store: &Store,
+    shared: &Shared,
+    info: &SessionInfo,
+    include_peer_events: bool,
+) -> SessionLine {
     let mut usage = Usage::default();
     let mut stop_reason: Option<String> = None;
     let mut model: Option<String> = None;
     let mut stats = SessionStats::default();
+    let mut peer_events: Vec<PeerEventLine> = Vec::new();
     if let Ok(events) = store.head_path(&info.id) {
         stats = SessionStats::from_events(&events);
+        if include_peer_events && info.agent.starts_with("peer:") {
+            peer_events = events
+                .iter()
+                .filter_map(|ev| peer_event_line(&ev.kind, &ev.payload))
+                .collect();
+        }
         for ev in &events {
             if ev.kind != kind::ASSISTANT {
                 continue;
@@ -90,6 +150,7 @@ fn session_line(cfg: &Config, store: &Store, shared: &Shared, info: &SessionInfo
         usage: UsageLine::from(&usage),
         cost,
         stats,
+        peer_events,
     }
 }
 
@@ -99,9 +160,7 @@ fn spawn_detached(cfg: Arc<Config>, shared: Arc<Shared>, sid: String, lease: Run
     });
 }
 
-/// Dispatches one control request synchronously, returning the response line.
-/// An idle steer/queue starts a detached turn so the session makes progress
-/// even without an open Run connection.
+/// Dispatches one control request; an idle steer/queue starts a detached turn.
 pub(crate) fn handle_control(request: &Request, cfg: &Arc<Config>, shared: &Arc<Shared>) -> Line {
     match request {
         Request::List => list_sessions(cfg, shared),
@@ -109,7 +168,7 @@ pub(crate) fn handle_control(request: &Request, cfg: &Arc<Config>, shared: &Arc<
             Err(message) => runtime_error(message),
             Ok(store) => match store.get_session(session_id) {
                 Ok(Some(info)) => Line::Session {
-                    session: session_line(cfg, &store, shared, &info),
+                    session: session_line(cfg, &store, shared, &info, true),
                 },
                 Ok(None) => runtime_error(format!("no session {session_id}")),
                 Err(e) => runtime_error(format!("failed to read session: {e:?}")),
@@ -135,7 +194,7 @@ fn list_sessions(cfg: &Arc<Config>, shared: &Arc<Shared>) -> Line {
         Ok(list) => Line::Sessions {
             sessions: list
                 .iter()
-                .map(|info| session_line(cfg, &store, shared, info))
+                .map(|info| session_line(cfg, &store, shared, info, false))
                 .collect(),
         },
         Err(e) => runtime_error(format!("failed to list sessions: {e:?}")),
@@ -161,9 +220,7 @@ fn stop_session(cfg: &Arc<Config>, shared: &Arc<Shared>, session_id: &str) -> Li
     }
 }
 
-/// Hint for a child session with no live runner (OIR-176 rule 5):
-/// detached and Run turns are refused, continuation goes through the
-/// owning job tool.
+/// Hint for a child session with no live runner (OIR-176 rule 5): continue via the owning job tool.
 pub(super) fn child_session_hint(info: &SessionInfo) -> String {
     let tool = if info.agent.starts_with("peer:") {
         "peer_prompt"
@@ -229,6 +286,9 @@ fn control_message(
 #[cfg(test)]
 #[path = "tests/session_control.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/session_control_peer.rs"]
+mod tests_peer;
 #[cfg(test)]
 #[path = "tests/session_control_runner.rs"]
 mod tests_runner;
