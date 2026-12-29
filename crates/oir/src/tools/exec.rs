@@ -20,12 +20,15 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
         "agent_prompt" | "agent_steer" | "agent_kill" | "agent" => ToolOutput::err(
             "the agent tools run through the turn loop (they spawn a subagent job); they cannot run as a direct tool call",
         ),
+        "job_list" | "job_status" | "job_kill" => ToolOutput::err(
+            "the job tools run through the turn loop (they read the session store and job registry); they cannot run as a direct tool call",
+        ),
         "peer_prompt" | "peer_steer" | "peer_kill" => ToolOutput::err(
             "the peer tools run through the turn loop (they spawn a peer job); they cannot run as a direct tool call",
         ),
         "codemode" => ToolOutput::err("codemode must be invoked through the turn loop"),
         other => ToolOutput::err(format!(
-            "unknown tool `{other}`; available: read, media_read, write, edit, bash, process, agent_prompt, agent_steer, agent_kill, peer_prompt, peer_steer, peer_kill, codemode"
+            "unknown tool `{other}`; available: read, media_read, write, edit, bash, job_list, job_status, job_kill, process, agent_prompt, agent_steer, agent_kill, peer_prompt, peer_steer, peer_kill, codemode"
         )),
     };
     spill_if_needed(name, out, ctx)

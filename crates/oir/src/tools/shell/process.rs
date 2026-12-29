@@ -5,8 +5,8 @@ use tokio::process::Command as ProcessCommand;
 
 use serde_json::Value;
 
-use super::jobs::{JobStatus, first_line, has_running_notify, registry};
-use super::poll::{poll_limit_hit, record_tool_call};
+use super::jobs::{JobStatus, first_line, registry};
+use super::poll::{POLL_LIMIT_TEXT, poll_gate, record_tool_call};
 use crate::tools::{ToolCtx, ToolOutput};
 
 const DEFAULT_TAIL_LINES: usize = 50;
@@ -15,13 +15,43 @@ const MAX_TAIL_LINES: usize = 1000;
 
 const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message]";
 
-const POLL_LIMIT_TEXT: &str = "poll limit reached (3 consecutive process status calls) — end your turn; the completion arrives as a <bash-result job-id=\"…\"> message";
-
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;
-    let rejected = has_running_notify(sid) && poll_limit_hit(sid);
-    record_tool_call(sid, true);
-    rejected.then(|| ToolOutput::err(POLL_LIMIT_TEXT))
+    poll_gate(sid).then(|| ToolOutput::err(POLL_LIMIT_TEXT))
+}
+
+fn tail_lines_of(text: &str, tail_lines: usize) -> String {
+    if tail_lines == 0 {
+        return String::new();
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(tail_lines);
+    lines[start..].join("\n")
+}
+
+/// Raw output tail for an owner-checked bash job (job_status body).
+pub fn bash_tail_for_owner(owner: &str, id: &str, tail_lines: usize) -> Option<String> {
+    let output = {
+        let reg = registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let job = reg
+            .jobs
+            .iter()
+            .find(|j| j.id == id && j.owner.as_deref() == Some(owner))?;
+        job.output.clone()
+    };
+    let bytes = output
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .text();
+    Some(tail_lines_of(&String::from_utf8_lossy(&bytes), tail_lines))
+}
+
+/// Owner-checked bash kill for job_kill: rechecks job.owner, then the
+/// existing process-group kill; finished jobs keep the existing error.
+pub async fn kill_bash_for_owner(owner: &str, id: &str) -> Result<String, String> {
+    kill_job_checked(id, Some(owner)).await
 }
 
 fn record_non_poll(ctx: &ToolCtx) {
@@ -30,7 +60,7 @@ fn record_non_poll(ctx: &ToolCtx) {
     }
 }
 
-fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
+fn status_text(id: &str, tail_lines: usize, owner: Option<&str>) -> Result<String, String> {
     let (label, pid, command_first, output, running) = {
         let reg = registry()
             .lock()
@@ -38,7 +68,7 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
         let job = reg
             .jobs
             .iter()
-            .find(|j| j.id == id)
+            .find(|j| j.id == id && j.owner.as_deref() == owner)
             .ok_or_else(|| format!("unknown job: {id}"))?;
         (
             job.status.label(),
@@ -53,17 +83,11 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .text();
     let text = String::from_utf8_lossy(&text_bytes).into_owned();
-    let tail: Vec<&str> = if tail_lines == 0 {
-        Vec::new()
-    } else {
-        let lines: Vec<&str> = text.lines().collect();
-        let start = lines.len().saturating_sub(tail_lines);
-        lines[start..].to_vec()
-    };
+    let tail = tail_lines_of(&text, tail_lines);
     let mut out = format!("[job {id} {label} pid {pid}] {command_first}");
     if !tail.is_empty() {
         out.push('\n');
-        out.push_str(&tail.join("\n"));
+        out.push_str(&tail);
     }
     if running {
         out.push('\n');
@@ -72,14 +96,19 @@ fn status_text(id: &str, tail_lines: usize) -> Result<String, String> {
     Ok(out)
 }
 
-fn list_text() -> String {
+fn list_text(owner: Option<&str>) -> String {
     let reg = registry()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if reg.jobs.is_empty() {
+    let visible: Vec<_> = reg
+        .jobs
+        .iter()
+        .filter(|j| j.owner.as_deref() == owner)
+        .collect();
+    if visible.is_empty() {
         return "[no background jobs]".to_string();
     }
-    reg.jobs
+    visible
         .iter()
         .map(|job| {
             format!(
@@ -95,7 +124,7 @@ fn list_text() -> String {
         .join("\n")
 }
 
-async fn kill_job(id: &str) -> Result<String, String> {
+async fn kill_job_checked(id: &str, owner: Option<&str>) -> Result<String, String> {
     let pid = {
         let mut reg = registry()
             .lock()
@@ -104,7 +133,10 @@ async fn kill_job(id: &str) -> Result<String, String> {
             .jobs
             .iter_mut()
             .find(|j| j.id == id)
-            .ok_or_else(|| format!("unknown job: {id}"))?;
+            .ok_or_else(|| format!("unknown job \"{id}\""))?;
+        if job.owner.as_deref() != owner {
+            return Err(format!("unknown job \"{id}\""));
+        }
         if let JobStatus::Running = job.status {
             job.kill_requested.store(true, Ordering::SeqCst);
             job.pid
@@ -163,7 +195,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             if let Some(out) = poll_rejected(ctx) {
                 return out;
             }
-            ToolOutput::ok(list_text())
+            ToolOutput::ok(list_text(ctx.session.as_deref()))
         }
         "status" => {
             if let Some(out) = poll_rejected(ctx) {
@@ -180,7 +212,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
                     .min(MAX_TAIL_LINES as u64),
             )
             .unwrap_or(MAX_TAIL_LINES);
-            match status_text(job_id, tail_lines) {
+            match status_text(job_id, tail_lines, ctx.session.as_deref()) {
                 Ok(text) => ToolOutput::ok(text),
                 Err(err) => ToolOutput::err(err),
             }
@@ -190,7 +222,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
                 return ToolOutput::err("job_id is required for process kill");
             };
-            match kill_job(job_id).await {
+            match kill_job_checked(job_id, ctx.session.as_deref()).await {
                 Ok(text) => ToolOutput::ok(text),
                 Err(err) => ToolOutput::err(err),
             }

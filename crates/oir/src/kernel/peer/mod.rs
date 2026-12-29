@@ -40,6 +40,7 @@ pub fn is_peer_tool(name: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) use job_ops::job_test_gate;
+pub(crate) use job_ops::kill_by_id;
 
 pub use acp::AcpConn;
 pub use job::{CompletedPeer, KIND_REPORT, KIND_SPAWN, KIND_TURN};

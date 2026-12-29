@@ -50,6 +50,7 @@ pub struct JobDetail {
     pub outcome: Option<JobOutcome>,
     pub exit_code: Option<i32>,
     pub transcript: Option<String>,
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,7 @@ pub struct JobSpec {
     pub name: String,
     pub notify: bool,
     pub owner_sid: String,
+    pub timeout_ms: Option<u64>,
 }
 
 /// One finished agent turn whose report awaits injection into the parent.

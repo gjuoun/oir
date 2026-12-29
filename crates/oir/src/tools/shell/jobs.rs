@@ -123,6 +123,13 @@ pub(super) fn spawn_reader(
     })
 }
 
+pub(super) fn eviction_position(jobs: &[Job]) -> Option<usize> {
+    let first = |j: &Job| j.status.is_finished() && (j.notified || !j.notify);
+    jobs.iter()
+        .position(first)
+        .or_else(|| jobs.iter().position(|j| j.status.is_finished()))
+}
+
 pub(super) fn push_job(
     command: &str,
     pid: u32,
@@ -135,11 +142,12 @@ pub(super) fn push_job(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if reg.jobs.len() >= MAX_JOBS {
-        if let Some(pos) = reg.jobs.iter().position(|j| j.status.is_finished()) {
-            let evicted = reg.jobs.remove(pos);
-            super::mirror_job_removed(&evicted.id);
-        } else {
-            return Err(format!("too many background jobs (max {MAX_JOBS})"));
+        match eviction_position(&reg.jobs) {
+            Some(pos) => {
+                let evicted = reg.jobs.remove(pos);
+                super::mirror_job_removed(&evicted.id);
+            }
+            None => return Err(format!("too many background jobs (max {MAX_JOBS})")),
         }
     }
     let id = format!("j{}", reg.next);
@@ -181,9 +189,7 @@ pub(super) fn record_finished(id: &str, code: i32, killed: bool) {
     }
 }
 
-/// Starts a background shell: only the quick fork/exec runs on the caller
-/// thread; stdout reading and exit waiting live on dedicated OS threads, so
-/// no async runtime thread ever blocks on the job.
+/// Start a background shell; reader/waiter run on dedicated OS threads.
 pub fn spawn_background(
     command: &str,
     cwd: &Path,
@@ -252,7 +258,6 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
     done
 }
 
-/// True when the session still has a running background job with notify=true.
 pub fn has_running_notify(owner: &str) -> bool {
     let reg = registry()
         .lock()
@@ -262,9 +267,7 @@ pub fn has_running_notify(owner: &str) -> bool {
         .any(|job| job.notify && job.owner.as_deref() == Some(owner) && !job.status.is_finished())
 }
 
-/// Waits for any notify=true job owned by `owner` to finish (completed or
-/// killed), returning at once when none is running. Event-driven: the job
-/// waiter thread calls `notify_waiters` after recording the status.
+/// Waits for any notify=true job owned by `owner` to finish.
 pub async fn wait_completed(owner: &str) {
     loop {
         let notified = completion_notify().notified();

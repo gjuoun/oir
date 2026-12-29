@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::kernel::store::{Event, Store};
 use crate::kernel::types::kind;
+use crate::tools::shell::is_job_query;
 
 /// Inner tool counters captured while one codemode script runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,12 +29,7 @@ impl InnerStats {
     /// Records one inner tools.<name>(input) invocation.
     pub fn record_call(&mut self, name: &str, input: &Value) {
         self.tool_calls += 1;
-        if name == "process"
-            && matches!(
-                input.get("action").and_then(Value::as_str),
-                Some("status" | "list")
-            )
-        {
+        if is_job_query(name, input) {
             self.poll_calls += 1;
         }
     }
@@ -141,15 +137,8 @@ impl SessionStats {
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            if name == "process"
-                && matches!(
-                    block
-                        .get("input")
-                        .and_then(|input| input.get("action"))
-                        .and_then(Value::as_str),
-                    Some("status" | "list")
-                )
-            {
+            let input = block.get("input").cloned().unwrap_or(Value::Null);
+            if is_job_query(name, &input) {
                 self.poll_calls += 1;
             }
         }
