@@ -253,6 +253,7 @@ pub fn kill_all_children() {
     // Dropping idle sessions kills their children outside the lock.
     drop(idle_sessions);
     super::acp_live::kill_all_live_children();
+    crate::kernel::jobs::notify_completion();
     super::job_report::notify_completion();
 }
 
