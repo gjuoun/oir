@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 
+use crate::kernel::catalog::PromptCacheKeyMode;
 use crate::kernel::catalog::{FastMode, ModelSpec};
-use crate::kernel::config::PromptCache;
+use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{
-    WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, resolve_effort,
-    session_headers,
+    WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, long_cache_retention,
+    resolve_effort, session_headers,
 };
 
 /// One tool_result as a function_call_output item. Without images the
@@ -175,11 +176,14 @@ pub fn build_request(
         );
         body["tool_choice"] = json!("auto");
     }
-    if opts.prompt_cache != PromptCache::Off && !opts.cache_key.is_empty() {
+    if opts.cache_retention != CacheRetention::None
+        && !opts.cache_key.is_empty()
+        && model.caps.compat.prompt_cache_key_mode != PromptCacheKeyMode::Disabled
+    {
         body["prompt_cache_key"] = json!(first_line(&opts.cache_key, 64));
-        if opts.prompt_cache == PromptCache::OneHour {
-            body["prompt_cache_retention"] = json!("24h");
-        }
+    }
+    if let Some(retention) = long_cache_retention(opts.cache_retention, &model.caps.compat) {
+        body["prompt_cache_retention"] = json!(retention);
     }
     if model.caps.reasoning {
         let effort = resolve_effort(model, &opts.effort);
@@ -201,6 +205,7 @@ pub fn build_request(
         &model.caps.compat,
         WireKind::Responses,
         &opts.cache_key,
+        opts.cache_retention,
     ));
     Ok(WireRequest {
         url: format!("{}/responses", model.base_url.trim_end_matches('/')),
