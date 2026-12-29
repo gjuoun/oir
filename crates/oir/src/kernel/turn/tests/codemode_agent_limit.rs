@@ -48,12 +48,7 @@ fn limit_mock(script: &'static str, metrics: Arc<Metrics>) -> MockServer {
     )
 }
 
-async fn run_limit_turn(
-    tag: &str,
-    base: String,
-    max_parallel: u32,
-    max_depth: u8,
-) -> (Fixture, TurnOutcome) {
+async fn run_limit_turn(tag: &str, base: String, max_parallel: u32) -> (Fixture, TurnOutcome) {
     let mut fx = fixture(tag);
     let cancel = CancellationToken::new();
     let outcome = tokio::time::timeout(
@@ -66,7 +61,7 @@ async fn run_limit_turn(
             &tool_ctx(&fx.dir),
             &opts_for(base),
             &cancel,
-            Limits::from_parts(max_parallel, max_depth),
+            Limits::from_parts(max_parallel),
             Subagents::On,
             None,
             test_templates(),
@@ -107,7 +102,7 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
     let script = "const rs = await Promise.all([0,1,2,3].map(i => tools.agent_prompt({ preset: 'worker', task: 'job' + i }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, bodies, server) = limit_mock(script, metrics.clone());
-    let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2, 1).await;
+    let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2).await;
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(
@@ -148,7 +143,7 @@ async fn codemode_agent_limit_parallel_one_serializes() {
     let script = "const rs = await Promise.all([0,1].map(i => tools.agent_prompt({ preset: 'worker', task: 'job' + i }))); return rs.join(',');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
-    let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1, 1).await;
+    let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1).await;
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(
@@ -174,7 +169,7 @@ async fn codemode_agent_limit_error_does_not_block_queue() {
     let script = "const rs = await Promise.all([0,1,2].map(i => tools.agent_prompt(i === 1 ? { preset: 'worker', task: 'job1', context: 'bogus' } : { preset: 'worker', task: 'job' + i }))); return rs.join('|');";
     let metrics = Arc::new(Metrics::default());
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
-    let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1, 1).await;
+    let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1).await;
     server.abort();
     assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(metrics.max.load(Ordering::SeqCst), 1, "limit still honored");
