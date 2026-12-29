@@ -11,6 +11,7 @@ pub mod session_control;
 pub mod session_finish;
 pub mod session_lease;
 pub mod session_run;
+mod session_stop;
 pub mod session_turn;
 pub mod shared;
 pub mod spawn;
