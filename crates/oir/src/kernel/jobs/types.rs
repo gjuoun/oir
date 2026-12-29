@@ -89,6 +89,8 @@ pub struct CompletedAgent {
     pub template_name: String,
     pub template_description: String,
     pub status: String,
+    pub name: String,
+    pub outcome: JobOutcome,
     pub content: String,
     pub report_path: String,
     pub usage: Usage,
