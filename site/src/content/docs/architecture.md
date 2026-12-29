@@ -16,7 +16,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                                                                                                                                                                    |
 | kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode、子 agent 与 Peer（ACP / 同 daemon oir peer）。                                                                                                                                                                                                                                                         |
-| tools  | 声明 10 个静态内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`；另有 3 个 `peer_*` 工具 `peer_prompt` / `peer_steer` / `peer_kill` 由 kernel 在存在有效 peer 模板且非 `type: oir` peer session 时动态声明），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
+| tools  | 声明 10 个静态内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`；另有 3 个 `peer_*` 工具 `peer_prompt` / `peer_steer` / `peer_kill` 由 kernel 在存在有效 peer 模板时动态声明），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
 
 三层只通过纯数据（工具调用请求、工具结果、工具描述）交互；kernel 与 tools 不依赖 client。
 
@@ -58,7 +58,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ### 会话与 Blob
 
-- 会话记录支持创建、读取、列出根会话（只列根会话，按 `created_ns` 新到旧）与设置标题。新会话（root 与子 agent 共用同一生成器）id 为 `s_` + 6 个 base36 随机字符（共 8 字符），生成时查库查重、冲突重摇；id 不再时间有序，排序看 `created_ns`。导入会话可保留指定的 `opts.id`。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。`type: oir` peer 会话是普通 root session（`id = job_id`，数据库 `sessions.agent` 列记为 `peer:<模板名>`，`oir session list` 可见、标题 `peer <模板名>`），但不会被 `oir -c` 当作该目录最近会话。
+- 会话记录支持创建、读取、列出根会话（只列根会话，按 `created_ns` 新到旧）与设置标题。新会话（root 与子 agent 共用同一生成器）id 为 `s_` + 6 个 base36 随机字符（共 8 字符），生成时查库查重、冲突重摇；id 不再时间有序，排序看 `created_ns`。导入会话可保留指定的 `opts.id`。子 agent 会话通过父会话、spawn 事件与 agent 字段关联父 Turn；fork 子会话可以把初始 head 指向父事件。
 - 内容 blob 以 SHA-256（小写十六进制）为 key 去重，并可按 hash 取回。
 
 ### 会话选择与控制
