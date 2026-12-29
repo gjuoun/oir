@@ -30,7 +30,6 @@ pub(super) fn job_template(record: &std::path::Path, extra: &[(&str, &str)]) -> 
         effort: None,
         mode: None,
         description: "fake agy".to_owned(),
-        workdir: None,
         env,
         prompt: "role prompt".to_owned(),
     }
@@ -44,7 +43,6 @@ pub(super) fn ctx_for(store: Store, parent: &str, template: PeerTemplate) -> Pee
         templates: Arc::new(vec![template]),
         errors: Arc::new(Vec::new()),
         max_parallel: 4,
-        oir_host: None,
     }
 }
 
