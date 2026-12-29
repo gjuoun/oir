@@ -252,3 +252,8 @@ async fn detached_wake_uses_row_model_and_cwd_over_cfg() {
     }
     drop(tree);
 }
+
+#[path = "session_control_stop_child.rs"]
+mod stop_child;
+#[path = "session_control_stop_more.rs"]
+mod stop_more;
