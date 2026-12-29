@@ -8,6 +8,7 @@ mod suite {
     mod report;
     mod spawn;
     mod template;
+    mod workdir;
 
     fn ev(session: &str, kind: &str, payload: &str) -> Event {
         Event {
