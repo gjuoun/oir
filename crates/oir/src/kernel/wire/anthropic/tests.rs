@@ -94,7 +94,7 @@ mod suite {
 
     #[test]
     fn config_bind_wire_anthropic_fields() {
-        use crate::kernel::config::PromptCache;
+        use crate::kernel::config::CacheRetention;
         use crate::kernel::wire::WireOptions;
 
         let spec = ModelSpec {
@@ -125,7 +125,7 @@ mod suite {
         let opts = WireOptions {
             effort: "low".to_owned(),
             fast: true,
-            prompt_cache: PromptCache::OneHour,
+            cache_retention: CacheRetention::Long,
             cache_key: "sess".to_owned(),
         };
         let body = body_of(&opts, &spec);
@@ -135,14 +135,16 @@ mod suite {
             body["system"][0]["cache_control"],
             json!({"type": "ephemeral", "ttl": "1h"})
         );
+        assert!(
+            body.get("cache_control").is_none(),
+            "no top-level marker: {body}"
+        );
         assert_eq!(
-            body["cache_control"],
+            body["messages"][0]["content"][0]["cache_control"],
             json!({"type": "ephemeral", "ttl": "1h"})
         );
-
-        // 5m keeps the marker without a ttl.
         let five = WireOptions {
-            prompt_cache: PromptCache::FiveMinutes,
+            cache_retention: CacheRetention::Short,
             ..opts.clone()
         };
         let body = body_of(&five, &spec);
@@ -152,18 +154,21 @@ mod suite {
         );
         assert!(body["system"][0]["cache_control"].get("ttl").is_none());
 
-        // Off keeps the plain string system and emits no cache markers.
         let off = WireOptions {
             fast: false,
-            prompt_cache: PromptCache::Off,
+            cache_retention: CacheRetention::None,
             ..opts.clone()
         };
         let body = body_of(&off, &spec);
         assert_eq!(body["system"], json!("sys"));
         assert!(body.get("cache_control").is_none());
+        assert!(
+            body["messages"][0]["content"][0]
+                .get("cache_control")
+                .is_none()
+        );
         assert!(body.get("speed").is_none());
 
-        // Conservative caps: no effort, no fast.
         let mut muted = spec;
         muted.caps = ModelCaps::default();
         let body = body_of(&opts, &muted);
@@ -200,7 +205,7 @@ mod suite {
             max_tokens: 512,
         };
         let opts = WireOptions {
-            prompt_cache: crate::kernel::config::PromptCache::Off,
+            cache_retention: crate::kernel::config::CacheRetention::None,
             ..WireOptions::default()
         };
         let built = super::build_request(&spec, "test-key", &req, &opts).expect("builds");
@@ -254,7 +259,7 @@ mod suite {
             max_tokens: 512,
         };
         let opts = WireOptions {
-            prompt_cache: crate::kernel::config::PromptCache::Off,
+            cache_retention: crate::kernel::config::CacheRetention::None,
             ..WireOptions::default()
         };
         let built = super::build_request(&spec, "test-key", &req, &opts).expect("builds");
