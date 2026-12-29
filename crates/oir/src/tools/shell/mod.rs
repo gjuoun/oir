@@ -13,15 +13,15 @@ mod blocking;
 mod jobs;
 mod poll;
 mod process;
+mod tail;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use blocking::{BlockingResult, run_blocking};
-pub use jobs::{
-    CompletedJob, JobHandle, has_running_notify, spawn_background, take_completed, wait_completed,
-};
+pub use jobs::{CompletedJob, JobHandle, has_running_notify, spawn_background, wait_completed};
 pub(crate) use poll::{poll_limit_hit, record_tool_call, reset_poll_count};
+pub use tail::take_completed;
 
 /// Puts a shell child in its own process group so job kill owns the
 /// whole tree: Unix `process_group(0)`, Windows `CREATE_NEW_PROCESS_GROUP`
