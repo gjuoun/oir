@@ -10,6 +10,7 @@ use crate::kernel::store::Store;
 
 use super::proto::{ErrorKind, Line};
 use super::session::RunLease;
+use super::session_control::child_session_hint;
 use super::session_turn::{prepare_turn, run_one_turn};
 use super::shared::Shared;
 
@@ -62,6 +63,12 @@ pub(crate) async fn run_session(
             return;
         }
     };
+    if let Ok(Some(info)) = store.get_session(&sid)
+        && !info.parent_session.is_empty()
+    {
+        runtime_error(emit, child_session_hint(&info));
+        return;
+    }
     let lease = match shared.sessions.begin_run(&sid) {
         Ok(lease) => lease,
         Err(msg) => {
