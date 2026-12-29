@@ -216,15 +216,6 @@ export const config = area("配置键", {
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
 	}),
-	"subagent-max-depth": feature({
-		status: "done",
-		does: "配置键 subagent_max_depth：子 agent 嵌套深度（1），Limits::from_config 读取",
-		entry: CFG,
-		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
-		api: "pub subagent_max_depth: u8",
-		fields: ["oi: src/config.zig", "oi: src/Scope.zig", "oi: docs/configuration.md"],
-		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
-	}),
 	"peer-max-parallel": feature({
 		status: "done",
 		does: "配置键 peer_max_parallel：同时运行的 peer job 数上限（默认 10，≥1）；独立槽位，与 subagent_max_parallel 无关，满额时新开或续跑的 peer_prompt 立即报错不排队",
