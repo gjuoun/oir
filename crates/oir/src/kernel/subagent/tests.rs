@@ -1,6 +1,11 @@
 mod suite {
     use serde_json::json;
 
+    use std::sync::Arc;
+
+    use crate::kernel::catalog::{
+        Credential, ModelCaps, ModelResolver, ModelSpec, ResolvedModel, WireApi,
+    };
     use crate::kernel::store::{AppendOptions, Event, SessionOptions, Store};
 
     mod payload;
@@ -9,6 +14,24 @@ mod suite {
     mod spawn;
     mod template;
     mod workdir;
+
+    /// Resolver stub: any id resolves to a dummy spec (OIR-174 tests
+    /// that only need spawn to succeed past model resolution).
+    pub(super) fn stub_resolver() -> ModelResolver {
+        Arc::new(|id: &str| {
+            Ok(ResolvedModel {
+                spec: ModelSpec {
+                    id: id.to_owned(),
+                    wire: WireApi::Completions,
+                    base_url: String::new(),
+                    credential: Credential::ApiKey("test".to_owned()),
+                    caps: ModelCaps::default(),
+                },
+                max_tokens: 0,
+                context_window: 0,
+            })
+        })
+    }
 
     fn ev(session: &str, kind: &str, payload: &str) -> Event {
         Event {

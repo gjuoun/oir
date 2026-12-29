@@ -1,7 +1,7 @@
 mod suite {
     use serde_json::{Value, json};
 
-    use super::super::spawn_fixture;
+    use super::super::{spawn_fixture, stub_resolver};
     use crate::kernel::config::Subagents;
     use crate::kernel::subagent::{Context, KIND_SPAWN, Limits, Template, prepare_spawn};
 
@@ -34,6 +34,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap();
         assert_eq!(plan.job_id.len(), 8, "{}", plan.job_id);
@@ -86,6 +87,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap();
         let child = store
@@ -157,6 +159,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap();
         let resumed = prepare_spawn(
@@ -171,6 +174,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap();
         assert!(resumed.resumed);
@@ -195,6 +199,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap_err()
         .to_string();
@@ -217,6 +222,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &worker_templates(),
+            None,
         )
         .unwrap_err()
         .to_string();
@@ -234,6 +240,7 @@ mod suite {
             tools: None,
             prompt: "FINDER BODY".to_owned(),
         }];
+        let resolver = stub_resolver();
         let (dir, mut store, sid, _assistant) = spawn_fixture("custom-template");
         let parent_head = store.head_path(&sid).unwrap();
         let plan = prepare_spawn(
@@ -248,6 +255,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &templates,
+            Some(&resolver),
         )
         .unwrap();
         assert!(!plan.resumed);
@@ -276,6 +284,7 @@ mod suite {
             &Limits::default(),
             "group/flash",
             &templates,
+            None,
         )
         .unwrap_err()
         .to_string();

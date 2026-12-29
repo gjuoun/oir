@@ -6,15 +6,29 @@ use std::fmt;
 pub enum SubagentError {
     DepthReached,
     NotAllowedToSpawn,
-    UnknownPreset { found: String, known: String },
-    MissingPreset { known: String },
+    UnknownPreset {
+        found: String,
+        known: String,
+    },
+    MissingPreset {
+        known: String,
+    },
     InvalidContext(String),
     InvalidAction(String),
     EmptyTask,
     MissingJobId,
     InvalidWorkdir(String),
-    UnknownJob { found: String },
-    NotAJob { found: String },
+    UnresolvableModel {
+        template: String,
+        model: String,
+        reason: String,
+    },
+    UnknownJob {
+        found: String,
+    },
+    NotAJob {
+        found: String,
+    },
     Store(String),
 }
 
@@ -51,6 +65,11 @@ impl fmt::Display for SubagentError {
             SubagentError::MissingJobId => {
                 write!(f, "job_id is required for agent_steer/agent_kill")
             }
+            SubagentError::UnresolvableModel {
+                template,
+                model,
+                reason,
+            } => write!(f, "template {template:?} model {model:?}: {reason}"),
             SubagentError::UnknownJob { found } | SubagentError::NotAJob { found } => {
                 write!(f, "unknown job {found:?}")
             }

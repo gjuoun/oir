@@ -44,10 +44,12 @@ mod profile;
 mod report_file;
 mod request;
 mod spawn;
+mod spawn_template;
 mod template;
 #[cfg(test)]
 mod tests;
 
+pub use crate::kernel::catalog::{ModelResolver, ResolvedModel};
 pub use error::SubagentError;
 pub use limits::Limits;
 pub use payload::{

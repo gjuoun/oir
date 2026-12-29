@@ -1,0 +1,86 @@
+use super::turn_subagent::{PreparedAgent, PreparedOutcome};
+use super::*;
+
+/// Run a prepared child's turn (fresh appends its task user event;
+/// fork loops on the seeded session). Child text is suppressed.
+pub(super) async fn run_prepared_child(
+    store: &mut Store,
+    prep: &PreparedAgent,
+    opts: &StreamOptions,
+    cancel: &CancellationToken,
+    on_event: &mut dyn FnMut(TurnEvent),
+) -> PreparedOutcome {
+    let child_cancel = cancel.child_token();
+    // Register as running so the parent can steer/kill this child.
+    super::agent_control::register_running(prep, &child_cancel);
+    let prompt: Option<&str> =
+        if !prep.plan.resumed && prep.plan.request.context == subagent::Context::Fork {
+            None
+        } else {
+            Some(prep.plan.request.task.as_str())
+        };
+    let mut child_opts = opts.clone();
+    if let Some(effort) = &prep.plan.template.effort {
+        child_opts.effort = effort.clone();
+    }
+    if let Some(resolved) = &prep.plan.resolved {
+        child_opts.spec = Some(resolved.spec.clone());
+    }
+    let result = run_child_boxed(
+        store,
+        &prep.plan.job_id,
+        prompt,
+        &prep.params,
+        &prep.tool_ctx,
+        &child_opts,
+        &child_cancel,
+        &mut |_t: &str| {},
+        on_event,
+        prep.setup.clone(),
+    )
+    .await;
+    super::agent_control::unregister_running(prep);
+    if child_cancel.is_cancelled()
+        && let Err(e) = &result
+    {
+        let _ = e;
+        let report = store
+            .head_path(&prep.plan.job_id)
+            .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.job_id));
+        let report_path = subagent::write_report(&report).unwrap_or_default();
+        return PreparedOutcome {
+            content: if report.is_empty() {
+                "cancelled: subagent job was killed".to_owned()
+            } else {
+                report
+            },
+            status: "cancelled".to_owned(),
+            usage: Usage::default(),
+            report_path,
+        };
+    }
+    match result {
+        Ok(outcome) => {
+            let report = store
+                .head_path(&prep.plan.job_id)
+                .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.job_id));
+            let report_path = subagent::write_report(&report).unwrap_or_default();
+            PreparedOutcome {
+                content: if report.is_empty() {
+                    "(the subagent job produced no report)".to_owned()
+                } else {
+                    report
+                },
+                status: outcome.stop_reason.unwrap_or_else(|| "stop".to_owned()),
+                usage: outcome.usage,
+                report_path,
+            }
+        }
+        Err(e) => PreparedOutcome {
+            content: format!("subagent job failed: {e}"),
+            status: "error".to_owned(),
+            usage: Usage::default(),
+            report_path: String::new(),
+        },
+    }
+}

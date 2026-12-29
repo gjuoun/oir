@@ -18,6 +18,7 @@ use crate::tools::ToolCtx;
 use super::proto::{CostLine, Line, UsageLine};
 use super::session_run::runtime_error;
 use super::shared::Shared;
+use super::turn_helpers::{model_resolver, report_path};
 
 #[allow(clippy::too_many_arguments)]
 fn result_line(
@@ -142,6 +143,7 @@ pub(super) async fn prepare_turn<'a>(
         oir_host: Some(Arc::new(super::peer_host::DaemonOirHost::new(Arc::clone(
             shared,
         )))),
+        model_resolver: Some(model_resolver(cfg)),
     };
     Some(TurnCtx {
         cfg,
@@ -156,16 +158,6 @@ pub(super) async fn prepare_turn<'a>(
         is_text: cfg.output_format == "text",
         is_stream: cfg.output_format == "stream-json",
     })
-}
-
-/// Report files are only consumed by JSON/stream-json results; text mode
-/// skips the write so each text turn saves the mkdir + file write.
-fn report_path(is_text: bool, text: &str) -> String {
-    if is_text {
-        String::new()
-    } else {
-        crate::kernel::subagent::write_report(text).unwrap_or_default()
-    }
 }
 
 /// Runs one turn; returns true when it was cancelled by stop.
@@ -286,14 +278,4 @@ pub(super) async fn run_one_turn(
         }
     }
     false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::report_path;
-
-    #[test]
-    fn text_mode_skips_report_path() {
-        assert_eq!(report_path(true, "hello"), "");
-    }
 }

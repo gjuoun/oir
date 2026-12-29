@@ -54,6 +54,7 @@ mod setup_peers;
 mod steer;
 mod step;
 mod stop_hooks;
+mod subagent_run;
 mod tool_calls;
 #[path = "loop.rs"]
 mod turn_loop;
