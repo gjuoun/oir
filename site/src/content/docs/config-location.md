@@ -38,7 +38,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 - 普通键覆盖用户层；`providers`、`models` 与 `media_read` 按键逐项合并（同名覆盖、其他保留）；`mcp` 跨层累加（用户层在前、项目层在后）。
 - 已删除的键一律报配置错误并点名文件与键；未知顶层键忽略。
 - 项目层不能设置 `append_system_prompt` 或 `append_system_prompt_file`；设置任一个都会报配置错误，指出只允许用户配置层。
-- 项目层也可以在 `<cwd>/.oir/agents/*.md` 放项目级 subagent 模板（见 [子 Agent](/zh/docs/subagents/)），以及 `<cwd>/.oir/peers/*.md` 放项目级 peer 模板（项目层只允许 `type: oir`，`type: acp` 只在用户层 `peers/` 允许；两个 `peers/` 目录同样纳入 daemon 配置缓存指纹，见 [Peer 模板](/zh/docs/peer-templates/)）。
+- 项目层也可以在 `<cwd>/.oir/agents/*.md` 放项目级 subagent 模板（见 [子 Agent](/zh/docs/subagents/)），以及 `<cwd>/.oir/peers/*.md` 放项目级 peer 模板（`type: acp` 只在用户层 `peers/` 允许（项目层 peer 模板一律拒绝）；两个 `peers/` 目录同样纳入 daemon 配置缓存指纹，见 [Peer 模板](/zh/docs/peer-templates/)）。
 - 合并所有层后才检查每个模型的 `provider` 是否已定义，因此项目层可以引用用户层的 provider，反之亦然。
 
 ## JSON Schema
