@@ -5,10 +5,8 @@
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::job::{
-    CompletedPeer, JobEntry, evict_idle, lock_registry, push_completed, transcript_path_for,
-};
-use super::job_ops::{PeerCtx, ack, id_arg, kill, steer, text_arg};
+use super::job::{CompletedPeer, lock_registry, push_completed, transcript_path_for};
+use super::job_ops::{PeerCtx, ack, id_arg, kill, name_arg, steer, text_arg};
 use super::lookup_peer;
 use super::template::PeerTemplate;
 
@@ -36,7 +34,17 @@ async fn prompt(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
                 .to_owned(),
         ),
         (Some(job_id), None) => continue_job(ctx, &job_id, task),
-        (None, Some(peer)) => start_named(ctx, &peer, task, workdir).await,
+        (None, Some(peer)) => {
+            // Name validated before any slot/session work; with job_id
+            // (continue) it is ignored entirely.
+            let name = name_arg(input)?;
+            if !name.is_empty() && !crate::kernel::jobs::valid_name(&name) {
+                return Err(format!(
+                    "name must match [A-Za-z0-9._-]{{1,64}} (got {name:?})"
+                ));
+            }
+            start_named(ctx, &peer, task, workdir, &name).await
+        }
         (None, None) => {
             Err("peer_prompt without job_id requires peer (a peer template name)".to_owned())
         }
@@ -48,6 +56,7 @@ async fn start_named(
     peer: &str,
     task: String,
     workdir: Option<String>,
+    name: &str,
 ) -> Result<String, String> {
     if let Some(err) = ctx.errors.iter().find(|e| e.name == peer) {
         return Err(format!(
@@ -61,12 +70,12 @@ async fn start_named(
             format!("unknown peer {peer:?} (available: {})", known.join(", "))
         })?
         .clone();
-    start_job(ctx, template, task, workdir).await
+    start_job(ctx, template, task, workdir, name).await
 }
 
 fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, String> {
     let cancel = CancellationToken::new();
-    let (session, peer, parent_sid) = {
+    let (session, peer, name, parent_sid) = {
         let mut reg = lock_registry();
         let generation = reg.generation;
         reg.seq += 1;
@@ -110,12 +119,19 @@ fn continue_job(ctx: &PeerCtx, job_id: &str, task: String) -> Result<String, Str
         entry.cancel = Some(cancel.clone());
         entry.steer = Some(session.conn());
         entry.touched = seq;
-        (session, entry.peer.clone(), entry.parent_sid.clone())
+        (
+            session,
+            entry.peer.clone(),
+            entry.name.clone(),
+            entry.parent_sid.clone(),
+        )
     };
+    super::job_start::ensure_queued_row(job_id, &parent_sid, &name);
     super::job_run::spawn_turn(
         ctx.store.clone(),
         job_id.to_owned(),
         peer.clone(),
+        name,
         parent_sid,
         session,
         task,
@@ -159,6 +175,8 @@ fn fail_start(job_id: &str, reason: &str) {
                 job_id: job_id.to_owned(),
                 peer: entry.peer,
                 status: "error".to_owned(),
+                name: entry.name.clone(),
+                outcome: crate::kernel::jobs::JobOutcome::Error,
                 report: format!(
                     "{reason}; dropped queued steer(s): {}",
                     entry.queue.join(" | ")
@@ -169,6 +187,7 @@ fn fail_start(job_id: &str, reason: &str) {
         );
     }
     drop(reg);
+    super::job::mirror_cancelled(job_id, crate::kernel::jobs::JobOutcome::Error);
     super::job_report::notify_completion();
 }
 
@@ -177,6 +196,7 @@ async fn start_job(
     template: PeerTemplate,
     task: String,
     workdir: Option<String>,
+    name: &str,
 ) -> Result<String, String> {
     // Resolve/validate cwd before minting an id or reserving a slot.
     let cwd = super::job_start::resolve_job_cwd(ctx, workdir.as_deref())?;
@@ -189,42 +209,8 @@ async fn start_job(
     // Reserve the slot before spawning so parallel prompts cannot
     // overshoot peer_max_parallel while the session starts.
     let first_cancel = CancellationToken::new();
-    let generation = {
-        let mut reg = lock_registry();
-        let running = reg.jobs.values().filter(|e| e.running).count();
-        if running >= ctx.max_parallel.max(1) as usize {
-            return Err(format!(
-                "peer limit reached ({running} running, max {}); wait for a peer job to finish or kill one with peer_kill",
-                ctx.max_parallel.max(1)
-            ));
-        }
-        let evicted = evict_idle(&mut reg);
-        reg.seq += 1;
-        let touched = reg.seq;
-        let generation = reg.generation;
-        reg.jobs.insert(
-            job_id.clone(),
-            JobEntry {
-                peer: template.name.clone(),
-                parent_sid: ctx.parent_sid.clone(),
-                session: None,
-                steer: None,
-                running: true,
-                cancel: Some(first_cancel.clone()),
-                queue: Vec::new(),
-                touched,
-                generation,
-            },
-        );
-        // Drop evicted idle entries (their children) outside the lock.
-        drop(reg);
-        for entry in evicted {
-            if let Some(session) = &entry.session {
-                session.kill_child();
-            }
-        }
-        generation
-    };
+    let generation =
+        super::job_start::reserve_job(ctx, &job_id, &template.name, name, &first_cancel)?;
     let mut guard = StartGuard {
         job_id: job_id.clone(),
         armed: true,
@@ -248,7 +234,7 @@ async fn start_job(
                 fail_start(&job_id, &reason);
                 return Err(reason);
             }
-            if let Err(e) = super::job_start::record_started(ctx, &job_id, &template, &cwd) {
+            if let Err(e) = super::job_start::record_started(ctx, &job_id, &template, &cwd, name) {
                 session.kill_child();
                 guard.disarm();
                 fail_start(&job_id, &e);
@@ -284,6 +270,7 @@ async fn start_job(
                 ctx.store.clone(),
                 job_id.clone(),
                 peer.clone(),
+                name.to_owned(),
                 ctx.parent_sid.clone(),
                 session,
                 task,
