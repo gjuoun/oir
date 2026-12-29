@@ -58,11 +58,15 @@ fn config_bind_subagent_default_background_e2e() {
         );
         let reqs = server.requests();
         assert!(reqs.len() >= 3, "{tag}: parent+child+parent requests");
+        // OIR-179: the turn no longer drains at the step boundary;
+        // the report lands in a later wake-turn request, so find the
+        // parent request actually carrying the report text (the
+        // system prompt also mentions <agent-result ...>).
         let later_parent = reqs
             .iter()
             .filter(|r| !r.body.contains("<active_agent"))
             .skip(1)
-            .find(|r| message_texts(&r.body).contains("<agent-result job-id=\""))
+            .find(|r| message_texts(&r.body).contains("CHILD REPORT"))
             .expect("parent request carrying the rendered report");
         let tool_result = last_tool_content(&later_parent.body);
         let parent2 = message_texts(&later_parent.body);
