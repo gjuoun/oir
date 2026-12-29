@@ -94,7 +94,7 @@ fn section_lists_reachable_tools() {
         "- **Batching** — one script per phase: put every independent call known at this step in that script (Promise.all) and chain dependent calls inside it",
         "- **Background jobs** — launch anything that may take more than a few seconds",
         "A job's completion — bash <bash-result job-id=\"…\">, a subagent job report, peer <peer-result job-id=\"…\"> — arrives as a message with its output and resumes you even if you ended your turn.",
-        "never spend a step whose only call is `tools.process status`",
+        "never spend a step whose only call is `tools.job_status`",
         "never loop status or sleep",
         "- **Verify narrowly, gate once** — while iterating run only the targeted tests or checks for what you changed",
         "run the repo's full gate (e.g. `bash scripts/check.sh`, or a single stage like `bash scripts/check.sh test`) once at the end",
@@ -107,7 +107,10 @@ fn section_lists_reachable_tools() {
         "  write — Create or overwrite a file with the given content; parent directories are created.",
         "  edit — Replace exact substrings in a file.",
         "  bash — Run a shell command in the workspace; returns combined stdout/stderr and the exit code.",
-        "  process — Manage background bash jobs for long-running tasks.",
+        "  job_list — List this session's jobs",
+        "  job_status — Inspect one of this session's jobs by job_id",
+        "  job_kill — Kill one of this session's jobs by job_id",
+        "  process — `process` is a one-round alias of job_list/job_status/job_kill selected by action (list/status/kill) — prefer the flat job_* tools.",
         "  agent_prompt — Delegate a self-contained task to a subagent job.",
         "  agent_steer — Send instructions to a running or queued subagent job.",
         "  agent_kill — Cancel a subagent job's current turn.",
@@ -174,7 +177,7 @@ fn codemode_prompt_payload_excludes_codemode_and_carries_signatures() {
     let payload = crate::kernel::codemode::all_tools_json(&builtins());
     assert!(!payload.contains("\"name\":\"codemode\""), "{payload}");
     let list: Vec<serde_json::Value> = serde_json::from_str(&payload).expect("payload json");
-    assert_eq!(list.len(), 9, "{payload}");
+    assert_eq!(list.len(), 12, "{payload}");
     let read = list
         .iter()
         .find(|t| t["name"] == "read")
