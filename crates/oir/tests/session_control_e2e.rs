@@ -5,103 +5,18 @@
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
 #![cfg_attr(test, allow(clippy::mem_forget))]
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
 #[path = "session_control_support/mod.rs"]
 mod support;
-use support::{http_response, reply_for};
-
-fn temp_root(tag: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("oir-e2e-{tag}-{}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(root.join("cfg")).unwrap();
-    std::fs::create_dir_all(root.join("work")).unwrap();
-    root
-}
-
-fn write_config(root: &Path, base_url: &str) {
-    let cfg = root.join("cfg").join("config.json");
-    let body = serde_json::json!({"model": "m", "providers": {"p": {"api": "openai-compatible", "base_url": base_url, "api_key": "k"}}, "models": {"m": {"provider": "p"}}});
-    std::fs::write(cfg, body.to_string()).unwrap();
-}
-
-async fn run_oir(root: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_oir"))
-        .args(args)
-        .current_dir(root.join("work"))
-        .env("OIR_CONFIG_DIR", root.join("cfg"))
-        .env("HOME", root)
-        .output()
-        .await
-        .expect("run oir")
-}
-
-async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let n = stream.read(&mut chunk).await.unwrap_or(0);
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
-            continue;
-        };
-        let head = String::from_utf8_lossy(&buf[..pos]).to_lowercase();
-        let len: usize = head
-            .lines()
-            .find_map(|l| l.strip_prefix("content-length:"))
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0);
-        if buf.len() >= pos + 4 + len {
-            break;
-        }
-    }
-    String::from_utf8_lossy(&buf).into_owned()
-}
-
-async fn start_mock(
-    reply: fn(&str) -> String,
-) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let bodies: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let seen = bodies.clone();
-    let task = tokio::spawn(async move {
-        while let Ok((mut sock, _)) = listener.accept().await {
-            let seen = seen.clone();
-            tokio::spawn(async move {
-                let body = read_request(&mut sock).await;
-                let response = http_response(&reply(&body));
-                seen.lock().unwrap().push(body);
-                let _ = sock.write_all(&response).await;
-                let _ = sock.flush().await;
-            });
-        }
-    });
-    (format!("http://{addr}/v1"), bodies, task)
-}
-
-async fn stop_daemon(root: &Path) {
-    let _ = run_oir(root, &["serve", "stop"]).await;
-    let _ = std::fs::remove_file(oir::client::daemon::paths::socket_path(&root.join("cfg")));
-    let _ = std::fs::remove_dir_all(root);
-}
-
-fn result_json(out: &std::process::Output) -> serde_json::Value {
-    let line = String::from_utf8_lossy(&out.stdout);
-    serde_json::from_str(line.trim()).expect("result json")
-}
+use support::{
+    delegate_reply, read_request, reply_for, result_json, run_oir, start_mock, stop_daemon,
+    temp_root, write_config,
+};
 
 #[tokio::test]
 async fn e2e_directory_session_list_show_and_session_flag() {
@@ -293,6 +208,82 @@ async fn e2e_stop_cancels_running_turn_exit_130() {
     assert_eq!(value["stop_reason"], "cancelled");
     assert_eq!(value["is_error"], false);
     assert_eq!(code, Some(130), "cancelled exit code: {code:?}");
+
+    server.abort();
+    stop_daemon(&root).await;
+}
+
+#[tokio::test]
+async fn e2e_child_session_refuses_queue_and_run() {
+    let root = temp_root("child-refuse");
+    let (base, bodies, server) = start_mock(delegate_reply).await;
+    write_config(&root, &base);
+    std::fs::create_dir_all(root.join("work/.oir/agents")).expect("agents dir");
+    std::fs::write(
+        root.join("work/.oir/agents/worker.md"),
+        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
+    )
+    .expect("worker template");
+
+    let out = run_oir(&root, &["-p", "delegate child", "--output-format", "json"]).await;
+    assert!(out.status.success(), "{out:?}");
+    let root_sid = result_json(&out)["session_id"]
+        .as_str()
+        .expect("root sid")
+        .to_owned();
+
+    // The ack in the parent's second request carries the child job id.
+    let seen = bodies.lock().expect("bodies").clone();
+    let child_id = seen
+        .iter()
+        .find_map(|b| {
+            let marker = "Started background subagent job s_";
+            let at = b.find(marker)?;
+            let rest = &b[at + marker.len() - 2..];
+            let id: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            Some(id)
+        })
+        .expect("child id in ack body");
+    assert_ne!(child_id, root_sid);
+    let requests_before = seen.len();
+
+    let out = run_oir(&root, &["session", "queue", &child_id, "hello child"]).await;
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !out.status.success(),
+        "queue on an idle child must fail: {combined}"
+    );
+    assert!(
+        combined.contains("agent_prompt"),
+        "refusal points at agent_prompt: {combined}"
+    );
+
+    let out = run_oir(&root, &["-p", "run child directly", "--session", &child_id]).await;
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !out.status.success(),
+        "Run on a child session must fail: {combined}"
+    );
+    assert!(
+        combined.contains("agent_prompt"),
+        "refusal points at agent_prompt: {combined}"
+    );
+    assert_eq!(
+        bodies.lock().expect("bodies").len(),
+        requests_before,
+        "refused turns made no model request"
+    );
 
     server.abort();
     stop_daemon(&root).await;
