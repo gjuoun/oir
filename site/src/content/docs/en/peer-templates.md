@@ -1,4 +1,5 @@
 ---
+
 title: Peer templates
 description: "Where peer templates live and their frontmatter fields, with type: acp (agy, opencode) examples."
 order: 7
@@ -26,14 +27,14 @@ First-turn prompt: the first `session/prompt` carries two text blocks (role prom
 
 ## Fields
 
-| Field           | Meaning                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `type`          | Peer type (required): `acp` (external harness)                                                                       |
-| `description`   | One-line summary (required); shown by `oir peers` and the tool description                                           |
-| `model`         | Model id (optional), applied on connect in whatever way the harness supports                                               |
-| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options                 |
-| `command`       | Harness launch argv (flow list, required, first element non-empty; supports `\"` escaping and `""` empty argv elements) |
-| `env`           | Extra environment for the child process (flow map such as `{KEY: "value"}` or `{}`, optional; empty/block style errors) |
+| Field             | Meaning                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `type`            | Peer type (required): `acp` (external harness)                                                                          |
+| `description`     | One-line summary (required); shown by `oir peers` and the tool description                                              |
+| `model`           | Model id (optional), applied on connect in whatever way the harness supports                                            |
+| `effort` / `mode` | Effort / session mode (optional), applied only when the harness exposes matching config options                         |
+| `command`         | Harness launch argv (flow list, required, first element non-empty; supports `\"` escaping and `""` empty argv elements) |
+| `env`             | Extra environment for the child process (flow map such as `{KEY: "value"}` or `{}`, optional; empty/block style errors) |
 
 ## Trust and security
 
@@ -48,6 +49,7 @@ agy (verified):
 
 ```markdown
 ---
+
 type: acp
 command: ["agy", "acp", "--dangerously-skip-permissions"]
 model: gemini-helium-low
@@ -61,6 +63,7 @@ opencode (verified):
 
 ```markdown
 ---
+
 type: acp
 command: ["opencode", "acp"]
 model: magpie/group/flash

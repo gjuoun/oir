@@ -10,17 +10,17 @@ section: capabilities
 
 模型顶层只看到 `codemode` 一个工具：下面的本地工具（以及 [子 Agent](/zh/docs/subagents/) 与 [MCP](/zh/docs/mcp/) 工具）都在 codemode 脚本里用 `tools.<name>(args)` 调用，见 [codemode 沙箱](/zh/docs/codemode/)。
 
-| 工具         | 作用                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| `read`       | 读文本文件（`start_line` / `end_line` 选行，带行号）或列目录；图片文件会提示改用 `media_read`。           |
-| `media_read` | 让模型看图片（png / jpeg / gif / webp / bmp）并回答关于图片的问题；过大的图片会自动缩小。                 |
-| `write`      | 创建或覆盖文件，自动建父目录。                                                                            |
-| `edit`       | 按 `edits: [{old_string, new_string}]` 精确替换文本；每条 `old_string` 必须唯一命中，全部成功或全部不改。 |
+| 工具         | 作用                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `read`       | 读文本文件（`start_line` / `end_line` 选行，带行号）或列目录；图片文件会提示改用 `media_read`。                            |
+| `media_read` | 让模型看图片（png / jpeg / gif / webp / bmp）并回答关于图片的问题；过大的图片会自动缩小。                                  |
+| `write`      | 创建或覆盖文件，自动建父目录。                                                                                             |
+| `edit`       | 按 `edits: [{old_string, new_string}]` 精确替换文本；每条 `old_string` 必须唯一命中，全部成功或全部不改。                  |
 | `bash`       | 在 cwd 里执行 shell 命令；加 `background: true` 立即转成后台 job；可选 `timeout_ms` 到期杀进程组并结算 cancelled/timeout。 |
-| `job_list`   | 列出本会话的 bash/agent/peer job（id、kind、state、elapsed、name）。                                     |
-| `job_status` | 查看一个 job 的状态与输出尾部（`tail_lines` 默认 50）；别的会话的 job 返回 unknown job。                     |
-| `job_kill`   | 终止一个 job：bash 杀进程组，agent/peer 取消当前 turn（排队 steer 一并清掉）。                            |
-| `process`    | 一轮期 alias：按 `action`（list/status/kill）路由到上面的 job_*，优先用 job_*。                          |
+| `job_list`   | 列出本会话的 bash/agent/peer job（id、kind、state、elapsed、name）。                                                       |
+| `job_status` | 查看一个 job 的状态与输出尾部（`tail_lines` 默认 50）；别的会话的 job 返回 unknown job。                                   |
+| `job_kill`   | 终止一个 job：bash 杀进程组，agent/peer 取消当前 turn（排队 steer 一并清掉）。                                             |
+| `process`    | 一轮期 alias：按 `action`（list/status/kill）路由到上面的 job_*，优先用 job_*。                                            |
 
 ## 后台任务
 

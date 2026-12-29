@@ -10,17 +10,17 @@ section: capabilities
 
 The model only sees one top-level tool, `codemode`: the local tools below (and [Subagents](/docs/subagents/) and [MCP](/docs/mcp/) tools) are called from a codemode script with `tools.<name>(args)`, see [codemode sandbox](/docs/codemode/).
 
-| Tool         | What it does                                                                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read`       | Read a text file (`start_line` / `end_line` select lines, numbered) or list a directory; image files point you to `media_read`.                |
-| `media_read` | Let the model look at an image (png / jpeg / gif / webp / bmp) and answer a question about it; oversized images are scaled down automatically. |
-| `write`      | Create or overwrite a file, creating parent directories.                                                                                       |
-| `edit`       | Exact text replacement via `edits: [{old_string, new_string}]`; each `old_string` must match exactly once, all or nothing.                     |
+| Tool         | What it does                                                                                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read`       | Read a text file (`start_line` / `end_line` select lines, numbered) or list a directory; image files point you to `media_read`.                                   |
+| `media_read` | Let the model look at an image (png / jpeg / gif / webp / bmp) and answer a question about it; oversized images are scaled down automatically.                    |
+| `write`      | Create or overwrite a file, creating parent directories.                                                                                                          |
+| `edit`       | Exact text replacement via `edits: [{old_string, new_string}]`; each `old_string` must match exactly once, all or nothing.                                        |
 | `bash`       | Run a shell command in cwd; `background: true` returns a background job immediately; optional `timeout_ms` kills the process group and settles cancelled/timeout. |
-| `job_list`   | List this session's bash/agent/peer jobs (id, kind, state, elapsed, name).                              |
-| `job_status` | Inspect one job's state and output tail (`tail_lines` defaults to 50); another session's job returns unknown job. |
-| `job_kill`   | Kill a job: bash kills the process group, agent/peer cancel the current turn (queued steers are cleared too). |
-| `process`    | One-round alias routing by `action` (list/status/kill) to the job_* tools above; prefer job_*.          |
+| `job_list`   | List this session's bash/agent/peer jobs (id, kind, state, elapsed, name).                                                                                        |
+| `job_status` | Inspect one job's state and output tail (`tail_lines` defaults to 50); another session's job returns unknown job.                                                 |
+| `job_kill`   | Kill a job: bash kills the process group, agent/peer cancel the current turn (queued steers are cleared too).                                                     |
+| `process`    | One-round alias routing by `action` (list/status/kill) to the job_* tools above; prefer job_*.                                                                    |
 
 ## Background jobs
 

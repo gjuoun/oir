@@ -1,4 +1,5 @@
 ---
+
 title: Peer 模板
 description: "peer 模板的位置与 frontmatter 字段，附 type: acp（agy、opencode）示例。"
 order: 7
@@ -26,14 +27,14 @@ frontmatter 是严格解析的，以下情况都会让该模板文件解析失�
 
 ## 字段
 
-| 字段              | 说明                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `type`            | peer 类型（必填）：`acp`（外部 harness）                                                                                      |
-| `description`     | 一行描述（必填），出现在 `oir peers` 列表与工具说明里                                                                          |
-| `model`           | 模型 id（可选），连接时按 harness 支持的方式应用                                                                                      |
-| `effort` / `mode` | 努力程度 / 会话模式（可选），仅当 harness 暴露对应配置项时应用                                                                        |
-| `command`         | harness 启动命令（flow list，必填且首元素非空；支持 `\"` 转义与 `""` 空 argv 元素）                                          |
-| `env`             | 给子进程追加的环境变量（flow map，如 `{KEY: "value"}` 或 `{}`，可选；空值/块式报错）                                     |
+| 字段              | 说明                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `type`            | peer 类型（必填）：`acp`（外部 harness）                                             |
+| `description`     | 一行描述（必填），出现在 `oir peers` 列表与工具说明里                                |
+| `model`           | 模型 id（可选），连接时按 harness 支持的方式应用                                     |
+| `effort` / `mode` | 努力程度 / 会话模式（可选），仅当 harness 暴露对应配置项时应用                       |
+| `command`         | harness 启动命令（flow list，必填且首元素非空；支持 `\"` 转义与 `""` 空 argv 元素）  |
+| `env`             | 给子进程追加的环境变量（flow map，如 `{KEY: "value"}` 或 `{}`，可选；空值/块式报错） |
 
 ## 信任与安全
 
@@ -48,6 +49,7 @@ agy（已实测）：
 
 ```markdown
 ---
+
 type: acp
 command: ["agy", "acp", "--dangerously-skip-permissions"]
 model: gemini-helium-low
@@ -61,6 +63,7 @@ opencode（已实测）：
 
 ```markdown
 ---
+
 type: acp
 command: ["opencode", "acp"]
 model: magpie/group/flash

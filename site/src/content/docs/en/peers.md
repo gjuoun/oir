@@ -1,4 +1,5 @@
 ---
+
 title: Peers
 description: Call an external coding harness (ACP) as a colleague — peer_prompt / peer_steer / peer_kill, background peer jobs, peer-result reports, and concurrency limits.
 order: 6

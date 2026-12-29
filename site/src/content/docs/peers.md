@@ -1,4 +1,5 @@
 ---
+
 title: Peer 同事
 description: 把外部 coding harness（ACP）当同事调用：peer_prompt / peer_steer / peer_kill、后台 peer job 与 peer-result 报告、并发上限。
 order: 6
