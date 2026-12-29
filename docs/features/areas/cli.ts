@@ -53,11 +53,11 @@ export const cli = area("CLI 命令", {
 	}),
 	"sub-peers": feature({
 		status: "done",
-		does: "子命令 peers：列出当前生效的全部 peer 模板，每行管道分隔（name | kind | [cmd: … | ]desc: … | [model: … | ][effort: …]；type: oir 无 cmd 段、model/effort 缺省显示配置全局默认，type: acp 缺省省略该段），以及解析失败的模板错误行（<name> ERROR <message>），无模板时打印 (no peers configured)；模板解析错误不影响退出码（仍为 0；配置目录加载失败才退出 2）",
+		does: "子命令 peers：列出当前生效的全部 peer 模板，每行管道分隔（name | kind | [cmd: … | ]desc: … | [model: … | ][effort: …]；model/effort 缺省省略该段），以及解析失败的模板错误行（<name> ERROR <message>），无模板时打印 (no peers configured)；模板解析错误不影响退出码（仍为 0；配置目录加载失败才退出 2）",
 		entry: "crates/oir/src/client/cli/run.rs",
 		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/client/cli/args/help.rs"],
 		api: "Command::Peers",
-		expect: "cargo test -p oir client::cli::tests::peers → 解析/管道分隔正常行/type oir 默认 model 与 effort 回退/ERROR 行/控制字符单行化/空列表用例绿（run 对 Command::Peers 直接返回 ExitCode::SUCCESS）",
+		expect: "cargo test -p oir client::cli::tests::peers → 解析/管道分隔正常行/ERROR 行/控制字符单行化/空列表用例绿（run 对 Command::Peers 直接返回 ExitCode::SUCCESS）",
 	}),
 	"first-run": feature({
 		status: "done",
