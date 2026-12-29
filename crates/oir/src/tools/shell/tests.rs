@@ -226,3 +226,50 @@ async fn shell_job_mirrored_into_kernel_jobs() {
     assert_eq!(detail.owner_sid, "owner-mirror-bash");
     assert!(detail.name.contains("printf mirror-bg"), "{}", detail.name);
 }
+
+#[tokio::test]
+async fn shell_notify_completion_notes_pending_wake_until_taken() {
+    use crate::kernel::jobs::{WakeCheck, wake_state};
+    let owner = format!("shell-wake-{}", std::process::id());
+    let _ = take_completed(Some(&owner));
+    let handle = spawn_background(
+        "printf wake-bash",
+        &std::env::temp_dir(),
+        Some(owner.clone()),
+        true,
+    )
+    .expect("spawn");
+    wait_status_as(&handle.id, "completed", &session_ctx(&owner)).await;
+    let mut state = wake_state(&owner);
+    for _ in 0..200 {
+        if state == WakeCheck::PendingWake {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        state = wake_state(&owner);
+    }
+    assert_eq!(
+        state,
+        WakeCheck::PendingWake,
+        "notify bash finish notes pending"
+    );
+    let done = take_completed(Some(&owner));
+    assert_eq!(done.len(), 1);
+    assert_eq!(
+        wake_state(&owner),
+        WakeCheck::Quiescent,
+        "take clears pending"
+    );
+    // notify=false completion never notes.
+    let owner2 = format!("shell-nowake-{}", std::process::id());
+    let h2 = spawn_background(
+        "printf no-wake",
+        &std::env::temp_dir(),
+        Some(owner2.clone()),
+        false,
+    )
+    .expect("spawn");
+    wait_status_as(&h2.id, "completed", &session_ctx(&owner2)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(wake_state(&owner2), WakeCheck::Quiescent);
+}
