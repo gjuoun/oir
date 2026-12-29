@@ -70,8 +70,6 @@ pub struct Config {
     pub subagents: Subagents,
     /// Max sub-agents running at once (`subagent_max_parallel`, default 20).
     pub subagent_max_parallel: u32,
-    /// Max sub-agent nesting depth (`subagent_max_depth`, default 1).
-    pub subagent_max_depth: u8,
     /// Loaded sub-agent templates from `<config dir>/agents/*.md`
     /// and `<cwd>/.oir/agents/*.md` (project wins on a name clash; no
     /// built-in template — empty hides the `agent_*` tools).
