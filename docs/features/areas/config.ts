@@ -233,13 +233,6 @@ export const config = area("配置键", {
 		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 无模板时注册表为空/模板加载覆盖用例绿",
 	}),
-	"swarm-workflow": feature({
-		status: "done",
-		does: "默认 swarm workflow 脚手架（无 workflow 引擎、无 --workflow flag）：site/public/workflows/swarm.md（中文）与 workflows/en/swarm.md（英文）是可粘进 prompt 的编排文档（researcher 只取证 / builder 一人一块文件范围 / reviewer 只读 diff 输出 PASS 或文件:行号 findings；侦察→拆分→一次 codemode 调用 Promise.all 派发→结束本轮等报告→findings 用 agent_prompt({job_id}) 送回同一 builder→门禁；一文件小修不要 swarm；oir 无内置 web 搜索，需 MCP 搜索 server 或带搜索的 peer），配套 researcher/builder/reviewer 三个 preset 模板可拷到 ~/.config/oir/agents/ 或 <cwd>/.oir/agents/，文档页 workflows.md（order 5，capabilities）",
-		entry: "site/public/workflows/swarm.md",
-		ui: ["site/public/workflows/swarm.md", "site/public/workflows/en/swarm.md", "site/public/workflows/swarm/researcher.md", "site/public/workflows/swarm/builder.md", "site/public/workflows/swarm/reviewer.md", "site/public/workflows/en/swarm/researcher.md", "site/public/workflows/en/swarm/builder.md", "site/public/workflows/en/swarm/reviewer.md", "site/src/content/docs/workflows.md", "site/src/content/docs/en/workflows.md"],
-		expect: "test -f site/public/workflows/swarm.md site/public/workflows/en/swarm.md site/public/workflows/swarm/researcher.md site/public/workflows/swarm/builder.md site/public/workflows/swarm/reviewer.md site/src/content/docs/workflows.md; rg -n 'Promise.all' site/public/workflows/swarm.md; rg -n 'web 搜索|内置 web 搜索' site/public/workflows/swarm.md site/src/content/docs/workflows.md",
-	}),
 	"append-system-prompt": feature({
 		status: "done",
 		does: "配置键 append_system_prompt / append_system_prompt_file：追加到 root 会话 system prompt 末尾（preamble 之后）的文本——内联或相对 config.json 目录的文件（互斥、文件读不到报错）；Bundle 分开保存 base 与 append，root 的 TurnSetup.system = base + <codemode> 段 + 空行 + append + <project_context> + <cwd>（append 空则字节不变），worker 用 base_system 不含 append",
