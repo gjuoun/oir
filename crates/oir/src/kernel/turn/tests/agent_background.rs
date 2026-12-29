@@ -134,11 +134,12 @@ async fn turn_agent_background_parallel_limit_queues() {
 }
 
 #[tokio::test]
-async fn turn_step_boundary_drain_batches_staggered_reports() {
-    // S1: five children finish 150ms apart. The step boundary drains
-    // ALL notify jobs, so the parent makes exactly 2 model requests
-    // and the second carries every report (pre-S1 it made one
-    // request per finished job).
+async fn turn_no_step_boundary_drain_staggered_reports_inject_next_turn() {
+    // OIR-179: five children finish 150ms apart. With the step-
+    // boundary drain gone the first parent turn ends after its
+    // second request without waiting; a second turn (explicit, in
+    // this runner-less kernel test) injects every settled report
+    // at its first step boundary.
     let mut fx = fixture("agent-s1-drain");
     let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mk_calls = |n: usize| {
@@ -186,7 +187,7 @@ async fn turn_step_boundary_drain_batches_staggered_reports() {
             "delegate five",
             &params(),
             &tool_ctx(&fx.dir),
-            &opts_for(base),
+            &opts_for(base.clone()),
             &cancel,
             Limits::default(),
             Subagents::On,
@@ -202,15 +203,59 @@ async fn turn_step_boundary_drain_batches_staggered_reports() {
     .await
     .expect("no hang")
     .expect("turn ok");
+    // S4+N3: staggered settles may add reacting steps (job0 on
+    // step 3, job1 on step 4, ...); completeness is asserted on
+    // the request bodies below, not the exact step count.
+    assert!((2..=6).contains(&outcome.steps), "{outcome:?}");
+    for _ in 0..500 {
+        if !crate::kernel::jobs::has_live_notify(&fx.sid, crate::kernel::jobs::JobKind::Agent) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let _second = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            "continue",
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base.clone()),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            None,
+            test_templates(),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("second turn ok");
     server.abort();
-    assert_eq!(outcome.steps, 2, "{outcome:?}");
     let seen = bodies.lock().expect("bodies").clone();
     let parents = parent_bodies(&seen);
-    assert_eq!(parents.len(), 2, "parent requests: {}", parents.len());
+    assert!(parents.len() >= 3, "parent requests: {}", parents.len());
+    // N3: the 600ms job4 must not block step 2 — if a
+    // step-boundary drain waited for all jobs, step 2's request
+    // would already carry REPORT-job4.
+    assert!(
+        !parents[1].contains("REPORT-job4"),
+        "step 2 must not wait for the 600ms job4"
+    );
+    // Reports may split across the reacting step and the second
+    // turn (S4); every report must reach some later parent request.
     for i in 0..5 {
         assert!(
-            parents[1].contains(&format!("REPORT-job{i}")),
-            "second parent request carries report {i}"
+            parents[2..]
+                .iter()
+                .any(|b| b.contains(&format!("REPORT-job{i}"))),
+            "later parent requests carry report {i}"
         );
     }
 }
