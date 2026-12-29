@@ -110,6 +110,8 @@ fn inner_lines_render_each_known_tool_display() {
             json!({"action": "status", "job_id": "j1"}),
             false,
         ),
+        inner("job_status", json!({"job_id": "j1"}), false),
+        inner("job_kill", json!({"job_id": "j1"}), false),
         inner("agent_prompt", json!({"task": "find\n bug"}), false),
         inner(
             "agent_steer",
@@ -130,6 +132,8 @@ fn inner_lines_render_each_known_tool_display() {
         "✓ edit e.rs",
         "✓ bash echo a b",
         "✓ process status j1",
+        "✓ job_status j1",
+        "✓ job_kill j1",
         "✓ agent_prompt find bug",
         "✓ agent_steer j1 stop",
         "✓ agent_kill j1",
