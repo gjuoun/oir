@@ -262,9 +262,9 @@ pub(crate) async fn handle_connection<S>(
     if !completed {
         let _ = session_task.await;
         // B6: the runner is gone (task aborted above, lease dropped
-        // by the await). This Run session was marked stopped above, so
-        // the watchdog refuses to wake it; the nudge only serves other
-        // owners with a pending wake (no self-sustaining loop).
+        // by the await). This Run session was marked stopped above;
+        // the nudge only wakes other live runners waiting on a
+        // pending wake (no self-sustaining loop).
         if !crate::kernel::jobs::pending_wake_owners().is_empty() {
             crate::kernel::jobs::notify_completion();
         }
