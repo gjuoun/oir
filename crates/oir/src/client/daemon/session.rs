@@ -97,23 +97,6 @@ impl Sessions {
         }
     }
 
-    /// Atomically steer a running session; false (and no state change)
-    /// when no run is active. Closes the check-then-steer race.
-    pub(crate) fn steer_if_running(&self, sid: &str, text: String) -> bool {
-        let mut map = self.lock();
-        let Some(slot) = map.get_mut(sid) else {
-            return false;
-        };
-        // A run whose token is already cancelled will drop its slot
-        // state in finish_run: report false so the caller falls back to
-        // its own queue instead of losing the text.
-        if slot.run.as_ref().is_none_or(|run| run.token.is_cancelled()) {
-            return false;
-        }
-        slot.steer.push_back(text);
-        true
-    }
-
     pub(crate) fn is_running(&self, sid: &str) -> bool {
         self.lock().get(sid).is_some_and(|slot| slot.run.is_some())
     }
