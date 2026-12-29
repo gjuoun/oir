@@ -2,6 +2,7 @@
 //! on its own OS thread with its own current-thread runtime, gated by a
 //! daemon-wide FIFO slot pool before it is submitted.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
@@ -12,7 +13,15 @@ use super::*;
 pub(super) use super::agent_slots::{SlotPermit, acquire_slot};
 pub(super) use super::agent_submit::submit;
 
-fn cancelled_before_run() -> PreparedOutcome {
+fn cancelled_before_run(timed_out: &AtomicBool) -> PreparedOutcome {
+    if timed_out.load(Ordering::SeqCst) {
+        return PreparedOutcome {
+            content: "timeout: subagent job timed out before it ran".to_owned(),
+            status: "timeout".to_owned(),
+            usage: Usage::default(),
+            report_path: String::new(),
+        };
+    }
     PreparedOutcome {
         content: "cancelled: subagent job was killed before it ran".to_owned(),
         status: "cancelled".to_owned(),
@@ -21,11 +30,20 @@ fn cancelled_before_run() -> PreparedOutcome {
     }
 }
 
+fn cancel_status(timed_out: &AtomicBool) -> &'static str {
+    if timed_out.load(Ordering::SeqCst) {
+        "timeout"
+    } else {
+        "cancelled"
+    }
+}
+
 pub(super) fn run_blocking(
     mut store: Store,
     prep: PreparedAgent,
     opts: StreamOptions,
     token: CancellationToken,
+    timed_out: Arc<AtomicBool>,
 ) -> PreparedOutcome {
     let job_id = prep.plan.job_id.clone();
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -45,7 +63,7 @@ pub(super) fn run_blocking(
     let local = tokio::task::LocalSet::new();
     rt.block_on(local.run_until(async move {
         if token.is_cancelled() {
-            return cancelled_before_run();
+            return cancelled_before_run(&timed_out);
         }
         let mut prep = prep;
         // Lease before the running transition: factory locks (daemon
@@ -102,7 +120,7 @@ pub(super) fn run_blocking(
         if token.is_cancelled()
             || !crate::kernel::jobs::transition(&job_id, crate::kernel::jobs::JobState::Running)
         {
-            return cancelled_before_run();
+            return cancelled_before_run(&timed_out);
         }
         let mut noop = |_e: TurnEvent| {};
         let child_sid = prep.plan.job_id.clone();
@@ -114,11 +132,13 @@ pub(super) fn run_blocking(
         let outcome = 'rounds: loop {
             let prompt = if first { first_prompt } else { None };
             first = false;
-            let mut round =
-                run_prepared_child(&mut store, &prep, &opts, prompt, &run_token, &mut noop).await;
+            let mut round = run_prepared_child(
+                &mut store, &prep, &opts, prompt, &run_token, &mut noop, &timed_out,
+            )
+            .await;
             total_usage += round.usage;
             round.usage = total_usage;
-            if matches!(round.status.as_str(), "error" | "cancelled") {
+            if matches!(round.status.as_str(), "error" | "cancelled" | "timeout") {
                 break round;
             }
             'sample: loop {
@@ -141,7 +161,7 @@ pub(super) fn run_blocking(
                 // settles as cancelled, never as the prior round's
                 // Done/Ok (usage and report are preserved).
                 if run_token.is_cancelled() {
-                    round.status = "cancelled".to_owned();
+                    round.status = cancel_status(&timed_out).to_owned();
                     break 'rounds round;
                 }
                 match crate::kernel::jobs::wake_state(&child_sid) {
@@ -203,7 +223,7 @@ pub(super) fn run_blocking(
                     () = run_token.cancelled() => false,
                 };
                 if !woke {
-                    round.status = "cancelled".to_owned();
+                    round.status = cancel_status(&timed_out).to_owned();
                     break 'rounds round;
                 }
             }
