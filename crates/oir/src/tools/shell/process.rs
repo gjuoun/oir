@@ -10,7 +10,6 @@ use super::poll::{POLL_LIMIT_TEXT, poll_gate, record_tool_call};
 use crate::tools::{ToolCtx, ToolOutput};
 
 const DEFAULT_TAIL_LINES: usize = 50;
-
 const MAX_TAIL_LINES: usize = 1000;
 
 const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn and the completion arrives as a <bash-result job-id=\"…\"> message (with the last 50 lines / ≤6,000 chars of output)]";
@@ -52,6 +51,37 @@ pub fn bash_tail_for_owner(owner: &str, id: &str, tail_lines: usize) -> Option<S
 /// existing process-group kill; finished jobs keep the existing error.
 pub async fn kill_bash_for_owner(owner: &str, id: &str) -> Result<String, String> {
     kill_job_checked(id, Some(owner)).await
+}
+
+/// Synchronous cascade kill: owner-checked, snapshots the pid under the
+/// shell lock, then SIGKILLs the whole process group outside it.
+pub fn kill_for_owner(owner: &str, id: &str, suppress_notify: bool) -> bool {
+    let pid = {
+        let mut reg = registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(job) = reg
+            .jobs
+            .iter_mut()
+            .find(|j| j.id == id && j.owner.as_deref() == Some(owner))
+        else {
+            return false;
+        };
+        if !matches!(job.status, JobStatus::Running) {
+            return false;
+        }
+        job.kill_requested.store(true, Ordering::SeqCst);
+        if suppress_notify {
+            job.notify = false;
+            job.notified = true;
+        }
+        job.pid
+    };
+    super::blocking::kill_group_sync(pid);
+    // S4 + L3: settle synchronously in one fresh shell lock that
+    // re-reads job.foreground (promote racing the kill is safe).
+    let _ = super::finish::finish_after_kill(id, -1);
+    true
 }
 
 fn record_non_poll(ctx: &ToolCtx) {
@@ -122,6 +152,29 @@ fn list_text(owner: Option<&str>) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Synchronously kill every running bash job's process group (daemon
+/// shutdown): snapshot ids/pids under the lock, kill outside it, then
+/// settle each row cancelled/killed so shutdown leaves no orphan.
+pub fn kill_all_live_bash() {
+    let jobs: Vec<(String, u32)> = {
+        let reg = registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        reg.jobs
+            .iter()
+            .filter(|j| matches!(j.status, JobStatus::Running))
+            .map(|j| {
+                j.kill_requested.store(true, Ordering::SeqCst);
+                (j.id.clone(), j.pid)
+            })
+            .collect()
+    };
+    for (id, pid) in jobs {
+        super::blocking::kill_group_sync(pid);
+        let _ = super::finish::record_finished(&id, -1, true);
+    }
 }
 
 async fn kill_job_checked(id: &str, owner: Option<&str>) -> Result<String, String> {
