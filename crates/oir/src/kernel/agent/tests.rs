@@ -79,6 +79,30 @@ fn agent_messages_render_agent_report() {
 }
 
 #[test]
+fn agent_messages_render_context_result() {
+    let events = vec![
+        ev(kind::USER, r#"{"text":"go"}"#),
+        ev(
+            kind::CONTEXT,
+            r#"{"text":"<agent-result job-id=\"s_child\" outcome=\"ok\">\nBG REPORT\n</agent-result>","source":"harness","job_id":"s_child","outcome":"ok"}"#,
+        ),
+        ev(
+            kind::ASSISTANT,
+            r#"{"content":[{"type":"text","text":"final"}],"stop_reason":"end_turn"}"#,
+        ),
+    ];
+    let msgs = build_messages(&events);
+    let arr = msgs.as_array().unwrap();
+    let text = arr[0]["content"][1]["text"].as_str().expect("result text");
+    assert!(
+        text.contains(r#"<agent-result job-id="s_child" outcome="ok">"#),
+        "{text}"
+    );
+    assert!(text.contains("BG REPORT"), "{text}");
+    assert!(text.ends_with("</agent-result>"), "{text}");
+}
+
+#[test]
 fn subagent_report_render_includes_path() {
     let header = "[subagent job worker \u{00b7} stop \u{00b7} job_id s_child]";
     let with_path = vec![ev(
