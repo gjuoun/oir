@@ -159,3 +159,111 @@ async fn idle_plain_session_queue_wake_runs_normal_turn() {
     assert!(kinds.iter().any(|k| k == kind::ASSISTANT), "{kinds:?}");
     drop(f.tree);
 }
+
+#[test]
+fn idle_child_session_steer_queue_rejected_without_detached_turn() {
+    let (port, bodies) = mock_sse("plain answer");
+    let f = fixture("child-reject", &format!("http://127.0.0.1:{port}/v1"));
+    let mut store = f.shared.store(&f.cfg).expect("store");
+    let parent = store
+        .create_session(&f.tree.work().to_string_lossy(), SessionOptions::default())
+        .expect("parent");
+    let child = store
+        .create_session(
+            &f.tree.work().to_string_lossy(),
+            SessionOptions {
+                parent_session: parent.clone(),
+                ..SessionOptions::default()
+            },
+        )
+        .expect("child");
+    let peer_child = store
+        .create_session(
+            &f.tree.work().to_string_lossy(),
+            SessionOptions {
+                parent_session: parent.clone(),
+                agent: "peer:agy".to_owned(),
+                ..SessionOptions::default()
+            },
+        )
+        .expect("peer child");
+    drop(store);
+    for request in [
+        Request::Steer {
+            session_id: child.clone(),
+            text: "hi".to_owned(),
+        },
+        Request::Queue {
+            session_id: child.clone(),
+            text: "hi".to_owned(),
+        },
+    ] {
+        let line = handle_control(&request, &f.cfg, &f.shared);
+        let Line::Error { message, .. } = line else {
+            panic!("idle child control must be refused: {line:?}");
+        };
+        assert!(message.contains("agent_prompt"), "{message}");
+        assert!(message.contains(&child), "{message}");
+        assert!(!f.shared.sessions.is_running(&child), "no detached lease");
+        // Nothing was queued into a slot either.
+        let lease = f
+            .shared
+            .sessions
+            .begin_run(&child)
+            .expect("slot-free begin_run");
+        assert!(
+            f.shared.sessions.next_or_finish(&child, lease.id).is_none(),
+            "rejected text must not sit in the slot queue"
+        );
+    }
+    let line = handle_control(
+        &Request::Queue {
+            session_id: peer_child.clone(),
+            text: "hi".to_owned(),
+        },
+        &f.cfg,
+        &f.shared,
+    );
+    let Line::Error { message, .. } = line else {
+        panic!("idle peer child queue must be refused: {line:?}");
+    };
+    assert!(message.contains("peer_prompt"), "{message}");
+    assert!(
+        bodies.lock().expect("bodies").is_empty(),
+        "no model request for refused child turns"
+    );
+}
+
+#[test]
+fn running_child_session_steer_enters_its_slot() {
+    let (port, _bodies) = mock_sse("plain answer");
+    let f = fixture("child-running", &format!("http://127.0.0.1:{port}/v1"));
+    let mut store = f.shared.store(&f.cfg).expect("store");
+    let parent = store
+        .create_session(&f.tree.work().to_string_lossy(), SessionOptions::default())
+        .expect("parent");
+    let child = store
+        .create_session(
+            &f.tree.work().to_string_lossy(),
+            SessionOptions {
+                parent_session: parent.clone(),
+                ..SessionOptions::default()
+            },
+        )
+        .expect("child");
+    drop(store);
+    let _lease = f.shared.sessions.begin_run(&child).expect("lease");
+    let line = handle_control(
+        &Request::Steer {
+            session_id: child.clone(),
+            text: "focus".to_owned(),
+        },
+        &f.cfg,
+        &f.shared,
+    );
+    assert!(matches!(line, Line::Ack { .. }), "{line:?}");
+    assert_eq!(
+        f.shared.sessions.take_steer(&child),
+        vec!["focus".to_owned()]
+    );
+}
