@@ -5,31 +5,39 @@ use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 pub use super::types::{
-    CompletedAgent, JobDetail, JobKind, JobOutcome, JobRow, JobSpec, JobState, SteerHandle,
-    WaitState,
+    ClaimOutcome, CompletedAgent, JobDetail, JobKind, JobOutcome, JobRow, JobSpec, JobState,
+    SteerHandle, WaitState,
 };
-struct Entry {
-    kind: JobKind,
-    state: JobState,
-    started: Instant,
-    finished_elapsed_ms: Option<u64>,
-    name: String,
-    notify: bool,
-    owner_sid: String,
-    tail: String,
-    outcome: Option<JobOutcome>,
-    exit_code: Option<i32>,
-    transcript: Option<String>,
-    cancel: Option<CancellationToken>,
-    steer: Option<SteerHandle>,
-    seq: u64,
+
+/// Most terminal agent rows kept before the oldest are evicted (L2).
+const MAX_AGENT_ROWS: usize = 512;
+/// Most pending completed reports kept per parent (L2, mirrors peer).
+pub(super) const COMPLETED_PER_PARENT: usize = 64;
+pub(super) struct Entry {
+    pub(super) kind: JobKind,
+    pub(super) state: JobState,
+    pub(super) started: Instant,
+    pub(super) finished_elapsed_ms: Option<u64>,
+    pub(super) name: String,
+    pub(super) notify: bool,
+    pub(super) owner_sid: String,
+    pub(super) tail: String,
+    pub(super) outcome: Option<JobOutcome>,
+    pub(super) exit_code: Option<i32>,
+    pub(super) transcript: Option<String>,
+    pub(super) cancel: Option<CancellationToken>,
+    pub(super) steer: Option<SteerHandle>,
+    pub(super) seq: u64,
+    /// Set by `claim` (atomic continue): a claimed Queued row is
+    /// adopted by `submit` instead of being re-registered.
+    pub(super) claimed: bool,
 }
 
 #[derive(Default)]
-struct Registry {
-    jobs: HashMap<String, Entry>,
-    completed: Vec<CompletedAgent>,
-    seq: u64,
+pub(super) struct Registry {
+    pub(super) jobs: HashMap<String, Entry>,
+    pub(super) completed: Vec<CompletedAgent>,
+    pub(super) seq: u64,
 }
 
 fn registry() -> &'static Mutex<Registry> {
@@ -37,7 +45,7 @@ fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| Mutex::new(Registry::default()))
 }
 
-fn lock() -> std::sync::MutexGuard<'static, Registry> {
+pub(super) fn lock() -> std::sync::MutexGuard<'static, Registry> {
     registry()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -45,10 +53,59 @@ fn lock() -> std::sync::MutexGuard<'static, Registry> {
 
 fn allowed(from: JobState, to: JobState) -> bool {
     use JobState::{Cancelled, Done, Queued, Running};
+    // Queued -> Done: settle paths that fail before Running (runtime
+    // or lease creation failure, spawn failure) must still settle +
+    // report instead of stranding the row Queued forever (B1).
     matches!(
         (from, to),
-        (Queued, Running | Cancelled) | (Running, Done | Cancelled)
+        (Queued, Running | Done | Cancelled) | (Running, Done | Cancelled)
     )
+}
+
+pub(super) fn is_live(state: JobState) -> bool {
+    matches!(state, JobState::Queued | JobState::Running)
+}
+
+pub(super) fn push_capped(reg: &mut Registry, done: CompletedAgent) {
+    let same = reg
+        .completed
+        .iter()
+        .filter(|c| c.parent_sid == done.parent_sid)
+        .count();
+    if same >= COMPLETED_PER_PARENT
+        && let Some(pos) = reg
+            .completed
+            .iter()
+            .position(|c| c.parent_sid == done.parent_sid)
+    {
+        reg.completed.remove(pos);
+    }
+    reg.completed.push(done);
+}
+
+fn evict_terminal_agent_rows(reg: &mut Registry) {
+    loop {
+        let terminal_agent = reg
+            .jobs
+            .values()
+            .filter(|e| e.kind == JobKind::Agent && !is_live(e.state))
+            .count();
+        if terminal_agent < MAX_AGENT_ROWS {
+            return;
+        }
+        let oldest = reg
+            .jobs
+            .iter()
+            .filter(|(_, e)| e.kind == JobKind::Agent && !is_live(e.state))
+            .min_by_key(|(_, e)| e.seq)
+            .map(|(id, _)| id.clone());
+        match oldest {
+            Some(id) => {
+                reg.jobs.remove(&id);
+            }
+            None => return,
+        }
+    }
 }
 
 fn elapsed(entry: &Entry) -> u64 {
@@ -85,8 +142,16 @@ fn detail_of(id: &str, entry: &Entry) -> JobDetail {
     }
 }
 
-pub fn register(spec: JobSpec) {
+/// Register a fresh row. Returns false (row untouched) when a live
+/// row with this id already exists: registering must never cover a
+/// queued/running row back to a fresh state (B1). A terminal row is
+/// replaced. A row claimed via claim is adopted via take_claim.
+pub fn register(spec: JobSpec) -> bool {
     let mut reg = lock();
+    if reg.jobs.get(&spec.id).is_some_and(|e| is_live(e.state)) {
+        return false;
+    }
+    evict_terminal_agent_rows(&mut reg);
     reg.seq += 1;
     let seq = reg.seq;
     reg.jobs.insert(
@@ -106,8 +171,10 @@ pub fn register(spec: JobSpec) {
             cancel: None,
             steer: None,
             seq,
+            claimed: false,
         },
     );
+    true
 }
 
 pub fn transition(id: &str, next: JobState) -> bool {
@@ -198,56 +265,5 @@ pub fn push_steer(id: &str, text: String) -> bool {
 }
 
 pub fn enqueue_completed(done: CompletedAgent) {
-    lock().completed.push(done);
-}
-
-/// Take all finished agent reports for one parent (each taken once).
-pub fn take_completed(owner_sid: &str) -> Vec<CompletedAgent> {
-    let mut reg = lock();
-    let mut taken = Vec::new();
-    let mut keep = Vec::new();
-    for done in reg.completed.drain(..) {
-        if done.parent_sid == owner_sid {
-            taken.push(done);
-        } else {
-            keep.push(done);
-        }
-    }
-    reg.completed = keep;
-    taken
-}
-
-/// One-lock snapshot: a settle landing mid-check cannot be missed when the
-/// caller enabled the notify first.
-pub fn wait_state(owner_sid: &str, kind: JobKind) -> WaitState {
-    let reg = lock();
-    if kind == JobKind::Agent && reg.completed.iter().any(|c| c.parent_sid == owner_sid) {
-        return WaitState::Ready;
-    }
-    let running = reg.jobs.values().any(|e| {
-        e.owner_sid == owner_sid
-            && e.kind == kind
-            && e.notify
-            && matches!(e.state, JobState::Queued | JobState::Running)
-    });
-    if running {
-        WaitState::Running
-    } else {
-        WaitState::Idle
-    }
-}
-
-fn completion_notify() -> &'static tokio::sync::Notify {
-    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    NOTIFY.get_or_init(tokio::sync::Notify::new)
-}
-
-/// Wake every waiter after a registry settle or completed-report enqueue.
-pub fn notify_completion() {
-    completion_notify().notify_waiters();
-}
-
-/// Notified on any registry settle; enable before awaiting (no permit stored).
-pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
-    completion_notify().notified()
+    push_capped(&mut lock(), done);
 }
