@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use super::apply::apply_json;
-use super::types::{CliOverrides, Config, ConfigError, PromptCache, Subagents};
+use super::types::{CacheRetention, CliOverrides, Config, ConfigError, Subagents};
 
 /// Loads configuration from the current process environment.
 pub fn load(cwd: &Path, cli: &CliOverrides) -> Result<Config, ConfigError> {
@@ -45,7 +45,7 @@ pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, C
         output_format: "text".to_owned(),
         providers: BTreeMap::new(),
         models: BTreeMap::new(),
-        prompt_cache: PromptCache::FiveMinutes,
+        cache_retention: CacheRetention::from_env_map(env),
         media_read: BTreeMap::new(),
         subagents: Subagents::On,
         subagent_max_parallel: 20,
