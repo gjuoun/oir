@@ -64,6 +64,7 @@ mod turn_loop;
 #[path = "subagent.rs"]
 mod turn_subagent;
 
+pub(crate) use agent_control::cancel_job;
 pub(crate) use entry::run_child_boxed;
 pub use entry::{
     run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_events_mcp_opt,
