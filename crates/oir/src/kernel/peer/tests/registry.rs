@@ -32,6 +32,9 @@ fn entry(parent: &str, running: bool, touched: u64) -> JobEntry {
         queue: Vec::new(),
         touched,
         generation: 0,
+        timed_out: false,
+        watcher_done: None,
+        settling: false,
     }
 }
 
@@ -132,7 +135,7 @@ fn peer_start_registers_queued_row() {
     let job = "peer-queued-row-1";
     crate::kernel::jobs::remove(job);
     let cancel = tokio_util::sync::CancellationToken::new();
-    reserve_job(&ctx, job, "agy", "", &cancel).expect("reserve");
+    reserve_job(&ctx, job, "agy", "", &cancel, None).expect("reserve");
     let row = crate::kernel::jobs::get(job).expect("queued row");
     assert_eq!(row.state, crate::kernel::jobs::JobState::Queued);
     mirror_registered(job, "parent-queued", "");
