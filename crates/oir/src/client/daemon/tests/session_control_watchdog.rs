@@ -114,3 +114,5 @@ async fn watchdog_wakes_orphaned_root_but_not_stopped() {
 mod disconnect;
 #[path = "session_control_disconnect_b1.rs"]
 mod disconnect_b1;
+#[path = "session_control_watchdog_retention.rs"]
+mod retention;
