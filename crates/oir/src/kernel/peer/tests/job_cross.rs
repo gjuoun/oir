@@ -203,3 +203,51 @@ async fn peer_job_background_slots_and_kill_all() {
     }
     let _ = wait_injected(&store, &parent).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn peer_final_settle_parent_pending_wake_and_row_done() {
+    let _gate = crate::kernel::peer::job_test_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let record = record_path("job-final-settle");
+    let db = record_path("job-final-settle-db");
+    let store = Store::open(&db).expect("store");
+    let mut store_mut = store.clone();
+    let parent = store_mut
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent session");
+    let ctx = ctx_for(store.clone(), &parent, job_template(&record, &[]));
+    let ack = crate::kernel::peer::call_tool(
+        &ctx,
+        "peer_prompt",
+        &json!({ "task": "settle task", "peer": "agy" }),
+    )
+    .await
+    .expect("prompt ack");
+    let job_id = serde_json::from_str::<Value>(&ack).expect("ack json")["job_id"]
+        .as_str()
+        .expect("job_id")
+        .to_owned();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let row_done = crate::kernel::jobs::get(&job_id)
+            .is_some_and(|d| d.state == crate::kernel::jobs::JobState::Done);
+        let pending =
+            crate::kernel::jobs::wake_state(&parent) == crate::kernel::jobs::WakeCheck::PendingWake;
+        if row_done && pending {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "final settle never landed: done={row_done} pending={pending}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(wait_injected(&store, &parent).await, "completion injected");
+    assert_eq!(
+        crate::kernel::jobs::wake_state(&parent),
+        crate::kernel::jobs::WakeCheck::Quiescent
+    );
+    crate::kernel::jobs::remove(&job_id);
+}
