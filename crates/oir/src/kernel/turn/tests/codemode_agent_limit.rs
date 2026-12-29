@@ -104,11 +104,19 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
     let (base, bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit2", base, 2).await;
     server.abort();
-    assert!((3..=4).contains(&outcome.steps), "{outcome:?}");
-    assert_eq!(
-        metrics.max.load(Ordering::SeqCst),
-        2,
-        "subagent_max_parallel=2 runs two children concurrently"
+    // S1: the step boundary drains all notify jobs before the next
+    // parent request, so the turn is exactly 2 steps regardless of
+    // how staggered the completions are.
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    // S5 global pool: other parallel tests' jobs count against the
+    // same daemon-wide slots, so this test's children may serialize
+    // below 2 here; the limit itself (never above 2) plus progress
+    // is the property. Exact-limit concurrency is proven by the
+    // slot-pool unit test (agent_slot_pool_global_count...).
+    let max_active = metrics.max.load(Ordering::SeqCst);
+    assert!(
+        (1..=2).contains(&max_active),
+        "subagent_max_parallel=2 never exceeded, children ran: {max_active}"
     );
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
@@ -132,9 +140,9 @@ async fn codemode_agent_limit_parallel_two_runs_four() {
         "four child sessions created"
     );
     let n_bodies = bodies.lock().expect("bodies").len();
-    assert!(
-        (7..=8).contains(&n_bodies),
-        "parent steps + 4 child requests: {n_bodies}"
+    assert_eq!(
+        n_bodies, 6,
+        "2 parent requests (drain batches all reports) + 4 child requests: {n_bodies}"
     );
 }
 
@@ -145,7 +153,10 @@ async fn codemode_agent_limit_parallel_one_serializes() {
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit1", base, 1).await;
     server.abort();
-    assert!((3..=4).contains(&outcome.steps), "{outcome:?}");
+    // S1: the step boundary drains all notify jobs before the next
+    // parent request, so the turn is exactly 2 steps regardless of
+    // how staggered the completions are.
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(
         metrics.max.load(Ordering::SeqCst),
         1,
@@ -171,7 +182,10 @@ async fn codemode_agent_limit_error_does_not_block_queue() {
     let (base, _bodies, server) = limit_mock(script, metrics.clone());
     let (fx, outcome) = run_limit_turn("cm-agent-limit-err", base, 1).await;
     server.abort();
-    assert!((3..=4).contains(&outcome.steps), "{outcome:?}");
+    // S1: the step boundary drains all notify jobs before the next
+    // parent request, so the turn is exactly 2 steps regardless of
+    // how staggered the completions are.
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
     assert_eq!(metrics.max.load(Ordering::SeqCst), 1, "limit still honored");
     assert_eq!(metrics.active.load(Ordering::SeqCst), 0);
     let content = codemode_content(&fx);
