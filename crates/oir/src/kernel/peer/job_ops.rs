@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::job::{KIND_TURN, lock_registry, transcript_path_for};
-use super::job_session::SteerHandle;
 use super::template::{PeerLoadError, PeerTemplate};
 use crate::kernel::store::{AppendOptions, Store};
 
@@ -32,8 +31,6 @@ pub struct PeerCtx {
     pub errors: Arc<Vec<PeerLoadError>>,
     /// Max simultaneously running peer jobs (peer_max_parallel).
     pub max_parallel: u32,
-    /// Daemon host for `type: oir` peers; None outside the daemon.
-    pub oir_host: Option<Arc<dyn super::oir::OirHost>>,
 }
 
 /// Required non-blank string argument.
@@ -126,14 +123,11 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         entry.steer.clone()
     };
     if let Some(handle) = handle {
-        // Steer outside the registry lock: the oir host takes the
-        // sessions lock, and the ACP mailbox is polled by the turn task,
-        // so holding REGISTRY across it invites lock order cycles.
+        // Steer outside the registry lock: the ACP mailbox is polled
+        // by the turn task, so holding REGISTRY across it invites
+        // lock order cycles.
         drop(reg);
-        let injected = match &handle {
-            SteerHandle::Oir(oir) => oir.host.steer(&oir.session_id, &task)?,
-            SteerHandle::Acp(conn) => conn.steer(task.clone()),
-        };
+        let injected = handle.steer(task.clone());
         if injected {
             return Ok(ack(&job_id, &peer, "running", json!({})));
         }
