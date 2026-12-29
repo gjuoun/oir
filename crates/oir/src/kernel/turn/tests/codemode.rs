@@ -189,6 +189,7 @@ async fn live_acme_codemode() {
         system_prebuilt: None,
         steer: SteerQueue::default(),
         oir_host: None,
+        model_resolver: None,
     };
     let mut texts: Vec<String> = Vec::new();
     let outcome = tokio::time::timeout(
