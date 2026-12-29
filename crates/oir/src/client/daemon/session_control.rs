@@ -159,6 +159,21 @@ fn stop_session(cfg: &Arc<Config>, shared: &Arc<Shared>, session_id: &str) -> Li
     }
 }
 
+/// Hint for a child session with no live runner (OIR-176 rule 5):
+/// detached and Run turns are refused, continuation goes through the
+/// owning job tool.
+pub(super) fn child_session_hint(info: &SessionInfo) -> String {
+    let tool = if info.agent.starts_with("peer:") {
+        "peer_prompt"
+    } else {
+        "agent_prompt"
+    };
+    format!(
+        "session {} is a child session; continue it with {tool} and job_id {} instead of running it directly",
+        info.id, info.id
+    )
+}
+
 fn control_message(
     cfg: &Arc<Config>,
     shared: &Arc<Shared>,
@@ -175,6 +190,9 @@ fn control_message(
         Ok(None) => return runtime_error(format!("no session {session_id}")),
         Err(e) => return runtime_error(format!("failed to read session: {e:?}")),
     };
+    if !info.parent_session.is_empty() && !shared.sessions.is_running(&info.id) {
+        return runtime_error(child_session_hint(&info));
+    }
     let running = if steer {
         shared.sessions.steer(&info.id, text.to_owned())
     } else {
