@@ -20,7 +20,9 @@ pub(super) async fn run_tool_calls(
 ) -> Result<(), TurnError> {
     let emit_events = setup.emit_events;
     for call in calls {
-        if call.name != "process" {
+        // Outer codemode is not counted in the poll window; job-tool
+        // handlers record themselves; ordinary tools record non-poll.
+        if call.name != "codemode" && !crate::tools::shell::is_job_tool_name(&call.name) {
             crate::tools::shell::record_tool_call(sid, false);
         }
         if emit_events {
@@ -138,6 +140,12 @@ pub(super) async fn run_tool_calls(
                             format!("tool '{}' is not allowed for this subagent", call.name),
                             true,
                         )
+                    } else if crate::tools::shell::is_job_tool_name(&call.name) {
+                        match super::job_control::run_job_tool(store, sid, &call.name, &input).await
+                        {
+                            Ok(msg) => agent_payload(&call.id, &call.name, msg, false),
+                            Err(msg) => agent_payload(&call.id, &call.name, msg, true),
+                        }
                     } else if mcp::is_mcp_tool_name(&call.name) {
                         dispatch::execute_mcp_tool_use(
                             &call.id,
