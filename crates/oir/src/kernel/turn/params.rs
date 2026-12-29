@@ -13,7 +13,7 @@ use crate::kernel::hooks::HookSpec;
 use super::SteerQueue;
 
 /// Parameters of one Turn.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TurnParams {
     pub model: String,
     /// Resolved media_read per-kind model specs (config `media_read`);
@@ -37,6 +37,30 @@ pub struct TurnParams {
     pub steer: SteerQueue,
     /// Daemon seam: host that runs `type: oir` peer turns in this daemon.
     pub oir_host: Option<Arc<dyn crate::kernel::peer::OirHost>>,
+    /// Daemon seam: resolves a subagent template's `model:` to its spec
+    /// and caps-derived limits at spawn (OIR-174); None outside the daemon.
+    pub model_resolver: Option<crate::kernel::catalog::ModelResolver>,
+}
+
+impl fmt::Debug for TurnParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TurnParams")
+            .field("model", &self.model)
+            .field("media_read", &self.media_read)
+            .field("max_tokens", &self.max_tokens)
+            .field("context_window", &self.context_window)
+            .field("hooks", &self.hooks)
+            .field("system_prompt", &self.system_prompt)
+            .field("append_system_prompt", &self.append_system_prompt)
+            .field("system_prebuilt", &self.system_prebuilt)
+            .field("steer", &self.steer)
+            .field("oir_host", &self.oir_host)
+            .field(
+                "model_resolver",
+                &self.model_resolver.as_ref().map(|_| "<fn>"),
+            )
+            .finish()
+    }
 }
 
 /// What a finished Turn produced.
