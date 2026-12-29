@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::job::{
     CompletedPeer, lock_registry, mirror_cancelled, mirror_registered, mirror_settled,
-    push_completed, transcript_path_for,
+    peer_outcome, push_completed, transcript_path_for,
 };
 use super::job_ops::append_turn_record;
 use super::job_report::notify_completion;
@@ -22,6 +22,7 @@ fn zero_usage() -> Value {
 struct SettleGuard {
     job_id: String,
     peer: String,
+    name: String,
     parent_sid: String,
     armed: bool,
 }
@@ -39,6 +40,8 @@ impl Drop for SettleGuard {
                 job_id: self.job_id.clone(),
                 peer: self.peer.clone(),
                 status: "error".to_owned(),
+                name: self.name.clone(),
+                outcome: crate::kernel::jobs::JobOutcome::Error,
                 report: "peer turn task ended unexpectedly".to_owned(),
                 transcript_path: transcript_path_for(&self.job_id)
                     .to_string_lossy()
@@ -63,21 +66,24 @@ impl Drop for SettleGuard {
 }
 
 /// Spawn the detached turn loop for one peer job.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_turn(
     store: Store,
     job_id: String,
     peer: String,
+    name: String,
     parent_sid: String,
     session: PeerSession,
     first_task: String,
     first_cancel: CancellationToken,
 ) {
-    mirror_registered(&job_id, &parent_sid);
+    mirror_registered(&job_id, &parent_sid, &name);
     tokio::spawn(async move {
         run_turns(
             store,
             job_id,
             peer,
+            name,
             parent_sid,
             session,
             first_task,
@@ -92,6 +98,7 @@ async fn run_turns(
     store: Store,
     job_id: String,
     peer: String,
+    name: String,
     parent_sid: String,
     session: PeerSession,
     first_task: String,
@@ -100,6 +107,7 @@ async fn run_turns(
     let mut guard = SettleGuard {
         job_id: job_id.clone(),
         peer: peer.clone(),
+        name: name.clone(),
         parent_sid: parent_sid.clone(),
         armed: true,
     };
@@ -155,6 +163,7 @@ async fn run_turns(
             Err(e) => ("error".to_owned(), e, zero_usage()),
         };
         append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
+        let outcome = peer_outcome(&status);
         let mirror_status = status.clone();
         let mut reg = lock_registry();
         push_completed(
@@ -164,6 +173,8 @@ async fn run_turns(
                 job_id: job_id.clone(),
                 peer: peer.clone(),
                 status,
+                name: name.clone(),
+                outcome,
                 report,
                 transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
                 usage,
