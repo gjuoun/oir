@@ -110,13 +110,11 @@ fn single_line(text: &str) -> String {
         .collect()
 }
 
-/// Render the oir peers listing: one row per valid template
+/// Render the peers listing: one row per valid template
 /// (`name | kind | [cmd: … | ]desc: … | model: … | effort: …`), then one
-/// ERROR row per template file that failed strict parsing. A `type: oir`
-/// template that omits model or effort runs with the config default, so
-/// the row shows that default; segments with no value are omitted.
-/// Invalid templates are listed explicitly here and excluded from the
-/// peer tools; listing never fails the listing itself.
+/// ERROR row per template file that failed strict parsing; segments
+/// with no value are omitted. Invalid templates are listed explicitly
+/// here and excluded from the peer tools; listing never fails itself.
 pub(super) fn render_peers(cfg: &Config) -> String {
     let mut out = String::new();
     let mut templates: Vec<&crate::kernel::peer::PeerTemplate> =
@@ -128,19 +126,10 @@ pub(super) fn render_peers(cfg: &Config) -> String {
             row.push_str(&format!(" | cmd: {}", single_line(&t.command.join(" "))));
         }
         row.push_str(&format!(" | desc: {}", single_line(&t.description)));
-        let oir = matches!(t.kind, crate::kernel::peer::PeerKind::Oir);
-        let model = t
-            .model
-            .as_deref()
-            .or(if oir { cfg.model.as_deref() } else { None });
-        if let Some(model) = model {
+        if let Some(model) = t.model.as_deref() {
             row.push_str(&format!(" | model: {}", single_line(model)));
         }
-        let effort = t
-            .effort
-            .as_deref()
-            .or(if oir { Some(cfg.effort.as_str()) } else { None });
-        if let Some(effort) = effort {
+        if let Some(effort) = t.effort.as_deref() {
             row.push_str(&format!(" | effort: {}", single_line(effort)));
         }
         out.push_str(&row);

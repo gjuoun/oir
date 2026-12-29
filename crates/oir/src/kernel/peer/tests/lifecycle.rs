@@ -24,7 +24,6 @@ fn template(record: &std::path::Path, mode: &str) -> PeerTemplate {
         effort: Some("high".to_owned()),
         mode: Some("build".to_owned()),
         description: "fake agy".to_owned(),
-        workdir: None,
         env,
         prompt: "role prompt".to_owned(),
     }

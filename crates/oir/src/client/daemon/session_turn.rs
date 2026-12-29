@@ -140,9 +140,6 @@ pub(super) async fn prepare_turn<'a>(
         append_system_prompt: bundle.append_system_prompt.clone(),
         system_prebuilt: bundle.root_system.clone(),
         steer: SteerQueue::new(move || sessions.take_steer(&steer_sid)),
-        oir_host: Some(Arc::new(super::peer_host::DaemonOirHost::new(Arc::clone(
-            shared,
-        )))),
         model_resolver: Some(model_resolver(cfg)),
     };
     Some(TurnCtx {

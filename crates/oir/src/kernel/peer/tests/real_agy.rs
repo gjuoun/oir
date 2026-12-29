@@ -25,7 +25,6 @@ fn agy_template() -> PeerTemplate {
         effort: None,
         mode: None,
         description: "agy helium low smoke".to_owned(),
-        workdir: None,
         env: BTreeMap::new(),
         prompt: "You are a smoke-test peer. Reply briefly.".to_owned(),
     }

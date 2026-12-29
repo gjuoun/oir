@@ -58,16 +58,14 @@ fn turn_tool_defs_filter_profile_and_spawn() {
             .system
             .contains("  agent_prompt — Delegate a self-contained task to a subagent job.")
     );
-    // max_depth 0 hides agent from the root section.
-    let depth0 = TurnSetup::root(
-        Limits::from_parts(6, 0),
-        Subagents::On,
-        None,
-        None,
-        Path::new("/work"),
-    );
-    assert_eq!(names(&depth0), ["codemode"]);
-    assert!(!depth0.system.contains("agent("));
+    // Rule 14 (OIR-175): a worker (subagent) session declares none
+    // of the six agent_*/peer_* tools in its codemode section.
+    assert!(!child.system.contains("agent_prompt —"));
+    assert!(!child.system.contains("agent_steer —"));
+    assert!(!child.system.contains("agent_kill —"));
+    assert!(!child.system.contains("peer_prompt —"));
+    assert!(!child.system.contains("peer_steer —"));
+    assert!(!child.system.contains("peer_kill —"));
     // Root defaults show agent in the section and declare only codemode.
     let mut root = TurnSetup::root(
         Limits::default(),

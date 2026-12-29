@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::template::PeerTemplate;
 
 /// Static lead of the `peer_prompt` description.
-const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template picks the kind: type acp runs an external harness in its own process (its own loop, model, and tools, over ACP); type oir runs another oir session in the same daemon, optionally with a different model or effort. Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments. Optional workdir sets a new job's working directory, overriding the template's workdir (relative paths resolve against this session's cwd; ignored when job_id continues a job).";
+const PROMPT_DESCRIPTION: &str = "Delegate a self-contained task to a peer job. The peer template runs an external harness in its own process (its own loop, model, and tools, over ACP). Always runs in the background: the call returns an ack JSON at once and the peer report arrives later as a peer-result message. Without job_id it starts a new peer job with the named peer; with job_id it continues that finished peer session (context kept). Pass either job_id or peer, never both. If that job is still running, use peer_steer instead; to cancel its current turn use peer_kill. Model, effort, and mode come from the template, never from tool arguments. Optional workdir sets a new job's working directory (relative paths resolve against this session's cwd; ignored when job_id continues a job).";
 
 /// peer_prompt description listing the available peer templates.
 #[must_use]
@@ -43,7 +43,7 @@ fn prompt_schema_with(peer_prop: &Value) -> Value {
             "task": { "type": "string", "description": "self-contained task for the peer" },
             "job_id": { "type": "string", "description": "peer job id to continue (omit for a new job)" },
             "peer": peer_prop,
-            "workdir": { "type": "string", "description": "working directory for a new job; overrides the template workdir; omit to use the template's or inherit this session's cwd (ignored when job_id continues a job)" }
+            "workdir": { "type": "string", "description": "working directory for a new job; omit to inherit this session's cwd (ignored when job_id continues a job)" }
         },
         "required": ["task"]
     })
@@ -52,7 +52,7 @@ fn prompt_schema_with(peer_prop: &Value) -> Value {
 /// peer_steer description.
 #[must_use]
 pub fn steer_description() -> &'static str {
-    "Steer a running peer job. type oir peers inject the task into the running session at its next step boundary; type acp peers send it as a second session/prompt on the same session (a harness that refuses it while busy gets the text as the next prompt of the same round). The ack has no fallback field when the text reached the running round. When the job is between turns, still starting, or being cancelled, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
+    "Steer a running peer job. The task is sent as a second session/prompt on the same session (a harness that refuses it while busy gets the text as the next prompt of the same round). The ack has no fallback field when the text reached the running round. When the job is between turns, still starting, or being cancelled, the task is queued behind the current turn and delivered as the next prompt (the ack carries fallback: true). To continue a finished job use peer_prompt with its job_id."
 }
 
 /// peer_steer input schema.

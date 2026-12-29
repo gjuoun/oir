@@ -67,44 +67,52 @@ async fn turn_agent_tool_runs_child_session_fresh() {
 }
 
 #[tokio::test]
-async fn turn_agent_tool_rejects_depth() {
-    for (tag, limits, mode, needle) in [(
-        "agent-depth",
-        Limits::from_parts(6, 0),
+async fn turn_agent_worker_direct_call_cannot_spawn() {
+    // Rule 14 (OIR-175): a worker child direct agent_prompt call is
+    // rejected and creates no grandchild session.
+    let agent_args = serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
+    let nested_args =
+        serde_json::to_string(&json!({"preset": "worker", "task": "nested"})).unwrap();
+    let responses = vec![
+        sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
+        sse_resp(&tool_call_sse("call_nested", "agent_prompt", &nested_args)),
+        sse_resp(&text_sse("CHILD REPORT")),
+        sse_resp(&text_sse("DONE")),
+    ];
+    let (fx, bodies, outcome) = run_with_responses(
+        "agent-worker-nested",
+        responses,
+        "delegate",
+        Limits::default(),
         Subagents::On,
-        "subagent_max_depth",
-    )] {
-        let agent_args =
-            serde_json::to_string(&json!({"preset": "worker", "task": "find x"})).unwrap();
-        let responses = vec![
-            sse_resp(&tool_call_sse("call_a", "agent_prompt", &agent_args)),
-            sse_resp(&text_sse("FINAL")),
-        ];
-        let (fx, bodies, _outcome) =
-            run_with_responses(tag, responses, "delegate", limits, mode).await;
-        assert_eq!(
-            bodies.lock().expect("bodies").len(),
-            2,
-            "{tag}: no child request"
-        );
-        let events = fx.store.head_path(&fx.sid).unwrap();
-        assert!(
-            events.iter().all(|e| e.kind != "agent_spawn"),
-            "{tag}: rejected spawn creates no child session (no agent_spawn): {events:?}"
-        );
-        let result_ev = events
-            .iter()
-            .find(|e| e.kind == "tool_result")
-            .expect("tool_result");
-        let payload: serde_json::Value = serde_json::from_str(&result_ev.payload).unwrap();
-        assert_eq!(payload["is_error"], true, "{tag}: {payload}");
-        assert!(
-            payload["content"].as_str().unwrap().contains(needle),
-            "{tag}: reason mentions {needle}: {payload}"
-        );
-    }
+    )
+    .await;
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    assert_eq!(
+        bodies.lock().expect("bodies").len(),
+        4,
+        "parent+child+child+parent requests"
+    );
+    let (child_id, _spawn) = job_id_from_spawn(&fx.store, &fx.sid);
+    let child_events = fx.store.head_path(&child_id).unwrap();
+    let result_ev = child_events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("child tool_result");
+    let payload: serde_json::Value = serde_json::from_str(&result_ev.payload).unwrap();
+    assert_eq!(payload["is_error"], true, "{payload}");
+    assert!(
+        payload["content"]
+            .as_str()
+            .unwrap()
+            .contains("subagents cannot spawn subagents"),
+        "{payload}"
+    );
+    assert!(
+        child_sessions(&fx.store, &child_id).is_empty(),
+        "no grandchild session created"
+    );
 }
-
 #[tokio::test]
 async fn turn_agent_worker_inherits_parent_read_only() {
     let fx_probe = fixture("agent-readonly-probe");

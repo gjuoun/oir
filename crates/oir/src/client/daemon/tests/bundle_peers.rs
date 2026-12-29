@@ -10,7 +10,7 @@ fn config_cache_rebuilds_on_uppercase_md_peer_template_change() {
     let path = peers.join("deep.MD");
     std::fs::write(
         &path,
-        "---\ntype: oir\ndescription: upper\nmodel: m/one\n---\nYou review.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: upper\nmodel: m/one\n---\nYou review.\n",
     )
     .unwrap();
     let shared = Shared::default();
@@ -20,7 +20,7 @@ fn config_cache_rebuilds_on_uppercase_md_peer_template_change() {
     assert!(cfg1.peer_templates.iter().any(|t| t.name == "deep"));
     std::fs::write(
         &path,
-        "---\ntype: oir\ndescription: upper v2\nmodel: m/one\n---\nYou review.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: upper v2\nmodel: m/one\n---\nYou review.\n",
     )
     .unwrap();
     let cfg2 = shared
@@ -72,7 +72,7 @@ fn config_cache_rebuilds_on_symlinked_peer_template_target_change() {
     let target = cfg_dir.join("shared-template.md");
     std::fs::write(
         &target,
-        "---\ntype: oir\ndescription: linked v1\nmodel: m/one\n---\nYou review.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: linked v1\nmodel: m/one\n---\nYou review.\n",
     )
     .unwrap();
     std::os::unix::fs::symlink(&target, peers.join("linked.md")).unwrap();
@@ -90,7 +90,7 @@ fn config_cache_rebuilds_on_symlinked_peer_template_target_change() {
     );
     std::fs::write(
         &target,
-        "---\ntype: oir\ndescription: linked v2\nmodel: m/one\n---\nYou review.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: linked v2\nmodel: m/one\n---\nYou review.\n",
     )
     .unwrap();
     let cfg2 = shared

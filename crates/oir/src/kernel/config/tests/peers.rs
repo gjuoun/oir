@@ -7,7 +7,7 @@ use std::fs;
 use super::super::CliOverrides;
 use super::super::load::load_with;
 use super::{TempDir, env_with, write};
-use crate::kernel::peer::{PeerKind, parse_peer_template};
+use crate::kernel::peer::parse_peer_template;
 
 const AGY: &str = "---\ntype: acp\ncommand: [\"agy\", \"acp\", \"--dangerously-skip-permissions\"]\nmodel: gemini-helium-low\ndescription: agy via ACP\nenv: {SOME_FLAG: \"1\"}\n---\nyou are a reviewer\n";
 
@@ -26,31 +26,13 @@ fn peer_template_parses_valid_agy() {
 }
 
 #[test]
-fn peer_template_parses_oir_type() {
+fn peer_template_oir_type_errors_with_migration() {
     let text = "---\ntype: oir\ndescription: a deep reviewer\nmodel: group/flash\neffort: high\n---\nyou review diffs\n";
-    let t = parse_peer_template("deep", text).unwrap();
-    assert_eq!(t.kind, PeerKind::Oir);
-    assert_eq!(t.kind.as_str(), "oir");
-    assert_eq!(t.model.as_deref(), Some("group/flash"));
-    assert_eq!(t.effort.as_deref(), Some("high"));
-    assert_eq!(t.command, Vec::<String>::new());
-    assert_eq!(t.description, "a deep reviewer");
-    assert_eq!(t.prompt, "you review diffs");
-}
-
-#[test]
-fn peer_template_oir_rejects_acp_only_keys() {
-    for key in ["command: [\"agy\"]", "mode: plan", "env: {A: \"1\"}"] {
-        let text = format!("---\ntype: oir\ndescription: x\n{key}\n---\nrole\n");
-        let err = parse_peer_template("deep", &text).unwrap_err();
-        assert!(err.contains("not allowed for type oir"), "{err}");
-    }
-    let missing_desc = "---\ntype: oir\nmodel: group/flash\n---\nrole\n";
-    assert!(
-        parse_peer_template("deep", missing_desc)
-            .unwrap_err()
-            .contains("description")
-    );
+    let err = parse_peer_template("deep", text).unwrap_err();
+    assert!(err.contains("type oir"), "{err}");
+    assert!(err.contains("removed"), "{err}");
+    assert!(err.contains("agents/*.md"), "{err}");
+    assert!(err.contains("deep"), "{err}");
 }
 
 #[test]
@@ -96,8 +78,7 @@ fn peer_template_rejects_missing_description_and_command() {
     assert!(parse_peer_template("agy", &empty_cmd).is_err());
 }
 
-const DEEP: &str =
-    "---\ntype: oir\ndescription: global deep\nmodel: group/flash\n---\nreview deeply\n";
+const DEEP: &str = "---\ntype: acp\ncommand: [\"agy\", \"acp\"]\ndescription: global deep\nmodel: group/flash\n---\nreview deeply\n";
 
 #[test]
 fn peer_template_load_project_overrides_global_and_errors_scoped() {
@@ -129,14 +110,19 @@ fn peer_template_load_project_overrides_global_and_errors_scoped() {
         &AGY.replace("agy via ACP", "project acp"),
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
-    assert_eq!(cfg.peer_templates.len(), 1);
-    assert_eq!(cfg.peer_templates[0].description, "project deep");
-    assert_eq!(cfg.peer_templates[0].kind, PeerKind::Oir);
-    // Broken and project-acp templates are collected, not fatal, and
-    // config load still succeeds for sessions that never touch peers.
+    // Every peer template is acp now, so the project layer rejects
+    // all of them (and a rejected project template shadows the good
+    // global one of the same name: fail-closed).
+    assert_eq!(cfg.peer_templates.len(), 0, "{:?}", cfg.peer_errors);
     let mut errors: Vec<&str> = cfg.peer_errors.iter().map(|e| e.name.as_str()).collect();
     errors.sort_unstable();
-    assert_eq!(errors, ["agy", "broken", "evil"]);
+    assert_eq!(errors, ["agy", "broken", "deep", "evil"]);
+    let deep = cfg.peer_errors.iter().find(|e| e.name == "deep").unwrap();
+    assert!(
+        deep.message.contains("user config layer"),
+        "{}",
+        deep.message
+    );
     let evil = cfg.peer_errors.iter().find(|e| e.name == "evil").unwrap();
     assert!(
         evil.message.contains("user config layer"),

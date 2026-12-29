@@ -1,46 +1,46 @@
-//! Parallel-limit and shutdown-generation checks for continuing and
-//! steering oir peer jobs (split from steer_race.rs for the 300-line gate).
+//! Parallel-limit and shutdown-generation checks for acp peer jobs
+//! (split from steer_race.rs for the 300-line gate).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use tokio_util::sync::CancellationToken;
 
+use super::job_tests::job_template;
 use super::record_path;
-use super::steer_race::{completed_outcome, oir_template};
 use crate::kernel::peer::job_ops::PeerCtx;
-use crate::kernel::peer::oir::{OirHost, OirTurnFuture, OirTurnRequest};
 use crate::kernel::store::{SessionOptions, Store};
 
-/// Host whose turn ignores cancellation and waits for release.
-struct HoldHost {
-    release: Arc<tokio::sync::Notify>,
-    started: Arc<tokio::sync::Notify>,
+fn ctx_for(
+    store: Store,
+    parent: &str,
+    record: &std::path::Path,
+    max_parallel: u32,
+    extra: &[(&str, &str)],
+) -> PeerCtx {
+    PeerCtx {
+        store,
+        parent_sid: parent.to_owned(),
+        cwd: std::env::temp_dir(),
+        templates: Arc::new(vec![job_template(record, extra)]),
+        errors: Arc::new(Vec::new()),
+        max_parallel,
+    }
 }
 
-impl OirHost for HoldHost {
-    fn run_turn(&self, request: OirTurnRequest, _cancel: CancellationToken) -> OirTurnFuture {
-        let release = Arc::clone(&self.release);
-        let started = Arc::clone(&self.started);
-        Box::pin(async move {
-            started.notify_one();
-            release.notified().await;
-            Ok(completed_outcome(&request, "completed"))
-        })
-    }
-
-    fn steer(&self, _session_id: &str, _text: &str) -> Result<bool, String> {
-        Ok(true)
-    }
+fn parent_session(store: &Store) -> String {
+    let mut store_mut = store.clone();
+    store_mut
+        .create_session("/tmp", SessionOptions::default())
+        .expect("parent")
 }
 
 async fn wait_idle(job_id: &str) {
-    for _ in 0..300 {
+    for _ in 0..1000 {
         let idle = crate::kernel::peer::job::lock_registry()
             .jobs
             .get(job_id)
-            .is_some_and(|e| !e.running);
+            .is_none_or(|e| !e.running);
         if idle {
             return;
         }
@@ -49,32 +49,26 @@ async fn wait_idle(job_id: &str) {
     panic!("job {job_id} did not settle");
 }
 
-fn hold_ctx(
-    name: &str,
-    max_parallel: u32,
-) -> (PeerCtx, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
-    let db = record_path(&format!("hold-db-{name}"));
-    let store = Store::open(&db).expect("store");
-    let mut store_mut = store.clone();
-    let parent = store_mut
-        .create_session("/tmp", SessionOptions::default())
-        .expect("parent");
-    let release = Arc::new(tokio::sync::Notify::new());
-    let started = Arc::new(tokio::sync::Notify::new());
-    let host = Arc::new(HoldHost {
-        release: Arc::clone(&release),
-        started: Arc::clone(&started),
-    });
-    let ctx = PeerCtx {
-        store,
-        parent_sid: parent,
-        cwd: std::env::temp_dir(),
-        templates: Arc::new(vec![oir_template()]),
-        errors: Arc::new(Vec::new()),
-        max_parallel,
-        oir_host: Some(host),
-    };
-    (ctx, release, started)
+async fn wait_prompt_count(record: &std::path::Path, n: usize) {
+    for _ in 0..1000 {
+        let text = std::fs::read_to_string(record).unwrap_or_default();
+        if text.lines().filter(|l| l.contains("prompt_texts")).count() >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("fixture never recorded {n} prompt(s)");
+}
+
+fn remove_job(job_id: &str) {
+    let entry = crate::kernel::peer::job::lock_registry()
+        .jobs
+        .remove(job_id);
+    if let Some(entry) = entry
+        && let Some(session) = &entry.session
+    {
+        session.kill_child();
+    }
 }
 
 fn ack_job(ack: &str) -> String {
@@ -90,29 +84,32 @@ async fn continue_job_respects_parallel_limit() {
     let _gate = crate::kernel::peer::job_test_gate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (ctx, release, started) = hold_ctx("limit", 1);
+    let record = record_path("job-limit-acp");
+    let db = record_path("job-limit-acp-db");
+    let store = Store::open(&db).expect("store");
+    let parent = parent_session(&store);
+    let ctx = ctx_for(store, &parent, &record, 1, &[("FAKE_ACP_DELAY_MS", "4000")]);
     let job_a = ack_job(
         &crate::kernel::peer::call_tool(
             &ctx,
             "peer_prompt",
-            &json!({ "task": "a", "peer": "deep" }),
+            &json!({ "task": "a", "peer": "agy" }),
         )
         .await
         .expect("job a"),
     );
-    started.notified().await;
-    release.notify_one();
+    wait_prompt_count(&record, 1).await;
     wait_idle(&job_a).await;
     let job_b = ack_job(
         &crate::kernel::peer::call_tool(
             &ctx,
             "peer_prompt",
-            &json!({ "task": "b", "peer": "deep" }),
+            &json!({ "task": "b", "peer": "agy" }),
         )
         .await
         .expect("job b"),
     );
-    started.notified().await;
+    wait_prompt_count(&record, 2).await;
     let err = crate::kernel::peer::call_tool(
         &ctx,
         "peer_prompt",
@@ -121,9 +118,10 @@ async fn continue_job_respects_parallel_limit() {
     .await
     .expect_err("continuing an idle job must respect peer_max_parallel");
     assert!(err.contains("peer limit reached"), "{err}");
-    release.notify_waiters();
-    wait_idle(&job_a).await;
+    let _ = crate::kernel::peer::call_tool(&ctx, "peer_kill", &json!({ "job_id": job_b })).await;
     wait_idle(&job_b).await;
+    remove_job(&job_a);
+    remove_job(&job_b);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -132,20 +130,27 @@ async fn peer_steer_rejects_job_stopped_by_shutdown() {
     let _gate = crate::kernel::peer::job_test_gate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (ctx, release, started) = hold_ctx("shutdown", 4);
+    let record = record_path("job-shutdown-acp");
+    let db = record_path("job-shutdown-acp-db");
+    let store = Store::open(&db).expect("store");
+    let parent = parent_session(&store);
+    let ctx = ctx_for(
+        store,
+        &parent,
+        &record,
+        4,
+        &[("FAKE_ACP_MODE", "steer"), ("FAKE_ACP_DELAY_MS", "60000")],
+    );
     let job = ack_job(
         &crate::kernel::peer::call_tool(
             &ctx,
             "peer_prompt",
-            &json!({ "task": "a", "peer": "deep" }),
+            &json!({ "task": "a", "peer": "agy" }),
         )
         .await
         .expect("job"),
     );
-    started.notified().await;
-    // Shutdown clears the oir handle and bumps the generation while the
-    // turn is still settling (running stays true); mutate the registry
-    // directly so parallel tests' live ACP children are not killed.
+    wait_prompt_count(&record, 1).await;
     {
         let mut reg = crate::kernel::peer::job::lock_registry();
         reg.generation += 1;
@@ -168,77 +173,37 @@ async fn peer_steer_rejects_job_stopped_by_shutdown() {
         .get(&job)
         .map_or(0, |e| e.queue.len());
     assert_eq!(queued, 0);
-    release.notify_waiters();
-    wait_idle(&job).await;
-}
-struct SteerHost {
-    release: Arc<tokio::sync::Notify>,
-    started: Arc<tokio::sync::Notify>,
-    steered: std::sync::Mutex<Vec<(String, String)>>,
-}
-
-impl OirHost for SteerHost {
-    fn run_turn(&self, request: OirTurnRequest, _cancel: CancellationToken) -> OirTurnFuture {
-        let release = Arc::clone(&self.release);
-        let started = Arc::clone(&self.started);
-        Box::pin(async move {
-            started.notify_one();
-            release.notified().await;
-            Ok(completed_outcome(&request, "completed"))
-        })
-    }
-
-    fn steer(&self, session_id: &str, text: &str) -> Result<bool, String> {
-        self.steered
-            .lock()
-            .unwrap()
-            .push((session_id.to_owned(), text.to_owned()));
-        Ok(true)
-    }
+    remove_job(&job);
 }
 
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::await_holding_lock)]
-async fn continued_oir_job_keeps_native_steer() {
+async fn continued_acp_job_keeps_native_steer() {
     let _gate = crate::kernel::peer::job_test_gate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let db = record_path("hold-db-continue");
+    let record = record_path("job-continue-acp");
+    let db = record_path("job-continue-acp-db");
     let store = Store::open(&db).expect("store");
-    let mut store_mut = store.clone();
-    let parent = store_mut
-        .create_session("/tmp", SessionOptions::default())
-        .expect("parent");
-    let release = Arc::new(tokio::sync::Notify::new());
-    let started = Arc::new(tokio::sync::Notify::new());
-    let host = Arc::new(SteerHost {
-        release: Arc::clone(&release),
-        started: Arc::clone(&started),
-        steered: std::sync::Mutex::new(Vec::new()),
-    });
-    let ctx = PeerCtx {
+    let parent = parent_session(&store);
+    let ctx = ctx_for(
         store,
-        parent_sid: parent,
-        cwd: std::env::temp_dir(),
-        templates: Arc::new(vec![oir_template()]),
-        errors: Arc::new(Vec::new()),
-        max_parallel: 4,
-        oir_host: Some(host.clone()),
-    };
+        &parent,
+        &record,
+        4,
+        &[("FAKE_ACP_MODE", "steer"), ("FAKE_ACP_DELAY_MS", "3000")],
+    );
     let job = ack_job(
         &crate::kernel::peer::call_tool(
             &ctx,
             "peer_prompt",
-            &json!({ "task": "first", "peer": "deep" }),
+            &json!({ "task": "first", "peer": "agy" }),
         )
         .await
         .expect("first"),
     );
-    started.notified().await;
-    release.notify_one();
+    wait_prompt_count(&record, 1).await;
     wait_idle(&job).await;
-    // Continuing the idle job must restore the oir handle so a steer
-    // during the next turn injects natively (no fallback).
     let ack = crate::kernel::peer::call_tool(
         &ctx,
         "peer_prompt",
@@ -247,7 +212,7 @@ async fn continued_oir_job_keeps_native_steer() {
     .await
     .expect("continue");
     assert_eq!(ack_job(&ack), job);
-    started.notified().await;
+    wait_prompt_count(&record, 2).await;
     let steer = crate::kernel::peer::call_tool(
         &ctx,
         "peer_steer",
@@ -256,7 +221,6 @@ async fn continued_oir_job_keeps_native_steer() {
     .await
     .expect("steer");
     assert!(!steer.contains("fallback"), "{steer}");
-    assert_eq!(host.steered.lock().unwrap().len(), 1);
-    release.notify_waiters();
     wait_idle(&job).await;
+    remove_job(&job);
 }

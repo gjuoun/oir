@@ -10,24 +10,18 @@ use std::path::PathBuf;
 
 use super::template_parse::{parse_command, parse_env, unquote};
 
-/// Peer kinds: an external harness over ACP, or another oir session in
-/// the same daemon.
+/// Peer kinds: an external harness over ACP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerKind {
     /// ACP over stdio JSON-RPC.
     Acp,
-    /// Another oir session in the same daemon.
-    Oir,
 }
 
 impl PeerKind {
     /// Wire name used in templates and listings.
     #[must_use]
     pub fn as_str(self) -> &'static str {
-        match self {
-            PeerKind::Acp => "acp",
-            PeerKind::Oir => "oir",
-        }
+        "acp"
     }
 }
 
@@ -36,29 +30,23 @@ impl PeerKind {
 pub struct PeerTemplate {
     /// Template name (file stem without `.md`).
     pub name: String,
-    /// Adapter kind (`acp` or `oir`).
+    /// Adapter kind (always `acp`).
     pub kind: PeerKind,
     /// Harness argv; first element is the program (empty for `oir`).
     pub command: Vec<String>,
     /// Model id applied on connect (agy: session/set_model;
-    /// opencode: model config option), or the peer session's model
-    /// override for `oir`. None = default model.
+    /// opencode: model config option). None = default model.
     pub model: Option<String>,
     /// Effort applied when the harness exposes an effort config
-    /// option (agy encodes effort in the model id instead), or the
-    /// peer session's effort override for `oir`.
+    /// option (agy encodes effort in the model id instead).
     pub effort: Option<String>,
     /// Session mode applied when the harness exposes a mode config
-    /// option (never set for `oir`).
+    /// option.
     pub mode: Option<String>,
     /// One-line description shown by `oir peers` (required).
     pub description: String,
-    /// Extra environment layered over the parent env for the child
-    /// (never set for `oir`).
+    /// Extra environment layered over the parent env for the child.
     pub env: BTreeMap<String, String>,
-    /// Working directory for new jobs from this template; None =
-    /// inherit the parent session's cwd.
-    pub workdir: Option<String>,
     /// Role prompt body; sent with the first task of a session.
     pub prompt: String,
 }
@@ -84,7 +72,7 @@ pub struct PeerLoad {
     pub errors: Vec<PeerLoadError>,
 }
 
-const ALLOWED_KEYS: [&str; 8] = [
+const ALLOWED_KEYS: [&str; 7] = [
     "type",
     "command",
     "model",
@@ -92,11 +80,7 @@ const ALLOWED_KEYS: [&str; 8] = [
     "mode",
     "description",
     "env",
-    "workdir",
 ];
-
-/// Frontmatter keys allowed for `type: oir` (no command/mode/env).
-const OIR_KEYS: [&str; 5] = ["type", "description", "model", "effort", "workdir"];
 
 /// Parse one peer template file: strict frontmatter between `---`
 /// lines plus the markdown body as the role prompt. Line offsets are
@@ -154,11 +138,17 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
             let k = unquote(v).map_err(|e| format!("peer template {name:?}: type {e}"))?;
             match k.as_str() {
                 "acp" => PeerKind::Acp,
-                "oir" => PeerKind::Oir,
+                "oir" => {
+                    return Err(format!(
+                        "peer template {name:?} has type oir, which was removed: \
+                         use a subagent template under agents/*.md instead \
+                         (type oir 已删，改用 agents/*.md 的 subagent 模板)"
+                    ));
+                }
                 other => {
                     return Err(format!(
                         "peer template {name:?} has unsupported type {other:?} \
-                         (supported: \"acp\", \"oir\")"
+                         (supported: \"acp\")"
                     ));
                 }
             }
@@ -166,24 +156,12 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
         None => {
             return Err(format!(
                 "peer template {name:?} is missing the required type \
-                 (expected \"acp\" or \"oir\")"
+                 (expected \"acp\")"
             ));
         }
     };
-    if kind == PeerKind::Oir {
-        for key in ["command", "mode", "env"] {
-            if fields.contains_key(key) {
-                return Err(format!(
-                    "peer template {name:?} key {key:?} is not allowed for type oir \
-                     (allowed: {})",
-                    OIR_KEYS.join(", ")
-                ));
-            }
-        }
-    }
     let description = opt_field(name, "description", &fields)?
         .ok_or_else(|| format!("peer template {name:?} is missing the required description"))?;
-    let workdir = opt_field(name, "workdir", &fields)?;
     let model = opt_field(name, "model", &fields)?;
     let effort = opt_field(name, "effort", &fields)?;
     let (command, mode, env) = if kind == PeerKind::Acp {
@@ -208,7 +186,6 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
         effort,
         mode,
         description,
-        workdir,
         env,
         prompt: text[start..].trim().to_owned(),
     })

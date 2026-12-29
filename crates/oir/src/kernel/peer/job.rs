@@ -1,7 +1,7 @@
 //! Background peer jobs: process-wide registry, prompt/steer/kill
 //! entry points, per-job store records, step-boundary completion
 //! injection data, and daemon-shutdown child cleanup. A job owns one
-//! JobSession (ACP harness or oir session); its turn task runs detached
+//! ACP peer session; its turn task runs detached
 //! (tokio::spawn) and hands the session back to the registry when idle.
 
 use std::collections::HashMap;
@@ -10,7 +10,8 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::job_session::{JobSession, SteerHandle};
+use super::acp::AcpConn;
+use super::session::PeerSession;
 pub(super) use super::transcript::{open_private_append, transcript_path_for};
 
 /// Peer event kinds, re-exported from the shared vocabulary.
@@ -46,9 +47,9 @@ pub struct CompletedPeer {
 pub(super) struct JobEntry {
     pub(super) peer: String,
     pub(super) parent_sid: String,
-    pub(super) session: Option<JobSession>,
+    pub(super) session: Option<PeerSession>,
     /// Native steer handle while the job is running.
-    pub(super) steer: Option<SteerHandle>,
+    pub(super) steer: Option<AcpConn>,
     pub(super) running: bool,
     pub(super) cancel: Option<CancellationToken>,
     pub(super) queue: Vec<String>,

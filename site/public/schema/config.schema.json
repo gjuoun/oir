@@ -279,12 +279,6 @@
       "maximum": 4294967295,
       "description": "Maximum parallel subagents."
     },
-    "subagent_max_depth": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 255,
-      "description": "Maximum subagent nesting depth."
-    },
     "peer_max_parallel": {
       "type": "integer",
       "minimum": 1,

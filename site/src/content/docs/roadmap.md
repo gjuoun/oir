@@ -12,7 +12,7 @@ section: internals
 
 ## Peer 下一步
 
-`type: acp` 与 `type: oir`（第一版）已经上线：把外部 coding-agent harness 经 ACP 当同事调用，或在同一个 daemon 里用另一个模型新开 oir session 当同事（`peer_prompt` / `peer_steer` / `peer_kill`，见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)）。计划中的方向：
+`type: acp` 已经上线：把外部 coding-agent harness 经 ACP 当同事调用（`peer_prompt` / `peer_steer` / `peer_kill`，见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)）。计划中的方向：
 
 - **`type: shadow`**：经 shadow-agent 的 HTTP+SSE API 接入。
 - **远程与复用**：远程主机上的 oir（`host:`）、挂已有 session（`session:`）、另一个 daemon（`config_dir:`）。

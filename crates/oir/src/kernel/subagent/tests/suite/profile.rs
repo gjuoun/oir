@@ -211,35 +211,27 @@ mod suite {
 
     #[test]
     fn subagent_limits_depth_and_mode() {
-        let limits = Limits::from_parts(6, 1);
+        // Rule 14 (OIR-175): only the root (depth 0) may spawn.
+        let limits = Limits::from_parts(6);
         assert!(limits.can_spawn(Subagents::On, 0));
         assert!(!limits.can_spawn(Subagents::On, 1));
         assert!(limits.can_spawn(Subagents::Explicit, 0));
+        assert!(!limits.can_spawn(Subagents::Explicit, 2));
         assert_eq!(
             limits.check_spawn(Subagents::On, 1, true),
-            Err(SubagentError::DepthReached)
-        );
-        assert_eq!(
-            Limits::from_parts(6, 0).check_spawn(Subagents::On, 0, true),
-            Err(SubagentError::DepthReached)
-        );
-        let deep = Limits::from_parts(6, 2);
-        assert_eq!(
-            deep.check_spawn(Subagents::On, 1, false),
             Err(SubagentError::NotAllowedToSpawn)
         );
-        assert!(deep.check_spawn(Subagents::On, 1, true).is_ok());
-        assert_eq!(Limits::default(), Limits::from_parts(6, 1));
-        assert_eq!(Limits::from_parts(0, 1).max_parallel, 1);
+        assert!(limits.check_spawn(Subagents::On, 0, true).is_ok());
+        assert_eq!(
+            limits.check_spawn(Subagents::On, 0, false),
+            Err(SubagentError::NotAllowedToSpawn)
+        );
+        assert_eq!(Limits::default(), Limits::from_parts(6));
+        assert_eq!(Limits::from_parts(0).max_parallel, 1);
     }
 
     #[test]
     fn subagent_validation_errors() {
-        assert!(
-            SubagentError::DepthReached
-                .to_string()
-                .contains("subagent_max_depth")
-        );
         assert!(
             SubagentError::NotAllowedToSpawn
                 .to_string()

@@ -35,7 +35,6 @@ fn peer_tpl(record: &std::path::Path, delay_ms: &str) -> PeerTemplate {
         effort: None,
         mode: None,
         description: "fake agy peer".to_owned(),
-        workdir: None,
         env,
         prompt: "role prompt".to_owned(),
     }

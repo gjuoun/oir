@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use super::job::{CompletedPeer, lock_registry, push_completed, transcript_path_for};
 use super::job_ops::append_turn_record;
 use super::job_report::notify_completion;
-use super::job_session::JobSession;
+use super::session::PeerSession;
 use crate::kernel::store::Store;
 
 fn zero_usage() -> Value {
@@ -44,8 +44,8 @@ impl Drop for SettleGuard {
             },
         );
         if let Some(entry) = reg.jobs.get_mut(&self.job_id) {
-            // Cancel the abandoned turn too: an oir peer turn runs on
-            // its own thread and would otherwise keep going.
+            // Cancel the abandoned turn too: its turn task runs
+            // detached and would otherwise keep going.
             if let Some(token) = entry.cancel.take() {
                 token.cancel();
             }
@@ -64,7 +64,7 @@ pub(super) fn spawn_turn(
     job_id: String,
     peer: String,
     parent_sid: String,
-    session: JobSession,
+    session: PeerSession,
     first_task: String,
     first_cancel: CancellationToken,
 ) {
@@ -88,7 +88,7 @@ async fn run_turns(
     job_id: String,
     peer: String,
     parent_sid: String,
-    session: JobSession,
+    session: PeerSession,
     first_task: String,
     first_cancel: CancellationToken,
 ) {

@@ -39,7 +39,6 @@ fn peers_cli_listing_rows_and_errors() {
         effort: None,
         mode: None,
         description: "agy via ACP".to_owned(),
-        workdir: None,
         env: BTreeMap::new(),
         prompt: "role".to_owned(),
     }]);
@@ -59,7 +58,7 @@ fn peers_cli_listing_rows_and_errors() {
 }
 
 #[test]
-fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
+fn peers_cli_renders_acp_kind_and_sanitizes_control_chars() {
     let mut cfg = cfg_for(
         PathBuf::from("/tmp/peers-cli-oir.db"),
         PathBuf::from("/tmp"),
@@ -68,13 +67,12 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
     );
     cfg.peer_templates = Arc::new(vec![PeerTemplate {
         name: "deep".to_owned(),
-        kind: PeerKind::Oir,
-        command: Vec::new(),
+        kind: PeerKind::Acp,
+        command: vec!["h".to_owned()],
         model: None,
         effort: None,
         mode: None,
         description: "line1\nline2\u{2028}tail".to_owned(),
-        workdir: None,
         env: BTreeMap::new(),
         prompt: String::new(),
     }]);
@@ -82,7 +80,7 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
     assert_eq!(rendered.lines().count(), 1, "{rendered:?}");
     let row = rendered.lines().next().unwrap_or("");
     assert_eq!(
-        row, "deep | oir | desc: line1 line2 tail | effort: high",
+        row, "deep | acp | cmd: h | desc: line1 line2 tail",
         "{rendered:?}"
     );
     assert!(!rendered.contains('\u{2028}'), "{rendered:?}");
@@ -97,7 +95,7 @@ fn peers_cli_renders_oir_kind_and_sanitizes_control_chars() {
 }
 
 #[test]
-fn peers_cli_oir_model_and_effort_fall_back_to_config() {
+fn peers_cli_acp_model_and_effort_do_not_fall_back_to_config() {
     let mut cfg = cfg_for(
         PathBuf::from("/tmp/peers-cli-defaults.db"),
         PathBuf::from("/tmp"),
@@ -110,29 +108,24 @@ fn peers_cli_oir_model_and_effort_fall_back_to_config() {
         |name: &str, kind: PeerKind, model: Option<&str>, effort: Option<&str>| PeerTemplate {
             name: name.to_owned(),
             kind,
-            command: if kind == PeerKind::Acp {
-                vec!["h".to_owned()]
-            } else {
-                Vec::new()
-            },
+            command: vec!["h".to_owned()],
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
             mode: None,
             description: "d".to_owned(),
-            workdir: None,
             env: BTreeMap::new(),
             prompt: String::new(),
         };
     cfg.peer_templates = Arc::new(vec![
-        template("helper", PeerKind::Oir, None, None),
-        template("hard", PeerKind::Oir, Some("gpt-x"), Some("low")),
+        template("helper", PeerKind::Acp, None, None),
+        template("hard", PeerKind::Acp, Some("gpt-x"), Some("low")),
         template("plain", PeerKind::Acp, None, None),
     ]);
     let rendered = super::super::run::render_peers(&cfg);
     assert_eq!(
         rendered,
-        "hard | oir | desc: d | model: gpt-x | effort: low\n\
-         helper | oir | desc: d | model: group/flash | effort: medium\n\
+        "hard | acp | cmd: h | desc: d | model: gpt-x | effort: low\n\
+         helper | acp | cmd: h | desc: d\n\
          plain | acp | cmd: h | desc: d\n"
     );
 }

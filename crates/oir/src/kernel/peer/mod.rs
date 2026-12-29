@@ -1,5 +1,4 @@
-//! Peer colleagues: templates, ACP stdio client, `oir` peer sessions in
-//! the same daemon, and background peer jobs.
+//! Peer colleagues: templates, ACP stdio client, and background peer jobs.
 
 mod acp;
 mod acp_error;
@@ -11,10 +10,8 @@ mod job;
 mod job_ops;
 mod job_report;
 mod job_run;
-mod job_session;
 mod job_start;
 mod job_tool;
-mod oir;
 mod payload;
 mod session;
 mod session_prompt;
@@ -52,7 +49,6 @@ pub use job_report::{
     peer_wait_state,
 };
 pub use job_tool::call as call_tool;
-pub use oir::{OirHost, OirPeerSession, OirTurnFuture, OirTurnOutcome, OirTurnRequest};
 pub use payload::{
     kill_description, kill_schema, prompt_description, prompt_schema, steer_description,
     steer_schema,

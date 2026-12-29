@@ -10,7 +10,7 @@ section: capabilities
 
 `codemode` 工具在独立的 JavaScript 沙箱里运行 async JavaScript：一个脚本就能把这一步要做的多次工具调用编排在一起。模型每次请求的顶层 tools 数组只声明 `codemode` 一个工具，其他工具都从脚本里调用。
 
-system prompt 的 `<codemode>` 段每个可达工具一行 `name — 短描述`（内建工具、三个 `agent_*`、有有效 peer 模板且非 `type: oir` peer session 时的三个 `peer_*`），不再内联 TS 签名；MCP 工具按 `mcp__<server>` 收在 `- **MCP Servers**` 段里。写脚本前用 `api.get(name)` 拿完整签名，用 `api.search(...)` 列工具。
+system prompt 的 `<codemode>` 段每个可达工具一行 `name — 短描述`（内建工具、三个 `agent_*`、有有效 peer 模板时的三个 `peer_*`），不再内联 TS 签名；MCP 工具按 `mcp__<server>` 收在 `- **MCP Servers**` 段里。写脚本前用 `api.get(name)` 拿完整签名，用 `api.search(...)` 列工具。
 
 ## 调用工具
 
@@ -57,7 +57,7 @@ root 会话的 system prompt 按以下顺序组装：`base` → `<codemode>` →
 ## 子 Agent 与后台任务
 
 - `tools.agent_prompt({ task, preset, workdir? })`（新起 job 时 `preset` 必填，续跑带 `job_id` 时省略）立即返回带 `job_id` 的 ack，job 在后台并发执行（受 `subagent_max_parallel` 限流，默认 20），报告稍后作为父会话的新消息到达；用 `Promise.all` 可以一次派出一批。`tools.agent_steer({ job_id, task })` 发指令，`tools.agent_kill({ job_id })` 取消，详见 [子 Agent](/zh/docs/subagents/)。
-- `tools.peer_prompt({ task, job_id?, peer?, workdir? })` 立即返回带 `job_id` 的 ack，peer job 在后台运行（独立槽位 `peer_max_parallel`，默认 10，满额立即报错不排队），完成后以 `<peer-result job-id="…">` 在后续 step 边界注入父会话（含 `status` / `report` / `transcript_path` / `usage`）。`tools.peer_steer({ task, job_id })` 对运行中的 `type: oir` 原生注入、对 `type: acp` 以同一 session 的第二条 `session/prompt` 送达（送达时无 `fallback`；未在跑的 job 则排队并带 `fallback: true`）；`tools.peer_kill({ job_id })` 取消当前 turn，详见 [Peer 同事](/zh/docs/peers/)。
+- `tools.peer_prompt({ task, job_id?, peer?, workdir? })` 立即返回带 `job_id` 的 ack，peer job 在后台运行（独立槽位 `peer_max_parallel`，默认 10，满额立即报错不排队），完成后以 `<peer-result job-id="…">` 在后续 step 边界注入父会话（含 `status` / `report` / `transcript_path` / `usage`）。`tools.peer_steer({ task, job_id })` 以同一 session 的第二条 `session/prompt` 送达运行中的 job（送达时无 `fallback`；未在跑的 job 则排队并带 `fallback: true`）；`tools.peer_kill({ job_id })` 取消当前 turn，详见 [Peer 同事](/zh/docs/peers/)。
 - `tools.bash` 同步等待最多 30 秒，到点还在跑会自动转成后台 job；也可以直接 `background: true`。后台 job 完成后以 `<bash-result job-id="…">` 唤醒会话，不要轮询，详见 [内建工具](/zh/docs/tools/)。
 
 ## 限额

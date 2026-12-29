@@ -67,7 +67,7 @@ A subagent's system prompt is the shared `base` + `<active_agent name="…"/>` +
 ## Parallelism, depth, and reports
 
 - `subagent_max_parallel`: defaults to **20** (≥ 1), capping how many subagent jobs execute concurrently in a batch (and gating spawn prep inside codemode).
-- `subagent_max_depth`: defaults to **1**; subagents cannot spawn further subagents, so only `0` (disables spawning) vs `≥ 1` (one level from root) differs.
+- The `subagent_max_depth` config key was removed (OIR-175): subagents cannot nest, and a subagent session declares none of the six `agent_*` / `peer_*` tools (`job_*` / `process` stay available); writing the key again is a removed-key config error.
 - When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp dir and the parent message header carries `report: <path>` (that job's own path only). The result JSON's `report_path` is a different file: the root session's final text for the turn, written out only for `--output-format json` / `stream-json`, not an individual job's report.
 
 ## Relationship to Peer

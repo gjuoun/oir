@@ -212,7 +212,7 @@ fn config_cache_rebuilds_on_peer_template_change() {
     let path = peers.join("deep.md");
     std::fs::write(
         &path,
-        "---\ntype: oir\ndescription: reviewer\nmodel: m/one\n---\nYou review.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: reviewer\nmodel: m/one\n---\nYou review.\n",
     )
     .unwrap();
     let shared = Shared::default();
@@ -223,7 +223,7 @@ fn config_cache_rebuilds_on_peer_template_change() {
     // Editing the peer template alone must rebuild the cached Config.
     std::fs::write(
         &path,
-        "---\ntype: oir\ndescription: strict reviewer\nmodel: m/one\n---\nYou review strictly.\n",
+        "---\ntype: acp\ncommand: [\"agy\"]\ndescription: strict reviewer\nmodel: m/one\n---\nYou review strictly.\n",
     )
     .unwrap();
     let cfg2 = shared

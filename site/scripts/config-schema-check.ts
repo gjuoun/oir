@@ -223,7 +223,6 @@ const full = {
   prompt_cache: "1h",
   subagents: "explicit",
   subagent_max_parallel: 6,
-  subagent_max_depth: 1,
   media_read: { image: "m" },
   hooks: {
     session_start: ["echo start"],

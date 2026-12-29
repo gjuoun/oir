@@ -34,7 +34,6 @@ pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: 
         media_read: std::collections::BTreeMap::new(),
         subagents: crate::kernel::config::Subagents::On,
         subagent_max_parallel: 20,
-        subagent_max_depth: 1,
         subagent_templates: std::sync::Arc::new(Vec::new()),
         peer_templates: std::sync::Arc::new(Vec::new()),
         peer_errors: std::sync::Arc::new(Vec::new()),

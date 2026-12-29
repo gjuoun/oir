@@ -188,7 +188,6 @@ async fn live_acme_codemode() {
         append_system_prompt: None,
         system_prebuilt: None,
         steer: SteerQueue::default(),
-        oir_host: None,
         model_resolver: None,
     };
     let mut texts: Vec<String> = Vec::new();

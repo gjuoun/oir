@@ -19,8 +19,6 @@ mod job_limits;
 mod job_tests;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
-#[path = "tests/oir.rs"]
-mod oir_tests;
 #[path = "tests/real_agy.rs"]
 mod real_agy;
 #[path = "tests/registry.rs"]

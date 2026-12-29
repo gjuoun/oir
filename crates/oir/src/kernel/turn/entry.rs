@@ -140,7 +140,6 @@ pub async fn run_turn_with_events_mcp(
         &tool_ctx.cwd,
         params.system_prebuilt.as_ref(),
     );
-    setup.oir_host = params.oir_host.clone();
     let has_mcp = mcp.is_some();
     setup.mcp = mcp;
     // The root constructor already applied the section; rebuild only when

@@ -35,8 +35,6 @@ pub(crate) struct TurnSetup {
     pub peer_max_parallel: u32,
     /// Running children of this turn (steer/kill registry).
     pub running: ChildRegistry,
-    /// Daemon host for `type: oir` peer turns (None outside the daemon).
-    pub(super) oir_host: Option<Arc<dyn crate::kernel::peer::OirHost>>,
 }
 
 impl TurnSetup {
@@ -91,7 +89,6 @@ impl TurnSetup {
             peer_errors: Arc::new(Vec::new()),
             peer_max_parallel: 10,
             running: new_child_registry(),
-            oir_host: None,
         };
         if !prebuilt {
             setup.apply_codemode_section();
@@ -128,7 +125,6 @@ impl TurnSetup {
             peer_errors: Arc::new(Vec::new()),
             peer_max_parallel: 10,
             running: new_child_registry(),
-            oir_host: None,
         };
         setup.apply_codemode_section();
         setup
