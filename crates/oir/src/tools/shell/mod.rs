@@ -10,6 +10,7 @@
 //! the same registry as a notify=true job instead of being killed.
 
 mod blocking;
+mod finish;
 mod jobs;
 mod poll;
 mod process;
@@ -21,14 +22,18 @@ mod eviction_tests;
 mod poll_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeout_tests;
 
 pub(crate) use blocking::{BlockingResult, run_blocking};
-pub use jobs::{CompletedJob, JobHandle, has_running_notify, spawn_background, wait_completed};
+pub use jobs::{CompletedJob, JobHandle, spawn_background, spawn_background_with_timeout};
 pub(crate) use poll::{
     POLL_LIMIT_TEXT, has_live_notify_job, is_job_query, is_job_tool_name, poll_gate,
     poll_limit_hit, record_tool_call, reset_poll_count,
 };
-pub use tail::take_completed;
+pub use tail::{
+    discard_for_owner, discard_job, has_running_notify, take_completed, wait_completed,
+};
 
 /// Puts a shell child in its own process group so job kill owns the
 /// whole tree: Unix `process_group(0)`, Windows `CREATE_NEW_PROCESS_GROUP`
@@ -45,19 +50,28 @@ pub(super) fn new_process_group(cmd: &mut std::process::Command) {
         cmd.creation_flags(0x0000_0200);
     }
 }
-pub use process::{bash_tail_for_owner, kill_bash_for_owner, process};
+pub use process::{
+    bash_tail_for_owner, kill_all_live_bash, kill_bash_for_owner, kill_for_owner, process,
+};
 
 /// Mirror a bash job lifecycle node into the unified kernel jobs registry.
-pub(super) fn mirror_job_registered(id: &str, owner: Option<&str>, command: &str, notify: bool) {
+pub(super) fn mirror_job_registered(
+    id: &str,
+    owner: Option<&str>,
+    command: &str,
+    notify: bool,
+    timeout_ms: Option<u64>,
+) -> bool {
+    let owner_sid = owner.unwrap_or_default();
     crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
         id: id.to_owned(),
         kind: crate::kernel::jobs::JobKind::Bash,
         state: crate::kernel::jobs::JobState::Running,
         name: jobs::first_line(command).to_owned(),
         notify,
-        owner_sid: owner.unwrap_or_default().to_owned(),
-        timeout_ms: None,
-    });
+        owner_sid: owner_sid.to_owned(),
+        timeout_ms,
+    })
 }
 
 pub(super) fn mirror_job_removed(id: &str) {
