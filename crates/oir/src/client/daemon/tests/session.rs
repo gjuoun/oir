@@ -224,3 +224,42 @@ fn daemon_lease_steer_after_release_orphans_no_queue_and_rerun_exits() {
     assert!(lease2.release_if_idle(), "rerun exits quiescent");
     drop(lease2);
 }
+
+#[tokio::test]
+async fn stop_succeeds_with_only_live_notify_false_job_and_kills_it() {
+    let sessions = Arc::new(Sessions::default());
+    let sid = format!("stop-jobs-{}", std::process::id());
+    let job = crate::tools::shell::spawn_background(
+        "printf started; sleep 30",
+        &std::env::temp_dir(),
+        Some(sid.clone()),
+        false,
+    )
+    .expect("spawn");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if crate::kernel::jobs::get(&job.id).is_some_and(|d| {
+            d.owner_sid == sid && d.state == crate::kernel::jobs::JobState::Running
+        }) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "job not mirrored");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(sessions.stop(&sid).is_ok(), "stop with only a live job ok");
+    assert!(sessions.is_stopped(&sid));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let d = crate::kernel::jobs::get(&job.id).expect("row");
+        if d.state == crate::kernel::jobs::JobState::Cancelled {
+            assert_eq!(d.outcome, Some(crate::kernel::jobs::JobOutcome::Killed));
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "job not killed: {d:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    crate::kernel::jobs::remove(&job.id);
+}

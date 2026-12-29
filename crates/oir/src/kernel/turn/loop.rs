@@ -89,11 +89,11 @@ pub(super) async fn loop_impl(
     let mut steps_done = 0usize;
     loop {
         steps_done += 1;
-        apply_steer(store, sid, params)?;
-        inject_completed(store, sid)?;
         if cancel.is_cancelled() {
             return Err(TurnError::Cancelled);
         }
+        apply_steer(store, sid, params)?;
+        inject_completed(store, sid)?;
         // Step boundary injects only already-completed results (the
         // inject_completed above); it never waits for live jobs
         // (OIR-179: runners own waiting, not the turn loop).
@@ -144,6 +144,9 @@ pub(super) async fn loop_impl(
         }
         cutoffs = 0;
         if result.tool_calls.is_empty() {
+            if cancel.is_cancelled() {
+                return Err(TurnError::Cancelled);
+            }
             if apply_steer(store, sid, params)? {
                 continue;
             }

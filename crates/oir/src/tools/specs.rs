@@ -85,13 +85,14 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash",
-            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override, no per-call timeout); if the command is still running at 30 s (known-long commands — cargo test/build/check/clippy, scripts/check.sh, feature-gate — at 5 s) it is moved to the background and returns a [job <id> pid <n>] handle. Start anything expected to take more than a few seconds (builds, tests, linters, repo gates) with background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step (carrying the last 50 lines / ≤6,000 chars of output), so DO NOT POLL, and end your turn rather than sleeping to wait (a foreground sleep is rejected). job_status is only for a one-off status check and job_kill for a kill.",
+            description: "Run a shell command in the workspace; returns combined stdout/stderr and the exit code. A blocking call waits at most a fixed 30 s (no config override; known-long commands — cargo test/build/check/clippy, scripts/check.sh, feature-gate — at 5 s); if still running at the deadline it is moved to the background and returns a [job <id> pid <n>] handle. Optional timeout_ms (background or foreground) kills the process group when it expires and settles the job cancelled with outcome timeout; in the foreground the tool result reports the timeout and no extra bash-result is injected. Start anything expected to take more than a few seconds (builds, tests, linters, repo gates) with background: true directly — it returns the handle at once; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step (carrying the last 50 lines / ≤6,000 chars of output), so DO NOT POLL, and end your turn rather than sleeping to wait (a foreground sleep is rejected). job_status is only for a one-off status check and job_kill for a kill.",
             schema: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "Shell command to run (executed via `bash -lc`)."},
                     "background": {"type": "boolean", "description": "run in the background and return a [job <id> pid <n>] handle immediately, not bound by the blocking 30 s timeout; completion or kill arrives as a <bash-result job-id=\"…\"> message on a later step — DO NOT POLL"},
                     "notify": {"type": "boolean", "description": "with background only (default true): false makes the job silent — its completion neither wakes nor waits for the session; use it for servers and watchers"},
+                    "timeout_ms": {"type": "integer", "minimum": 1, "description": "optional per-call timeout in milliseconds (background and foreground): when it expires the process group is killed and the job settles cancelled with outcome timeout; omit for no timeout (foreground keeps the 30 s move-to-background deadline)"},
                     "write_paths": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -120,7 +121,7 @@ fn build_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "job_kill",
-            description: "Kill one of this session's jobs by job_id: bash process group, agent cancel token (steer handle cleared first), or peer cancel (queued fallback steers discarded, not run after cancel). Killing a finished agent job is an idempotent no-op.",
+            description: "Kill one of this session's jobs by job_id: bash process group, agent cancel token (steer handle cleared first), or peer cancel (queued fallback steers discarded, not run after cancel). Recursively kills the jobs it owns (bash/agent/peer children) and discards queued steer and stale pending results, which will not run afterwards; the parent receives one cancelled report. Killing a finished agent or peer job is an idempotent no-op (a finished bash job returns an error).",
             schema: json!({
                 "type": "object",
                 "properties": {

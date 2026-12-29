@@ -100,8 +100,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
     let (base, _bodies, server) = start_mock({
         let responses = responses.clone();
         move |n| {
-            // Slow third request: the queued-kill section below kills
-            // the real executor job while this response is in flight.
+            // Slow third request: queued-kill below kills the job in flight.
             if n >= 3 {
                 std::thread::sleep(std::time::Duration::from_millis(600));
             }
@@ -138,6 +137,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         first_prompt(&prep),
         &cancel,
         &mut no_events,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .await;
     assert_eq!(out.content, "FIRST");
@@ -163,6 +163,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         first_prompt(&prep2),
         &cancel,
         &mut no_events,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .await;
     assert_eq!(out2.content, "SECOND");
@@ -171,8 +172,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         ["user", "assistant", "user", "assistant"],
         "resume continues the same child session"
     );
-    // A finished child is not active: prompt falls through to continue
-    // (already exercised above), never to steer.
+    // A finished child is not active: prompt falls through to continue.
     assert_eq!(prompt_active_error(&fx.sid, &job_id), None);
     let err = steer_agent(&mut fx.store, &fx.sid, &job_id, "later")
         .expect_err("steer on a finished child must fail");
@@ -225,8 +225,7 @@ async fn turn_resume_steer_and_kill_queued_child() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
     assert_eq!(report.status, "cancelled", "{}", report.content);
-    // Logged (r2): agent_kill cancels only job_token, so the
-    // parent-stopped wake suppression must not fire.
+    // Logged (r2): agent_kill cancels only job_token, so wake stays on.
     assert!(report.wake, "agent_kill report wakes the parent");
     let row = crate::kernel::jobs::get(&queued_id).expect("row");
     assert_eq!(row.state, crate::kernel::jobs::JobState::Cancelled);

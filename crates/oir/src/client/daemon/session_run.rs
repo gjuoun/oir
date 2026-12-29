@@ -55,6 +55,7 @@ pub(crate) async fn run_session(
     shared: &Arc<Shared>,
     prompt: &PromptParts,
     emit: &mut dyn FnMut(Line),
+    sid_slot: &std::sync::Arc<std::sync::Mutex<Option<String>>>,
 ) {
     let Some(mut store) = open_store(cfg, shared, emit) else {
         return;
@@ -73,7 +74,12 @@ pub(crate) async fn run_session(
         return;
     }
     let lease = match shared.sessions.begin_run(&sid) {
-        Ok(lease) => lease,
+        Ok(lease) => {
+            if let Ok(mut slot) = sid_slot.lock() {
+                *slot = Some(sid.clone());
+            }
+            lease
+        }
         Err(msg) => {
             runtime_error(emit, msg);
             return;

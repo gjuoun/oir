@@ -1,73 +1,17 @@
 //! Peer job turn loop: runs one background peer turn at a time and
 //! hands the session back to the registry when idle.
 
-use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::job::{
     CompletedPeer, lock_registry, mirror_cancelled, mirror_registered, mirror_settled,
     peer_outcome, push_completed, transcript_path_for,
 };
+use super::job_guard::{Frozen, SettleGuard, zero_usage};
 use super::job_ops::{append_peer_events, append_turn_record};
 use super::job_report::notify_completion;
 use super::session::PeerSession;
 use crate::kernel::store::Store;
-
-fn zero_usage() -> Value {
-    json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true })
-}
-
-/// Settles the job as an error if the turn task panics or is aborted
-/// before its normal end, so a running slot can never leak silently.
-struct SettleGuard {
-    job_id: String,
-    peer: String,
-    name: String,
-    parent_sid: String,
-    armed: bool,
-}
-
-impl Drop for SettleGuard {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let mut reg = lock_registry();
-        push_completed(
-            &mut reg,
-            CompletedPeer {
-                parent_sid: self.parent_sid.clone(),
-                job_id: self.job_id.clone(),
-                peer: self.peer.clone(),
-                status: "error".to_owned(),
-                name: self.name.clone(),
-                outcome: crate::kernel::jobs::JobOutcome::Error,
-                report: "peer turn task ended unexpectedly".to_owned(),
-                transcript_path: transcript_path_for(&self.job_id)
-                    .to_string_lossy()
-                    .into_owned(),
-                usage: zero_usage(),
-                wake: true,
-            },
-        );
-        if let Some(entry) = reg.jobs.get_mut(&self.job_id) {
-            // Cancel the abandoned turn too: its turn task runs
-            // detached and would otherwise keep going.
-            if let Some(token) = entry.cancel.take() {
-                token.cancel();
-            }
-            entry.queue.clear();
-            entry.steer = None;
-            entry.running = false;
-        }
-        // S2: mirror the terminal row under the peer lock, then
-        // notify both waiters after releasing it.
-        mirror_cancelled(&self.job_id, crate::kernel::jobs::JobOutcome::Error);
-        drop(reg);
-        crate::kernel::jobs::notify_completion();
-        notify_completion();
-    }
-}
 
 /// Spawn the detached turn loop for one peer job.
 #[allow(clippy::too_many_arguments)]
@@ -128,6 +72,7 @@ async fn run_turns(
         // entry.cancel stays Some for the whole running lifetime and a
         // peer_kill landing between turns still cancels the next one.
         let mut stale = false;
+        let mut stale_watcher = None;
         let cancel = {
             let mut reg = lock_registry();
             let generation = reg.generation;
@@ -140,9 +85,11 @@ async fn run_turns(
                 }
                 Some(entry) => {
                     entry.running = false;
+                    entry.settling = false;
                     entry.cancel = None;
                     entry.queue.clear();
                     entry.steer = None;
+                    stale_watcher = entry.watcher_done.take();
                     stale = true;
                     CancellationToken::new()
                 }
@@ -156,6 +103,9 @@ async fn run_turns(
             // Shutdown (or eviction) raced the queue pop: drop the
             // session (kills a live child) instead of respawning, and
             // wake turn-end waiters now that running is cleared.
+            if let Some(watcher) = stale_watcher {
+                watcher.cancel();
+            }
             drop(session);
             mirror_cancelled(&job_id, crate::kernel::jobs::JobOutcome::Killed);
             crate::kernel::jobs::notify_completion();
@@ -163,15 +113,108 @@ async fn run_turns(
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
-        let (status, report, usage, updates) = match outcome {
+        let (mut status, report, usage, updates) = match outcome {
             Ok(out) => (out.status, out.report, out.usage, out.updates),
             Err(e) => ("error".to_owned(), e, zero_usage(), Vec::new()),
         };
         append_peer_events(&store, &job_id, &updates);
-        append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
+        // B6: freeze the round's terminal/next decision in ONE lock so a
+        // concurrent watcher/steer cannot flip outcome or leak a steer.
+        let mut session_slot = Some(session);
+        let mut old_watcher = None;
+        let frozen_gen;
+        let frozen = {
+            let mut reg = lock_registry();
+            let generation = reg.generation;
+            frozen_gen = generation;
+            match reg.jobs.get_mut(&job_id) {
+                Some(entry) if entry.generation == generation => {
+                    let timed_out = entry.timed_out;
+                    if timed_out {
+                        entry.timed_out = false;
+                        entry.queue.clear();
+                    }
+                    if timed_out || entry.queue.is_empty() {
+                        // B1: keep running=true and freeze with settling;
+                        // Lock 2 commits running=false + session/report.
+                        entry.settling = true;
+                        entry.cancel = None;
+                        entry.steer = None;
+                        old_watcher = entry.watcher_done.take();
+                        Frozen::Term {
+                            timed_out,
+                            save_session: true,
+                        }
+                    } else {
+                        let next_cancel = CancellationToken::new();
+                        entry.cancel = Some(next_cancel.clone());
+                        first_cancel = Some(next_cancel);
+                        Frozen::Next(entry.queue.remove(0))
+                    }
+                }
+                _ => {
+                    if let Some(entry) = reg.jobs.get_mut(&job_id) {
+                        entry.settling = true;
+                        entry.cancel = None;
+                        entry.queue.clear();
+                        entry.steer = None;
+                        old_watcher = entry.watcher_done.take();
+                    }
+                    Frozen::Term {
+                        timed_out: false,
+                        save_session: false,
+                    }
+                }
+            }
+        };
+        if let Some(watcher) = old_watcher {
+            watcher.cancel();
+        }
+        let is_term = matches!(frozen, Frozen::Term { .. });
+        if matches!(
+            frozen,
+            Frozen::Term {
+                timed_out: true,
+                ..
+            }
+        ) {
+            status = "timeout".to_owned();
+        }
         let outcome = peer_outcome(&status);
         let mirror_status = status.clone();
+        append_turn_record(&store, &job_id, &peer, &status, &report, &usage, &task);
+        // Rule 8: reclaim owned live jobs before the final report enqueues.
+        if is_term {
+            crate::kernel::jobs::kill_owned_silent(
+                &job_id,
+                crate::kernel::jobs::JobOutcome::Killed,
+            );
+        }
         let mut reg = lock_registry();
+        // B1: shutdown (generation bump) between Lock 1 and Lock 2 must
+        // not hand a live PeerSession back or emit a wake report.
+        let shutdown = is_term
+            && (reg.generation != frozen_gen
+                || reg
+                    .jobs
+                    .get(&job_id)
+                    .is_none_or(|e| e.generation != frozen_gen));
+        if shutdown {
+            if let Some(entry) = reg.jobs.get_mut(&job_id) {
+                entry.running = false;
+                entry.settling = false;
+                entry.cancel = None;
+                entry.steer = None;
+                entry.queue.clear();
+            }
+            mirror_cancelled(&job_id, crate::kernel::jobs::JobOutcome::Killed);
+            drop(reg);
+            drop(session_slot);
+            crate::kernel::jobs::notify_completion();
+            notify_completion();
+            break;
+        }
+        let wake = !crate::kernel::jobs::owner_stopped(&parent_sid);
         push_completed(
             &mut reg,
             CompletedPeer {
@@ -184,51 +227,31 @@ async fn run_turns(
                 report,
                 transcript_path: transcript_path_for(&job_id).to_string_lossy().into_owned(),
                 usage,
-                wake: true,
+                wake,
             },
         );
-        let generation = reg.generation;
-        let next = reg.jobs.get_mut(&job_id).and_then(|entry| {
-            if entry.generation != generation {
-                entry.cancel = None;
-                entry.running = false;
-                entry.queue.clear();
-                entry.steer = None;
-                None
-            } else if entry.queue.is_empty() {
-                entry.cancel = None;
-                entry.steer = None;
-                entry.session = Some(session);
-                entry.running = false;
-                None
-            } else {
-                // Pre-register the next turn's cancel token inside this
-                // lock: entry.running stays true and entry.cancel stays
-                // Some across the inter-turn boundary.
-                let next_cancel = CancellationToken::new();
-                entry.cancel = Some(next_cancel.clone());
-                first_cancel = Some(next_cancel);
-                session_opt = Some(session);
-                Some(entry.queue.remove(0))
-            }
-        });
-        // S2: final round mirrors to its terminal row under the
-        // peer lock (peer -> jobs) before either notify, so a
-        // parent runner sampling on the wake already sees the
-        // terminal row, and a concurrent continue cannot race a
-        // late mirror. Intermediate rounds already recorded their
-        // pending wake in push_completed under this same lock.
-        if next.is_none() {
-            mirror_settled(&job_id, &mirror_status);
-        }
-        drop(reg);
-        crate::kernel::jobs::notify_completion();
-        notify_completion();
-        match next {
-            Some(next_task) => {
+        match frozen {
+            Frozen::Next(next_task) => {
+                drop(reg);
+                crate::kernel::jobs::notify_completion();
+                notify_completion();
+                session_opt = session_slot.take();
                 task = next_task;
             }
-            None => break,
+            Frozen::Term { save_session, .. } => {
+                if let Some(entry) = reg.jobs.get_mut(&job_id) {
+                    entry.running = false;
+                    entry.settling = false;
+                    if save_session {
+                        entry.session = session_slot.take();
+                    }
+                }
+                mirror_settled(&job_id, &mirror_status);
+                drop(reg);
+                crate::kernel::jobs::notify_completion();
+                notify_completion();
+                break;
+            }
         }
     }
     guard.armed = false;

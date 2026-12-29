@@ -117,27 +117,34 @@ pub(super) fn steer_agent(
     ))
 }
 
+/// Inner kill used by the cascade: clear steer handle then cancel the job token.
+pub(crate) fn cancel_job(id: &str) {
+    crate::kernel::jobs::clear_steer(id);
+    if let Some(token) = crate::kernel::jobs::mark_cancelled(id) {
+        token.cancel();
+    }
+}
+
 /// Kill routing: queued and running jobs get their registry cancel
 /// token fired (the executor settles them cancelled and enqueues the
 /// report); a finished job is an idempotent no-op.
 pub(super) fn kill_agent(store: &mut Store, parent_sid: &str, id: &str) -> Result<String, String> {
     if let Some(row) = owned_row(parent_sid, id) {
         use crate::kernel::jobs::JobState;
+        // S3: clear steer and cancel the parent token first, then cascade
+        // into owned children and discard live stale pending.
+        if matches!(row.state, JobState::Queued | JobState::Running) {
+            cancel_job(id);
+            crate::kernel::jobs::kill_owned_silent(id, crate::kernel::jobs::JobOutcome::Killed);
+            crate::kernel::jobs::discard_live_target(id);
+        }
         match row.state {
             JobState::Queued => {
-                crate::kernel::jobs::clear_steer(id);
-                if let Some(token) = crate::kernel::jobs::cancel_token(id) {
-                    token.cancel();
-                }
                 return Ok(format!(
                     "Killed queued subagent job {id}; its report status is cancelled. Continue it later with agent_prompt and job_id {id}."
                 ));
             }
             JobState::Running => {
-                crate::kernel::jobs::clear_steer(id);
-                if let Some(token) = crate::kernel::jobs::cancel_token(id) {
-                    token.cancel();
-                }
                 return Ok(format!(
                     "Kill sent to running subagent job {id}; its report status will be cancelled. Continue it later with agent_prompt and job_id {id}."
                 ));

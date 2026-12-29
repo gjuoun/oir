@@ -7,12 +7,13 @@
 //   end_turn at once, like agy); busy: a second session/prompt is refused
 //   with -32603 while a prompt runs.
 // FAKE_ACP_DELAY_MS, FAKE_ACP_STOP.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const recordPath = process.env.FAKE_ACP_RECORD || "";
 const mode = process.env.FAKE_ACP_MODE || "set_model";
 const delayMs = Number(process.env.FAKE_ACP_DELAY_MS || 0);
+const gateFile = process.env.FAKE_ACP_GATE_FILE || "";
 const stopReason = process.env.FAKE_ACP_STOP || "end_turn";
 let cancelled = false;
 let permResolve = null;
@@ -119,6 +120,9 @@ async function handlePrompt(id, params) {
         content: [{ type: "content", content: { type: "text", text: "ACK-1" } }],
       },
     });
+  }
+  while (gateFile && !existsSync(gateFile) && !cancelled) {
+    await sleep(10);
   }
   let waited = 0;
   while (waited < delayMs && !cancelled) {

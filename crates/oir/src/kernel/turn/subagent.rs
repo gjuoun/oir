@@ -26,6 +26,8 @@ pub(super) struct PreparedAgent {
     pub(super) setup: TurnSetup,
     /// Steer queue of the running child (shared with its jobs registry entry).
     pub(super) steer_handle: VecSteer,
+    /// Optional per-job timeout in ms (registered with the job row).
+    pub(super) timeout_ms: Option<u64>,
 }
 
 pub(super) struct PreparedOutcome {
@@ -220,6 +222,7 @@ pub(super) async fn spawn_agent(
         plan,
         setup: child_setup,
         steer_handle,
+        timeout_ms: parsed.timeout_ms,
     })
 }
 

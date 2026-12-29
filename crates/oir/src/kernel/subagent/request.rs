@@ -59,6 +59,19 @@ pub struct AgentRequest {
     /// Optional user-chosen name for a new job; `None` when omitted
     /// or when `job_id` continues an existing job (ignored then).
     pub name: Option<String>,
+    /// Optional per-job timeout in milliseconds (prompt only; applies to
+    /// new and continued jobs).
+    pub timeout_ms: Option<u64>,
+}
+
+fn timeout_arg(input: &Value) -> Result<Option<u64>, SubagentError> {
+    match input.get("timeout_ms") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(ms) if crate::kernel::jobs::valid_timeout_ms(ms) => Ok(Some(ms)),
+            _ => Err(SubagentError::InvalidTimeout(v.to_string())),
+        },
+    }
 }
 
 /// Backward-compatible alias: a spawn request is an agent request whose
@@ -196,12 +209,18 @@ fn parse_with_action(
             None => None,
         }
     };
+    let timeout_ms = if action == AgentAction::Prompt {
+        timeout_arg(input)?
+    } else {
+        None
+    };
     Ok(AgentRequest {
         action,
         task,
         preset,
         preset_explicit,
         job_id,
+        timeout_ms,
         // Pure-whitespace counts as absent (str_field trims/filters).
         workdir: str_field(input, "workdir").map(ToOwned::to_owned),
         context,

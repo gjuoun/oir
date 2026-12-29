@@ -87,6 +87,7 @@ async fn agent_model_template_overrides_child_spec() {
         first_prompt(&prep),
         &cancel,
         &mut no_events,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .await;
     assert_eq!(out.content, "PRO REPORT");
@@ -141,6 +142,7 @@ async fn agent_model_absent_keeps_parent_spec() {
         first_prompt(&prep),
         &cancel,
         &mut no_events,
+        &std::sync::atomic::AtomicBool::new(false),
     )
     .await;
     assert_eq!(out.content, "PLAIN REPORT");

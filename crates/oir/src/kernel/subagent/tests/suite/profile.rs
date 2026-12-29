@@ -175,7 +175,15 @@ mod suite {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            ["context", "job_id", "name", "preset", "task", "workdir"]
+            [
+                "context",
+                "job_id",
+                "name",
+                "preset",
+                "task",
+                "timeout_ms",
+                "workdir"
+            ]
         );
         assert_eq!(schema["properties"]["workdir"]["type"], json!("string"));
         assert_eq!(schema["required"], json!(["task"]));

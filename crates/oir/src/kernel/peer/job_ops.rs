@@ -3,8 +3,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::Mutex;
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -138,6 +136,11 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
             "peer job {job_id} is not running; use peer_prompt with job_id {job_id} to continue it"
         ));
     }
+    if entry.settling || entry.timed_out {
+        return Err(format!(
+            "peer job {job_id} is finishing; wait for its report, then continue with peer_prompt"
+        ));
+    }
     let peer = entry.peer.clone();
     // A turn already being cancelled cannot take a native steer (its
     // run is over and finish_run clears slot state), so queue the text
@@ -183,6 +186,11 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
                 "peer job {job_id} is no longer running; use peer_prompt with job_id {job_id} to continue it"
             ));
         }
+        if entry.settling || entry.timed_out {
+            return Err(format!(
+                "peer job {job_id} is finishing; wait for its report, then continue with peer_prompt"
+            ));
+        }
         push_steer(entry, &job_id, task)?;
         return Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })));
     }
@@ -204,7 +212,16 @@ fn push_steer(entry: &mut super::job::JobEntry, job_id: &str, task: String) -> R
 
 pub(super) fn kill(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_kill requires job_id".to_owned())?;
-    kill_by_id(&ctx.parent_sid, &job_id)
+    let live = lock_registry()
+        .jobs
+        .get(&job_id)
+        .is_some_and(|e| e.parent_sid == ctx.parent_sid && e.running);
+    let res = kill_by_id(&ctx.parent_sid, &job_id)?;
+    if live {
+        crate::kernel::jobs::kill_owned_silent(&job_id, crate::kernel::jobs::JobOutcome::Killed);
+        crate::kernel::jobs::discard_live_target(&job_id);
+    }
+    Ok(res)
 }
 
 /// Owner-checked peer kill by id (job_kill): under the registry lock,
@@ -273,19 +290,4 @@ pub fn kill_all_children() {
     super::acp_live::kill_all_live_children();
     crate::kernel::jobs::notify_completion();
     super::job_report::notify_completion();
-}
-
-/// Test-only gate serializing tests that register real peer jobs
-/// against the process-global registry/slot cap.
-#[cfg(test)]
-#[must_use]
-pub fn job_test_gate() -> &'static Mutex<()> {
-    static GATE: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
-    GATE.get_or_init(|| Mutex::new(()))
-}
-
-/// Number of currently running peer jobs (tests/diagnostics).
-#[must_use]
-pub fn running_count() -> usize {
-    lock_registry().jobs.values().filter(|e| e.running).count()
 }

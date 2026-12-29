@@ -15,8 +15,10 @@ fn job(id: &str, status: JobStatus, notified: bool, notify: bool) -> Job {
         status,
         output: Arc::new(Mutex::new(Capture::default())),
         kill_requested: Arc::new(AtomicBool::new(false)),
+        timed_out: false,
         notified,
         notify,
+        foreground: false,
     }
 }
 
@@ -107,6 +109,9 @@ fn push_job_at_capacity_evicts_finished_and_unmirrors() {
         Arc::new(Mutex::new(Capture::default())),
         Arc::new(AtomicBool::new(false)),
         true,
+        std::time::Instant::now(),
+        None,
+        false,
     )
     .expect("65th push evicts");
     let after: Vec<String> = {

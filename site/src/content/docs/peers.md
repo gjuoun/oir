@@ -21,10 +21,11 @@ peer 是具有独立循环、上下文、工具与模型的 coding agent（外�
 - 带 `job_id` 调用 `peer_prompt` 时如果 job 还在运行会报错并提示改用 `peer_steer`；对非 running job 调用 `peer_steer` 会报错并提示改用 `peer_prompt`（带 `job_id`）。
 - 模型、努力程度与模式只在模板里配置，工具参数里没有这些字段。
 - `workdir`（可选，仅新开 job）：peer 的工作目录，即子进程 cwd 与 `session/new` 的 cwd。优先级为调用参数 > 父会话 cwd；相对路径相对父会话 cwd 解析，目录必须已存在（不存在或不是目录立即报错，不占并发槽位）；空白报错；带 `job_id` 续跑时忽略。
+- `timeout_ms`（可选，新开与续跑都生效，从登记计时）：到期取消当前 turn 并只推一条终态 `outcome=timeout` 报告；不传则无超时。
 
 `peer_steer` 把指令作为同一 session 的第二条 `session/prompt` 发出（harness 把当前 turn 交给它；若 harness 忙时拒绝，则在当前 prompt 结束后作为同一轮的下一条 prompt 重发）。指令送达运行中的轮次时 ack **不带** `fallback`；若此刻未在跑（如启动中/轮间/取消中）则回退排队并带 `fallback: true`；排队上限 64 条（超出报错）。
 
-`peer_kill` 取消 job 的当前 turn（session 保留，仍可用 `peer_prompt` + `job_id` 续跑）；idle job 返回幂等 ack（`status: "idle"`）。缺 `job_id` 或未知 `job_id` 返回错误（`is_error`）；已排队的 fallback steer 在 kill 时被丢弃（先清队列与 steer handle 再取消；启动阶段被取消的 job 例外，其已排队 steer 以 error 报告丢弃）。
+`peer_kill` 取消 job 的当前 turn（session 保留，仍可用 `peer_prompt` + `job_id` 续跑）；idle job 返回幂等 ack（`status: "idle"`）。缺 `job_id` 或未知 `job_id` 返回错误（`is_error`）；kill 连带递归终止该 job 名下的子 job（bash/agent/peer），并丢弃已排队的 fallback steer 与 stale pending（先清队列与 steer handle 再取消），排队 steer 之后不会再跑；父会话会收到一条 cancelled 报告（启动阶段被取消的 job 例外，其已排队 steer 以 error 报告丢弃）。
 
 ## 并发上限
 
@@ -52,5 +53,6 @@ agy | acp | cmd: agy acp --dangerously-skip-permissions | desc: agycode（helium
 ## 限制
 
 - 旧的 `type: oir` 模板已删除：模板文件会报错并提示迁移——改用 `agents/*.md` 的 subagent 模板。
-- `peer_steer` 以第二条 `session/prompt` 送达同一 session（ACP 没有专门的 steer 方法）：harness 交权时前一条 prompt 先以 `end_turn` 结束，本轮等 steer prompt 的响应再结算；harness 忙时拒绝该请求则在当前 prompt 结束后把指令作为同一轮的下一条 prompt 重发。`peer_kill` 只取消当前 turn 并丢弃已排队的 fallback steer（启动阶段被取消的 job 例外，其排队 steer 以 error 报告呈现）。
+- `peer_steer` 以第二条 `session/prompt` 送达同一 session（ACP 没有专门的 steer 方法）：harness 交权时前一条 prompt 先以 `end_turn` 结束，本轮等 steer prompt 的响应再结算；harness 忙时拒绝该请求则在当前 prompt 结束后把指令作为同一轮的下一条 prompt 重发。`peer_kill` 取消当前 turn，连带递归终止该 job 名下的子 job，并丢弃已排队的 fallback steer 与 stale pending——排队 steer 之后不会再执行，父会话收到一条 cancelled 报告（启动阶段被取消的 job 例外，其排队 steer 以 error 报告呈现）。
 - job 的子进程死亡后会尝试用 `session/load` 恢复同一 session；harness 不支持时报错并提示新开 job。
+- peer job 没有 daemon session 租约，`oir session stop <peer_job_id>` 会报 not running；终止 peer 请用 `peer_kill` / `job_kill`。

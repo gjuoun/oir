@@ -10,7 +10,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
 mod codemode;
 mod codemode_agent;
 mod codemode_agent_bg;
@@ -51,6 +50,7 @@ mod agent_tools;
 mod append_prompt;
 mod background_notify;
 mod background_notify_race;
+mod job_cascade;
 mod job_tools;
 mod runner_support;
 mod steer;

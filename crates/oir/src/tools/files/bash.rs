@@ -37,15 +37,23 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             .get("run_in_background")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+    let call_timeout_ms = match input.get("timeout_ms") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_u64() {
+            Some(ms) if crate::kernel::jobs::valid_timeout_ms(ms) => Some(ms),
+            _ => return ToolOutput::err("timeout_ms must be a positive integer within bounds"),
+        },
+    };
     if background {
         let notify = input.get("notify").and_then(Value::as_bool).unwrap_or(true);
         // Starting a background job only forks the shell and registers two
         // watcher threads; nothing waits on the child here.
-        return match crate::tools::shell::spawn_background(
+        return match crate::tools::shell::spawn_background_with_timeout(
             command,
             &ctx.cwd,
             ctx.session.clone(),
             notify,
+            call_timeout_ms,
         ) {
             Ok(handle) => {
                 let text = if notify {
@@ -74,7 +82,15 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     }
     // write_paths is part of the oi schema; M1 has no OS sandbox, so it is ignored.
     let timeout_ms = foreground_timeout_ms(command, ctx);
-    match run_blocking(command, &ctx.cwd, ctx.session.clone(), timeout_ms).await {
+    match run_blocking(
+        command,
+        &ctx.cwd,
+        ctx.session.clone(),
+        timeout_ms,
+        call_timeout_ms,
+    )
+    .await
+    {
         Ok(BlockingResult::Completed { output, exit_code }) => {
             let text_bytes = output;
             let text = String::from_utf8_lossy(&text_bytes);
@@ -86,6 +102,40 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             ToolOutput {
                 content: format!("{text}{sep}[exit code {exit_code}]"),
                 is_error: exit_code != 0,
+                change: None,
+                images: Vec::new(),
+            }
+        }
+        Ok(BlockingResult::TimedOut {
+            output,
+            exit_code,
+            timeout_ms,
+        }) => {
+            let text = String::from_utf8_lossy(&output);
+            let sep = if !text.is_empty() && !text.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            ToolOutput {
+                content: format!(
+                    "{text}{sep}[timeout after {timeout_ms} ms; process group killed (exit code {exit_code})]"
+                ),
+                is_error: true,
+                change: None,
+                images: Vec::new(),
+            }
+        }
+        Ok(BlockingResult::Killed { output, exit_code }) => {
+            let text = String::from_utf8_lossy(&output);
+            let sep = if !text.is_empty() && !text.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            ToolOutput {
+                content: format!("{text}{sep}[killed (exit code {exit_code})]"),
+                is_error: true,
                 change: None,
                 images: Vec::new(),
             }
@@ -130,8 +180,9 @@ fn foreground_sleep(command: &str) -> bool {
 }
 
 /// The blocking bash deadline: fixed at 30 s. `ctx.bash_timeout_ms` is an
-/// internal unit-test seam only (production keeps it None); a per-call
-/// `timeout_ms` is ignored — the model cannot extend the deadline.
+/// internal unit-test seam only (production keeps it None); per-call
+/// `timeout_ms` is a separate job timeout that kills the process group
+/// and settles cancelled/timeout (foreground returns a timeout result).
 pub(crate) fn blocking_timeout_ms(ctx: &ToolCtx) -> i64 {
     ctx.bash_timeout_ms
         .map_or(DEFAULT_BASH_TIMEOUT_MS, i64::from)

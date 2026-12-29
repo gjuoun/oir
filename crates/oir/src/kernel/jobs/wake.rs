@@ -33,6 +33,10 @@ pub(super) fn drop_locked(reg: &mut Registry, job_id: &str) {
     reg.pending_wake.remove(job_id);
 }
 
+pub(super) fn drop_owner_locked(reg: &mut Registry, owner: &str) {
+    reg.pending_wake.retain(|_, (o, _)| o != owner);
+}
+
 pub(super) fn push_capped(reg: &mut Registry, done: CompletedAgent) {
     let same = reg
         .completed

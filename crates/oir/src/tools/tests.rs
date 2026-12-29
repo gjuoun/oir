@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 mod bash;
+mod bash_timeout;
 mod edit;
 mod media_read;
 mod output;
@@ -75,7 +76,7 @@ async fn tools_specs_in_order() {
         assert_eq!(actual, required);
     }
     let bash = &list[4];
-    assert!(bash.schema["properties"].get("timeout_ms").is_none());
+    assert!(bash.schema["properties"].get("timeout_ms").is_some());
     assert!(bash.description.contains("30 s"), "{}", bash.description);
     assert!(
         bash.description.contains("background: true"),

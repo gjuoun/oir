@@ -2,6 +2,14 @@ use std::sync::Arc;
 
 use crate::kernel::llm::Usage;
 
+/// Upper bound accepted for per-job timeout_ms (10 years).
+pub const MAX_TIMEOUT_MS: u64 = 10 * 365 * 24 * 60 * 60 * 1000;
+
+/// True for a usable positive per-job timeout within the safe bound.
+pub fn valid_timeout_ms(ms: u64) -> bool {
+    ms > 0 && ms <= MAX_TIMEOUT_MS
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum JobKind {
     Bash,

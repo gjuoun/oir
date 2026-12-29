@@ -221,6 +221,8 @@ pub(crate) async fn handle_connection<S>(
     };
     // Run the session in its own local task so the connection future stays
     // tiny while the turn awaits the model (OIR-130d).
+    let sid_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let shared_conn = Arc::clone(&shared);
     let session_task = {
         let queue = Arc::clone(&queue);
         let mut emit = move |line: Line| {
@@ -230,8 +232,9 @@ pub(crate) async fn handle_connection<S>(
                 queue.push(encoded);
             }
         };
+        let sid_slot_task = Arc::clone(&sid_slot);
         let fut = async move {
-            run_session(&cfg, &shared, &prompt, &mut emit).await;
+            run_session(&cfg, &shared, &prompt, &mut emit, &sid_slot_task).await;
         };
         tokio::task::spawn_local(fut)
     };
@@ -244,6 +247,14 @@ pub(crate) async fn handle_connection<S>(
             _ = &mut session_task => completed = true,
             () = &mut closed => {
                 append_log(&log_path, "client disconnected; session aborted");
+                let sid = sid_slot.lock().ok().and_then(|s| s.clone());
+                if let Some(sid) = &sid {
+                    shared_conn.sessions.mark_stopped(sid);
+                    crate::kernel::jobs::kill_owned_silent(
+                        sid,
+                        crate::kernel::jobs::JobOutcome::Killed,
+                    );
+                }
                 session_task.abort();
             }
         }
@@ -251,11 +262,9 @@ pub(crate) async fn handle_connection<S>(
     if !completed {
         let _ = session_task.await;
         // B6: the runner is gone (task aborted above, lease dropped
-        // by the await). If any owner still has a pending wake,
-        // nudge the jobs notify so the watchdog starts a detached
-        // wake turn instead of the result stranding. The watchdog
-        // re-checks running/stopped per owner, and this fires once
-        // per disconnect — no self-sustaining loop.
+        // by the await). This Run session was marked stopped above, so
+        // the watchdog refuses to wake it; the nudge only serves other
+        // owners with a pending wake (no self-sustaining loop).
         if !crate::kernel::jobs::pending_wake_owners().is_empty() {
             crate::kernel::jobs::notify_completion();
         }

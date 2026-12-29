@@ -87,38 +87,6 @@ async fn tools_bash_timeout() {
 }
 
 #[tokio::test]
-async fn tools_bash_ignores_call_timeout_ms() {
-    let tmp = TempDir::new("bash-ctx-timeout");
-    let mut ctx = tmp.ctx();
-    ctx.bash_timeout_ms = Some(150);
-    for input in [
-        json!({"command": "printf started; sleep 30"}),
-        json!({"command": "printf started; sleep 30", "timeout_ms": 400}),
-    ] {
-        let started = std::time::Instant::now();
-        let out = execute("bash", &input, &ctx).await;
-        let elapsed = started.elapsed();
-        assert!(!out.is_error, "{}", out.content);
-        assert!(
-            out.content
-                .contains("Still running after 150 ms — moved to background"),
-            "{}",
-            out.content
-        );
-        assert!(out.content.contains("DO NOT POLL"), "{}", out.content);
-        assert!(
-            elapsed < std::time::Duration::from_secs(2),
-            "elapsed {elapsed:?}"
-        );
-        let id = job_id_of(&out.content);
-        let killed = execute("process", &json!({"action": "kill", "job_id": id}), &ctx).await;
-        assert!(!killed.is_error, "{}", killed.content);
-        let after = poll_status(&ctx, &id, "killed").await;
-        assert!(after.contains("killed"), "{after}");
-    }
-}
-
-#[tokio::test]
 async fn tools_bash_rejects_foreground_sleep() {
     let tmp = TempDir::new("bash-sleep");
     let ctx = tmp.ctx();

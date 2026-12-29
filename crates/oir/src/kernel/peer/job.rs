@@ -65,6 +65,26 @@ pub(super) struct JobEntry {
     /// Shutdown generation this job was started under; kill_all_children
     /// bumps the registry generation, so stale jobs may not respawn.
     pub(super) generation: u64,
+    /// Set by the timeout watcher before it cancels the current turn.
+    pub(super) timed_out: bool,
+    /// Cancellation handle for the job's deadline watcher task.
+    pub(super) watcher_done: Option<CancellationToken>,
+    /// Terminal round decided under Lock 1; still running=true until
+    /// Lock 2 commits the final report and session hand-back.
+    pub(super) settling: bool,
+}
+
+/// Optional positive integer timeout_ms argument for peer_prompt.
+pub(super) fn timeout_arg(input: &Value) -> Result<Option<u64>, String> {
+    match input.get("timeout_ms") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(ms) if crate::kernel::jobs::valid_timeout_ms(ms) => Ok(Some(ms)),
+            _ => Err(format!(
+                "timeout_ms must be a positive integer within bounds (got {v})"
+            )),
+        },
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +129,51 @@ pub(super) fn push_completed(reg: &mut Registry, done: CompletedPeer) {
     // peer and jobs waiters after releasing it.
 }
 
+/// Drop stale uninjected peer reports for job_id only while its entry is
+/// still running; terminal rows keep their report (B2).
+pub(crate) fn discard_completed_if_live(job_id: &str) -> bool {
+    let mut reg = lock_registry();
+    if !reg.jobs.get(job_id).is_some_and(|e| e.running) {
+        return false;
+    }
+    let before = reg.completed.len();
+    reg.completed.retain(|c| c.job_id != job_id);
+    crate::kernel::jobs::drop_pending_wake(job_id);
+    reg.completed.len() < before
+}
+
+/// Drop every uninjected peer report destined to a torn-down parent (B3).
+pub(crate) fn discard_for_parent(parent_sid: &str) -> usize {
+    let mut reg = lock_registry();
+    let removed: Vec<String> = reg
+        .completed
+        .iter()
+        .filter(|c| c.parent_sid == parent_sid)
+        .map(|c| c.job_id.clone())
+        .collect();
+    let count = removed.len();
+    reg.completed.retain(|c| c.parent_sid != parent_sid);
+    for id in &removed {
+        crate::kernel::jobs::drop_pending_wake(id);
+    }
+    count
+}
+
+/// Test-only gate serializing tests that register real peer jobs
+/// against the process-global registry/slot cap.
+#[cfg(test)]
+#[must_use]
+pub fn job_test_gate() -> &'static Mutex<()> {
+    static GATE: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(()))
+}
+
+/// Number of currently running peer jobs (tests/diagnostics).
+#[must_use]
+pub fn running_count() -> usize {
+    lock_registry().jobs.values().filter(|e| e.running).count()
+}
+
 pub(super) fn lock_registry() -> std::sync::MutexGuard<'static, Registry> {
     registry()
         .lock()
@@ -145,6 +210,7 @@ pub(super) fn peer_outcome(status: &str) -> crate::kernel::jobs::JobOutcome {
         "" | "completed" | "end_turn" => JobOutcome::Ok,
         "max_tokens" => JobOutcome::MaxTokens,
         "cancelled" => JobOutcome::Killed,
+        "timeout" => JobOutcome::Timeout,
         _ => JobOutcome::Error,
     }
 }
@@ -181,7 +247,10 @@ pub(super) fn mirror_registered(job_id: &str, parent_sid: &str, name: &str) {
 /// Mirror one peer turn settling with no follow-up turn queued.
 pub(super) fn mirror_settled(job_id: &str, status: &str) {
     let outcome = peer_outcome(status);
-    let state = if outcome == crate::kernel::jobs::JobOutcome::Killed {
+    let state = if matches!(
+        outcome,
+        crate::kernel::jobs::JobOutcome::Killed | crate::kernel::jobs::JobOutcome::Timeout
+    ) {
         crate::kernel::jobs::JobState::Cancelled
     } else {
         crate::kernel::jobs::JobState::Done

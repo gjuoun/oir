@@ -103,6 +103,9 @@ pub async fn execute_tool_use(
             effective_input = rewritten.clone();
         }
     }
+    if cancel.is_cancelled() {
+        return ToolResultPayload::error(id, name, "tool call skipped: turn cancelled".to_owned());
+    }
     // process races the turn cancel token so a cancelled turn does not
     // wait on the tool call.
     let out = if name == "process" {

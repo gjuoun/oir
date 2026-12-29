@@ -66,19 +66,22 @@ pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, Tur
         } else {
             format!("\n{}", crate::kernel::jobs::escape_body(&job.tail))
         };
-        let text = if job.status_label == "killed" {
-            format!(
+        let text = match job.outcome {
+            crate::kernel::jobs::JobOutcome::Killed => format!(
                 "<bash-result job-id=\"{}\">\nkilled: {}{}\n</bash-result>",
                 job.id, job.command, tail
-            )
-        } else {
-            format!(
+            ),
+            crate::kernel::jobs::JobOutcome::Timeout => format!(
+                "<bash-result job-id=\"{}\">\ntimeout: {}{}\n</bash-result>",
+                job.id, job.command, tail
+            ),
+            _ => format!(
                 "<bash-result job-id=\"{}\">\ncompleted (exit {}): {}{}\n</bash-result>",
                 job.id,
                 job.exit_code.unwrap_or(-1),
                 job.command,
                 tail
-            )
+            ),
         };
         let payload = json!({ "text": text, "source": "harness" }).to_string();
         store.append(

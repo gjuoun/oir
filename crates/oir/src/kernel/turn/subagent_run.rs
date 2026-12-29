@@ -21,6 +21,7 @@ pub(super) async fn run_prepared_child(
     prompt: Option<&str>,
     cancel: &CancellationToken,
     on_event: &mut dyn FnMut(TurnEvent),
+    timed_out: &std::sync::atomic::AtomicBool,
 ) -> PreparedOutcome {
     let child_cancel = cancel.child_token();
     let mut child_opts = opts.clone();
@@ -51,13 +52,21 @@ pub(super) async fn run_prepared_child(
             .head_path(&prep.plan.job_id)
             .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.job_id));
         let report_path = subagent::write_report(&report).unwrap_or_default();
+        let timed_out = timed_out.load(std::sync::atomic::Ordering::SeqCst);
+        let content = if !report.is_empty() {
+            report
+        } else if timed_out {
+            "timeout: subagent job timed out".to_owned()
+        } else {
+            "cancelled: subagent job was killed".to_owned()
+        };
         return PreparedOutcome {
-            content: if report.is_empty() {
-                "cancelled: subagent job was killed".to_owned()
+            content,
+            status: if timed_out {
+                "timeout".to_owned()
             } else {
-                report
+                "cancelled".to_owned()
             },
-            status: "cancelled".to_owned(),
             usage: Usage::default(),
             report_path,
         };

@@ -1,7 +1,12 @@
 //! Output-tail helpers for background shell jobs: last-N-lines
 //! extraction, char-boundary clipping, and completed-job takeover.
 
-use super::jobs::{CompletedJob, first_line, registry};
+use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::Instant;
+
+use super::jobs::{CompletedJob, JobStatus, first_line, registry};
 
 pub(super) fn tail_lines(text: &str, lines: usize) -> String {
     if lines == 0 {
@@ -48,12 +53,18 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .text();
         let text = String::from_utf8_lossy(&text_bytes).into_owned();
+        let outcome = match job.status {
+            JobStatus::Killed { .. } => crate::kernel::jobs::JobOutcome::Killed,
+            JobStatus::TimedOut { .. } => crate::kernel::jobs::JobOutcome::Timeout,
+            JobStatus::Completed { .. } | JobStatus::Running => crate::kernel::jobs::JobOutcome::Ok,
+        };
         done.push(CompletedJob {
             id: job.id.clone(),
             command: first_line(&job.command).to_string(),
             exit_code: job.status.exit_code(),
             status_label: job.status.label(),
             tail: completed_tail(&text),
+            outcome,
         });
     }
     let taken_ids: Vec<String> = done.iter().map(|d| d.id.clone()).collect();
@@ -65,6 +76,137 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
     }
     drop(reg);
     done
+}
+
+pub(super) fn completion_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+/// True when the session still has a running background job with notify=true.
+pub fn has_running_notify(owner: &str) -> bool {
+    let reg = registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    reg.jobs
+        .iter()
+        .any(|job| job.notify && job.owner.as_deref() == Some(owner) && !job.status.is_finished())
+}
+
+/// Waits for any notify=true job owned by `owner` to finish.
+pub async fn wait_completed(owner: &str) {
+    loop {
+        let notified = completion_notify().notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let (running, ready) = {
+            let reg = registry()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut running = false;
+            let mut ready = false;
+            for job in &reg.jobs {
+                if !job.notify || job.owner.as_deref() != Some(owner) {
+                    continue;
+                }
+                if job.status.is_finished() {
+                    ready |= !job.notified;
+                } else {
+                    running = true;
+                }
+            }
+            (running, ready)
+        };
+        if !running || ready {
+            return;
+        }
+        notified.await;
+    }
+}
+
+/// Kill the job's process group at its deadline if the row is still
+/// Running, marking it timed out so the waiter settles Cancelled/Timeout.
+pub(super) fn spawn_watchdog(id: String, deadline: Instant) {
+    thread::spawn(move || {
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            thread::sleep((deadline - now).min(std::time::Duration::from_millis(50)));
+            let running = registry().lock().is_ok_and(|reg| {
+                reg.jobs
+                    .iter()
+                    .any(|j| j.id == id && matches!(j.status, JobStatus::Running))
+            });
+            if !running {
+                return;
+            }
+        }
+        timeout_job(&id);
+    });
+}
+
+/// Mark a still-running job timed out and kill its process group.
+/// An already-externally-killed job (kill_requested set under the shell
+/// lock) loses the race so timeout never overrides kill (S1).
+pub(super) fn timeout_job(id: &str) -> bool {
+    let pid = {
+        let Ok(mut reg) = registry().lock() else {
+            return false;
+        };
+        let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id) else {
+            return false;
+        };
+        if !matches!(job.status, JobStatus::Running) || job.kill_requested.load(Ordering::SeqCst) {
+            return false;
+        }
+        job.timed_out = true;
+        job.kill_requested.store(true, Ordering::SeqCst);
+        job.pid
+    };
+    super::blocking::kill_group_sync(pid);
+    true
+}
+
+/// Promotion clears the foreground flag so later kills settle as background.
+pub(super) fn mark_background(id: &str) {
+    if let Ok(mut reg) = registry().lock()
+        && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id)
+    {
+        job.foreground = false;
+    }
+}
+
+/// Cascade teardown: discard every shell job's pending result owned by
+/// owner; suppress_live also flips live rows to silent (B3).
+pub fn discard_for_owner(owner: &str, suppress_live: bool) {
+    let Ok(mut reg) = registry().lock() else {
+        return;
+    };
+    for job in &mut reg.jobs {
+        if job.owner.as_deref() != Some(owner) {
+            continue;
+        }
+        if job.status.is_finished() || suppress_live {
+            job.notified = true;
+        }
+        if suppress_live {
+            job.notify = false;
+        }
+        crate::kernel::jobs::drop_pending_wake(&job.id);
+    }
+}
+
+/// Discard one job's pending result (called for terminal rows in cascade).
+pub fn discard_job(id: &str) {
+    let Ok(mut reg) = registry().lock() else {
+        return;
+    };
+    if let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id) {
+        job.notified = true;
+        crate::kernel::jobs::drop_pending_wake(id);
+    }
 }
 
 #[cfg(test)]

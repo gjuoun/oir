@@ -181,13 +181,23 @@ pub(super) async fn job_kill(
 ) -> Result<String, String> {
     crate::tools::shell::record_tool_call(parent_sid, false);
     let row = crate::kernel::jobs::get_for_owner(parent_sid, id).ok_or_else(|| unknown(id))?;
+    let live = matches!(row.state, JobState::Queued | JobState::Running);
     match row.kind {
-        JobKind::Bash => crate::tools::shell::kill_bash_for_owner(parent_sid, id).await,
-        JobKind::Agent => {
-            crate::kernel::jobs::clear_steer(id);
-            kill_agent(store, parent_sid, id)
+        JobKind::Bash => {
+            if live {
+                crate::kernel::jobs::pre_kill(id);
+            }
+            crate::tools::shell::kill_bash_for_owner(parent_sid, id).await
         }
-        JobKind::Peer => crate::kernel::peer::kill_by_id(parent_sid, id),
+        JobKind::Agent => kill_agent(store, parent_sid, id),
+        JobKind::Peer => {
+            let res = crate::kernel::peer::kill_by_id(parent_sid, id);
+            if live && res.is_ok() {
+                crate::kernel::jobs::kill_owned_silent(id, crate::kernel::jobs::JobOutcome::Killed);
+                crate::kernel::jobs::discard_live_target(id);
+            }
+            res
+        }
     }
 }
 
