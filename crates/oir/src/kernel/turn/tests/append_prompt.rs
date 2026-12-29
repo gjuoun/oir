@@ -1,5 +1,5 @@
 use super::agent_support::{
-    TEST_WORKER_PROMPT, child_body, job_id_from_spawn, parent_bodies, run_routed_seq_full,
+    TEST_WORKER_PROMPT, child_body, job_id_from_spawn, parent_bodies, run_routed_seq_full_impl,
     test_templates,
 };
 use super::*;
@@ -83,7 +83,7 @@ fn text_resp(text: &str) -> Vec<u8> {
 async fn turn_root_system_prompt_gets_append_child_does_not() {
     let agent_args = serde_json::to_string(&json!({"task": "find x", "preset": "worker"})).unwrap();
     let p = params_with(Some("BASE-WITH-SKILLS"), Some("ROOT-APPEND-MARKER"));
-    let (fx, bodies, outcome) = run_routed_seq_full(
+    let (fx, bodies, outcome) = run_routed_seq_full_impl(
         "append-root-child",
         "delegate",
         vec![
@@ -99,6 +99,7 @@ async fn turn_root_system_prompt_gets_append_child_does_not() {
         &p,
         test_templates(),
         None,
+        true,
     )
     .await;
     assert!((2..=3).contains(&outcome.steps), "{outcome:?}");
