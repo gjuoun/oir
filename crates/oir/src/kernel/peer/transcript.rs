@@ -1,7 +1,10 @@
 //! Peer transcript files: path derivation and private append-only
 //! opens (file 0600, directory 0700, no symlinks) split from job.rs.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+use crate::kernel::config::config_dir_from;
 
 /// Cap for one harness stderr log; a larger log is truncated to zero
 /// at the next spawn so long-lived resumed sessions cannot grow it
@@ -17,18 +20,67 @@ pub(super) fn clean_controls(text: &str) -> String {
         .collect()
 }
 
-/// Transcript path for a job: temp_dir/oir/peer-<job>-transcript.jsonl
-/// (same root as subagent report files). The job id is reduced to safe
-/// path characters before use.
-#[must_use]
-pub fn transcript_path_for(job_id: &str) -> PathBuf {
+fn transcript_file(job_id: &str) -> String {
     let safe: String = job_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
         .collect();
-    std::env::temp_dir()
-        .join("oir")
-        .join(format!("peer-{safe}-transcript.jsonl"))
+    format!("peer-{safe}-transcript.jsonl")
+}
+
+/// Transcript path under an explicit config dir:
+/// `<config dir>/transcripts/peer-<job>-transcript.jsonl` (pure,
+/// for tests injecting the config dir without touching env).
+#[must_use]
+pub fn transcript_path_in(config_dir: &Path, job_id: &str) -> PathBuf {
+    config_dir.join("transcripts").join(transcript_file(job_id))
+}
+
+/// Transcript path from an explicit env map: config dir
+/// `transcripts/` (same resolution as daemon paths), falling back to
+/// the legacy temp_dir/oir root when no config dir resolves. The job
+/// id is reduced to safe path characters before use.
+#[must_use]
+pub fn transcript_path_from(env: &BTreeMap<String, String>, job_id: &str) -> PathBuf {
+    match config_dir_from(env) {
+        Some(dir) => transcript_path_in(&dir, job_id),
+        None => std::env::temp_dir()
+            .join("oir")
+            .join(transcript_file(job_id)),
+    }
+}
+
+/// Transcript path for a job, resolved from the process env.
+#[must_use]
+pub fn transcript_path_for(job_id: &str) -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = test_root() {
+        return transcript_path_in(&dir, job_id);
+    }
+    transcript_path_from(&std::env::vars().collect(), job_id)
+}
+
+/// Test-only override root: job-level tests inject a private temp dir
+/// (drop-cleaned) so no test ever writes into the host's
+/// `$HOME/.config/oir/transcripts/`.
+#[cfg(test)]
+static TEST_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+fn test_root() -> Option<PathBuf> {
+    TEST_ROOT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Install or clear the test transcript root. Callers hold the peer
+/// job test gate so concurrent tests cannot observe another's root.
+#[cfg(test)]
+pub(crate) fn set_test_transcript_root(dir: Option<PathBuf>) {
+    *TEST_ROOT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = dir;
 }
 
 /// Open a private append-only transcript file: the parent must be a
@@ -47,6 +99,10 @@ fn open_private(path: &Path) -> Option<std::fs::File> {
     let parent = path.parent()?;
     let mut builder = std::fs::DirBuilder::new();
     builder.mode(0o700);
+    // Recursive: the config dir (transcripts parent) is only
+    // guaranteed by the daemon on its own paths; a missing one is
+    // built here rather than silently dropping the transcript.
+    builder.recursive(true);
     if let Err(e) = builder.create(parent)
         && e.kind() != std::io::ErrorKind::AlreadyExists
     {
