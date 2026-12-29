@@ -1,0 +1,181 @@
+//! Atomic continue-claim, single-lock agent settle, and completed
+//! queue care (B1/B2/L2/L3; split from registry for the 300-line gate).
+
+use super::registry::{COMPLETED_PER_PARENT, is_live, lock, push_capped};
+use super::types::{ClaimOutcome, CompletedAgent, JobKind, JobOutcome, JobState, WaitState};
+use std::sync::OnceLock;
+use std::time::Instant;
+
+/// Atomically claim a terminal row for a continue run: the row goes
+/// terminal -> Queued under this one lock before any await, so a
+/// concurrent continue of the same job sees Active (B1). Carries
+/// the prior terminal state so the caller can release_claim when
+/// slot-wait or session preparation aborts before submit.
+pub fn claim(id: &str, owner_sid: &str, kind: JobKind) -> ClaimOutcome {
+    let mut reg = lock();
+    let Some(entry) = reg.jobs.get_mut(id) else {
+        return ClaimOutcome::Missing;
+    };
+    if entry.owner_sid != owner_sid || entry.kind != kind {
+        return ClaimOutcome::Missing;
+    }
+    if is_live(entry.state) {
+        return ClaimOutcome::Active;
+    }
+    let prior = entry.state;
+    entry.state = JobState::Queued;
+    entry.claimed = true;
+    entry.started = Instant::now();
+    entry.finished_elapsed_ms = None;
+    entry.outcome = None;
+    entry.transcript = None;
+    entry.tail = String::new();
+    entry.cancel = None;
+    entry.steer = None;
+    ClaimOutcome::Claimed(prior)
+}
+
+/// Undo a claim whose run never reached submit (slot wait or
+/// prepare aborted): restore the prior terminal state.
+pub fn release_claim(id: &str, prior: JobState) {
+    let mut reg = lock();
+    if let Some(entry) = reg.jobs.get_mut(id)
+        && entry.claimed
+        && entry.state == JobState::Queued
+    {
+        entry.state = prior;
+        entry.claimed = false;
+        entry.finished_elapsed_ms =
+            Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+    }
+}
+
+/// Adopt a claimed row at submit time: clears the claim flag once.
+/// Returns false when the row is not a claimed Queued row.
+pub fn take_claim(id: &str) -> bool {
+    let mut reg = lock();
+    match reg.jobs.get_mut(id) {
+        Some(entry) if entry.claimed && entry.state == JobState::Queued => {
+            entry.claimed = false;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Settle an agent job and enqueue its report under ONE lock (B2):
+/// transition to the terminal state, outcome and transcript land in
+/// the same critical section as the completed-report push, so a
+/// parent sampling wait_state can never observe Idle between the
+/// transition and the report. Any non-terminal state settles
+/// (Queued included, B1). An already-terminal row is not settled or
+/// re-reported twice; a missing row still enqueues the report.
+/// Returns whether the row transitioned.
+pub fn settle_agent(
+    id: &str,
+    state: JobState,
+    outcome: JobOutcome,
+    transcript: String,
+    done: CompletedAgent,
+) -> bool {
+    let mut reg = lock();
+    match reg.jobs.get_mut(id) {
+        Some(entry) if is_live(entry.state) => {
+            entry.state = state;
+            entry.claimed = false;
+            entry.finished_elapsed_ms =
+                Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+            entry.outcome = Some(outcome);
+            entry.transcript = Some(transcript);
+            push_capped(&mut reg, done);
+            true
+        }
+        Some(_) => false,
+        None => {
+            push_capped(&mut reg, done);
+            false
+        }
+    }
+}
+
+/// True when this owner has a queued/running notify job of kind.
+pub fn has_live_notify(owner_sid: &str, kind: JobKind) -> bool {
+    lock()
+        .jobs
+        .values()
+        .any(|e| e.owner_sid == owner_sid && e.kind == kind && e.notify && is_live(e.state))
+}
+
+/// Put reports back at the front of the completed queue (store-append
+/// retry, L3), preserving their relative order.
+pub fn prepend_completed(rest: Vec<CompletedAgent>) {
+    if rest.is_empty() {
+        return;
+    }
+    let mut reg = lock();
+    let parents: Vec<String> = rest.iter().map(|d| d.parent_sid.clone()).collect();
+    reg.completed.splice(0..0, rest);
+    for parent in parents {
+        while reg
+            .completed
+            .iter()
+            .filter(|c| c.parent_sid == parent)
+            .count()
+            > COMPLETED_PER_PARENT
+            && let Some(pos) = reg.completed.iter().position(|c| c.parent_sid == parent)
+        {
+            reg.completed.remove(pos);
+        }
+    }
+}
+
+/// Take all finished agent reports for one parent (each taken once).
+pub fn take_completed(owner_sid: &str) -> Vec<CompletedAgent> {
+    let mut reg = lock();
+    let mut taken = Vec::new();
+    let mut keep = Vec::new();
+    for done in reg.completed.drain(..) {
+        if done.parent_sid == owner_sid {
+            taken.push(done);
+        } else {
+            keep.push(done);
+        }
+    }
+    reg.completed = keep;
+    taken
+}
+
+/// One-lock snapshot: a settle landing mid-check cannot be missed when the
+/// caller enabled the notify first.
+pub fn wait_state(owner_sid: &str, kind: JobKind) -> WaitState {
+    let reg = lock();
+    if kind == JobKind::Agent && reg.completed.iter().any(|c| c.parent_sid == owner_sid) {
+        return WaitState::Ready;
+    }
+    let running = reg.jobs.values().any(|e| {
+        e.owner_sid == owner_sid
+            && e.kind == kind
+            && e.notify
+            && matches!(e.state, JobState::Queued | JobState::Running)
+    });
+    if running {
+        WaitState::Running
+    } else {
+        WaitState::Idle
+    }
+}
+
+fn completion_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Wake every waiter after a registry settle or completed-report enqueue.
+pub fn notify_completion() {
+    completion_notify().notify_waiters();
+}
+
+/// Notified on any registry settle; enable before awaiting (no permit stored).
+pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
+    completion_notify().notified()
+}

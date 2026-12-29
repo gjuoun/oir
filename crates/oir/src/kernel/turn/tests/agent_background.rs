@@ -104,3 +104,85 @@ async fn turn_agent_background_parallel_limit_queues() {
         "call order preserved"
     );
 }
+
+#[tokio::test]
+async fn turn_step_boundary_drain_batches_staggered_reports() {
+    // S1: five children finish 150ms apart. The step boundary drains
+    // ALL notify jobs, so the parent makes exactly 2 model requests
+    // and the second carries every report (pre-S1 it made one
+    // request per finished job).
+    let mut fx = fixture("agent-s1-drain");
+    let parent_n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mk_calls = |n: usize| {
+        let mut chunks = Vec::new();
+        for i in 0..n {
+            let args = serde_json::to_string(
+                &json!({"preset": "worker", "task": format!("stagger job{i}")}),
+            )
+            .unwrap();
+            let (h, t) = args.split_at(args.len() / 2);
+            chunks.push(json!({"id":"t","model":"m","choices":[{"delta":{"tool_calls":[{"index":i,"id":format!("call_{i}"),"type":"function","function":{"name":"agent_prompt","arguments":h}}]},"finish_reason":null}],"usage":null}));
+            chunks.push(json!({"id":"t","model":"m","choices":[{"delta":{"tool_calls":[{"index":i,"function":{"arguments":t}}]},"finish_reason":null}],"usage":null}));
+        }
+        chunks.push(json!({"id":"t","model":"m","choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":null}));
+        chunks.push(json!({"id":"t","model":"m","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7}}));
+        sse_resp(&sse(&chunks))
+    };
+    let (base, bodies, server) = start_mock_async({
+        let parent_n = parent_n.clone();
+        let first = mk_calls(5);
+        move |body: String| {
+            let parent_n = parent_n.clone();
+            let first = first.clone();
+            Box::pin(async move {
+                if body.contains("<active_agent") {
+                    let idx: u64 = (0..5u64)
+                        .find(|i| body.contains(&format!("stagger job{i}")))
+                        .unwrap_or(0);
+                    tokio::time::sleep(Duration::from_millis(idx * 150)).await;
+                    sse_resp(&text_sse(&format!("REPORT-job{idx}")))
+                } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    first
+                } else {
+                    sse_resp(&text_sse("FINAL"))
+                }
+            })
+        }
+    });
+    let cancel = CancellationToken::new();
+    let outcome = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_turn_with_events_mcp(
+            &mut fx.store,
+            &fx.sid,
+            "delegate five",
+            &params(),
+            &tool_ctx(&fx.dir),
+            &opts_for(base),
+            &cancel,
+            Limits::default(),
+            Subagents::On,
+            None,
+            test_templates(),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            4,
+            &mut |_t: &str| {},
+            &mut |_e: TurnEvent| {},
+        ),
+    )
+    .await
+    .expect("no hang")
+    .expect("turn ok");
+    server.abort();
+    assert_eq!(outcome.steps, 2, "{outcome:?}");
+    let seen = bodies.lock().expect("bodies").clone();
+    let parents = parent_bodies(&seen);
+    assert_eq!(parents.len(), 2, "parent requests: {}", parents.len());
+    for i in 0..5 {
+        assert!(
+            parents[1].contains(&format!("REPORT-job{i}")),
+            "second parent request carries report {i}"
+        );
+    }
+}

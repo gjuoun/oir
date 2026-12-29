@@ -76,18 +76,6 @@ pub(crate) async fn run_session(
             return;
         }
     };
-    // A resumed type: oir peer session keeps its cleared peer surface.
-    let owned = store
-        .get_session(&sid)
-        .ok()
-        .flatten()
-        .filter(|info| info.agent.starts_with("peer:"))
-        .map(|_| {
-            let mut c = cfg.clone();
-            c.clear_peer_surface();
-            c
-        });
-    let cfg = owned.as_ref().unwrap_or(cfg);
     run_turns(cfg, shared, &sid, lease, Some(prompt.joined()), emit).await;
 }
 

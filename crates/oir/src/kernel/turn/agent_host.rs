@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use super::agent_control::{kill_agent, prompt_active_error, steer_agent};
+use super::agent_control::{claim_continue, kill_agent, release_continue, steer_agent};
 use super::turn_subagent::{spawn_agent, validate_agent_call};
 use super::*;
 use crate::kernel::codemode::{AgentFuture, AgentHook};
@@ -84,6 +84,10 @@ impl AgentHost {
         // Steer and kill never allocate a session or a slot; a prompt
         // whose job is finished falls through to the continue path
         // below, while a prompt on a running/queued job is an error.
+        // B1: a continue claims its row atomically here, before the
+        // first await (slot wait), so concurrent continues cannot both
+        // pass the active check.
+        let mut claim: Option<(String, Option<crate::kernel::jobs::JobState>)> = None;
         match subagent::parse_agent_request_for(tool_name, &input, &self.setup.templates) {
             Ok(req) if req.action == subagent::AgentAction::Kill => {
                 let mut store = self.store.clone();
@@ -103,9 +107,9 @@ impl AgentHost {
             }
             Ok(req) if req.job_id.is_some() => {
                 let target = req.job_id.as_deref().unwrap_or_default();
-                let active_error = prompt_active_error(&self.parent_sid, target);
-                if let Some(msg) = active_error {
-                    return ToolOutput::err(msg);
+                match claim_continue(&self.parent_sid, target) {
+                    Err(msg) => return ToolOutput::err(msg),
+                    Ok(prior) => claim = Some((target.to_owned(), prior)),
                 }
             }
             Ok(_) => {}
@@ -116,9 +120,15 @@ impl AgentHost {
         let Some(permit) =
             super::agent_executor::acquire_slot(self.setup.limits.max_parallel, &self.cancel).await
         else {
+            if let Some((id, prior)) = &claim {
+                release_continue(id, *prior);
+            }
             return ToolOutput::err("cancelled");
         };
         if self.cancel.is_cancelled() {
+            if let Some((id, prior)) = &claim {
+                release_continue(id, *prior);
+            }
             return ToolOutput::err("cancelled");
         }
         let mut store = self.store.clone();
@@ -136,12 +146,18 @@ impl AgentHost {
         .await
         {
             Ok(p) => p,
-            Err(msg) => return ToolOutput::err(msg),
+            Err(msg) => {
+                if let Some((id, prior)) = &claim {
+                    release_continue(id, *prior);
+                }
+                return ToolOutput::err(msg);
+            }
         };
         // Jobs always run in the background on the independent executor;
         // ack at once, the report lands at a later step boundary.
         let ack = background_ack(&prep.plan);
-        super::agent_executor::submit(
+        let job_id = prep.plan.job_id.clone();
+        let submitted = super::agent_executor::submit(
             self.store.clone(),
             &self.parent_sid,
             prep,
@@ -149,6 +165,14 @@ impl AgentHost {
             &self.cancel,
             permit,
         );
+        if !submitted {
+            if let Some((id, prior)) = &claim {
+                release_continue(id, *prior);
+            }
+            return ToolOutput::err(format!(
+                "subagent job {job_id} is running or queued; use agent_steer with job_id {job_id} to steer it (agent_prompt continues a finished job)"
+            ));
+        }
         ToolOutput::ok(ack)
     }
 }

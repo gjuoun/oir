@@ -15,13 +15,13 @@ use crate::kernel::config::{CliOverrides, Config};
 use crate::kernel::store::SessionOptions;
 use crate::kernel::types::kind;
 
-struct Fixture {
-    tree: TempTree,
-    shared: Arc<Shared>,
-    cfg: Arc<Config>,
+pub(super) struct Fixture {
+    pub(super) tree: TempTree,
+    pub(super) shared: Arc<Shared>,
+    pub(super) cfg: Arc<Config>,
 }
 
-fn fixture(tag: &str, base_url: &str) -> Fixture {
+pub(super) fn fixture(tag: &str, base_url: &str) -> Fixture {
     let tree = TempTree::new("oir-control", tag);
     let cfg_json = serde_json::json!({
         "model": "m/one",
@@ -77,7 +77,7 @@ fn read_body(stream: &mut TcpStream) -> String {
 }
 
 /// Minimal SSE server: one text reply per request, recording bodies.
-fn mock_sse(text: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
+pub(super) fn mock_sse(text: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let text = text.to_owned();
@@ -231,39 +231,5 @@ fn idle_child_session_steer_queue_rejected_without_detached_turn() {
     assert!(
         bodies.lock().expect("bodies").is_empty(),
         "no model request for refused child turns"
-    );
-}
-
-#[test]
-fn running_child_session_steer_enters_its_slot() {
-    let (port, _bodies) = mock_sse("plain answer");
-    let f = fixture("child-running", &format!("http://127.0.0.1:{port}/v1"));
-    let mut store = f.shared.store(&f.cfg).expect("store");
-    let parent = store
-        .create_session(&f.tree.work().to_string_lossy(), SessionOptions::default())
-        .expect("parent");
-    let child = store
-        .create_session(
-            &f.tree.work().to_string_lossy(),
-            SessionOptions {
-                parent_session: parent.clone(),
-                ..SessionOptions::default()
-            },
-        )
-        .expect("child");
-    drop(store);
-    let _lease = f.shared.sessions.begin_run(&child).expect("lease");
-    let line = handle_control(
-        &Request::Steer {
-            session_id: child.clone(),
-            text: "focus".to_owned(),
-        },
-        &f.cfg,
-        &f.shared,
-    );
-    assert!(matches!(line, Line::Ack { .. }), "{line:?}");
-    assert_eq!(
-        f.shared.sessions.take_steer(&child),
-        vec!["focus".to_owned()]
     );
 }

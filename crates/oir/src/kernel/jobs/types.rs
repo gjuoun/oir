@@ -59,6 +59,18 @@ pub enum WaitState {
     Idle,
 }
 
+/// Outcome of an atomic continue-claim on a finished row (B1):
+/// exactly one concurrent caller wins the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    /// Row was terminal; now Queued and owned by the claimer. Carries the prior terminal state for release.
+    Claimed(JobState),
+    /// Row exists for this owner/kind but is queued or running.
+    Active,
+    /// No row for this owner/kind; caller falls through to store checks.
+    Missing,
+}
+
 /// Registration input for a new job row.
 pub struct JobSpec {
     pub id: String,

@@ -36,6 +36,7 @@ use crate::tools::{ToolCtx, ToolOutput};
 mod agent_control;
 mod agent_executor;
 mod agent_host;
+mod agent_slots;
 mod background;
 mod codemode_prompt;
 mod compact;

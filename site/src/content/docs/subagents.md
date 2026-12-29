@@ -28,7 +28,7 @@ const acks = await Promise.all([
 log({ acks });
 ```
 
-- 在后续步骤边界或 Turn 结束时，父会话从队列按 FIFO 取出最多 `subagent_max_parallel` 个 job **并发执行**，每个 job 完成后按完成顺序把报告作为 `agent_report` 事件写回父会话。
+- job 在独立执行器线程上立即并发运行（全 daemon 一个 FIFO 槽位计数，见下方上限）；父会话在后续步骤边界等待本会话的 notify job 全部结算，再把报告按顺序作为 `agent_report` 事件注入，Turn 结束时同样等待。
 - `context: fresh`（默认）只给子 agent 任务本身；`fork` 把父会话到派生时为止的历史一起带过去。
 - `workdir`（可选）：新起 job 的工作目录，即子 session 的 cwd（`read` / `write` / `edit` / `bash` 的相对路径都相对它）；相对路径相对父会话 cwd 解析，目录必须已存在，否则报错；不传（或纯空白）继承父会话 cwd；带 `job_id` 续跑时忽略，沿用原 session 的 cwd。
 - 带 `job_id` 续跑正在运行或排队的 job 会报错，改用 `agent_steer`；对空闲 job 调用 `agent_steer` 会报错，改用 `agent_prompt`；对空闲 job 调用 `agent_kill` 是幂等的空操作。
@@ -60,16 +60,16 @@ tools: [read, bash]
 
 ## 没有模板就没有 subagent 工具
 
-没有内置的默认 preset：想用子 Agent，就按上面的格式在 `<配置目录>/agents/*.md` 或 `<cwd>/.oir/agents/*.md` 里自己写模板文件（如上例的 `finder.md`；想要通用 worker，就自己放一个 `worker.md`，并在正文里写清角色）。当前 turn 无权派生（深度达上限）时，或者压根没有任何模板文件时，`agent_prompt` / `agent_steer` / `agent_kill` 三个工具都不会出现在工具面里。`subagents` 设为 `false` 或 `"off"` 仍是配置错误，`"explicit"` 会在工具描述里提示仅在用户明确要求时使用。
+没有内置的默认 preset：想用子 Agent，就按上面的格式在 `<配置目录>/agents/*.md` 或 `<cwd>/.oir/agents/*.md` 里自己写模板文件（如上例的 `finder.md`；想要通用 worker，就自己放一个 `worker.md`，并在正文里写清角色）。当前 turn 无权派生（子 session 不可嵌套派生，实际深度上限为 1 层）时，或者压根没有任何模板文件时，`agent_prompt` / `agent_steer` / `agent_kill` 三个工具都不会出现在工具面里。`subagents` 设为 `false` 或 `"off"` 仍是配置错误，`"explicit"` 会在工具描述里提示仅在用户明确要求时使用。
 
 子 agent 的 system prompt 为共享 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`；root 专有的 `append_system_prompt*` 不会传给子 agent。
 
 ## 并行、深度与报告
 
-- `subagent_max_parallel`：默认 **20**（≥ 1），控制单批并发执行的子 agent 上限（在 codemode 内准备阶段同样按该上限排队）。
+- `subagent_max_parallel`：默认 **20**（≥ 1），全 daemon 一个计数：queued+running 的子 agent job 总数按每次调用各自的上限判断能否进入，超限时 FIFO 等槽（等槽可被取消），不是每会话或每批次单独一组槽位（codemode 内准备阶段同样适用）。
 - `subagent_max_depth` 配置键已删除（OIR-175）：subagent 不可嵌套，子 session 不声明 `agent_*` / `peer_*` 六个工具（`job_*` / `process` 仍可用）；配置里再写该键会报 removed 配置错误。
 - 每个 job 正常结束时，最终报告写到系统临时目录的 `oir/agent-<8hex>-report.md`，父会话消息头里带 `report: <路径>`（只指该 job 自己的路径）。结果 JSON 里的 `report_path` 是另一个文件：根会话本轮最终文本的落盘路径（仅 `--output-format json` / `stream-json`），与单个 job 的 report 不是同一个。
 
 ## 与 Peer 的关系
 
-本页描述的是单运行时内的子 Agent（`agent_*` 工具）。把外部 coding-agent harness 或另一个 oir session 当持久同事调用的 **Peer** 是另一条能力线（`peer_*` 工具），见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。
+本页描述的是单运行时内的子 Agent（`agent_*` 工具）。把外部 coding-agent harness（如 ACP peer）当持久同事调用的 **Peer** 是另一条能力线（`peer_*` 工具），见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)。

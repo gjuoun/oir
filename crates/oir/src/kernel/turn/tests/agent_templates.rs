@@ -103,6 +103,11 @@ async fn turn_resume_steer_and_kill_queued_child() {
     let (base, _bodies, server) = start_mock({
         let responses = responses.clone();
         move |n| {
+            // Slow third request: the queued-kill section below kills
+            // the real executor job while this response is in flight.
+            if n >= 3 {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
             let idx = (n - 1).min(responses.len() - 1);
             responses[idx].clone()
         }
@@ -163,7 +168,9 @@ async fn turn_resume_steer_and_kill_queued_child() {
         .expect_err("steer on a finished child must fail");
     assert!(err.contains("agent_prompt"), "{err}");
 
-    // Steer + kill of a queued (not yet started) child.
+    // Queued kill goes through the REAL executor (S6): submit, then
+    // kill while the slow child is still in flight; the executor
+    // must settle cancelled and enqueue the cancelled report.
     let queued = prepare_agent_call(
         &mut fx.store,
         &fx.sid,
@@ -178,39 +185,43 @@ async fn turn_resume_steer_and_kill_queued_child() {
     .await
     .expect("prepare queued");
     let queued_id = queued.plan.job_id.clone();
-    let queued_token = CancellationToken::new();
-    crate::kernel::jobs::register(crate::kernel::jobs::JobSpec {
-        id: queued_id.clone(),
-        kind: crate::kernel::jobs::JobKind::Agent,
-        state: crate::kernel::jobs::JobState::Queued,
-        name: String::new(),
-        notify: true,
-        owner_sid: fx.sid.clone(),
-    });
-    crate::kernel::jobs::set_cancel(&queued_id, queued_token.clone());
-    let active_err = prompt_active_error(&fx.sid, &queued_id).expect("queued child is active");
+    let permit = crate::kernel::turn::agent_executor::acquire_slot(20, &cancel)
+        .await
+        .expect("slot");
+    assert!(crate::kernel::turn::agent_executor::submit(
+        fx.store.clone(),
+        &fx.sid,
+        queued,
+        &opts,
+        &cancel,
+        permit,
+    ));
+    let active_err = prompt_active_error(&fx.sid, &queued_id).expect("active child is active");
     assert!(active_err.contains("agent_steer"), "{active_err}");
     let msg =
-        steer_agent(&mut fx.store, &fx.sid, &queued_id, "focus on tests").expect("steer queued");
-    assert!(msg.contains("queued"), "{msg}");
-    let child_events = fx.store.head_path(&queued_id).unwrap();
-    assert!(
-        child_events
-            .iter()
-            .any(|e| e.kind == "steer" && e.payload.contains("focus on tests")),
-        "steer event landed on the queued child: {child_events:?}"
-    );
-    let msg = kill_agent(&mut fx.store, &fx.sid, &queued_id).expect("kill queued");
+        steer_agent(&mut fx.store, &fx.sid, &queued_id, "focus on tests").expect("steer active");
+    assert!(msg.contains("queued") || msg.contains("running"), "{msg}");
+    let msg = kill_agent(&mut fx.store, &fx.sid, &queued_id).expect("kill active");
     assert!(msg.contains("cancelled"), "{msg}");
-    assert!(
-        queued_token.is_cancelled(),
-        "kill fired the queued job token"
-    );
-    crate::kernel::jobs::transition(&queued_id, crate::kernel::jobs::JobState::Cancelled);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let report = loop {
+        let done = crate::kernel::jobs::take_completed(&fx.sid);
+        if let Some(r) = done.into_iter().find(|r| r.job_id == queued_id) {
+            break r;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cancelled report never landed"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(report.status, "cancelled", "{}", report.content);
+    let row = crate::kernel::jobs::get(&queued_id).expect("row");
+    assert_eq!(row.state, crate::kernel::jobs::JobState::Cancelled);
+    assert_eq!(row.outcome, Some(crate::kernel::jobs::JobOutcome::Killed));
     let msg = kill_agent(&mut fx.store, &fx.sid, &queued_id).expect("kill idle is idempotent");
     assert!(msg.contains("already idle"), "{msg}");
     crate::kernel::jobs::remove(&queued_id);
-    drop(queued);
     server.abort();
 }
 
@@ -247,4 +258,30 @@ fn turn_steer_and_kill_running_child_via_registry() {
     crate::kernel::jobs::remove(job_id);
     let err = kill_agent(&mut fx.store, &fx.sid, "s_nope").unwrap_err();
     assert!(err.contains("s_nope"), "{err}");
+    // S2: bash/peer rows are not agent jobs: steer/kill must not fake
+    // success on them and must not fire their cancel tokens.
+    for (kind, id) in [
+        (crate::kernel::jobs::JobKind::Bash, "jobs-test-kind-bash"),
+        (crate::kernel::jobs::JobKind::Peer, "jobs-test-kind-peer"),
+    ] {
+        crate::kernel::jobs::remove(id);
+        let token = CancellationToken::new();
+        assert!(crate::kernel::jobs::register(
+            crate::kernel::jobs::JobSpec {
+                id: id.to_owned(),
+                kind,
+                state: crate::kernel::jobs::JobState::Running,
+                name: String::new(),
+                notify: true,
+                owner_sid: fx.sid.clone(),
+            }
+        ));
+        crate::kernel::jobs::set_cancel(id, token.clone());
+        let err = steer_agent(&mut fx.store, &fx.sid, id, "hi").unwrap_err();
+        assert!(err.contains(id), "steer {kind:?}: {err}");
+        let err = kill_agent(&mut fx.store, &fx.sid, id).unwrap_err();
+        assert!(err.contains(id), "kill {kind:?}: {err}");
+        assert!(!token.is_cancelled(), "{kind:?} token must not fire");
+        crate::kernel::jobs::remove(id);
+    }
 }

@@ -24,7 +24,41 @@ fn check_job(store: &Store, parent_sid: &str, id: &str) -> Result<(), String> {
 }
 
 fn owned_row(parent_sid: &str, id: &str) -> Option<crate::kernel::jobs::JobDetail> {
-    crate::kernel::jobs::get(id).filter(|row| row.owner_sid == parent_sid)
+    // S2: only agent jobs are steerable/killable/continuable here; a
+    // bash or peer job id must fall through to the unknown-job error.
+    crate::kernel::jobs::get(id).filter(|row| {
+        row.owner_sid == parent_sid && row.kind == crate::kernel::jobs::JobKind::Agent
+    })
+}
+
+/// Atomically claim a finished agent job for a continue run BEFORE
+/// the first await (slot wait): a concurrent continue of the same
+/// job then fails instead of double-registering over the live row
+/// (B1). Ok(None) = no owned agent row; the caller falls through to
+/// the existing store checks for the proper error. Ok(Some(prior))
+/// = claimed as Queued; release with release_continue when the run
+/// aborts before submit. Err = job is running or queued.
+pub(super) fn claim_continue(
+    parent_sid: &str,
+    id: &str,
+) -> Result<Option<crate::kernel::jobs::JobState>, String> {
+    use crate::kernel::jobs::ClaimOutcome;
+    match crate::kernel::jobs::claim(id, parent_sid, crate::kernel::jobs::JobKind::Agent) {
+        ClaimOutcome::Claimed(prior) => Ok(Some(prior)),
+        ClaimOutcome::Active => Err(prompt_active_error(parent_sid, id).unwrap_or_else(|| {
+            format!(
+                "subagent job {id} is running or queued; use agent_steer with job_id {id} to steer it (agent_prompt continues a finished job)"
+            )
+        })),
+        ClaimOutcome::Missing => Ok(None),
+    }
+}
+
+/// Release a claim_continue claim that never reached submit.
+pub(super) fn release_continue(id: &str, claim: Option<crate::kernel::jobs::JobState>) {
+    if let Some(prior) = claim {
+        crate::kernel::jobs::release_claim(id, prior);
+    }
 }
 
 fn append_steer_event(store: &mut Store, job_id: &str, text: &str) -> Result<(), String> {
