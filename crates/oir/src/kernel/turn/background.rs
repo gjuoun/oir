@@ -9,7 +9,8 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
     if done.is_empty() {
         return Ok(false);
     }
-    for report in done {
+    let mut iter = done.into_iter();
+    while let Some(report) = iter.next() {
         let payload = subagent::report_payload(
             &report.job_id,
             &report.template_name,
@@ -20,7 +21,9 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
             &report.report_path,
             &json!({"input_tokens": report.usage.input_tokens, "output_tokens": report.usage.output_tokens, "cache_read_tokens": report.usage.cache_read_tokens, "cache_write_tokens": report.usage.cache_write_tokens}),
         );
-        store.append(
+        // L3: on append failure the not-yet-injected reports go back
+        // to the front of the completed queue for a later retry.
+        if let Err(e) = store.append(
             sid,
             subagent::KIND_REPORT,
             &payload,
@@ -28,7 +31,12 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
                 tainted: true,
                 ..Default::default()
             },
-        )?;
+        ) {
+            let mut rest = vec![report];
+            rest.extend(iter);
+            crate::kernel::jobs::prepend_completed(rest);
+            return Err(e.into());
+        }
     }
     Ok(true)
 }
@@ -59,6 +67,32 @@ pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, Tur
         any = true;
     }
     Ok(any)
+}
+
+/// Step-boundary drain (S1, old drain_background semantics restored):
+/// wait until NO notify agent job of this session is queued/running,
+/// so staggered completions batch into one injection and one next
+/// model request instead of one request per finished job. Returns
+/// true when a completed report is ready to inject.
+pub(super) async fn drain_agent_jobs(
+    sid: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, TurnError> {
+    loop {
+        let notified = crate::kernel::jobs::completion_notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if !crate::kernel::jobs::has_live_notify(sid, crate::kernel::jobs::JobKind::Agent) {
+            return Ok(
+                crate::kernel::jobs::wait_state(sid, crate::kernel::jobs::JobKind::Agent)
+                    == crate::kernel::jobs::WaitState::Ready,
+            );
+        }
+        tokio::select! {
+            () = &mut notified => {}
+            () = cancel.cancelled() => return Err(TurnError::Cancelled),
+        }
+    }
 }
 
 /// At a turn end (and at the turn-end branch), wait for a running notify
