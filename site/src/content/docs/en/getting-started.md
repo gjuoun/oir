@@ -18,15 +18,15 @@ No Rust toolchain needed — install with one curl line:
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.13` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH. Windows runtime requirements are in the [CLI reference](/docs/cli/).
+Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.14` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH. Windows runtime requirements are in the [CLI reference](/docs/cli/).
 
-| Platform    | v0.0.13 size (approx.) |
+| Platform    | v0.0.14 size (approx.) |
 | ----------- | ---------------------- |
 | macOS arm64 | 2.9 MB                 |
 | Linux x64   | 4.2 MB                 |
 | Windows x64 | 3.8 MB                 |
 
-After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.13`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
+After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.14`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
 
 ## Configure
 

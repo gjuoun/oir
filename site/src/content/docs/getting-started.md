@@ -18,15 +18,15 @@ oir 是一个轻量、为 print mode 而生的 Rust 单二进制 coding agent：
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.13` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH。Windows 的运行要求见 [CLI 参考](/zh/docs/cli/)。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.14` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH。Windows 的运行要求见 [CLI 参考](/zh/docs/cli/)。
 
-| 平台        | v0.0.13 体积（约） |
+| 平台        | v0.0.14 体积（约） |
 | ----------- | ------------------ |
 | macOS arm64 | 2.9 MB             |
 | Linux x64   | 4.2 MB             |
 | Windows x64 | 3.8 MB             |
 
-安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.13`。安装脚本成功后还会打印下一步提示：跑 `oir init` 写一份带占位符的模板配置，再填好 provider、模型与 API key（或自己写 `config.json`）。
+安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.14`。安装脚本成功后还会打印下一步提示：跑 `oir init` 写一份带占位符的模板配置，再填好 provider、模型与 API key（或自己写 `config.json`）。
 
 ## 配置
 
