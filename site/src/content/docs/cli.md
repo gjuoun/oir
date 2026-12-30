@@ -48,6 +48,11 @@ oir -p --prompt-file task.md
 echo "修复编译错误" | oir -p --prompt-file -
 ```
 
+## 安装脚本与平台
+
+- `OIR_RELEASES_URL=...`：覆盖发布源，默认 `https://github.com/gjuoun/oir/releases`。
+- 卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon，再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录）。配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
+- Windows x64：不走 POSIX 安装脚本，从 GitHub Releases 下载 `oir-windows-x64.exe` 放进 PATH。daemon 在 Windows 上用命名管道（`\\.\pipe\oir-<hash>`）通信，不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2。
 ## Daemon 模式
 
 每条 prompt 运行都经本地轻量 daemon 执行（空闲 RSS 约 2 MB）；daemon 按配置目录隔离（不同配置目录各自一个 daemon），通过本地 Unix domain socket 通信（Windows 为命名管道，协议相同）。配置目录解析与 daemon 的 socket/pid/日志文件位置见 [配置目录与 Schema](/zh/docs/config-location/)。`--version` 与 `--help` 在本地处理（退出码：帮助/版本 0、用法错误 2）。
