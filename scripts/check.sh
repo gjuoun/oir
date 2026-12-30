@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / guardrail / lines300 / boundary.
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / guardrail / lines300 / boundary / panel / ui.
 #
 # Usage: bash scripts/check.sh [stage ...]
-#   stages: fmt clippy test unit lite features guardrail lines300 boundary   (default: all except unit, in this order)
+#   stages: fmt clippy test unit lite features guardrail lines300 boundary panel ui   (default: all except unit and ui, in this order)
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
@@ -16,8 +16,8 @@
 #   mise shims keep working locally (CI has no mise; the defaults are inert).
 # lite: the --no-default-features build (architecture.md §1) must still compile
 #   (cargo check -p oir --no-default-features --all-targets).
-# lines300: every crates/**/*.rs file (including tests) must be <= 300 lines.
-# boundary: crates/oir/src/kernel and crates/oir/src/tools must not
+# lines300: every apps/**/*.rs file (including tests) must be <= 300 lines.
+# boundary: apps/oir/src/kernel and apps/oir/src/tools must not
 #   reference crate::client.
 # features: the feature map (H1-T9 / OIR-47). docs/features/map.ts is the single
 #   source (there is no generated markdown view), so the stage runs:
@@ -34,6 +34,8 @@
 #   checks (verify pointers exist, gaps shape, user_version, version) + the
 #   shrink-only baseline ledger scripts/guardrail-baseline.json (actual > ledger
 #   fails; actual < ledger fails as stale-baseline; --baseline respects the ratchet).
+# ui (opt-in, not in defaults): clippy with --features ui plus lib tests
+#   under a temp HOME (same isolation as test/unit).
 # Cargo.toml opts into the unstable `panic-immediate-abort` profile key
 # (release builds use -Zbuild-std=std,panic_abort); cargo only parses that
 # manifest key with RUSTC_BOOTSTRAP=1, so every stage needs it.
@@ -52,13 +54,13 @@ cd "$ROOT" || exit 1
 
 STAGES=("$@")
 if [ ${#STAGES[@]} -eq 0 ]; then
-  STAGES=(fmt clippy test lite features guardrail lines300 boundary)
+  STAGES=(fmt clippy test lite features guardrail lines300 boundary panel)
 fi
 
 # Unknown stages fail the gate before anything runs.
 for s in "${STAGES[@]}"; do
   case "$s" in
-    fmt|clippy|test|unit|lite|features|guardrail|lines300|boundary) ;;
+    fmt|clippy|test|unit|lite|features|guardrail|lines300|boundary|panel|ui) ;;
     *) echo "FAIL $s (unknown stage)"; exit 1 ;;
   esac
 done
@@ -163,7 +165,7 @@ if want lines300; then
       echo "FAIL over300: $f ($n lines > 300)"
       over=1
     fi
-  done < <(find crates -type f -name '*.rs' | sort)
+  done < <(find apps -type f -name '*.rs' | sort)
   if [ "$over" -eq 1 ]; then
     echo "FAIL lines300"
     fail=1
@@ -175,7 +177,7 @@ fi
 if want boundary; then
   echo "== boundary =="
   # Approximate check: crate::client / oir::client path segments in code lines (comments ignored).
-  { grep -rnE --include='*.rs' '(crate|oir)::client' crates/oir/src/kernel crates/oir/src/tools || true; } \
+  { grep -rnE --include='*.rs' '(crate|oir)::client' apps/oir/src/kernel apps/oir/src/tools || true; } \
     | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' >"$LOG" 2>&1
   rc=$?
   if [ "$rc" -eq 1 ]; then
@@ -190,6 +192,16 @@ if want boundary; then
     fail=1
   fi
 fi
+
+if want ui; then
+  run_stage ui cargo clippy -p oir --all-targets --features ui -- -D warnings
+  run_test_home ui cargo test -p oir --features ui --lib
+fi
+
+# panel: nsh check + nsh build --split (the panel package's build). The web
+# package step lands the static site at apps/panel/.nsh/out/index.html
+# (-o .nsh --name out), which build --split alone does not emit in nsh 0.11.1.
+if want panel; then run_stage panel bash -c 'cd apps/panel && nsh check && nsh package --target web -o .nsh --name out && nsh build --split'; fi
 
 if [ "$fail" -eq 0 ]; then
   echo "gate ok"

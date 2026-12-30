@@ -1,9 +1,12 @@
 name: Deploy site to Cloudflare Pages
 
-# Builds site/ and pushes it to the oir Pages project behind https://oir.qqntt.com/ (root base).
+# Builds apps/site/ (bun workspace member) and pushes it to the oir Pages project behind
+# https://oir.qqntt.com/ (root base).
 # The deploy is affected-file based, like the sites monorepo: the changes job diffs the pushed
-# commits against the commit the push started at and only the site is affected when site/**
-# changed. A push that touches only crates/ or docs/ skips the deploy job. workflow_dispatch
+# commits against the commit the push started at and only the site is affected when apps/site/**
+# changed or when the root bun.lock / package.json / bunfig.toml changed (they determine the
+# workspace install the site build runs). A push that touches only apps/ or docs/ skips the
+# deploy job. workflow_dispatch
 # always deploys.
 
 on:
@@ -45,7 +48,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "site=true" >> "$GITHUB_OUTPUT"
             echo "forced by dispatch"
-          elif git diff --name-only "$BASE" HEAD | grep -qE '^site/'; then
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^apps/site/|^bun\.lock$|^package\.json$|^bunfig\.toml$'; then
             echo "site=true" >> "$GITHUB_OUTPUT"
             echo "site affected: yes"
           else
@@ -65,20 +68,21 @@ jobs:
           # Pinned to the local dev bun version (no floating latest).
           bun-version: "1.3.14"
 
+      # Workspace install at the repo root (frozen root bun.lock covers
+      # apps/site); the site scripts then run from apps/site.
       - run: bun install --frozen-lockfile
-        working-directory: site
 
       - run: bun run typecheck
-        working-directory: site
+        working-directory: apps/site
 
       - run: bun run lint
-        working-directory: site
+        working-directory: apps/site
 
       - run: bun run build
-        working-directory: site
+        working-directory: apps/site
 
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 20045ddbb9002faab76593c79956a347
-          command: pages deploy site/dist --project-name oir --branch main
+          command: pages deploy apps/site/dist --project-name oir --branch main

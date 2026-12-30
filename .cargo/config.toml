@@ -3,7 +3,7 @@
 # DBSTAT_VTAB/LOAD_EXTENSION/STAT4 and -DSQLITE_SOUNDEX; rusqlite has no
 # Cargo feature to turn them off. LIBSQLITE3_FLAGS is appended after those
 # flags by libsqlite3-sys build.rs, so -U undefines them. Code in
-# crates/oir/src/kernel/store uses none of them (plain tables + PRAGMAs).
+# apps/oir/src/kernel/store uses none of them (plain tables + PRAGMAs).
 # JSON1 intentionally untouched: no-op in bundled SQLite 3.55 (JSON is core).
 [env]
 LIBSQLITE3_FLAGS = { value = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX", force = true }

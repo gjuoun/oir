@@ -1,0 +1,16 @@
+const host=globalThis.__nsh_browser_realm.modules;
+let e0=host.get("nsh:rt")["append"];export{e0 as "append"};
+let e1=host.get("nsh:rt")["bindProp"];export{e1 as "bindProp"};
+let e2=host.get("nsh:rt")["clone"];export{e2 as "clone"};
+let e3=host.get("nsh:rt")["component"];export{e3 as "component"};
+let e4=host.get("nsh:rt")["cond"];export{e4 as "cond"};
+let e5=host.get("nsh:rt")["each"];export{e5 as "each"};
+let e6=host.get("nsh:rt")["element"];export{e6 as "element"};
+let e7=host.get("nsh:rt")["insert"];export{e7 as "insert"};
+let e8=host.get("nsh:rt")["list"];export{e8 as "list"};
+let e9=host.get("nsh:rt")["prop"];export{e9 as "prop"};
+let e10=host.get("nsh:rt")["ref"];export{e10 as "ref"};
+let e11=host.get("nsh:rt")["setup"];export{e11 as "setup"};
+let e12=host.get("nsh:rt")["target"];export{e12 as "target"};
+let e13=host.get("nsh:rt")["template"];export{e13 as "template"};
+globalThis.__nsh_browser_realm.watch(()=>{e0=host.get("nsh:rt")["append"];e1=host.get("nsh:rt")["bindProp"];e2=host.get("nsh:rt")["clone"];e3=host.get("nsh:rt")["component"];e4=host.get("nsh:rt")["cond"];e5=host.get("nsh:rt")["each"];e6=host.get("nsh:rt")["element"];e7=host.get("nsh:rt")["insert"];e8=host.get("nsh:rt")["list"];e9=host.get("nsh:rt")["prop"];e10=host.get("nsh:rt")["ref"];e11=host.get("nsh:rt")["setup"];e12=host.get("nsh:rt")["target"];e13=host.get("nsh:rt")["template"];});

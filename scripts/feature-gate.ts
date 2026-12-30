@@ -9,7 +9,7 @@
 //      whose file exists in the repo, and whose `symbol` (when given) is found in that
 //      file; `ui`, when present, must be a string[] and every file in it must exist;
 //   b. every `api` and every `fields: ["flag: --x"]` must be found by rg OUTSIDE
-//      docs/, site/, .github/, node_modules/ and target/ — "the literal is still in the code";
+//      docs/, apps/site/, .github/, node_modules/ and target/ — "the literal is still in the code";
 //   c. node total >= min-total, every required area present, no empty area.
 //
 // Usage: bun run scripts/feature-gate.ts [repo-root] [min-total] [area,area,...]
@@ -130,7 +130,7 @@ const RG_EXCLUDES = [
 	"--glob",
 	"!docs/**",
 	"--glob",
-	"!site/**",
+	"!apps/site/**",
 	"--glob",
 	"!.github/**",
 	"--glob",
