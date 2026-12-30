@@ -115,21 +115,22 @@ impl Store {
     pub fn set_head(&mut self, sid: &str, head: Option<i64>) -> Result<(), StoreError> {
         let mut state = self.lock_state();
         state.flush_locked()?;
+        let Some(canonical) = state.resolve_session(sid)? else {
+            return Err(StoreError::NotFound);
+        };
         match head {
             None => {
                 let changed = state.conn.execute(
                     "UPDATE sessions SET head = NULL, head_seq = 0 WHERE id = ?1",
-                    params![sid],
+                    params![canonical],
                 )?;
-                if changed > 0 {
-                    let canonical = state.resolve_session(sid)?;
-                    if let Some(canonical) = canonical
-                        && let Some(c) = state.sessions.get_mut(&canonical)
-                    {
-                        c.head = None;
-                        c.head_seq = 0;
-                        c.head_depth = -1;
-                    }
+                if changed == 0 {
+                    return Err(StoreError::NotFound);
+                }
+                if let Some(c) = state.sessions.get_mut(&canonical) {
+                    c.head = None;
+                    c.head_seq = 0;
+                    c.head_depth = -1;
                 }
                 Ok(())
             }
@@ -145,21 +146,17 @@ impl Store {
                 let Some((session_id, seq, depth)) = found else {
                     return Err(StoreError::NotInSession);
                 };
-                let canonical = state
-                    .aliases
-                    .get(sid)
-                    .cloned()
-                    .unwrap_or_else(|| sid.to_string());
-                if session_id != sid && session_id != canonical {
+                if session_id != canonical {
                     return Err(StoreError::NotInSession);
                 }
                 let changed = state.conn.execute(
                     "UPDATE sessions SET head = ?1, head_seq = ?2 WHERE id = ?3",
-                    params![id, seq, sid],
+                    params![id, seq, canonical],
                 )?;
-                if changed > 0
-                    && let Some(c) = state.sessions.get_mut(&canonical)
-                {
+                if changed == 0 {
+                    return Err(StoreError::NotFound);
+                }
+                if let Some(c) = state.sessions.get_mut(&canonical) {
                     c.head = Some(id);
                     c.head_seq = seq;
                     c.head_depth = depth;

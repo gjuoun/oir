@@ -2,7 +2,7 @@
 //! that have entered the persistent stream.
 //!
 //! Publish point (chosen semantics): an event is published **after the
-//! flush transaction commits** (see `flush_locked` in batch.rs), in
+//! flush transaction commits** (see `flush_locked` in flush.rs), in
 //! append order. A subscriber that receives an event can therefore
 //! always re-read it with `events_after_seq`; an event whose flush
 //! failed is never published. Every persistent append — Run/turn-loop

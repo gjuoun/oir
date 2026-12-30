@@ -219,9 +219,8 @@ fn loopback_origin(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-fn cors_headers(resp: &mut Response, origin: Option<&str>) {
-    let value = origin.unwrap_or("*");
-    if let Ok(v) = axum::http::HeaderValue::from_str(value) {
+fn cors_headers(resp: &mut Response, origin: &str) {
+    if let Ok(v) = axum::http::HeaderValue::from_str(origin) {
         resp.headers_mut()
             .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
     }
@@ -241,12 +240,14 @@ async fn cors(req: Request, next: Next) -> Response {
     let origin = loopback_origin(req.headers());
     if req.method() == axum::http::Method::OPTIONS {
         let mut resp = StatusCode::NO_CONTENT.into_response();
-        cors_headers(&mut resp, origin.as_deref());
+        if let Some(origin) = origin.as_deref() {
+            cors_headers(&mut resp, origin);
+        }
         return resp;
     }
     let mut resp = next.run(req).await;
-    if origin.is_some() {
-        cors_headers(&mut resp, origin.as_deref());
+    if let Some(origin) = origin.as_deref() {
+        cors_headers(&mut resp, origin);
     }
     resp
 }

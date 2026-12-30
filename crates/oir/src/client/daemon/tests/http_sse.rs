@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::tests::{Fixture, TOKEN, get};
+use super::tests::{Fixture, TOKEN, request};
 use crate::kernel::store::AppendOptions;
 
 fn read_sse(port: u16, extra_headers: &str, want: usize, timeout: Duration) -> String {
@@ -50,9 +50,21 @@ fn sse_last_event_id_resume_and_heartbeat() {
     let ids = sse_ids(&text);
     assert_eq!(ids.len(), 3, "{text}");
     assert!(text.contains("\"type\":\"TEXT_MESSAGE_CONTENT\""), "{text}");
-    // Bare since_seq on the global stream is a documented 400.
-    let (h, _) = get(f.port(), "/api/stream?since_seq=1", true);
-    assert!(h.contains("400"), "{h}");
+    // Bare since_seq on the global stream is a documented 400, even when a
+    // global cursor header/param is also present (it must not be ignored).
+    for (path, extra) in [
+        ("/api/stream?since_seq=1", ""),
+        ("/api/stream?since_seq=1", "last-event-id: 5\r\n"),
+        ("/api/stream?since_seq=1&since_id=5", ""),
+    ] {
+        let (h, _) = request(
+            f.port(),
+            &format!(
+                "GET {path} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer {TOKEN}\r\n{extra}connection: close\r\n\r\n"
+            ),
+        );
+        assert!(h.contains("400"), "{path} / {extra}: {h}");
+    }
     // Append + flush a new event, then resume from the global id cursor.
     f.store
         .append(

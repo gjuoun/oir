@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / lines300 / boundary.
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / guardrail / lines300 / boundary.
 #
 # Usage: bash scripts/check.sh [stage ...]
-#   stages: fmt clippy test unit lite features lines300 boundary   (default: all except unit, in this order)
+#   stages: fmt clippy test unit lite features guardrail lines300 boundary   (default: all except unit, in this order)
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
 # unit: lib unit tests only (cargo test -p oir --lib); the CI subset — no
 #   integration/e2e targets.
+# test / unit HOME isolation (OIR-194): both stages run cargo test under a fresh
+#   temp HOME (mktemp -d + EXIT trap cleanup), unsetting OIR_CONFIG_DIR and
+#   XDG_CONFIG_HOME, and print the temp HOME path ("  temp HOME: <path>") before
+#   the stage result. CARGO_HOME / RUSTUP_HOME / MISE_STATE_DIR defaults are
+#   resolved against the caller's HOME before any stage swaps HOME, so cargo/bun
+#   mise shims keep working locally (CI has no mise; the defaults are inert).
 # lite: the --no-default-features build (architecture.md §1) must still compile
 #   (cargo check -p oir --no-default-features --all-targets).
 # lines300: every crates/**/*.rs file (including tests) must be <= 300 lines.
@@ -24,6 +30,10 @@
 #   The old internal featuremap gate (the m0 arch check's `--stage featuremap`)
 #   is retired (H1-T9): this stage is the repo's only feature-map gate, and the repo
 #   no longer references that script.
+# guardrail: scripts/guardrail.ts — pure rule engine + selftest + doc/map drift
+#   checks (verify pointers exist, gaps shape, user_version, version) + the
+#   shrink-only baseline ledger scripts/guardrail-baseline.json (actual > ledger
+#   fails; actual < ledger fails as stale-baseline; --baseline respects the ratchet).
 # Cargo.toml opts into the unstable `panic-immediate-abort` profile key
 # (release builds use -Zbuild-std=std,panic_abort); cargo only parses that
 # manifest key with RUSTC_BOOTSTRAP=1, so every stage needs it.
@@ -31,18 +41,24 @@ export RUSTC_BOOTSTRAP=1
 
 set -uo pipefail
 
+# Resolve cargo/mise state defaults against the caller's real HOME before any
+# stage swaps in a temp HOME (OIR-194; see the test/unit note above).
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export MISE_STATE_DIR="${MISE_STATE_DIR:-$HOME/.local/state/mise}"
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
 cd "$ROOT" || exit 1
 
 STAGES=("$@")
 if [ ${#STAGES[@]} -eq 0 ]; then
-  STAGES=(fmt clippy test lite features lines300 boundary)
+  STAGES=(fmt clippy test lite features guardrail lines300 boundary)
 fi
 
 # Unknown stages fail the gate before anything runs.
 for s in "${STAGES[@]}"; do
   case "$s" in
-    fmt|clippy|test|unit|lite|features|lines300|boundary) ;;
+    fmt|clippy|test|unit|lite|features|guardrail|lines300|boundary) ;;
     *) echo "FAIL $s (unknown stage)"; exit 1 ;;
   esac
 done
@@ -55,7 +71,8 @@ want() {
 
 fail=0
 LOG="$(mktemp)" || exit 1
-trap 'rm -f "$LOG"' EXIT
+TMP_HOME=""
+trap 'rm -f "$LOG"; if [ -n "$TMP_HOME" ]; then rm -rf "$TMP_HOME"; fi' EXIT
 
 run_stage() {
   local stage="$1"; shift
@@ -75,10 +92,34 @@ run_stage() {
   fi
 }
 
+# Temp-HOME stage runner (test/unit): prints the temp HOME path, unsets
+# OIR_CONFIG_DIR/XDG_CONFIG_HOME, cleans the temp dir afterwards.
+run_test_home() {
+  local stage="$1"; shift
+  TMP_HOME="$(mktemp -d)" || { echo "FAIL $stage (mktemp failed)"; fail=1; return; }
+  echo "== $stage =="
+  echo "  temp HOME: $TMP_HOME"
+  if ( unset OIR_CONFIG_DIR XDG_CONFIG_HOME; export HOME="$TMP_HOME"; "$@" ) >"$LOG" 2>&1; then
+    if [ "$stage" = "test" ]; then
+      local n
+      n="$(grep -Eo 'test result: ok\. [0-9]+ passed' "$LOG" | awk '{s+=$4} END {print s+0}')"
+      echo "ok test: $n passed"
+    else
+      echo "ok $stage"
+    fi
+  else
+    echo "FAIL $stage"
+    tail -30 "$LOG"
+    fail=1
+  fi
+  rm -rf "$TMP_HOME"
+  TMP_HOME=""
+}
+
 if want fmt; then run_stage fmt cargo fmt --check; fi
 if want clippy; then run_stage clippy cargo clippy -p oir --all-targets -- -D warnings; fi
-if want test; then run_stage test cargo test -p oir; fi
-if want unit; then run_stage unit cargo test -p oir --lib; fi
+if want test; then run_test_home test cargo test -p oir; fi
+if want unit; then run_test_home unit cargo test -p oir --lib; fi
 if want lite; then run_stage lite cargo check -p oir --no-default-features --all-targets; fi
 
 if want features; then
@@ -105,6 +146,8 @@ if want features; then
     if [ "$feat_fail" -eq 0 ]; then echo "ok features"; else echo "FAIL features"; fail=1; fi
   fi
 fi
+
+if want guardrail; then run_stage guardrail bun run --silent guardrail; fi
 
 if want lines300; then
   echo "== lines300 =="

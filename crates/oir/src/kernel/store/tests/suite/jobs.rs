@@ -200,30 +200,4 @@ mod suite {
         let again = store.jobs_for_root(&owner).unwrap()[0].clone();
         assert_eq!(again.n_events, 2, "parent events do not bump the child job");
     }
-
-    #[test]
-    fn jobs_rebuild_after_delete_reproduces_rows() {
-        let mut store = Store::open(":memory:").unwrap();
-        let owner = make_root(&mut store);
-        let s1 = store
-            .append(&owner, "agent_spawn", "{}", spawn_opts("running"))
-            .unwrap();
-        let k1 = make_child(&mut store, &owner, s1.id, "worker", "w1");
-        store
-            .append(&k1, "user", "{}", AppendOptions::default())
-            .unwrap();
-        report(&mut store, &owner, s1.id, "error");
-        let s2 = store
-            .append(&owner, "agent_spawn", "{}", spawn_opts("running"))
-            .unwrap();
-        let _k2 = make_child(&mut store, &owner, s2.id, "reviewer", "");
-        store.flush().unwrap();
-        let fresh = store.jobs_for_root(&owner).unwrap();
-        assert_eq!(fresh.len(), 2, "{fresh:?}");
-        store.lock_conn().execute("DELETE FROM jobs", []).unwrap();
-        assert_eq!(store.jobs_for_root(&owner).unwrap(), Vec::<JobInfo>::new());
-        store.rebuild_jobs().unwrap();
-        let rebuilt = store.jobs_for_root(&owner).unwrap();
-        assert_eq!(rebuilt, fresh);
-    }
 }

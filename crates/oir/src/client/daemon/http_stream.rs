@@ -100,7 +100,7 @@ pub(crate) async fn stream_handler(
         Err(resp) => return resp,
     };
     let cursor = header_cursor.or(query.since_id);
-    if query.session_id.is_none() && query.since_seq.is_some() && cursor.is_none() {
+    if query.session_id.is_none() && query.since_seq.is_some() {
         return err_response(
             StatusCode::BAD_REQUEST,
             "since_seq is a per-session cursor: pass session_id with since_seq, \

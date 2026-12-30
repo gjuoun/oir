@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -8,20 +9,47 @@ use crate::client::daemon::client::shutdown;
 use crate::client::daemon::paths::DaemonPaths;
 use crate::client::daemon::proto::{self, Line, Request};
 
-fn temp_paths(name: &str) -> DaemonPaths {
+const STALE_SOCKET_ENV: &str = "OIR_TEST_STALE_SOCKET";
+const STALE_HELPER: &str = "client::daemon::spawn::tests::stale_socket_helper";
+
+struct TempPaths(DaemonPaths);
+
+impl Deref for TempPaths {
+    type Target = DaemonPaths;
+    fn deref(&self) -> &DaemonPaths {
+        &self.0
+    }
+}
+
+impl Drop for TempPaths {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0.socket);
+        let _ = std::fs::remove_file(&self.0.pid);
+        let _ = std::fs::remove_dir_all(&self.0.dir);
+    }
+}
+
+fn temp_paths(name: &str) -> TempPaths {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
     let dir = std::env::temp_dir().join(format!("oir-serve-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    DaemonPaths::for_dir(&dir)
+    TempPaths(DaemonPaths::for_dir(&dir))
 }
 
-fn cleanup(paths: &DaemonPaths) {
-    let _ = std::fs::remove_file(&paths.socket);
-    let _ = std::fs::remove_file(&paths.pid);
-    let _ = std::fs::remove_dir_all(&paths.dir);
+/// Helper run in a short-lived child process by
+/// `serve_status_not_running_on_stale_socket`: binds the socket at
+/// `$OIR_TEST_STALE_SOCKET` and exits, leaving a genuinely stale socket
+/// file behind with no live listener fd in any process. No-op otherwise.
+#[tokio::test]
+async fn stale_socket_helper() {
+    let Ok(path) = std::env::var(STALE_SOCKET_ENV) else {
+        return;
+    };
+    let listener = UnixListener::bind(&path).unwrap();
+    drop(listener);
 }
 
 #[tokio::test]
@@ -30,7 +58,6 @@ async fn serve_status_not_running_without_socket() {
     let state = status(&paths).await;
     assert!(!state.running);
     assert_eq!(state.pid, None);
-    cleanup(&paths);
 }
 
 #[tokio::test]
@@ -42,19 +69,28 @@ async fn serve_status_reports_running_and_pid() {
     assert!(state.running);
     assert_eq!(state.pid, Some(4242));
     drop(listener);
-    cleanup(&paths);
 }
 
 #[tokio::test]
 async fn serve_status_not_running_on_stale_socket() {
     let paths = temp_paths("stale");
-    {
-        let _listener = UnixListener::bind(&paths.socket).unwrap();
-    }
+    // Bind in a child process that exits: on macOS FD_CLOEXEC is set in a
+    // second syscall after socket(), so a listener bound here can be
+    // inherited by a concurrently spawned child and keep accepting after
+    // drop. A child-owned listener closes with its process, leaving a
+    // deterministic stale socket file.
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(STALE_HELPER)
+        .env(STALE_SOCKET_ENV, &paths.socket)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(child.success(), "helper failed to bind stale socket");
     assert!(paths.socket.exists(), "stale socket file remains");
     let state = status(&paths).await;
     assert!(!state.running);
-    cleanup(&paths);
 }
 
 #[tokio::test]
@@ -66,14 +102,12 @@ async fn serve_start_reports_already_running() {
         StartOutcome::AlreadyRunning { pid } => assert_eq!(pid, Some(4242)),
         StartOutcome::Started { .. } => panic!("must not spawn when daemon listens"),
     }
-    cleanup(&paths);
 }
 
 #[tokio::test]
 async fn serve_shutdown_returns_none_when_not_running() {
     let paths = temp_paths("none");
     assert_eq!(shutdown(&paths).await.unwrap(), None);
-    cleanup(&paths);
 }
 
 #[tokio::test]
@@ -108,7 +142,6 @@ async fn serve_shutdown_sends_request_and_waits_gone() {
     fake.await.unwrap();
     assert!(!paths.socket.exists());
     assert!(!paths.pid.exists());
-    cleanup(&paths);
 }
 
 #[tokio::test(start_paused = true)]
@@ -131,5 +164,4 @@ async fn serve_wait_gone_times_out_while_socket_listens() {
         .expect_err("listener keeps it alive");
     assert!(err.contains("did not stop"), "{err}");
     accept.abort();
-    cleanup(&paths);
 }

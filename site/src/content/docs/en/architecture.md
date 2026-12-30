@@ -47,7 +47,7 @@ oir stores each session as an immutable event tree in SQLite: Turns, tool result
 
 - The database file is `oir.db` in the config directory (see [Config location and schema](/docs/config-location/) for its location and fallback).
 - The database contains `sessions`, `events`, `mcp_catalog`, `blobs` and `projects` tables.
-- The schema is fresh-only (PRAGMA user_version = 1, 16 KiB pages): sessions, events, blobs, projects, mcp_catalog, counters and jobs are created in one go, and legacy databases are refused at open (no migration path). idx_sessions_cwd_created serves the latest-session-per-cwd lookup; idx_jobs_root serves per-root job rows (spawn events open a row, job_ref events replay its status, child-session events bump n_events).
+- The schema is fresh-only (PRAGMA user_version = 2, 16 KiB pages): sessions, events, blobs, projects, mcp_catalog, counters and jobs are created in one go, and legacy databases are refused at open (no migration path). idx_sessions_cwd_created serves the latest-session-per-cwd lookup; idx_jobs_root serves per-root job rows (spawn events open a row, job_ref events replay its status, child-session events bump n_events).
 
 ### Append, head and paths
 

@@ -7,9 +7,11 @@ mod suite {
     mod batch;
     mod blobs;
     mod events;
+    mod head_lease;
     mod history;
     mod hub_history;
     mod jobs;
+    mod jobs_rebuild;
     mod leases;
     mod sessions;
 

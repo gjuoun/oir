@@ -20,7 +20,7 @@ daemon 启动时把自己的入口写到两个文件里，客户端从中读端�
 示例（全局注册表，字段值以本机实际为准）：
 
 ```text
-{"pid":12345,"port":54321,"token":"…","socket":"~/.oir/profile/default/daemon.sock","version":"0.0.14","started_at":1767000000}
+{"pid":12345,"port":54321,"token":"…","socket":"~/.oir/profile/default/daemon.sock","version":"0.0.15","started_at":1767000000}
 ```
 
 ## 鉴权：bearer token
@@ -61,7 +61,7 @@ content-type: application/json
 `GET /api/stream` 输出 Server-Sent Events：每帧带 `id: <全局事件 id>`、`event: <事件类型>` 与 `data: <事件 JSON>`。两种续传游标不要混用：
 
 - **全局模式（默认）**：按全局事件 id 续传。请求头 `Last-Event-ID: <id>` 优先，其次查询参数 `?since_id=<id>`；回放该 id 之后的所有事件，再跟实时事件。
-- **per-session 模式**：`?session_id=<id>&since_seq=<seq>`，按该会话的 per-session seq 回放（与 `events` 路由的 `since_seq` 同义），`since_seq` 缺省为 `0`；未知 session 返回 `404`。只给 `since_seq` 而不带 `session_id`、也没有全局游标，是客户端错误（`400`）——seq 本身指不出全局位置。
+- **per-session 模式**：`?session_id=<id>&since_seq=<seq>`，按该会话的 per-session seq 回放（与 `events` 路由的 `since_seq` 同义），`since_seq` 缺省为 `0`；未知 session 返回 `404`。只给 `since_seq` 而不带 `session_id` 一律是客户端错误（`400`），即使同时带了 `Last-Event-ID` / `since_id` 全局游标也一样——seq 本身指不出全局位置；续传全局流请只用 `Last-Event-ID` / `since_id`。
 - `Last-Event-ID` 不是整数时返回 `400`。
 - 空闲时每 `15` 秒发一帧心跳注释 `: heartbeat`，保持长连接不被中间层掐断；客户端重连时带上最后看到的帧 `id` 作为 `Last-Event-ID` 即从断点续传。
 

@@ -195,8 +195,11 @@ mod suite {
             Err(StoreError::NotInSession)
         ));
 
-        // Unknown session with no head: UPDATE matches 0 rows and returns Ok.
-        store.set_head("no_such_session", None).unwrap();
+        // Unknown session is an error, never a silent no-op.
+        assert!(matches!(
+            store.set_head("no_such_session", None),
+            Err(StoreError::NotFound)
+        ));
 
         assert_eq!(store.path(0).unwrap(), []);
         assert_eq!(store.head_path("no_such").unwrap(), []);

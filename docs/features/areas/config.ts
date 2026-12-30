@@ -62,7 +62,7 @@ export const config = area("配置键", {
 	}),
 	providers: feature({
 		status: "done",
-		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key（字面量//!command））与 model（provider + pi 对齐能力字段）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
+		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key 三形式：字面量 / ${VAR} 插值 / !command；旧 api_key_env 别名等价于 api_key: \"${VAR}\"，load 时解析成凭据、缺变量或空报错并提示改写、两者同给报错）与 model（provider + pi 对齐能力字段）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
 		entry: "crates/oir/src/kernel/config/providers.rs",
 		ui: [
 			"crates/oir/src/kernel/config/providers.rs",

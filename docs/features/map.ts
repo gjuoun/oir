@@ -19,13 +19,18 @@
 //     nothing landed yet → `at: "crate::…"` keeps the planned module.
 //   - `fields` keeps the extra facts: `flag: --x` (checked by
 //     scripts/feature-gate.ts with rg outside docs/), `crate: <module>`.
+//   - `verify` (optional Pointer) names the executable check for a node and
+//     `gaps` lists open debt (one specific line each; dropped when a later
+//     task lands the mechanism) — scripts/guardrail.ts checks every verify
+//     pointer exists and every gaps value is a non-empty string array (0.3.0
+//     check/drift still ignore both), and docs/guardrails.md reads them.
 //   - keys derive from nesting: area key + segment, e.g. `flags-print`, `cli-slash-help`.
 //   - the `build` area lives here (it describes the repo's own skeleton, this file
 //     included); every other area is under ./areas/ and composed below.
 //   - the old internal featuremap gate (the m0 arch check's `--stage featuremap`)
 //     is retired (H1-T9): `bash scripts/check.sh features` is the only feature-map gate.
 import { makeDsl } from "@gjuoun/domain-ts";
-import type { ApiPointer } from "@gjuoun/domain-ts";
+import type { ApiPointer, Pointer } from "@gjuoun/domain-ts";
 import { cli } from "./areas/cli.ts";
 import { config } from "./areas/config.ts";
 import { ext } from "./areas/ext.ts";
@@ -51,6 +56,8 @@ export interface OirFields {
 	readonly fields?: readonly string[];
 	readonly see?: readonly string[];
 	readonly ui?: readonly string[];
+	readonly verify?: Pointer;
+	readonly gaps?: readonly string[];
 }
 
 const { area, feature, defineMap } = makeDsl<OirFields>();
@@ -58,10 +65,10 @@ const { area, feature, defineMap } = makeDsl<OirFields>();
 const build = area("构建", {
 	hello: feature({
 		status: "done",
-		does: "oir hello binary：main 只转进 client::cli::run，--version 打印 oir 0.0.14",
+		does: "oir hello binary：main 只转进 client::cli::run，--version 打印 oir 0.0.15",
 		entry: "crates/oir/src/main.rs",
 		api: "oir::client::cli::run",
-		expect: "cargo run -p oir -- --version → oir 0.0.14",
+		expect: "cargo run -p oir -- --version → oir 0.0.15",
 	}),
 	workspace: feature({
 		status: "done",
@@ -69,6 +76,11 @@ const build = area("构建", {
 		entry: "Cargo.toml",
 		api: 'resolver = "3"',
 		expect: 'cargo metadata --no-deps → 1 member crates/oir；Cargo.toml 含 resolver = "3"',
+		gaps: [
+			"L1：无 branded 标识/序号类型——Event.id 为 i64、SessionInfo.id 与 session_id 为 String，类型层拦不住混用（crates/oir/src/kernel/store/types.rs:3-6,23-24）",
+			"L1：无边界 schema——配置 JSON 手工解析，apply_json 忽略未知键，无 #[serde(deny_unknown_fields)]（crates/oir/src/kernel/config/apply.rs:18）",
+			"L1：TS 侧仅 strict，无 noUncheckedIndexedAccess（tsconfig.json:9）",
+		],
 	}),
 	"release-profile": feature({
 		status: "done",
@@ -94,25 +106,59 @@ const build = area("构建", {
 	}),
 	"check-sh": feature({
 		status: "done",
-		does: "本地门禁 scripts/check.sh：fmt / clippy / test / unit / lite / features / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok；unit 只跑 lib 单元测试（cargo test -p oir --lib，CI 用），lite stage 跑 cargo check --no-default-features --all-targets",
+		does: "本地门禁 scripts/check.sh：fmt / clippy / test / unit / lite / features / guardrail / lines300 / boundary，每 stage ok 或 FAIL，末行 gate ok；test 与 unit 在临时 HOME（mktemp -d，先把 CARGO_HOME/RUSTUP_HOME/MISE_STATE_DIR 的默认值按调用者 HOME 求值并 export，unset OIR_CONFIG_DIR/XDG_CONFIG_HOME，EXIT trap 清理）下跑 cargo test 并打印 temp HOME 路径；unit 只跑 lib 单元测试（cargo test -p oir --lib，CI 用），lite stage 跑 cargo check --no-default-features --all-targets",
 		entry: "scripts/check.sh",
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
-		expect: "bash scripts/check.sh → 每 stage ok（ok test: <N> passed 的 N 随测试数增长）、ok lines300: <N> files, max 300 lines、末行 gate ok",
+		verify: "scripts/check.sh",
+		expect: "bash scripts/check.sh → 每 stage ok（test/unit 先打印「  temp HOME: <path>」，ok test: <N> passed 的 N 随测试数增长）、ok guardrail、ok lines300: <N> files, max 300 lines、末行 gate ok",
+	}),
+	guardrail: feature({
+		status: "done",
+		does: "guardrail 规则引擎 scripts/guardrail.ts（OIR-194）：纯函数规则（no-external-checkout / no-local-paths / no-ignore-without-reason / no-test-real-home）+ RULES 可审计列表 + selftest 正反样例 + doc/map drift 硬检查（verify 指针存在、gaps 非空字符串数组、user_version 一致、版本一致）+ shrink-only 账本 scripts/guardrail-baseline.json（[{rule,file,count}]；actual>ledger FAIL、actual<ledger 报 stale-baseline FAIL、--baseline 拒绝调高与已跟踪规则新行）",
+		entry: "scripts/guardrail.ts",
+		ui: ["scripts/guardrail.ts", "scripts/guardrail-baseline.json", "docs/guardrails.md"],
+		api: "GUARDRAIL PASS",
+		verify: "scripts/guardrail.ts",
+		dependsOn: ["build-check-sh"],
+		expect: "bun run guardrail → selftest 全 PASS + PASS: guardrail scan files=N rules=4 baseline_rows=N + GUARDRAIL PASS；bash scripts/check.sh guardrail → ok guardrail；调高账本或新增违规 → FAIL",
 	}),
 	ci: feature({
 		status: "done",
-		does: "GitHub Actions CI（ci.yml）：push main 与 PR 上跑 check.sh fmt clippy lite unit lines300 boundary——只跑 lib 单元测试与 guardrail，不跑 e2e/集成测试，也不跑需要同级 oi checkout 的 features stage",
+		does: "GitHub Actions CI（ci.yml）：push main 与 PR 上跑 check.sh fmt clippy lite unit lines300 boundary——只跑 fmt/clippy/lite/unit（lib 单元测试）/lines300/boundary，不跑 test（e2e/集成测试）、features 与 guardrail stage（features stage 需 bun/node_modules，feature-map 与 test/guardrail 留本地 bash scripts/check.sh）",
 		entry: ".github/workflows/ci.yml",
 		ui: [".github/workflows/ci.yml", "scripts/check.sh"],
 		expect: "gh run list --workflow ci.yml → completed success",
+		gaps: [
+			"L2：CI 不跑 test（含 e2e）与 features stage——服务端不拦截是 Jun 的决定，不是遗漏（.github/workflows/ci.yml:37）",
+		],
 	}),
 	"ignored-tests": feature({
-		status: "partial",
-		does: "6 个 #[ignore] 测试（默认 cargo test 不跑，需 --ignored 手动跑）：3 个 perf probe（turn perf_c1、agent cache、llm）、2 个 live acme gateway（turn codemode、llm live）、1 个 peer real_agy 冒烟；各带 reason 字符串",
+		status: "done",
+		does: "7 个 #[ignore] 测试（默认 cargo test 不跑，需 --ignored 手动跑）：3 个 perf probe（turn perf_c1、agent cache、llm）、2 个 live acme gateway（turn codemode、llm live）、2 个 peer real_agy（crates/oir/src/kernel/peer/tests/real_agy.rs:34 与 :71）；各带 reason 字符串",
 		entry: "crates/oir/src/kernel/peer/tests/real_agy.rs",
-		ui: ["crates/oir/src/kernel/llm/tests/suite/live.rs", "crates/oir/src/kernel/turn/tests/perf_c1.rs"],
-		expect: "rg -n '#\\[ignore' crates/oir/src → 6 处，各带 reason",
+		ui: ["crates/oir/src/kernel/llm/tests/suite/live.rs", "crates/oir/src/kernel/turn/tests/perf_c1.rs", "crates/oir/src/kernel/agent/cache_tests.rs"],
+		expect: "rg -n '#\\[ignore' crates/oir/src → 7 处，各带 reason",
+	}),
+	guardrails: feature({
+		status: "partial",
+		does: "五层 guardrails 盘点 docs/guardrails.md（OIR-194）：L1 类型/编译器、L2 约定即代码（含 L2.5 formatter/linter）、L3 契约（feature map expect/verify/dependsOn）、L4 测试、L5 时序/并发，每层一行 layer | evidence file | strength | gap；附 OIR-172 9 条教训 → mechanism | gap 表（每条 gap 配 pilot plan）、new rules → target layer 与 repo-guardrails skill 在 Rust repo 的缺口",
+		entry: "docs/guardrails.md",
+		ui: ["docs/guardrails.md", "scripts/check.sh", "scripts/feature-gate.ts", "scripts/guardrail.ts", "scripts/guardrail-baseline.json"],
+		verify: "docs/guardrails.md",
+		expect: "docs/guardrails.md 含表头 | layer | evidence file | strength | gap |，L1/L2/L3/L4/L5 五行各带 文件:行 证据；含 9 条 lesson → mechanism | gap 表（9 条全出现）与 gaps pilot plan；含 new rules → target layer 与 known gaps (skill) 两节",
+		gaps: [
+			"L4：无 property-based testing（纯函数模块未试点）——pilot：先给 store 的 seq/租约算术加一个 proptest 用例",
+			"L5：并发只靠场景枚举，无自动 interleaving 搜索——pilot：给 store leases 写 2 线程 2 操作的最小 interleaving 枚举器",
+			"L2：CI 不跑 test（含 e2e）与 features/guardrail stage——服务端不拦截是 Jun 的决定（.github/workflows/ci.yml:37）",
+		],
+	}),
+	agents: feature({
+		status: "done",
+		does: "repo 根 AGENTS.md：Rust 单二进制 coding-agent runtime（client/kernel/tools 三层）的一句话定位、Commands（scripts/check.sh 全部 stage + cargo test + bun features/typecheck + site lint/schema:check/typecheck/build）、Layout 表、Conventions（≤300 行、boundary、HOME 隔离、map 同步、guardrails 指针）",
+		entry: "AGENTS.md",
+		ui: ["AGENTS.md", "docs/guardrails.md", "docs/architecture.md"],
+		expect: "AGENTS.md 存在且含 ## Commands、## Layout 表、## Conventions（check.sh 全 stage、cargo test -p oir、bun run features*/typecheck、site lint/schema:check）",
 	}),
 });
 

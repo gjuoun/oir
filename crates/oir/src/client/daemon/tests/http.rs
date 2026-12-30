@@ -61,7 +61,7 @@ impl Drop for Fixture {
     }
 }
 
-fn request(port: u16, raw: &str) -> (String, String) {
+pub(super) fn request(port: u16, raw: &str) -> (String, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     s.write_all(raw.as_bytes()).unwrap();
@@ -214,16 +214,41 @@ fn jobs_route_shape() {
 #[test]
 fn cors_preflight_and_loopback_origin_only() {
     let f = Fixture::new();
-    let (h, _) = request(
-        f.port(),
-        "OPTIONS /api/sessions HTTP/1.1\r\nhost: x\r\norigin: http://localhost:5173\r\naccess-control-request-method: GET\r\n\r\n",
-    );
-    assert!(h.contains("204"), "{h}");
+    let preflight = |origin: Option<&str>| {
+        let origin_line = origin.map_or_else(String::new, |o| format!("origin: {o}\r\n"));
+        request(
+            f.port(),
+            &format!(
+                "OPTIONS /api/sessions HTTP/1.1\r\nhost: x\r\n{origin_line}access-control-request-method: GET\r\n\r\n"
+            ),
+        )
+        .0
+    };
+    let loopback = preflight(Some("http://localhost:5173"));
+    assert!(loopback.contains("204"), "{loopback}");
     assert!(
-        h.to_ascii_lowercase()
+        loopback
+            .to_ascii_lowercase()
             .contains("access-control-allow-origin: http://localhost:5173"),
-        "{h}"
+        "{loopback}"
     );
+    // No Origin and non-loopback Origin preflights must not get ACAO (never `*`).
+    let none = preflight(None);
+    assert!(
+        !none
+            .to_ascii_lowercase()
+            .contains("access-control-allow-origin"),
+        "{none}"
+    );
+    assert!(!none.contains('*'), "{none}");
+    let evil = preflight(Some("https://evil.example"));
+    assert!(
+        !evil
+            .to_ascii_lowercase()
+            .contains("access-control-allow-origin"),
+        "{evil}"
+    );
+    assert!(!evil.contains('*'), "{evil}");
     let (h2, _) = request(
         f.port(),
         &format!(

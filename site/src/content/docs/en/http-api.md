@@ -20,7 +20,7 @@ On startup the daemon writes its entry points to two files; clients read the por
 Example (global registry; values are whatever the local daemon wrote):
 
 ```text
-{"pid":12345,"port":54321,"token":"…","socket":"~/.oir/profile/default/daemon.sock","version":"0.0.14","started_at":1767000000}
+{"pid":12345,"port":54321,"token":"…","socket":"~/.oir/profile/default/daemon.sock","version":"0.0.15","started_at":1767000000}
 ```
 
 ## Authentication: bearer token
@@ -61,7 +61,7 @@ content-type: application/json
 `GET /api/stream` emits Server-Sent Events: each frame carries `id: <global event id>`, `event: <event type>`, and `data: <event JSON>`. Keep the two resume cursors apart:
 
 - **Global mode (default)**: resume by global event id. The `Last-Event-ID: <id>` request header wins, then the `?since_id=<id>` query parameter; events after that id are replayed, then live events follow.
-- **Per-session mode**: `?session_id=<id>&since_seq=<seq>` replays by that session's per-session seq (the same `since_seq` as the `events` route), defaulting `since_seq` to `0`; an unknown session returns `404`. Passing `since_seq` without `session_id` and without a global cursor is a client error (`400`) — a seq alone names no global position.
+- **Per-session mode**: `?session_id=<id>&since_seq=<seq>` replays by that session's per-session seq (the same `since_seq` as the `events` route), defaulting `since_seq` to `0`; an unknown session returns `404`. Passing `since_seq` without `session_id` is always a client error (`400`), even when a global `Last-Event-ID` / `since_id` cursor is also present — a seq alone names no global position; resume the global stream with `Last-Event-ID` / `since_id` only.
 - A non-integer `Last-Event-ID` returns `400`.
 - When idle, a `: heartbeat` comment frame is sent every `15` seconds to keep the long-lived connection from being cut by intermediaries; on reconnect, send the last frame id you saw as `Last-Event-ID` to resume where you left off.
 

@@ -171,7 +171,17 @@ const REBUILD_INSERT: &str = "INSERT INTO jobs(spawn_event_id, root_session, par
       child.id, e.kind, \
       CASE WHEN child.id IS NOT NULL THEN COALESCE(child.agent, '') \
            WHEN e.kind = 'bash_job' THEN 'bash' ELSE '' END, \
-      CASE WHEN child.id IS NOT NULL THEN COALESCE(child.name, '') ELSE '' END, \
+      CASE WHEN child.id IS NOT NULL THEN COALESCE(child.name, '') \
+          WHEN e.kind = 'bash_job' THEN \
+            CASE WHEN json_valid(e.payload) THEN \
+              COALESCE(CASE WHEN json_type(e.payload, '$.command') = 'text' THEN \
+                rtrim(CASE WHEN instr(json_extract(e.payload, '$.command'), char(10)) > 0 \
+                           THEN substr(json_extract(e.payload, '$.command'), 1, \
+                              instr(json_extract(e.payload, '$.command'), char(10)) - 1) \
+                           ELSE json_extract(e.payload, '$.command') END, char(13)) \
+              ELSE '' END, '') \
+            ELSE '' END \
+          ELSE '' END, \
       COALESCE(e.job_status, 'running'), e.ts_ns, e.ts_ns, \
       CASE WHEN e.job_status IN ('done','error','timeout','killed','cancelled') \
            THEN e.ts_ns END, \
@@ -183,14 +193,18 @@ const REBUILD_INSERT: &str = "INSERT INTO jobs(spawn_event_id, root_session, par
 #[allow(dead_code)]
 const REBUILD_REPLAY: &str = "UPDATE jobs SET \
     status = COALESCE((SELECT job_status FROM events WHERE job_ref = jobs.spawn_event_id \
-                        ORDER BY id DESC LIMIT 1), status), \
+                        AND job_status IS NOT NULL ORDER BY id DESC LIMIT 1), status), \
     updated_ns = COALESCE((SELECT ts_ns FROM events WHERE job_ref = jobs.spawn_event_id \
                         ORDER BY id DESC LIMIT 1), updated_ns), \
     ended_ns = CASE WHEN (SELECT job_status FROM events WHERE job_ref = jobs.spawn_event_id \
-                        ORDER BY id DESC LIMIT 1) \
+                        AND job_status IS NOT NULL ORDER BY id DESC LIMIT 1) IS NULL \
+                    THEN ended_ns \
+                    WHEN (SELECT job_status FROM events WHERE job_ref = jobs.spawn_event_id \
+                        AND job_status IS NOT NULL ORDER BY id DESC LIMIT 1) \
                         IN ('done','error','timeout','killed','cancelled') \
                     THEN (SELECT ts_ns FROM events WHERE job_ref = jobs.spawn_event_id \
-                        ORDER BY id DESC LIMIT 1) END \
+                        AND job_status IS NOT NULL ORDER BY id DESC LIMIT 1) \
+                    ELSE NULL END \
     WHERE EXISTS (SELECT 1 FROM events WHERE job_ref = jobs.spawn_event_id)";
 
 fn read_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<JobInfo> {

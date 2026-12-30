@@ -2,8 +2,8 @@ name: ci
 
 # Basic CI on pushes to main and pull requests: the repo guardrails from
 # scripts/check.sh (fmt, clippy, lite build, lines300, boundary) plus the
-# lib unit tests. Integration/e2e tests and the feature-map gate (which
-# needs the sibling oi checkout) stay local: run `bash scripts/check.sh`.
+# lib unit tests. The features stage needs bun/node_modules; integration/e2e
+# tests and the feature-map stage stay local: run `bash scripts/check.sh`.
 
 on:
   push:

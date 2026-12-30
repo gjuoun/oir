@@ -220,4 +220,50 @@ mod suite {
         }
         assert_eq!(rest, vec![e4.seq, e5.seq]);
     }
+
+    #[test]
+    fn since_seq_cursor_advances_only_on_delivery() {
+        let mut store = Store::open(":memory:").unwrap();
+        let sid = root(&mut store);
+        let e1 = store
+            .append(&sid, "user", "{}", AppendOptions::default())
+            .unwrap();
+        let e2 = store
+            .append(&sid, "assistant", "{}", AppendOptions::default())
+            .unwrap();
+        let e3 = store
+            .append(&sid, "context", "{}", AppendOptions::default())
+            .unwrap();
+        store.flush().unwrap();
+        let mut stream = store.subscribe_since(&sid, e1.seq).unwrap();
+        assert_eq!(
+            stream.cursor(),
+            (sid.clone(), e1.seq),
+            "undelivered backfill must not advance the cursor"
+        );
+        assert_eq!(stream.seen_seq(), e1.seq);
+        let ev = stream.try_next().unwrap().unwrap();
+        assert_eq!(ev.seq, e2.seq);
+        assert_eq!(stream.cursor(), (sid.clone(), e2.seq));
+        let ev = stream.try_next().unwrap().unwrap();
+        assert_eq!(ev.seq, e3.seq);
+        assert_eq!(stream.cursor(), (sid.clone(), e3.seq));
+        assert!(stream.try_next().unwrap().is_none());
+        // Refill after a hub lag continues from the delivered cursor
+        // with no duplicate and no gap.
+        let total = HUB_CAPACITY + 5;
+        for _ in 0..total {
+            store
+                .append(&sid, "context", "{}", AppendOptions::default())
+                .unwrap();
+        }
+        store.flush().unwrap();
+        let mut seqs = Vec::new();
+        while let Some(ev) = stream.try_next().unwrap() {
+            seqs.push(ev.seq);
+        }
+        let last = e3.seq + i64::try_from(total).unwrap();
+        assert_eq!(seqs, ((e3.seq + 1)..=last).collect::<Vec<_>>());
+        assert_eq!(stream.cursor(), (sid, last));
+    }
 }

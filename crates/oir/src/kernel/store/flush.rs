@@ -130,12 +130,12 @@ impl State {
         };
         let mut sess_until = Vec::new();
         for sid in sess_needed {
-            let start: i64 = tx.query_row(
-                "UPDATE sessions SET seq_leased_until = seq_leased_until + ?2 WHERE id = ?1                  RETURNING seq_leased_until - ?2",
+            let until: i64 = tx.query_row(
+                "UPDATE sessions SET seq_leased_until = seq_leased_until + ?2 WHERE id = ?1                  RETURNING seq_leased_until",
                 params![sid, SEQ_BLOCK],
                 |r| r.get(0),
             )?;
-            sess_until.push((sid.clone(), start + SEQ_BLOCK - 1));
+            sess_until.push((sid.clone(), until));
         }
         tx.commit()?;
         Ok(LeaseRenewals {

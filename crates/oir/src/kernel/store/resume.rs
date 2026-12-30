@@ -69,13 +69,12 @@ impl Store {
             .get_session(sid)?
             .map_or_else(|| sid.to_string(), |s| s.id);
         let history = self.events_after_seq(&canonical, since_seq, usize::MAX)?;
-        let seen_seq = history.last().map_or(since_seq, |e| e.seq);
         Ok(SinceSeqStream {
             store: self.clone(),
             live,
             buffered: history.into(),
             session_id: canonical,
-            seen_seq,
+            seen_seq: since_seq,
         })
     }
 }
@@ -154,9 +153,13 @@ impl SinceSeqStream {
     }
 
     fn pop_buffered(&mut self) -> Option<Event> {
-        let ev = self.buffered.pop_front()?;
-        self.seen_seq = ev.seq;
-        Some(ev)
+        while let Some(ev) = self.buffered.pop_front() {
+            if ev.seq > self.seen_seq {
+                self.seen_seq = ev.seq;
+                return Some(ev);
+            }
+        }
+        None
     }
 
     /// Live events this stream still owes its caller: same session
@@ -165,11 +168,16 @@ impl SinceSeqStream {
         ev.session_id == self.session_id && ev.seq > self.seen_seq
     }
 
-    /// Re-reads the gap `seq > seen` after a lag from the store.
+    /// Re-reads the gap past the newest buffered event (or `seen`) after a
+    /// lag from the store, so pending backfill is never duplicated.
     fn refill(&mut self) -> Result<(), ResumeError> {
+        let floor = self
+            .buffered
+            .back()
+            .map_or(self.seen_seq, |e| e.seq.max(self.seen_seq));
         let history = self
             .store
-            .events_after_seq(&self.session_id, self.seen_seq, usize::MAX)?;
+            .events_after_seq(&self.session_id, floor, usize::MAX)?;
         self.buffered.extend(history);
         Ok(())
     }
