@@ -12,11 +12,11 @@ oir ties user input, model replies and tool calls together in a Turn loop; this 
 
 ## Three layers
 
-| Layer  | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| client | Parses CLI arguments and config, sends every print-mode or interactive command to a lightweight per-config-dir local daemon, and renders streaming events plus the final result as CLI output.                                                                                                                                                                                                                     |
-| kernel | Runs the Turn loop and handles event storage and model requests, and integrates MCP, codemode, subagents and Peers (ACP external peers).                                                                                                                                                                                                                                                                           |
-| tools  | Declares the 10 static built-in tool specs (6 local tools read / media_read / write / edit / bash / process, plus 3 `agent_*` and `codemode`; the 3 `peer_*` tools `peer_prompt` / `peer_steer` / `peer_kill` are declared dynamically by kernel when valid peer templates exist), executes the 6 local tools (`media_read`'s model call lives in kernel), and handles background processes and output truncation. |
+| Layer  | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| client | Parses CLI arguments and config, sends every print-mode or interactive command to a lightweight per-config-dir local daemon, and renders streaming events plus the final result as CLI output.                                                                                                                                                                                                                                                                                  |
+| kernel | Runs the Turn loop and handles event storage and model requests, and integrates MCP, codemode, subagents and Peers (ACP external peers).                                                                                                                                                                                                                                                                                                                                        |
+| tools  | Declares the 10 static built-in tool specs (6 local tools read / media_read / write / edit / bash / process, plus 3 `job_*` and `codemode`; 3 `agent_*` (declared by kernel when subagent templates exist) and 3 `peer_*` tools `peer_prompt` / `peer_steer` / `peer_kill` are declared dynamically by kernel when valid peer templates exist), executes the 6 local tools (`media_read`'s model call lives in kernel), and handles background processes and output truncation. |
 
 The three layers interact only through plain data (tool call requests, tool results and tool specs); kernel and tools do not depend on client.
 
@@ -86,7 +86,7 @@ The threshold is above. Token estimation anchors on the latest model reply's usa
 
 ## codemode sandbox
 
-Execution model and limits are in the [codemode sandbox](/docs/codemode/).
+Execution model is in the [codemode sandbox](/docs/codemode/); limits are in the "System prompt and codemode limits" section below.
 
 ## Model calls
 
@@ -94,7 +94,69 @@ The four wire APIs, credentials and retry policy are in [Models and providers](/
 
 ## Tool execution
 
-Tool calls have no permission gate: parsed calls execute directly. Subagents have no built-in template: presets come only from global and project `agents/*.md`, and `agent_prompt` for a new job must name a `preset`; with no templates (or when the current turn may not spawn) the three `agent_*` tools are not declared. System prompt assembly order is in [codemode sandbox](/docs/codemode/) (subagents get `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`, without root-only `append_system_prompt*`).
+Tool calls have no permission gate: parsed calls execute directly. Subagents have no built-in template: presets come only from global and project `agents/*.md`, and `agent_prompt` for a new job must name a `preset`; with no templates (or when the current turn may not spawn) the three `agent_*` tools are not declared. System prompt assembly order is in the "System prompt and codemode limits" section below.
+
+## Background jobs and poll limit
+
+- `bash` waits synchronously for up to 30 seconds by default (known-long commands such as `cargo test/build/check/clippy` and `scripts/check.sh` use a 5-second probe). If the command is still running at the deadline, it becomes a background job and keeps running. `background: true` returns `[job <id> pid <n>]` at once.
+- `bash` accepts an optional per-call `timeout_ms` (foreground and background, counted from start). On expiry it kills the process group and settles as cancelled / outcome=timeout. A foreground expiry returns the timeout as the tool result and injects no extra `<bash-result>` (without `timeout_ms`, the 30-second deadline still moves the command to the background).
+- When a background job finishes, its result arrives in a later step as `<bash-result job-id="…">`. Do not poll. Wait for it.
+- `job_list` lists only this session's jobs. `job_status` reads the output tail (agent and peer tails are read live from the child session). `job_kill` terminates a job and the jobs it owns, discards queued steers and stale pending results, and leaves the parent one cancelled report. `process` remains as an alias for one release cycle.
+- Poll limit: the primary poll tools are `job_list` and `job_status`, and `process` `status` / `list` also count. It triggers when 5 of the last 10 tool calls are job queries and the session has a running `notify: true` background job. With no running notify job, it never triggers.
+- A job started with `notify: false` does not wake the session when it finishes. This suits long-running servers and watchers. Such a job belongs to the session that started it and is killed when that child session exits.
+
+Source page: [Built-in tools](/docs/tools/).
+
+## Tool output truncation
+
+- When a `read`, `bash`, `job_status`, `codemode`, or MCP result exceeds 50,000 bytes, the full output is saved under `tool-output/<session>/` in the config directory, and the tool returns only a head/tail preview and the file path.
+- Shell results (`bash`, `process`, `job_*`) keep the first 4 KiB and last 12 KiB. File, codemode, and MCP results keep the first 12 KiB and last 4 KiB.
+- To read the rest, page through the file with `read` or search it with `bash`.
+- `write` and `edit` return only a receipt and are never capped.
+
+Source page: [Built-in tools](/docs/tools/).
+
+## System prompt and codemode limits
+
+- The root session's system prompt is assembled in this order: `base` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>`. `<project_context>` first loads the context file from the global config directory, then appends the context files of the cwd and its ancestors. `<cwd>` comes last. A subagent gets `base` + `<active_agent name="…"/>` + template body + `<codemode>` + inherited `<project_context>` and `<cwd>`, without root-only `append_system_prompt*`.
+- The `<codemode>` section has one line per reachable tool, `name — short description`. MCP tools appear under the `MCP Servers` section, keyed by `mcp__<server>`.
+- The codemode sandbox has a default heap cap of 64 MiB and no wall-clock limit. The interpreter honors cancellation between bytecode instructions.
+
+Source page: [codemode sandbox](/docs/codemode/).
+
+## Subagent and Peer concurrency, reports and limits
+
+- `subagent_max_parallel` defaults to 20 and is one daemon-wide count. Queued and running subagent jobs count together. When the limit is full, new jobs wait in FIFO order for a slot, and the wait can be cancelled. Codemode spawn preparation follows the same rule.
+- Subagent sessions cannot nest, so the effective depth is one level. The `subagent_max_depth` key was removed (OIR-175). Subagent sessions declare no `agent_*` or `peer_*` tools. When a template's `tools` lists `process`, all three `job_*` tools are admitted. A single `job_*` entry does not admit the `process` alias.
+- When a job finishes normally, its final report is written to `oir/agent-<8hex>-report.md` in the system temp directory. The parent message has no `report:` line. The path appears only in the `path` field of the result event payload. The result JSON's `report_path` is a different file: the root session's final text for the turn, not one job's report.
+- Before a child session settles its terminal report, it reclaims its live jobs, including `notify=false` ones.
+- `peer_max_parallel` defaults to 10 and is independent of the subagent limit. At the cap, a new or continued `peer_prompt` errors at once instead of queueing.
+- `peer_steer` returns no `fallback` when it reaches a running turn. If the job is not running, the steer is queued with `fallback: true`. The queue holds up to 64 steers.
+- The peer registry holds up to 512 entries. At the cap, the least recently used idle job is evicted. When the daemon exits, every peer child process is terminated.
+- Peer process output is saved at `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`, and harness stderr at `peer-<job_id>-stderr.log` in the same directory (private, mode `0600`). Peer `usage` is recorded separately and does not count toward the parent session's totals.
+- If a peer child process dies, the session is resumed with `session/load` when the harness supports it. Otherwise the call errors and asks for a new job.
+- `agent_prompt` and `peer_prompt` both accept an optional `timeout_ms`. It counts from submit or registration. On expiry the current turn is cancelled and a terminal `outcome=timeout` report is sent.
+- Continuing with a `job_id` while the job is running or queued is an error; use `agent_steer` / `peer_steer` instead. Steering an idle job is also an error; prompt it to continue.
+- `agent_kill` on an idle job is a no-op that succeeds. `peer_kill` cancels the current turn and keeps the session, so `peer_prompt` can continue it later. Both kill the child jobs under that job (bash, agent, peer) and drop queued steers and stale pending results. The parent receives one cancelled report.
+- `workdir` on `agent_prompt` sets the child session's cwd. A relative path resolves against the parent cwd, and the directory must exist. Without it, the parent cwd is inherited. It is ignored when continuing with `job_id`. `workdir` on `peer_prompt` works the same way and sets the peer child process's cwd.
+- `oir session stop <peer_job_id>` reports not running. Use `peer_kill` or `job_kill` to stop a peer.
+- `peer_steer` is delivered as a second `session/prompt` on the same session, because ACP has no dedicated steer method. If the harness hands over the turn, the earlier prompt ends with `end_turn` first, and the round settles on the steer prompt's response. If the harness refuses the request because it is busy, the text is re-sent as the next prompt of the same round after the current prompt ends. When the steer reaches a running turn, the ack has no `fallback`. If the job is not running (starting, between turns, or being cancelled), the steer is queued with `fallback: true`.
+- The `peer_prompt` ack is JSON with `job_id`, `peer`, and `status: "running"`. Calling `peer_kill` on an idle job returns an idempotent ack (`status: "idle"`). A missing or unknown `job_id` returns an error.
+- A peer job cancelled while still starting is the exception: its queued steers surface as an error report, not a cancelled report.
+- `job_status` returns the last 50 lines of output by default. `tail_lines` adjusts this, up to 1000 lines.
+
+Source pages: [Subagents](/docs/subagents/), [Peers](/docs/peers/).
+
+## MCP handshake and timeouts
+
+- The handshake sends protocolVersion `2025-11-25` and accepts a server reply of `2025-11-25`, `2025-06-18`, `2025-03-26`, or an empty or missing field. Other values are errors. After initialize, it sends `notifications/initialized`.
+- Initialize, tool listing, and the overall connect handshake each time out after 10 seconds. Tool calls time out after 120 seconds. All three transports behave the same.
+- JSON-RPC errors come back as `JSON-RPC error <code>: <message>`. `isError` maps to the tool error flag.
+- The http and sse transports need the default Cargo `tls` feature. stdio does not.
+- Multiple servers connect in parallel and keep config order. The daemon caches a `Supervisor` by `(cwd, mcp_servers)`, up to 64 entries. When an entry is evicted, its live stdio children are killed. A server that failed to connect is not retried until the cache entry is invalidated.
+- MCP prompts currently have only an internal query interface and no model-facing tool (partial).
+
+Source page: [MCP](/docs/mcp/).
 
 ## Extension surfaces and roadmap
 
@@ -103,4 +165,4 @@ Tool calls have no permission gate: parsed calls execute directly. Subagents hav
 - **MCP** is in [MCP](/docs/mcp/).
 - **Planned directions** are in the [Roadmap](/docs/roadmap/).
 
-**skills** and **commands** (custom slash commands) are deliberately not implemented because oir is built around being lightweight and print-mode-first; neither is a TODO (see [Quick start](/docs/getting-started/)).
+**skills** and **commands** (custom slash commands) are deliberately not implemented because oir is built around being lightweight and print-mode-first; neither is a TODO.
