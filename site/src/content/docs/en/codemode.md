@@ -10,8 +10,6 @@ section: capabilities
 
 The `codemode` tool runs async JavaScript in a standalone JavaScript sandbox: one script can orchestrate all the tool calls a step needs. The model's top-level tools array only declares `codemode`; every other tool is called from inside the script.
 
-The system prompt's `<codemode>` section lists every reachable tool on one line as `name — short description` (built-in tools, the three `agent_*` tools, the three `peer_*` tools when valid peer templates exist) and no longer inlines TS signatures; MCP tools are grouped under `- **MCP Servers**` as `mcp__<server>`. Fetch a full signature with `api.get(name)` and list tools with `api.search(...)`.
-
 ## Calling tools
 
 - Call a tool with `tools.<name>(input)`, which returns a Promise: `tools.read({ path: "x" })`, `tools.bash({ command: "ls" })`, `tools.mcp__<server>__<tool>({ ... })`.
@@ -50,16 +48,8 @@ await tools.write({ path: "notes.md", content: blocks.notes.text });
 
 The raw lines never enter the script; they are written to a temp file instead. Use `blocks.<name>.text` for the text and `blocks.<name>.path` for the file path.
 
-## System prompt assembly order
-
-The root session's system prompt is assembled in this order: `base` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` (`append_system_prompt*` is root-only; `<project_context>` loads the global config-dir context file before cwd and ancestor context files; `<cwd>` goes last). For subagent assembly see [Subagents](/docs/subagents/).
-
 ## Subagents and background jobs
 
-- `tools.agent_prompt({ task, preset, workdir?, timeout_ms? })` (`preset` is required to start a new job, omitted when continuing via `job_id`; optional `timeout_ms` settles cancelled/outcome=timeout on expiry) returns an ack with a `job_id` immediately; jobs run concurrently in the background (capped by `subagent_max_parallel`, default 20) and reports arrive later as new messages in the parent session. Launch a batch at once with `Promise.all`. `tools.agent_steer({ job_id, task })` sends instructions and `tools.agent_kill({ job_id })` cancels — kill also recursively kills the jobs it owns and discards queued steer and stale pending results (queued steers never run afterwards), while the parent receives one cancelled report; see [Subagents](/docs/subagents/).
-- `tools.peer_prompt({ task, job_id?, peer?, workdir?, timeout_ms? })` (optional `timeout_ms` cancels the current turn and emits one terminal `outcome=timeout` report) returns an ack with a `job_id` immediately; peer jobs run in the background (independent `peer_max_parallel` slots, default 10; immediate error when full instead of queueing) and deliver `<peer-result job-id="…">` (`status` / `report` / `transcript_path` / `usage`) at a later step boundary. `tools.peer_steer({ task, job_id })` reaches a running peer as a second `session/prompt` on the same session (no `fallback` when it reached the running round; a job that is not running yet queues behind the current turn with `fallback: true`); `tools.peer_kill({ job_id })` cancels the current turn, recursively kills the jobs it owns, and discards queued steer and stale pending results (queued steers never run afterwards), while the parent receives one cancelled report. See [Peers](/docs/peers/).
-- `tools.bash` waits synchronously for up to 30 seconds, then turns into a background job if still running; you can also pass `background: true` directly. A finished background job wakes the session with `<bash-result job-id="…">` — do not poll; see [Built-in tools](/docs/tools/).
-
-## Limits
-
-The sandbox has a 64 MiB heap and no wall-clock limit; the interpreter responds to cancellation between bytecodes.
+- `tools.agent_prompt({...})` returns an ack with `job_id` at once. The report arrives later as a new message. Use `Promise.all` to start a batch. See [Subagents](/docs/subagents/).
+- `tools.peer_prompt({...})` works the same way. See [Peers](/docs/peers/).
+- A background `tools.bash` job wakes the session with `<bash-result>` when it finishes. Do not poll. See [Built-in tools](/docs/tools/).
