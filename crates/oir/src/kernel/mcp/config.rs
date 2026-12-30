@@ -186,12 +186,6 @@ fn validate_url(url: &str) -> Result<(), String> {
     if !lower.starts_with("https://") && !lower.starts_with("http://") {
         return Err("url must be an http(s) URL".to_owned());
     }
-    if lower.starts_with("http://") && !is_loopback_url(url) {
-        return Err(
-            "remote MCP servers must use https (plain http is allowed for localhost only)"
-                .to_owned(),
-        );
-    }
     Ok(())
 }
 
@@ -238,34 +232,4 @@ fn parse_refs(
         }
     }
     Ok(out)
-}
-
-/// Plain http is allowed only for loopback hosts (oi `isLoopbackUrl`).
-fn is_loopback_url(url: &str) -> bool {
-    let Some(idx) = url.find("://") else {
-        return false;
-    };
-    let rest = &url[idx + 3..];
-    let rest = match rest.find('@') {
-        Some(at) => &rest[at + 1..],
-        None => rest,
-    };
-    let host = if rest.starts_with('[') {
-        match rest.find(']') {
-            Some(end) => &rest[..=end],
-            None => return false,
-        }
-    } else {
-        let end = rest.find(['/', ':', '?', '#']).unwrap_or(rest.len());
-        &rest[..end]
-    };
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    let host = host.trim_matches(|c| c == '[' || c == ']');
-    let first = host.split('.').next().unwrap_or("");
-    host.contains('.')
-        && first.parse::<u8>().is_ok_and(|octet| octet == 127)
-        && host.parse::<std::net::Ipv4Addr>().is_ok()
-        || host == "::1"
 }

@@ -84,7 +84,7 @@ Peer 模板的 frontmatter 是严格解析的。下列任一情况都会让该�
 
 通用规则：
 
-- `url` 必须是 http(s)；明文 `http://` 只允许回环地址（`localhost`、`127.x.x.x`、`::1`），远程必须 https。
+- `url` 必须是 http(s) URL；明文 `http://` 允许用于任何 host。
 - 同一 server 不能同时给 `url` 和 `command`。未知 `type`、stdio 缺 `command`、http/sse 缺 `url`、非法的 `args`/`env` 类型都报配置错误。`headers` 只适用于 http/sse，`args`/`env` 只适用于 stdio。
 - `headers` 的值可以是字面字符串或 `{"env":"VAR"}`；`{"keychain":...}` 等其他值报错。
 
