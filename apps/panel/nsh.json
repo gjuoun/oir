@@ -1,0 +1,68 @@
+{
+  "name": "oir-panel",
+  "id": "com.gjuoun.oirpanel",
+  "version": "0.1.0",
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": ["127.0.0.1", "localhost"],
+      "http": [
+        { "host": "127.0.0.1", "methods": ["GET"] },
+        { "host": "localhost", "methods": ["GET"] }
+      ]
+    }
+  },
+  "theme": {
+    "cssVars": {
+      "theme": {
+        "background": "#252925",
+        "foreground": "#e8e9e1",
+        "card": "#50544f",
+        "card-foreground": "#e8e9e1",
+        "popover": "#50544f",
+        "popover-foreground": "#e8e9e1",
+        "primary": "#00b0ff",
+        "primary-foreground": "#252925",
+        "secondary": "#3e423d",
+        "secondary-foreground": "#e8e9e1",
+        "muted": "#3e423d",
+        "muted-foreground": "#8c8f89",
+        "accent": "#3e423d",
+        "accent-foreground": "#e8e9e1",
+        "destructive": "#fc5d23",
+        "border": "#3e423d",
+        "input": "#3e423d",
+        "ring": "#00b0ff",
+        "chart-1": "#00b0ff",
+        "chart-2": "#40c4ff",
+        "chart-3": "#f3b800",
+        "chart-4": "#fc5d23",
+        "chart-5": "#ae81ff",
+        "radius": "0.625rem",
+        "sidebar": "#50544f",
+        "sidebar-foreground": "#e8e9e1",
+        "sidebar-primary": "#00b0ff",
+        "sidebar-primary-foreground": "#252925",
+        "sidebar-accent": "#3e423d",
+        "sidebar-accent-foreground": "#e8e9e1",
+        "sidebar-border": "#3e423d",
+        "sidebar-ring": "#00b0ff",
+        "success": "#00c853",
+        "success-foreground": "#252925",
+        "warning": "#f3b800",
+        "warning-foreground": "#252925",
+        "info": "#40c4ff",
+        "info-foreground": "#252925",
+        "surface": "#2d312d",
+        "surface-foreground": "#e8e9e1",
+        "selection": "#50544f",
+        "selection-foreground": "#e8e9e1",
+        "thinking": "#8c8f89",
+        "heading": "#40c4ff",
+        "code": "#f3b800",
+        "link": "#00b0ff",
+        "purple": "#ae81ff"
+      }
+    }
+  }
+}

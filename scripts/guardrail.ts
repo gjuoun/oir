@@ -12,12 +12,12 @@
 //                       then only shrink).
 //
 // Scan rules (from OIR-172 lessons, all zero in the current tree):
-//   no-external-checkout      crates/, scripts/, .github/workflows/, docs/ and
+//   no-external-checkout      apps/, scripts/, .github/workflows/, docs/ and
 //                             AGENTS.md/package.json must not reference an external
 //                             checkout (env var or sibling repo path).
 //   no-local-paths            tracked text files must not contain macOS user-dir
 //                             or Windows drive absolute paths.
-//   no-ignore-without-reason  crates/**/*.rs `#[ignore` must carry `= "reason"`.
+//   no-ignore-without-reason  apps/**/*.rs `#[ignore` must carry `= "reason"`.
 //   no-test-real-home         test files (tests/**, *_tests.rs, tests.rs, tests/**)
 //                             must not pass HOME / OIR_CONFIG_DIR / XDG_CONFIG_HOME
 //                             literals to std::env::var / var_os (env maps and temp
@@ -29,11 +29,11 @@
 //   map-gaps-shape            every `gaps:` value must be a non-empty string array;
 //   user-version-consistent   schema.rs `PRAGMA user_version = N` must equal every
 //                             value mentioned in docs/architecture.md,
-//                             docs/features/areas/session.ts and both site
+//                             docs/features/areas/session.ts and both apps/site
 //                             architecture docs (zh + en);
 //   version-consistent        Cargo.toml [workspace.package] version must equal the
 //                             `version = "X"` literal in docs/features/areas/flags.ts,
-//                             every `oir X` in docs/features/map.ts and both site
+//                             every `oir X` in docs/features/map.ts and both apps/site
 //                             cli.md docs (zh + en).
 //
 // Usage: bun run scripts/guardrail.ts [--baseline]
@@ -76,9 +76,9 @@ const SKIP_PREFIXES: readonly string[] = [
 	".git/",
 	"node_modules/",
 	"target/",
-	"site/node_modules/",
-	"site/dist/",
-	"site/.astro/",
+	"apps/site/node_modules/",
+	"apps/site/dist/",
+	"apps/site/.astro/",
 ];
 const TEXT_EXTENSIONS: readonly string[] = [
 	".rs",
@@ -128,7 +128,7 @@ function lineNumberAt(text: string, index: number): number {
 
 function isCodeOrDocs(path: string): boolean {
 	return (
-		path.startsWith("crates/") ||
+		path.startsWith("apps/") ||
 		path.startsWith("scripts/") ||
 		path.startsWith(".github/workflows/") ||
 		path.startsWith("docs/") ||
@@ -169,7 +169,7 @@ export function ruleNoLocalPaths(file: ScanFile): Violation[] {
 }
 
 export function ruleNoIgnoreWithoutReason(file: ScanFile): Violation[] {
-	if (!file.path.startsWith("crates/") || !file.path.endsWith(".rs")) return [];
+	if (!file.path.startsWith("apps/") || !file.path.endsWith(".rs")) return [];
 	const out: Violation[] = [];
 	const lines = linesOf(file.text);
 	for (let i = 0; i < lines.length; i++) {
@@ -216,7 +216,7 @@ type FileLookup = (path: string) => string | undefined;
 
 export function checkUserVersion(get: FileLookup): DriftIssue[] {
 	const issues: DriftIssue[] = [];
-	const schemaPath = "crates/oir/src/kernel/store/schema.rs";
+	const schemaPath = "apps/oir/src/kernel/store/schema.rs";
 	const schema = get(schemaPath) ?? "";
 	const expectedMatch = /PRAGMA\s+user_version\s*=\s*(\d+)/.exec(schema);
 	if (!expectedMatch) {
@@ -232,8 +232,8 @@ export function checkUserVersion(get: FileLookup): DriftIssue[] {
 	const targets = [
 		"docs/architecture.md",
 		"docs/features/areas/session.ts",
-		"site/src/content/docs/architecture.md",
-		"site/src/content/docs/en/architecture.md",
+		"apps/site/src/content/docs/architecture.md",
+		"apps/site/src/content/docs/en/architecture.md",
 	];
 	for (const path of targets) {
 		const text = get(path);
@@ -321,8 +321,8 @@ export function checkVersionConsistent(get: FileLookup): DriftIssue[] {
 
 	const oirTargets = [
 		"docs/features/map.ts",
-		"site/src/content/docs/cli.md",
-		"site/src/content/docs/en/cli.md",
+		"apps/site/src/content/docs/cli.md",
+		"apps/site/src/content/docs/en/cli.md",
 	];
 	for (const path of oirTargets) {
 		const text = get(path);
@@ -513,7 +513,7 @@ export function runSelftest(): boolean {
 	ok =
 		check("no-external-checkout flags sibling repo mention", ruleNoExternalCheckout(siblingBad).length === 1) && ok;
 	const cnBad: ScanFile = {
-		path: "crates/oir/src/x.rs",
+		path: "apps/oir/src/x.rs",
 		text: "// " + "同级" + " oi" + " checkout\n",
 	};
 	ok = check("no-external-checkout flags Chinese sibling mention", ruleNoExternalCheckout(cnBad).length === 1) && ok;
@@ -534,14 +534,14 @@ export function runSelftest(): boolean {
 	const pathClean: ScanFile = { path: "docs/x.md", text: "relative/path/file.rs\n" };
 	ok = check("no-local-paths accepts relative paths", ruleNoLocalPaths(pathClean).length === 0) && ok;
 
-	const ignoreBad: ScanFile = { path: "crates/oir/src/x.rs", text: "#[ignore]\nfn t() {}\n" };
+	const ignoreBad: ScanFile = { path: "apps/oir/src/x.rs", text: "#[ignore]\nfn t() {}\n" };
 	ok =
 		check(
 			"no-ignore-without-reason flags bare #[ignore]",
 			ruleNoIgnoreWithoutReason(ignoreBad).length === 1,
 		) && ok;
 	const ignoreGood: ScanFile = {
-		path: "crates/oir/src/x.rs",
+		path: "apps/oir/src/x.rs",
 		text: '#[ignore = "live gateway"]\nfn t() {}\n',
 	};
 	ok =
@@ -557,12 +557,12 @@ export function runSelftest(): boolean {
 		) && ok;
 
 	const homeBad: ScanFile = {
-		path: "crates/oir/src/kernel/config/tests.rs",
+		path: "apps/oir/src/kernel/config/tests.rs",
 		text: 'let h = std::env::var("HOME").unwrap();\n',
 	};
 	ok = check("no-test-real-home flags env::var HOME in a test file", ruleNoTestRealHome(homeBad).length === 1) && ok;
 	const homeBad2: ScanFile = {
-		path: "crates/oir/tests/foo.rs",
+		path: "apps/oir/tests/foo.rs",
 		text: 'let h = std::env::var_os("OIR_CONFIG_DIR");\n',
 	};
 	ok =
@@ -571,7 +571,7 @@ export function runSelftest(): boolean {
 			ruleNoTestRealHome(homeBad2).length === 1,
 		) && ok;
 	const homeMap: ScanFile = {
-		path: "crates/oir/src/kernel/config/tests.rs",
+		path: "apps/oir/src/kernel/config/tests.rs",
 		text: 'let env = ("HOME".to_string(), dir.display().to_string());\n',
 	};
 	ok =
@@ -580,7 +580,7 @@ export function runSelftest(): boolean {
 			ruleNoTestRealHome(homeMap).length === 0,
 		) && ok;
 	const homeProd: ScanFile = {
-		path: "crates/oir/src/tools/files/path.rs",
+		path: "apps/oir/src/tools/files/path.rs",
 		text: 'std::env::var_os("HOME");\n',
 	};
 	ok =
@@ -606,11 +606,11 @@ export function runSelftest(): boolean {
 	ok = check("baseline write allows seeding a new rule once", newRuleAllowed.length === 0) && ok;
 
 	const uvBase: Record<string, string> = {
-		"crates/oir/src/kernel/store/schema.rs": "PRAGMA user_version = 2;\n",
+		"apps/oir/src/kernel/store/schema.rs": "PRAGMA user_version = 2;\n",
 		"docs/architecture.md": "user_version=2\n",
 		"docs/features/areas/session.ts": "user_version=2\n",
-		"site/src/content/docs/architecture.md": "PRAGMA user_version = 2\n",
-		"site/src/content/docs/en/architecture.md": "PRAGMA user_version = 2\n",
+		"apps/site/src/content/docs/architecture.md": "PRAGMA user_version = 2\n",
+		"apps/site/src/content/docs/en/architecture.md": "PRAGMA user_version = 2\n",
 	};
 	const uvGet = (overrides: Record<string, string> = {}): FileLookup => {
 		const merged = { ...uvBase, ...overrides };
@@ -626,8 +626,8 @@ export function runSelftest(): boolean {
 		"Cargo.toml": '[workspace.package]\nversion = "1.2.3"\n',
 		"docs/features/areas/flags.ts": '\t\tapi: \'version = "1.2.3"\',\n',
 		"docs/features/map.ts": '\t\texpect: "oir --version → oir 1.2.3",\n',
-		"site/src/content/docs/cli.md": "version (`oir 1.2.3`)\n",
-		"site/src/content/docs/en/cli.md": "version (`oir 1.2.3`)\n",
+		"apps/site/src/content/docs/cli.md": "version (`oir 1.2.3`)\n",
+		"apps/site/src/content/docs/en/cli.md": "version (`oir 1.2.3`)\n",
 	};
 	const verGet = (overrides: Record<string, string> = {}): FileLookup => {
 		const merged = { ...verBase, ...overrides };
@@ -636,7 +636,7 @@ export function runSelftest(): boolean {
 	ok = check("version-consistent accepts matching versions", checkVersionConsistent(verGet()).length === 0) && ok;
 	const verFlags = checkVersionConsistent(verGet({ "docs/features/areas/flags.ts": 'api: \'version = "1.2.4"\'\n' }));
 	ok = check("version-consistent flags flags.ts drift", verFlags.length === 1) && ok;
-	const verSite = checkVersionConsistent(verGet({ "site/src/content/docs/en/cli.md": "(`oir 1.2.4`)\n" }));
+	const verSite = checkVersionConsistent(verGet({ "apps/site/src/content/docs/en/cli.md": "(`oir 1.2.4`)\n" }));
 	ok = check("version-consistent flags site cli.md drift", verSite.length === 1) && ok;
 	const verMap = checkVersionConsistent(verGet({ "docs/features/map.ts": "prints oir 1.2.4\n" }));
 	ok = check("version-consistent flags map.ts drift", verMap.length === 1) && ok;

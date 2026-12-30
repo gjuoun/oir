@@ -1,0 +1,37 @@
+[package]
+name = "oir"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "oir"
+path = "src/main.rs"
+
+[features]
+default = ["tls"]
+ui = []
+tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]
+
+[dependencies]
+libc = "0.2"
+miniz_oxide = "0.8"
+rquickjs = { version = "0.15.0", features = ["futures", "disable-assertions"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-util", "process", "net", "signal"] }
+axum = "0.8"
+futures-util = "0.3"
+tokio-util = "0.7"
+sha2 = "0.10"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+tokio = { version = "1", features = ["test-util"] }
+
+[lints]
+workspace = true

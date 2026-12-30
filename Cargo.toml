@@ -2,7 +2,7 @@ cargo-features = ["panic-immediate-abort"]
 
 [workspace]
 resolver = "3"
-members = ["crates/oir"]
+members = ["apps/oir"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -26,7 +26,7 @@ assigning_clones = "allow"
 wildcard_imports = "allow"
 
 [workspace.package]
-version = "0.0.15"
+version = "0.0.16"
 edition = "2024"
 license = "LicenseRef-MITNC-1.0"
 

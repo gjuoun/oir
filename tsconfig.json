@@ -11,7 +11,11 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "types": [
-      "bun"
+      "bun",
+      "node"
+    ],
+    "typeRoots": [
+      "./node_modules/@types"
     ]
   },
   "include": [
