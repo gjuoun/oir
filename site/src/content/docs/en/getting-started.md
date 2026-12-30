@@ -18,7 +18,7 @@ No Rust toolchain needed — install with one curl line:
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.13` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory, and `OIR_RELEASES_URL=...` to override the release base URL (default `https://github.com/gjuoun/oir/releases`). Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH (the daemon uses a named pipe on Windows and creates no socket file; shell tools need `sh` on PATH, e.g. Git Bash or MSYS2).
+Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.13` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH. Windows runtime requirements are in the [CLI reference](/docs/cli/).
 
 | Platform    | v0.0.13 size (approx.) |
 | ----------- | ---------------------- |
@@ -27,8 +27,6 @@ Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.13` to pick a ve
 | Windows x64 | 3.8 MB                 |
 
 After installing, run `oir --version` to confirm the version; it currently prints `oir 0.0.13`. The install script also prints a next-step hint on success: run `oir init` to write a template config with placeholders, then fill in your provider, model, and API key (or write `config.json` yourself).
-
-Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first and then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`), leaving config and session data in `~/.config/oir` for you to delete yourself.
 
 ## Configure
 
@@ -72,7 +70,7 @@ oir -p --output-format json "Inspect this directory and summarize it"
 echo "turn TODO into notes.md" | oir -p --prompt-file -
 ```
 
-Tool calls have no permission gate: file writes and shell commands execute directly. A single `-p` run woken by background jobs keeps running follow-up turns per wake round, with one result line per wake round (`json` prints one per round); an early `end_turn` with live jobs still fires stop hooks and `turn_end` notifications, while a `poll_limit` turn fires only `turn_end`.
+Tool calls have no permission gate: file writes and shell commands execute directly. Wake-up and output rules for background jobs are in the [CLI reference](/docs/cli/).
 
 Every run starts a new session by default. Continue where you left off with `-c` / `--continue` (the most recent session for the current directory), or name one with `--session <id>` (resume if it exists, create it with that id if not; without an id, start a new session):
 
@@ -90,16 +88,10 @@ Common flags and subcommands:
 - `-c` / `--continue`: continue the most recent session for the current directory (creating one when there is none).
 - `-s` / `--session [<id>]`: with an id, resume or create that session; without an id, start a new session.
 - `--work-dir <path>`: working directory for this run (session cwd and prompt/tool cwd; errors if missing or not a directory).
-- `--model` / `--effort` / `--fast`: per-run overrides for model, reasoning effort, and fast mode.
-- Session control subcommands: `oir session list`, `oir session show <id>`, `oir session steer|queue|stop <id> ...`.
 
 ### Interactive mode
 
 Interactive mode is still available: omitting `-p` enters a terminal loop by default (`› ` prompt, one session, `exit` / Ctrl-D to quit, Ctrl+J / Shift+Enter for multiline input, Ctrl-C to cancel a turn or press twice to exit, full-width grey tool-call blocks `✓ <tool> <args>` / failures `✗`). Passing a positional prompt runs it first and then enters the loop. See [CLI reference](/docs/cli/) for details.
-
-## Deliberately left out: skills and commands
-
-oir deliberately does not implement skills (`SKILL.md` discovery and system prompt injection) or commands (custom slash commands). Because oir is built around being lightweight and print-mode-first, it does not need them — this is not a missing feature or a TODO, and there are no corresponding config keys or subcommands.
 
 ## Next steps
 
