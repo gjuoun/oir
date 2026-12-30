@@ -12,16 +12,7 @@ section: peer
 
 覆盖采用 **fail-closed** 规则：项目层同名模板被拒绝时，该 peer 名直接报错（**不会**回退到全局模板）。
 
-frontmatter 是严格解析的，以下情况都会让该模板文件解析失败——它被排除出工具面，`oir peers` 把它列为 `<name> ERROR <message>` 错误行（退出码仍为 0），`peer_prompt` 点名它时报出解析错误，不影响其它模板和会话：
-
-- 必须以 `---` 开头、以 `---` 闭合；正文作为角色 prompt。
-- 未知 key（包括拼写错误）、无法识别的 `type`、缺少必填的 `description`。
-- 非空且无冒号的行、重复的 key。
-- `env` 必须写成 flow map（`env: {KEY: "value"}` 或 `env: {}`），key 可加引号（如 `{"FOO": "bar"}`）；空值/空白值、重复 key、空 key、逗号空洞、块式写法都会报错。
-- `command` 必须是 flow list，且第一个元素（程序名）非空；双引号字符串支持 `\"` 转义，允许 `""` 作为空 argv 元素；未加引号的值含 `[ ] { }`、引号后缺逗号都会报错。
-- 模板文件必须是普通文件（解析 symlink 后）且不超过 1 MiB；同一目录下仅大小写不同的同名文件（如 `foo.md` 与 `foo.MD`，或 `Foo.md` 与 `foo.md`）会全部报错并都不可用。
-- `workdir` 不再是模板字段：它是 `peer_prompt` 的调用参数；模板 frontmatter 里写 `workdir:` 会报未知 key。
-- 旧的 `type: oir` 模板文件已删除：会报错并提示迁移——改用 `agents/*.md` 的 subagent 模板。
+frontmatter 是严格解析的。解析失败的模板会被排除出工具面，解析规则与错误表现见 [配置指南](/zh/docs/configuration/)。
 
 首轮 prompt：`type: acp` 首轮 `session/prompt` 里包含两个 text block（角色 prompt 正文 + `task`；正文为空时只发 `task` 一个 block）；之后轮次都只发 `task`。
 

@@ -323,7 +323,8 @@
     "write_roots": false,
     "skills": false,
     "permissions": false,
-    "prompt_cache": false
+    "prompt_cache": false,
+    "subagent_max_depth": false
   },
   "$defs": {
     "mcpServers": {

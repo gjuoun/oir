@@ -41,9 +41,54 @@ oir 每层加载一个 `config.json` 并合并，provider、model 与 MCP server
 | `media_read`                                         | per-kind 专用模型 map：只接受 `image` kind（其他 kind 报配置错误），值是非空模型 id；`media_read` 看图时用该模型发一次新的模型请求，模型必须存在于 `models`（否则会话启动时报错并点名 `media_read.image`）；未配置时用会话模型，模型 `input` 不含 image 时工具报错。                                                                                                                                                                                                                                                                                                                                                                                               |
 | `append_system_prompt` / `append_system_prompt_file` | 插入 **root 会话** system prompt 的 `&lt;codemode&gt;` 段之后（`&lt;project_context&gt;` 与 `&lt;cwd&gt;` 之前）的文本，见下节；不透传 subagents。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-- `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、`max_steps`、`prompt_cache`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与生效输出上限推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s、已知长命令 5 s 探针，`max_steps` 改为 Turn 步数不设上限，`prompt_cache` 的迁移方法是删除该键：长保留改用运行时环境变量 `PI_CACHE_RETENTION=long`，`prompt_cache_key` 改用模型级 `compat.promptCacheKeyMode`；没有保留配置键，retention 是运行时解析）。其中 `skills` 与 commands（自定义 slash commands）一样是故意不做，不是以后会加回来：oir 围绕轻量与 print mode 设计，不需要它们（见 [快速开始](/zh/docs/getting-started/)）。
+- `db`、`budget_usd`、`auto_mode`、`compact_threshold`、`bash_timeout_ms`、`max_steps`、`prompt_cache`、顶层 `base_url` 与 `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` 已删除；出现任意一个都会直接报配置错误并点名该键（`compact_threshold` 改由模型 `contextWindow` 与生效输出上限推导，`bash_timeout_ms` 改为 blocking bash 固定 30 s、已知长命令 5 s 探针，`max_steps` 改为 Turn 步数不设上限，`prompt_cache` 的迁移方法是删除该键：长保留改用运行时环境变量 `PI_CACHE_RETENTION=long`，`prompt_cache_key` 改用模型级 `compat.promptCacheKeyMode`；没有保留配置键，retention 是运行时解析）。其中 `skills` 与 commands（自定义 slash commands）一样是故意不做，不是以后会加回来：oir 围绕轻量与 print mode 设计，不需要它们。
 - 未知顶层键会被忽略，`providers` / `models` / `compat` 等对象里的未知键也忽略；`media_read` kind 这类封闭映射里的未知键会报配置错误。类型错误或非法取值（例如未知 provider 的 `api`、模型指向未定义的 provider）同样报配置错误并点名文件与键。
 - `--no-save` CLI flag 已移除。
+- 旧的 `type: oir` peer 模板已删除：模板文件会报错并提示迁移，改用 `agents/*.md` 的 subagent 模板（见 [Peer 模板](/zh/docs/peer-templates/)）。
+
+## 子 Agent 模板字段
+
+模板是一个带 frontmatter 的 markdown 文件，放在 `<配置目录>/agents/*.md` 或 `<cwd>/.oir/agents/*.md`（同名时项目覆盖全局）。文件名去掉 `.md` 即 preset 名，正文作为子 agent 的 system prompt。
+
+- `description`（必填）：一行简介，列在 `agent_prompt` 的可用 preset 列表里。
+- `model`（可选）：覆盖模型 id，默认继承父会话模型。
+- `effort`（可选）：覆盖推理强度，默认继承父 turn。
+- `context`（可选）：`fresh` 或 `fork`，默认 `fresh`。
+- `tools`（可选）：内层工具白名单（`[read, bash]` 流程列表或逗号分隔的工具名，支持内建工具与 `mcp__*`）；省略时允许全部工具。
+- 未知键会被忽略。
+
+新起 job 必须带 `preset`；续跑已结束的 job 时可以省略。模板的使用方式见 [子 Agent](/zh/docs/subagents/)。
+
+## Peer 模板解析规则
+
+Peer 模板的 frontmatter 是严格解析的。下列任一情况都会让该模板文件解析失败：该 peer 被排除出工具面，`oir peers` 列出 `<name> ERROR <message>`（退出码仍为 0），`peer_prompt` 点名它时报解析错误，其它模板与会话不受影响。
+
+- 必须以 `---` 开头、以 `---` 闭合；正文作为角色 prompt。
+- 未知 key（包括拼写错误）、无法识别的 `type`、缺少必填的 `description`。
+- 非空且无冒号的行、重复的 key。
+- `env` 必须写成 flow map（`env: {KEY: "value"}` 或 `env: {}`），key 可加引号（如 `{"FOO": "bar"}`）；空值或空白值、重复 key、空 key、逗号空洞、块式写法都会报错。
+- `command` 必须是 flow list，且第一个元素（程序名）非空；双引号字符串支持 `\"` 转义，允许 `""` 作为空 argv 元素；未加引号的值含 `[ ] { }`、引号后缺逗号都会报错。
+- 模板文件必须是普通文件（解析 symlink 后）且不超过 1 MiB；同一目录下仅大小写不同的同名文件（如 `foo.md` 与 `foo.MD`）会全部报错并都不可用。
+- `workdir` 不是模板字段，它是 `peer_prompt` 的调用参数；模板 frontmatter 里写 `workdir:` 会报未知 key。
+- 旧的 `type: oir` 模板文件已删除：会报错并提示迁移，改用 `agents/*.md` 的 subagent 模板。
+
+完整字段与示例见 [Peer 模板](/zh/docs/peer-templates/)。
+
+## mcp 键的 transport 规则
+
+`mcp` 键的值是 JSON 对象，顶层为 `servers`（也接受 `mcpServers`；同时存在时 `servers` 优先）。server 名只能使用 `[A-Za-z0-9-]`。`type` 字段选择 transport（也接受别名 `transport`）：
+
+- `stdio`：本地子进程。`command` 必填，`args` 为字符串数组（默认空），`env` 为对象，值可以是字面字符串或 `{"env":"VAR"}`（配置加载时解析，缺少变量报错；变量名不能为空且不能含 `=` 或 NUL）。省略 `type` 但带 `command` 时推断为 stdio。
+- `http`：streamable HTTP（也接受 `streamable-http`、`streamableHttp`；省略 `type` 时的默认）。`url` 必填，`headers` 同下。
+- `sse`：legacy HTTP+SSE。`url` 与 `headers` 的规则与 http 相同。
+
+通用规则：
+
+- `url` 必须是 http(s)；明文 `http://` 只允许回环地址（`localhost`、`127.x.x.x`、`::1`），远程必须 https。
+- 同一 server 不能同时给 `url` 和 `command`。未知 `type`、stdio 缺 `command`、http/sse 缺 `url`、非法的 `args`/`env` 类型都报配置错误。`headers` 只适用于 http/sse，`args`/`env` 只适用于 stdio。
+- `headers` 的值可以是字面字符串或 `{"env":"VAR"}`；`{"keychain":...}` 等其他值报错。
+
+示例与工具命名见 [MCP](/zh/docs/mcp/)。
 
 ## 追加 system prompt
 

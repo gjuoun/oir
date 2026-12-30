@@ -12,11 +12,11 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 三层职责
 
-| 层     | 职责                                                                                                                                                                                                                                                                                                                               |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                                                                                                                                      |
-| kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode、子 agent 与 Peer（ACP 外部 peer）。                                                                                                                                                                                                                                      |
-| tools  | 声明 10 个静态内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `agent_*` 与 `codemode`；另有 3 个 `peer_*` 工具 `peer_prompt` / `peer_steer` / `peer_kill` 由 kernel 在存在有效 peer 模板时动态声明），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
+| 层     | 职责                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| client | 解析 CLI 参数与配置，把每条 print mode 或交互命令发给按配置目录隔离的本地轻量 daemon，并把流式事件与最终结果渲染成 CLI 输出。                                                                                                                                                                                                                                                           |
+| kernel | 运行 Turn 循环、事件存储与模型请求，并接入 MCP、codemode、子 agent 与 Peer（ACP 外部 peer）。                                                                                                                                                                                                                                                                                           |
+| tools  | 声明 10 个静态内建工具 spec（6 个本地执行工具 read / media_read / write / edit / bash / process，加 3 个 `job_*` 与 `codemode`；另有 3 个 `agent_*`（存在 subagent 模板时由 kernel 声明）与 3 个 `peer_*` 工具 `peer_prompt` / `peer_steer` / `peer_kill` 由 kernel 在存在有效 peer 模板时动态声明），执行 6 个本地工具（`media_read` 的模型请求在 kernel），并负责后台进程与输出截断。 |
 
 三层只通过纯数据（工具调用请求、工具结果、工具描述）交互；kernel 与 tools 不依赖 client。
 
@@ -86,7 +86,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## codemode 沙箱
 
-执行模型与限额见 [codemode 沙箱](/zh/docs/codemode/)。
+执行模型见 [codemode 沙箱](/zh/docs/codemode/)；限额见下文「系统提示与 codemode 限额」一节。
 
 ## 模型调用
 
@@ -94,7 +94,69 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 ## 工具执行
 
-工具调用没有权限 gate：解析后的调用直接执行。子 Agent 没有内置模板：preset 全部来自全局与项目 `agents/*.md`，新起 job 的 `agent_prompt` 必须带 `preset`；没有任何模板（或当前 turn 无权派生）时三个 `agent_*` 工具不声明。system prompt 组装顺序见 [codemode 沙箱](/zh/docs/codemode/)（子 agent 拿到 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`，不含 root 专有的 `append_system_prompt*`）。
+工具调用没有权限 gate：解析后的调用直接执行。子 Agent 没有内置模板：preset 全部来自全局与项目 `agents/*.md`，新起 job 的 `agent_prompt` 必须带 `preset`；没有任何模板（或当前 turn 无权派生）时三个 `agent_*` 工具不声明。system prompt 组装顺序见下文「系统提示与 codemode 限额」。
+
+## 后台任务与轮询限额
+
+- `bash` 默认同步等待最多 30 秒（已知耗时命令如 `cargo test/build/check/clippy`、`scripts/check.sh` 等为 5 秒探针）；到点还在跑会自动转成后台 job 继续运行。`background: true` 立即返回 `[job <id> pid <n>]`。
+- `bash` 可选 per-call `timeout_ms`（前后台都收，从启动计时）：到期杀进程组并结算 cancelled / outcome=timeout；前台到期直接返回 timeout 文本结果、不另投 `<bash-result>`（未设 `timeout_ms` 时 30 秒到点仍转后台）。
+- 后台 job 完成后，结果在后续步骤以 `<bash-result job-id="…">` 注入。不要轮询，等它回来即可。
+- `job_list` 只列本会话的 job；`job_status` 读输出尾部（agent/peer 实时读子会话记录）；`job_kill` 终止 job，连带其名下子 job，丢弃排队 steer 与 stale pending，父会收到一条 cancelled 报告。`process` 作为 alias 仍可用一个周期。
+- 轮询限额：主 poll 工具是 `job_list` / `job_status`，`process` 的 `status` / `list` 同样计入。最近 10 次工具调用里出现 5 次 job 查询，且本会话有运行中的 `notify: true` 后台任务时才触发；没有运行中的 notify job 时永不触发。
+- `notify: false` 的后台任务完成时不唤醒会话，适合 server、watcher 这类常驻进程。这类 job 跟着起它的 session 走，子 session 退出时被杀。
+
+源页面：[内建工具](/zh/docs/tools/)。
+
+## 工具输出截断
+
+- `read`、`bash`、`job_status`、`codemode` 与 MCP 结果超过 50,000 字节时，完整内容写到配置目录的 `tool-output/<session>/` 下，工具只返回首尾预览和文件路径。
+- shell 类结果（`bash`、`process`、`job_*`）保留头 4 KiB / 尾 12 KiB；文件、codemode 与 MCP 类结果保留头 12 KiB / 尾 4 KiB。
+- 用 `read` 翻页或用 `bash` 检索，即可继续看完整内容。
+- `write` / `edit` 只回执改动，不设上限。
+
+源页面：[内建工具](/zh/docs/tools/)。
+
+## 系统提示与 codemode 限额
+
+- root 会话的 system prompt 按 `base` → `<codemode>` → `append_system_prompt*` → `<project_context>` → `<cwd>` 的顺序组装。`<project_context>` 先加载全局配置目录下的上下文文件，再依次拼接 cwd 及祖先目录的上下文文件；`<cwd>` 放最后。子 agent 拿到 `base` + `<active_agent name="…"/>` + 模板正文 + `<codemode>` + 继承的 `<project_context>` 与 `<cwd>`，不含 root 专有的 `append_system_prompt*`。
+- `<codemode>` 段每个可达工具一行 `name — 短描述`；MCP 工具按 `mcp__<server>` 收在 `MCP Servers` 段。
+- codemode 沙箱默认堆上限 64 MiB，没有墙钟上限；解释器在字节码之间响应取消。
+
+源页面：[codemode 沙箱](/zh/docs/codemode/)。
+
+## 子 Agent 与 Peer 的并发、报告与限制
+
+- `subagent_max_parallel` 默认 20，是全 daemon 一个计数：queued 与 running 的子 agent job 总数判断能否进入，超限时 FIFO 等槽（等槽可被取消）。codemode 准备阶段同样适用。
+- 子 session 不可嵌套，实际深度上限为 1 层。`subagent_max_depth` 已删除（OIR-175）。子 session 不声明 `agent_*` / `peer_*`；模板 `tools` 含 `process` 时三个 `job_*` 均放行，仅含单个 `job_*` 不放行 `process` alias。
+- 正常结束的 job 最终报告写到系统临时目录的 `oir/agent-<8hex>-report.md`，父会话消息里没有 `report:` 行，路径只在结果事件 payload 的 `path` 字段里。结果 JSON 的 `report_path` 是根会话本轮最终文本的落盘路径，与单个 job 的 report 不是同一个文件。
+- 子 session 终态结算前，会回收它名下的活 job（含 `notify=false`）。
+- `peer_max_parallel` 默认 10，与子 agent 的上限相互独立；满额时新开或续跑的 `peer_prompt` 立即报错，不排队。
+- `peer_steer` 送达运行中的轮次时不带 `fallback`；未在跑时排队并带 `fallback: true`，排队上限 64 条。
+- peer 注册表上限 512 条，满时按 LRU 逐出最旧的空闲 job；daemon 退出时终止所有 peer 子进程。
+- peer 过程输出保存在 `<temp_dir>/oir/peer-<job_id>-transcript.jsonl`，harness stderr 保存在同目录的 `peer-<job_id>-stderr.log`（私有 `0600`）。peer 的 `usage` 单独记账，不计入父会话合计。
+- peer 子进程死亡后会尝试 `session/load` 恢复同一 session；harness 不支持时报错，提示新开 job。
+- `agent_prompt` 与 `peer_prompt` 都收可选 `timeout_ms`：从提交或登记时计时，到期取消当前轮并推一条终态 `outcome=timeout` 报告。
+- 带 `job_id` 续跑时，正在运行或排队中的 job 会报错，改用 `agent_steer` / `peer_steer`；对空闲 job 调用 steer 会报错，改用 prompt 续跑。
+- `agent_kill` 对空闲 job 是幂等的空操作。`peer_kill` 取消当前轮，session 保留，之后仍可用 `peer_prompt` 续跑。两者都会连带终止该 job 名下的子 job（bash / agent / peer），并丢弃排队的 steer 与 stale pending；父会话只收到一条 cancelled 报告。
+- `agent_prompt` 的 `workdir` 指定子 session 的 cwd：相对路径相对父会话 cwd 解析，目录必须已存在；不传则继承父 cwd；带 `job_id` 续跑时忽略。`peer_prompt` 的 `workdir` 同理，决定 peer 子进程的 cwd。
+- `oir session stop <peer_job_id>` 会报 not running；终止 peer 请用 `peer_kill` / `job_kill`。
+- `peer_steer` 以同一 session 的第二条 `session/prompt` 送达运行中的 job（ACP 没有专门的 steer 方法）。harness 交权时前一条 prompt 先以 `end_turn` 结束，本轮等 steer prompt 的响应再结算；harness 忙时拒绝该请求，则在当前 prompt 结束后把指令作为同一轮的下一条 prompt 重发。送达运行中的轮次时 ack 不带 `fallback`；未在跑（启动中、轮间、取消中）时排队并带 `fallback: true`。
+- `peer_prompt` 的 ack 是 JSON，带 `job_id`、`peer` 与 `status: "running"`。对空闲 job 调用 `peer_kill` 返回幂等 ack（`status: "idle"`）；缺 `job_id` 或 `job_id` 未知时返回错误。
+- 启动阶段被取消的 peer job 例外：其已排队的 steer 以 error 报告呈现，而不是 cancelled 报告。
+- `job_status` 默认返回输出的最后 50 行，`tail_lines` 可调（最多 1000 行）。
+
+源页面：[子 Agent](/zh/docs/subagents/)、[Peer 同事](/zh/docs/peers/)。
+
+## MCP 连接与超时
+
+- 握手发送 protocolVersion `2025-11-25`，接受 server 返回 `2025-11-25` / `2025-06-18` / `2025-03-26` 或空/缺省字段，其他值报错。初始化后发 `notifications/initialized`。
+- 初始化、列工具与整个连接握手的超时均为 10 秒；工具调用超时 120 秒。三种 transport 一致。
+- JSON-RPC 错误以 `JSON-RPC error <code>: <message>` 形式返回；`isError` 映射为工具错误标记。
+- http/sse transport 依赖默认开启的 Cargo `tls` feature；stdio 不依赖。
+- 多个 server 并行连接，保持配置顺序。daemon 按 `(cwd, mcp_servers)` 缓存 `Supervisor`（上限 64）；缓存驱逐时在途的 stdio 子进程随之被杀。连接失败的 server 在缓存失效前不会重试。
+- MCP prompts 目前只有内部查询接口，尚未提供面向模型的工具（partial）。
+
+源页面：[MCP](/zh/docs/mcp/)。
 
 ## 扩展面与路线图
 
@@ -103,4 +165,4 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 - **MCP** 见 [MCP](/zh/docs/mcp/)。
 - **计划中方向** 见 [路线图](/zh/docs/roadmap/)。
 
-**skills** 与 **commands**（自定义 slash commands）故意不做，因为 oir 围绕轻量与 print mode 设计，不需要它们；不是待办（见 [快速开始](/zh/docs/getting-started/)）。
+**skills** 与 **commands**（自定义 slash commands）故意不做，因为 oir 围绕轻量与 print mode 设计，不需要它们；不是待办。

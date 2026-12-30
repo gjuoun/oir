@@ -107,6 +107,7 @@ const negatives: [string, unknown][] = [
   ["removed top-level base_url", { base_url: "https://x.test/v1" }],
   ["removed key compact_threshold", { compact_threshold: 1000 }],
   ["removed key bash_timeout_ms", { bash_timeout_ms: 200 }],
+  ["removed key subagent_max_depth", { subagent_max_depth: 1 }],
   ["removed key max_steps", { max_steps: 200 }],
   ["subagents false", { subagents: false }],
   ["subagents off", { subagents: "off" }],
