@@ -116,10 +116,6 @@ fn mcp_config_validation_errors() {
             "keychain",
         ),
         (
-            r#"{"servers":{"a":{"url":"http://example.com/mcp"}}}"#,
-            "https",
-        ),
-        (
             r#"{"servers":{"a":{"command":"x","headers":{"X":"y"}}}}"#,
             "headers",
         ),
@@ -182,12 +178,14 @@ fn mcp_config_validation_errors() {
         );
     }
 
-    // Plain http is allowed for loopback hosts.
+    // Plain http is allowed for any host.
     for url in [
         "http://localhost:8080/mcp",
         "http://127.0.0.1:1/mcp",
         "http://127.2.3.4/mcp",
         "http://[::1]:9/mcp",
+        "http://qinglong:5009/mcp",
+        "http://example.com/mcp",
     ] {
         let body = format!(r#"{{"servers":{{"a":{{"url":"{url}"}}}}}}"#);
         parse(&body, &env(&[])).unwrap_or_else(|e| panic!("{url}: {e}"));
