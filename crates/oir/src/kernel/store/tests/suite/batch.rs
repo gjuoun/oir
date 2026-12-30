@@ -75,19 +75,19 @@ mod suite {
         let sid = session(&mut store);
         let e1 = append_ok(&mut store, &sid, "user", "{\"text\":\"one\"}");
         let s = store.get_session(&sid).unwrap().unwrap();
-        assert_eq!(s.head, e1.id);
+        assert_eq!(s.head, Some(e1.id));
         assert_eq!(s.n_events, 1);
         assert_eq!(store.head_path(&sid).unwrap(), vec![e1.clone()]);
-        assert_eq!(store.path(&e1.id).unwrap(), vec![e1.clone()]);
+        assert_eq!(store.path(e1.id).unwrap(), vec![e1.clone()]);
         assert_eq!(store.list_sessions(10).unwrap()[0].n_events, 1);
-        assert_eq!(store.list_sessions(10).unwrap()[0].head, e1.id);
+        assert_eq!(store.list_sessions(10).unwrap()[0].head, Some(e1.id));
 
         let e2 = append_ok(&mut store, &sid, "assistant", "{\"text\":\"two\"}");
         let hp = store.head_path(&sid).unwrap();
         assert_eq!(hp.len(), 2);
         assert_eq!(hp[1].id, e2.id);
         let s = store.get_session(&sid).unwrap().unwrap();
-        assert_eq!(s.head, e2.id);
+        assert_eq!(s.head, Some(e2.id));
         assert_eq!(s.n_events, 2);
     }
 
@@ -105,20 +105,13 @@ mod suite {
         assert_eq!(path.len(), 20);
         for (i, ev) in path.iter().enumerate() {
             assert_eq!(ev.id, ids[i]);
-            assert_eq!(
-                ev.parent_id,
-                if i == 0 {
-                    String::new()
-                } else {
-                    ids[i - 1].clone()
-                }
-            );
+            assert_eq!(ev.parent_id, if i == 0 { None } else { Some(ids[i - 1]) });
             assert_eq!(ev.session_id, sid);
         }
         let s = store.get_session(&sid).unwrap().unwrap();
-        assert_eq!(s.head, ids[19]);
+        assert_eq!(s.head, Some(ids[19]));
         assert_eq!(s.n_events, 20);
-        assert_eq!(store.path(&ids[19]).unwrap(), path);
+        assert_eq!(store.path(ids[19]).unwrap(), path);
     }
 
     #[test]
@@ -152,14 +145,13 @@ mod suite {
                 assert_eq!(ev.kind, kind);
                 assert_eq!(
                     ev.parent_id,
-                    if i == 0 {
-                        String::new()
-                    } else {
-                        path[i - 1].id.clone()
-                    }
+                    if i == 0 { None } else { Some(path[i - 1].id) }
                 );
             }
-            assert_eq!(store.get_session(sid).unwrap().unwrap().head, path[9].id);
+            assert_eq!(
+                store.get_session(sid).unwrap().unwrap().head,
+                Some(path[9].id)
+            );
         }
         drop(store);
         super::super::remove_db(&path);
@@ -172,24 +164,24 @@ mod suite {
         let sid = session(&mut store);
         let e1 = append_ok(&mut store, &sid, "user", "{\"n\":1}");
         let e2 = append_ok(&mut store, &sid, "assistant", "{\"n\":2}");
-        store.set_head(&sid, &e1.id).unwrap();
+        store.set_head(&sid, Some(e1.id)).unwrap();
         let e3 = append_ok(&mut store, &sid, "assistant", "{\"n\":3}");
-        assert_eq!(e3.parent_id, e1.id);
+        assert_eq!(e3.parent_id, Some(e1.id));
         let hp = store.head_path(&sid).unwrap();
         assert_eq!(
-            hp.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            vec![e1.id.as_str(), e3.id.as_str()]
+            hp.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![e1.id, e3.id]
         );
-        assert_eq!(store.get_session(&sid).unwrap().unwrap().head, e3.id);
+        assert_eq!(store.get_session(&sid).unwrap().unwrap().head, Some(e3.id));
         store.flush().unwrap();
         drop(store);
         let mut reopened = Store::open(&path).unwrap();
         let open_hp = reopened.head_path(&sid).unwrap();
         assert_eq!(
-            open_hp.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            vec![e1.id.as_str(), e3.id.as_str()]
+            open_hp.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![e1.id, e3.id]
         );
-        assert_eq!(reopened.path(&e2.id).unwrap().len(), 2);
+        assert_eq!(reopened.path(e2.id).unwrap().len(), 2);
         assert_eq!(reopened.get_session(&sid).unwrap().unwrap().n_events, 3);
         reopened.flush().unwrap();
         drop(reopened);
@@ -208,12 +200,12 @@ mod suite {
         };
         let store = Store::open(&path).unwrap();
         let s = store.get_session(&sid).unwrap().unwrap();
-        assert_eq!(s.head, e2.id);
+        assert_eq!(s.head, Some(e2.id));
         assert_eq!(s.n_events, 2);
-        let p = store.path(&e2.id).unwrap();
+        let p = store.path(e2.id).unwrap();
         assert_eq!(
-            p.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            vec![e1.id.as_str(), e2.id.as_str()]
+            p.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![e1.id, e2.id]
         );
         drop(store);
         super::super::remove_db(&path);

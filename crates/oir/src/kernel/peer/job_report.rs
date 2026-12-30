@@ -84,12 +84,19 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
             "path": transcript_path,
             "usage": usage,
         });
+        let job_ref = store
+            .get_session(&job_id)
+            .ok()
+            .flatten()
+            .and_then(|s| s.spawn_event);
         let result = store.append(
             &parent_sid,
             crate::kernel::types::kind::CONTEXT,
             &payload.to_string(),
             AppendOptions {
                 tainted: true,
+                job_ref,
+                job_status: Some(peer_job_status(&status).to_owned()),
                 ..AppendOptions::default()
             },
         );
@@ -123,6 +130,19 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
         }
     }
     Ok(true)
+}
+
+/// Normalizes a peer completion status into the jobs-projection
+/// terminal vocabulary: raw peer statuses (completed, end_turn)
+/// would never be terminal, so they map to done here.
+fn peer_job_status(status: &str) -> &'static str {
+    match status {
+        "completed" | "end_turn" | "" => "done",
+        "cancelled" => "cancelled",
+        "timeout" => "timeout",
+        "killed" => "killed",
+        _ => "error",
+    }
 }
 
 fn completion_notify() -> &'static tokio::sync::Notify {

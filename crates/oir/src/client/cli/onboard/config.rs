@@ -25,7 +25,7 @@ pub(crate) fn build_config(mut existing: Map<String, Value>, answers: &Answers) 
             "api": answers.api, "base_url": answers.base_url, "api_key": key,
         }),
         Credential::ApiKeyEnv(var) => serde_json::json!({
-            "api": answers.api, "base_url": answers.base_url, "api_key_env": var,
+            "api": answers.api, "base_url": answers.base_url, "api_key": format!("${{{var}}}"),
         }),
     };
     if !matches!(existing.get("providers"), Some(Value::Object(_))) {

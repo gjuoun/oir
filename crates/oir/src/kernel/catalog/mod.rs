@@ -59,8 +59,9 @@ impl FromStr for WireApi {
     }
 }
 
-/// Provider credential: a literal key or a reference to an env var read
-/// at request time.
+/// Provider credential. Config loading resolves literal/${VAR}/!command
+/// into `ApiKey` (OIR-191); `ApiKeyEnv` remains for manually built specs,
+/// read from the process env at request time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Credential {
     ApiKey(String),

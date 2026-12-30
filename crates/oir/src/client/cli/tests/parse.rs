@@ -99,7 +99,9 @@ fn cli_overrides_config_effort_fast_format() {
     let dir = std::env::temp_dir().join(format!("oir-cli-flags-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
-    let cfg = config::load(&dir, &cli.overrides()).expect("load config");
+    // Explicit temp HOME: never resolve config from the real env (OIR-191 rework).
+    let env = std::collections::BTreeMap::from([("HOME".to_string(), dir.display().to_string())]);
+    let cfg = config::load_with(&dir, &cli.overrides(), &env).expect("load config");
     assert_eq!(cfg.effort, "max");
     assert!(cfg.fast);
     assert_eq!(cfg.output_format, "json");
@@ -151,6 +153,7 @@ fn cli_serve_actions_parse() {
         (["oir", "serve", "stop"], ServeAction::Stop),
         (["oir", "serve", "restart"], ServeAction::Restart),
         (["oir", "serve", "status"], ServeAction::Status),
+        (["oir", "serve", "list"], ServeAction::List),
     ] {
         let cli = Cli::try_parse_from(args).unwrap();
         assert_eq!(cli.command, Some(Command::Serve { action: expected }));

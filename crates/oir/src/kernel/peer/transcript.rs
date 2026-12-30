@@ -62,7 +62,7 @@ pub fn transcript_path_for(job_id: &str) -> PathBuf {
 
 /// Test-only override root: job-level tests inject a private temp dir
 /// (drop-cleaned) so no test ever writes into the host's
-/// `$HOME/.config/oir/transcripts/`.
+/// `$HOME/.oir/profile/<profile>/transcripts/`.
 #[cfg(test)]
 static TEST_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 

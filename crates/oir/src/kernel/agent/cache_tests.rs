@@ -1,44 +1,44 @@
 use super::tests::ev;
 use super::*;
 
-fn id_ev(id: &str, parent: &str, ev_kind: &str, payload: &str) -> Event {
+fn id_ev(id: i64, parent: Option<i64>, ev_kind: &str, payload: &str) -> Event {
     let mut e = ev(ev_kind, payload);
-    e.id = id.to_owned();
-    e.parent_id = parent.to_owned();
+    e.id = id;
+    e.parent_id = parent;
     e
 }
 
 fn cache_path() -> Vec<Event> {
     vec![
-        id_ev("e0", "", kind::USER, r#"{"text":"go"}"#),
+        id_ev(1, None, kind::USER, r#"{"text":"go"}"#),
         id_ev(
-            "e1",
-            "e0",
+            2,
+            Some(1),
             kind::ASSISTANT,
             r#"{"content":[{"type":"tool_use","id":"t1","name":"read","input":{}}]}"#,
         ),
         id_ev(
-            "e2",
-            "e1",
+            3,
+            Some(2),
             kind::TOOL_RESULT,
             r#"{"tool_use_id":"t1","content":"body","is_error":false}"#,
         ),
-        id_ev("e3", "e2", kind::STEER, r#"{"text":"steer note"}"#),
+        id_ev(4, Some(3), kind::STEER, r#"{"text":"steer note"}"#),
         id_ev(
-            "e4",
-            "e3",
+            5,
+            Some(4),
             "agent_report",
             r#"{"job_id":"s_child","preset":"worker","status":"stop","report":"BG","footer":"","path":""}"#,
         ),
         id_ev(
-            "e5",
-            "e4",
+            6,
+            Some(5),
             kind::ASSISTANT,
             r#"{"content":[{"type":"text","text":"refused"}],"stop_reason":"refusal"}"#,
         ),
         id_ev(
-            "e6",
-            "e5",
+            7,
+            Some(6),
             kind::ASSISTANT,
             r#"{"content":[{"type":"text","text":"final"}],"stop_reason":"end_turn"}"#,
         ),
@@ -72,14 +72,14 @@ fn cache_rewind_then_branch_rebuilds() {
         events[0].clone(),
         events[1].clone(),
         id_ev(
-            "b2",
-            "e1",
+            8,
+            Some(2),
             kind::TOOL_RESULT,
             r#"{"tool_use_id":"t1","content":"other","is_error":true}"#,
         ),
         id_ev(
-            "b3",
-            "b2",
+            9,
+            Some(8),
             kind::ASSISTANT,
             r#"{"content":[{"type":"text","text":"branched"}],"stop_reason":"end_turn"}"#,
         ),
@@ -97,7 +97,7 @@ fn cache_branch_same_length_and_orphan_result() {
         events[0].clone(),
         events[1].clone(),
         events[2].clone(),
-        id_ev("x3", "e2", kind::STEER, r#"{"text":"different"}"#),
+        id_ev(10, Some(3), kind::STEER, r#"{"text":"different"}"#),
     ];
     assert_eq!(cache.build(&other), build_messages(&other));
     // Orphaned result: tool_use rewound away, only the result remains.
@@ -115,7 +115,7 @@ fn cache_compaction_rewrite_and_first_id_guard() {
     // Compaction rewrite: a new root event replaces the old first event;
     // later ids coincide but the first id differs, so the cache rebuilds.
     let mut rewritten = events.clone();
-    rewritten[0] = id_ev("c0", "", kind::USER, r#"{"text":"summary"}"#);
+    rewritten[0] = id_ev(99, None, kind::USER, r#"{"text":"summary"}"#);
     assert_eq!(cache.build(&rewritten), build_messages(&rewritten));
 }
 
@@ -168,11 +168,11 @@ fn bench_events(n: usize) -> Vec<Event> {
     }
     // Production-shaped identity: unique ids along a parent chain.
     for (idx, event) in events.iter_mut().enumerate() {
-        event.id = format!("e{idx}");
+        event.id = i64::try_from(idx + 1).unwrap_or(0);
         event.parent_id = if idx == 0 {
-            String::new()
+            None
         } else {
-            format!("e{}", idx - 1)
+            Some(i64::try_from(idx).unwrap_or(0))
         };
     }
     events

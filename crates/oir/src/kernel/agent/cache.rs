@@ -247,8 +247,8 @@ pub fn build_messages(events: &[Event]) -> Value {
 pub struct MessageCache {
     builder: Builder,
     fingerprints: Vec<u64>,
-    first_id: String,
-    last_id: String,
+    first_id: i64,
+    last_id: i64,
 }
 
 impl MessageCache {
@@ -260,15 +260,15 @@ impl MessageCache {
         if !self.prefix_matches(events) {
             self.builder = Builder::default();
             self.fingerprints.clear();
-            self.first_id.clear();
-            self.last_id.clear();
+            self.first_id = 0;
+            self.last_id = 0;
         }
         for ev in &events[self.fingerprints.len()..] {
             if self.fingerprints.is_empty() {
-                self.first_id.clone_from(&ev.id);
+                self.first_id = ev.id;
             }
             self.fingerprints.push(fingerprint(ev));
-            self.last_id.clone_from(&ev.id);
+            self.last_id = ev.id;
             self.builder.apply(ev);
         }
         self.builder.snapshot()
@@ -282,7 +282,7 @@ impl MessageCache {
             return true;
         }
         let boundary = &events[self.fingerprints.len() - 1];
-        if !boundary.id.is_empty() {
+        if boundary.id != 0 {
             return boundary.id == self.last_id && events[0].id == self.first_id;
         }
         self.fingerprints

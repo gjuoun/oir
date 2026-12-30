@@ -61,7 +61,7 @@ async fn turn_agent_tool_runs_child_session_fresh() {
         .unwrap()
         .expect("child session");
     assert_eq!(child.parent_session, fx.sid);
-    assert_eq!(child.spawn_event, spawn_id);
+    assert_eq!(child.spawn_event, Some(spawn_id));
     assert_eq!(child.agent, "worker");
     assert_eq!(kinds(&fx.store, &child_id), ["user", "assistant"]);
 }
@@ -202,7 +202,7 @@ async fn turn_agent_fork_inherits_parent_history() {
             .iter()
             .any(|e| e.payload.contains("unique-history-marker"))
     );
-    assert_ne!(child_info.head, "");
+    assert!(child_info.head.is_some());
     let result_ev = parent_events
         .iter()
         .find(|e| e.kind == "tool_result")

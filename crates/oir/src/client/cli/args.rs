@@ -40,6 +40,8 @@ pub fn version_text() -> String {
 #[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
     pub command: Option<Command>,
+    /// `--profile` (launch only): config-root profile selection.
+    pub profile: Option<String>,
     pub prompt: Option<String>,
     pub model: Option<String>,
     pub session: Option<String>,
@@ -100,6 +102,12 @@ impl Cli {
             "help" => return Err(ParseError::Help),
             "version" => return Err(ParseError::Version),
             "model" => self.model = Some(take_inline(inline, argv, i, "--model")?),
+            "profile" => {
+                let raw = take_inline(inline, argv, i, "--profile")?;
+                self.profile = Some(
+                    crate::kernel::config::normalize_profile(&raw).map_err(ParseError::Message)?,
+                );
+            }
             "session" => {
                 self.session_flag = true;
                 self.session = match inline {
@@ -206,7 +214,7 @@ impl Cli {
             }
             "serve" => {
                 if pos.len() < 2 {
-                    return Err(missing("serve action (start|stop|restart|status)"));
+                    return Err(missing("serve action (start|stop|restart|status|list)"));
                 }
                 if pos.len() > 2 {
                     return Err(unexpected(&pos[2]));
@@ -216,6 +224,7 @@ impl Cli {
                     "stop" => ServeAction::Stop,
                     "restart" => ServeAction::Restart,
                     "status" => ServeAction::Status,
+                    "list" => ServeAction::List,
                     other => return Err(unexpected(other)),
                 };
                 self.command = Some(Command::Serve { action });
@@ -267,6 +276,7 @@ impl Cli {
 
     pub(super) fn overrides(&self) -> CliOverrides {
         CliOverrides {
+            profile: self.profile.clone(),
             model: self.model.clone(),
             session: self.session.clone(),
             continue_last: self.continue_last,

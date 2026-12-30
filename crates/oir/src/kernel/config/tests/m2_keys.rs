@@ -12,7 +12,8 @@ fn config_m2_keys_parse_and_precedence() {
     let xdg_data = tmp.0.join("xdg-data");
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
-    let env = env_with(&home, &xdg_config, &xdg_data);
+    let mut env = env_with(&home, &xdg_config, &xdg_data);
+    env.insert("X_KEY".to_owned(), "sk-x".to_owned());
     let none_cli = CliOverrides::default();
 
     // Defaults.
@@ -30,12 +31,16 @@ fn config_m2_keys_parse_and_precedence() {
 
     // User config sets every key.
     write(
-        &xdg_config.join("oir").join("config.json"),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         r#"{
                 "max_tokens": 1234,
                 "effort": "low",
                 "fast": "on",
-                "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key_env": "X_KEY"}}
+                "providers": {"openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "k1"}, "x": {"api": "anthropic", "base_url": "https://x.example", "api_key": "${X_KEY}"}}
             }"#,
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
@@ -74,14 +79,23 @@ fn config_m2_keys_parse_and_precedence() {
 
     // A legacy per-project file file is no longer read (removed layer).
     write(
-        &xdg_config.join("oir").join(concat!("projects", ".json")),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join(concat!("projects", ".json")),
         "{ not json",
     );
     let cfg = load_with(&cwd, &none_cli, &env).unwrap();
     assert_eq!(cfg.max_tokens, 1234);
     assert!(!cfg.fast);
     assert!(cfg.providers.contains_key("openai") && cfg.providers.contains_key("y"));
-    let _ = fs::remove_file(xdg_config.join("oir").join(concat!("projects", ".json")));
+    let _ = fs::remove_file(
+        home.join(".oir")
+            .join("profile")
+            .join("default")
+            .join(concat!("projects", ".json")),
+    );
 
     // Error diagnostics name file and key (project layer).
     for (body, key) in [
@@ -109,7 +123,11 @@ fn config_bind_removed_keys_rejected() {
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
     let cli = CliOverrides::default();
-    let user = xdg_config.join("oir").join("config.json");
+    let user = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     let project = cwd.join(".oir").join("config.json");
 
     for (key, body) in [
@@ -156,7 +174,11 @@ fn config_compact_threshold_removed() {
     load_with(&cwd, &cli, &env).unwrap();
 
     // The user config is rejected and the error names the key, OIR-79 and the derivation.
-    let user = xdg_config.join("oir").join("config.json");
+    let user = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     write(&user, r#"{"compact_threshold": 180000}"#);
     let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
     assert!(err.contains("compact_threshold"), "unexpected error: {err}");

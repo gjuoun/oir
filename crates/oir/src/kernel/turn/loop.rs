@@ -38,7 +38,7 @@ pub(super) async fn loop_impl(
     setup: TurnSetup,
 ) -> Result<TurnOutcome, TurnError> {
     let had_head = !store.head_path(sid)?.is_empty();
-    let mut user_parent: Option<String> = None;
+    let mut user_parent = super::pre_hooks::UserParent::NoPrompt;
     if let Some(prompt) = prompt {
         let user_event = store.append(
             sid,
@@ -46,7 +46,7 @@ pub(super) async fn loop_impl(
             &user_event_payload(prompt),
             AppendOptions::default(),
         )?;
-        user_parent = Some(user_event.parent_id);
+        user_parent = super::pre_hooks::UserParent::Parent(user_event.parent_id);
     }
     let mut total = Usage::default();
     let mut overflows: u32 = 0;
@@ -66,7 +66,7 @@ pub(super) async fn loop_impl(
         store,
         sid,
         prompt,
-        user_parent.as_deref(),
+        user_parent,
         params,
         &setup,
         &hook_ctx,

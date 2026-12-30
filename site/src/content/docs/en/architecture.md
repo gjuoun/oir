@@ -22,7 +22,7 @@ The three layers interact only through plain data (tool call requests, tool resu
 
 ## Default daemon mode
 
-The CLI process does not run Turns itself: every prompt / session command sends its arguments to a lightweight local daemon (~2 MB idle RSS) isolated per config directory. The daemon runs on a single-threaded `current_thread` Tokio runtime with a `LocalSet`, advancing sessions concurrently while sharing `Config`, `Bundle` (pre-assembled system prompt), `mcp::Supervisor`, per-DB `Store`, `Sessions` control state, and a lazily populated per-thread pool of QuickJS `AsyncRuntime`s (capped at 2). The daemon stays resident until explicitly stopped with `oir serve stop` (it flushes every store, then exits and removes its socket; on Windows the named pipe vanishes with the process); `oir serve start|restart|status` start, restart, or inspect it. See [Config location and schema](/docs/config-location/) for the config directory and daemon file locations, and [CLI reference](/docs/cli/) under Daemon mode for lifecycle and socket details.
+The CLI process does not run Turns itself: every prompt / session command sends its arguments to a lightweight local daemon (~2 MB idle RSS) isolated per config directory. The daemon runs on a single-threaded `current_thread` Tokio runtime with a `LocalSet`, advancing sessions concurrently while sharing `Config`, `Bundle` (pre-assembled system prompt), `mcp::Supervisor`, per-DB `Store`, `Sessions` control state, and a lazily populated per-thread pool of QuickJS `AsyncRuntime`s (capped at 2). The daemon stays resident until explicitly stopped with `oir serve stop` (it flushes every store, then exits and removes its socket; on Windows the named pipe vanishes with the process); `oir serve start|restart|status|list` start, restart, or inspect it. Each profile's daemon also serves a read-only HTTP+SSE observation API on `127.0.0.1` (OS-assigned port; token and port are discovered through the `~/.oir/daemon.json` registry) — see [HTTP and SSE read-only API](/docs/http-api/). See [Config location and schema](/docs/config-location/) for the config directory and daemon file locations, and [CLI reference](/docs/cli/) under Daemon mode for lifecycle and socket details.
 
 ## Turn lifecycle
 
@@ -41,20 +41,20 @@ Each Turn advances serially on the current thread, executing tool calls one by o
 
 ## Sessions and event store
 
-oir stores each session as an immutable event tree in SQLite: Turns, tool results and compaction summaries are all appended as events, and branching only moves the head, never deleting events.
+oir stores each session as an immutable event tree in SQLite: Turns, tool results and compaction summaries are all appended as events, and branching only moves the head, never deleting events. Event ids and per-session seqs are leased integers (crash gaps are never reused), and the flusher maintains session aggregates plus a jobs projection in the same transaction as the event inserts.
 
 ### Database and tables
 
 - The database file is `oir.db` in the config directory (see [Config location and schema](/docs/config-location/) for its location and fallback).
 - The database contains `sessions`, `events`, `mcp_catalog`, `blobs` and `projects` tables.
-- Migrations run through `PRAGMA user_version` v1–v5: v1 adds parent_session / spawn_event / agent and an index to sessions, v2 creates `blobs`, v3 creates `projects`, v4 adds expires_ns / cache_scope / auth_hash to mcp_catalog, and v5 creates the `idx_sessions_cwd_created` index for the latest-session-per-cwd lookup.
+- The schema is fresh-only (PRAGMA user_version = 1, 16 KiB pages): sessions, events, blobs, projects, mcp_catalog, counters and jobs are created in one go, and legacy databases are refused at open (no migration path). idx_sessions_cwd_created serves the latest-session-per-cwd lookup; idx_jobs_root serves per-root job rows (spawn events open a row, job_ref events replay its status, child-session events bump n_events).
 
 ### Append, head and paths
 
 - Appends are queued in memory and immediately advance the in-memory head (`parent_id` points at the current head); the background flusher writes pending batches in one `IMMEDIATE` transaction, inserting events and updating `sessions.head`, reads merge unflushed events (read-your-writes), and the Turn end forces a flush.
 - Event paths are read with a recursive CTE from leaf to root; the current head path is read the same way.
 - An `assistant` event payload carries the content blocks, `stop_reason` and `usage` (persisting only `input_tokens` / `output_tokens`, without `cache_read_tokens` / `cache_write_tokens`); self-instrumented `ttft_ms` (request sent → first content/thinking delta) and `decode_ms` (first delta → stream end, milliseconds) are recorded only when a text or thinking delta is emitted, so tool-call-only steps and older data lack these two fields.
-- Moving the head accepts a full id, prefix or suffix (real event ids are `e_` + 24 hex chars, 26 chars total); any non-empty input must be ≥4 characters (checked before lookup), while `""` clears `sessions.head` to `NULL`. It only moves the head, never deleting events, so rewind and branching are supported.
+- Moving the head accepts only a full integer event id (flush first, then verify it belongs to the session). It only moves the head, never deleting events, so rewind and branching are supported; cursor reads use events_after_seq (per-session seq) and events_after_id (global id).
 
 ### Sessions and blobs
 

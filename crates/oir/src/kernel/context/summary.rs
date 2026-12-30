@@ -79,7 +79,7 @@ pub fn summary_text(result: &llm::StreamResult) -> Option<String> {
 /// The event body of a compaction.
 pub fn compaction_payload(
     summary: &str,
-    keep_from: &str,
+    keep_from: Option<i64>,
     replaced_tokens: i64,
     mode: CompactMode,
     usage: Usage,

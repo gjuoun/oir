@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn context_compaction_request_cached_keeps_prefix() {
     let path = vec![
-        ev_id("u1", kind::USER, r#"{"text":"hi"}"#),
+        ev_id(1, kind::USER, r#"{"text":"hi"}"#),
         ev_id(
-            "a1",
+            2,
             kind::ASSISTANT,
             r#"{"content":[{"type":"text","text":"hello"}]}"#,
         ),
@@ -87,20 +87,26 @@ fn context_compaction_transcript_omits_oldest() {
 
 #[test]
 fn context_compaction_replay_merges_summary() {
-    let payload = compaction_payload("CHAPTER", "u1", 123, CompactMode::Cached, Usage::default());
+    let payload = compaction_payload(
+        "CHAPTER",
+        Some(1),
+        123,
+        CompactMode::Cached,
+        Usage::default(),
+    );
     let path = vec![
-        ev_id("u1", kind::USER, r#"{"text":"older ask"}"#),
+        ev_id(1, kind::USER, r#"{"text":"older ask"}"#),
         ev_id(
-            "a1",
+            2,
             kind::ASSISTANT,
             r#"{"content":[{"type":"text","text":"reading"},{"type":"tool_use","id":"t1","name":"read","input":{"path":"a.txt"}}]}"#,
         ),
         ev_id(
-            "r1",
+            3,
             kind::TOOL_RESULT,
             r#"{"tool_use_id":"t1","name":"read","content":"file body","is_error":false}"#,
         ),
-        ev_id("c1", kind::COMPACTION, &payload),
+        ev_id(4, kind::COMPACTION, &payload),
     ];
     let msgs = replay_messages(&path, &payload);
     let arr = msgs.as_array().expect("messages array");

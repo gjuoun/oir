@@ -136,6 +136,7 @@ pub fn run_oir_with(
     cmd.args(args)
         .current_dir(work)
         .env("OIR_CONFIG_DIR", tree.cfg())
+        .env("HOME", tree.root())
         .env("XDG_CONFIG_HOME", tree.root().join("xdg"))
         .env("XDG_DATA_HOME", tree.root().join("data"))
         .stdin(Stdio::null());

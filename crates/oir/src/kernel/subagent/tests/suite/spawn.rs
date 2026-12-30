@@ -52,14 +52,14 @@ mod suite {
         assert_eq!(child.spawn_event, plan.spawn_event_id);
         assert_eq!(child.agent, "worker");
         assert_eq!(child.cwd, dir.to_string_lossy());
-        assert_eq!(child.head, "");
+        assert_eq!(child.head, None);
         assert_eq!(child.title, "find the thing");
         let parent_events = store.head_path(&sid).unwrap();
         let spawn_ev = parent_events
             .iter()
             .find(|e| e.kind == KIND_SPAWN)
             .expect("spawn event");
-        assert_eq!(spawn_ev.id, plan.spawn_event_id);
+        assert_eq!(Some(spawn_ev.id), plan.spawn_event_id);
         let payload: Value = serde_json::from_str(&spawn_ev.payload).unwrap();
         assert_eq!(payload["job_id"], plan.job_id);
         assert_eq!(payload["call_id"], "call_1");
@@ -96,7 +96,7 @@ mod suite {
             .expect("child session");
         // Seeded tool_results hang off the parent assistant anchor, so the
         // child head path anchors on it (head itself moved to the last seed).
-        assert_ne!(child.head, assistant.id);
+        assert_ne!(child.head, Some(assistant.id));
         let child_path = store.head_path(&plan.job_id).unwrap();
         let kinds: Vec<&str> = child_path.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(
@@ -108,7 +108,7 @@ mod suite {
             child_path[1].id, assistant.id,
             "fork anchor is the parent assistant"
         );
-        assert_eq!(child_path[2].parent_id, assistant.id);
+        assert_eq!(child_path[2].parent_id, Some(assistant.id));
         let seed: Value = serde_json::from_str(&child_path[2].payload).unwrap();
         assert_eq!(seed["tool_use_id"], "call_1");
         assert!(
@@ -135,7 +135,7 @@ mod suite {
                 .contains("handled by the parent"),
             "{sib}"
         );
-        let parent_path = store.path(&assistant.id).unwrap();
+        let parent_path = store.path(assistant.id).unwrap();
         assert_eq!(
             parent_path.len(),
             2,

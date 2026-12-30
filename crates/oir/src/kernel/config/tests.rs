@@ -12,7 +12,9 @@ mod media_read;
 mod models;
 mod peers;
 mod precedence;
+mod profile;
 mod providers;
+mod resolve_value;
 mod subagents;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);

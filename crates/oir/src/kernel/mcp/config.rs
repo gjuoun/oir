@@ -91,8 +91,18 @@ fn add_server(
     let Some(sv) = sv.as_object() else {
         return Err("each server must be an object".to_owned());
     };
-    let command = str_field(sv, "command")?;
-    let url = str_field(sv, "url")?;
+    let resolve = |raw: String, field: &str| {
+        crate::kernel::config::resolve_config_value(&raw, env_map)
+            .map_err(|message| format!("{field}: {message}"))
+    };
+    let command = match str_field(sv, "command")? {
+        Some(raw) => Some(resolve(raw, "command")?),
+        None => None,
+    };
+    let url = match str_field(sv, "url")? {
+        Some(raw) => Some(resolve(raw, "url")?),
+        None => None,
+    };
     let raw_kind = str_field(sv, "transport")?.or(str_field(sv, "type")?);
     let kind = match raw_kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
         None => None,
@@ -123,7 +133,7 @@ fn add_server(
             }
             let command =
                 command.ok_or_else(|| "command is required for the stdio transport".to_owned())?;
-            let args = parse_args(sv)?;
+            let args = parse_args(sv, env_map)?;
             let env = parse_refs(sv.get("env"), "env", env_map)?;
             for (key, _) in &env {
                 if key.is_empty() || key.contains('=') || key.contains('\0') {
@@ -164,14 +174,20 @@ fn add_server(
 }
 
 /// `args` is an optional array of strings (default empty).
-fn parse_args(sv: &serde_json::Map<String, Value>) -> Result<Vec<String>, String> {
+fn parse_args(
+    sv: &serde_json::Map<String, Value>,
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<String>, String> {
     match sv.get("args") {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
                 match item.as_str() {
-                    Some(s) => out.push(s.to_owned()),
+                    Some(s) => out.push(
+                        crate::kernel::config::resolve_config_value(s, env)
+                            .map_err(|message| format!("args: {message}"))?,
+                    ),
                     None => return Err("args must be an array of strings".to_owned()),
                 }
             }
@@ -189,7 +205,9 @@ fn validate_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Parses an env / headers object: literal strings or `{"env": "VAR"}` refs.
+/// Parses an env / headers object: strings resolved with the config
+/// value rules (literal, `${VAR}` interpolation, `!command`; OIR-191).
+/// The old `{"env": "VAR"}` object form is an error pointing at `${VAR}`.
 fn parse_refs(
     value: Option<&Value>,
     what: &str,
@@ -207,26 +225,15 @@ fn parse_refs(
     let mut out = Vec::with_capacity(obj.len());
     for (key, item) in obj {
         match item {
-            Value::String(s) => out.push((key.clone(), s.clone())),
-            Value::Object(refs) => {
-                if let Some(var) = refs
-                    .get("env")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    let resolved = env.get(var).ok_or_else(|| {
-                        format!("{what} {key}: environment variable {var} is not set")
-                    })?;
-                    out.push((key.clone(), resolved.clone()));
-                } else if refs.contains_key("keychain") {
-                    return Err(format!(
-                        "{what} {key}: {{\"keychain\": ...}} references are not supported yet (follow-up); use {{\"env\": \"<VAR>\"}}"
-                    ));
-                } else {
-                    return Err(format!(
-                        "{what} {key}: expected {{\"env\": ...}} or {{\"keychain\": ...}}"
-                    ));
-                }
+            Value::String(s) => {
+                let resolved = crate::kernel::config::resolve_config_value(s, env)
+                    .map_err(|message| format!("{what} {key}: {message}"))?;
+                out.push((key.clone(), resolved));
+            }
+            Value::Object(_) => {
+                return Err(format!(
+                    "{what} {key}: object references were removed (OIR-191); use a string value instead: \"${{VAR}}\" for an env var, \"!command\" for a shell command, or a literal"
+                ));
             }
             _ => return Err(format!("{what} {key}: unsupported value")),
         }

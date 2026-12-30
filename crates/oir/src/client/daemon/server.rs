@@ -13,8 +13,10 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 use super::connection::handle_connection;
+use super::http_server::{HttpHandle, spawn_for_daemon};
 use super::paths::DaemonPaths;
 use super::proto::VERSION;
+use super::registry::{DaemonRegistry, now_secs, remove_registry_if_pid, write_registry};
 use super::shared::Shared;
 use super::transport::{self, DaemonListener};
 
@@ -159,6 +161,49 @@ async fn run_daemon() -> ExitCode {
         transport::remove_socket_file(&paths.socket);
         return ExitCode::from(1);
     }
+    // Loopback HTTP plane on its own runtime thread (axum futures are
+    // Send; this daemon stays current-thread + LocalSet). Failure to
+    // bind HTTP must not take the socket daemon down with it.
+    let mut http_handle: Option<HttpHandle> = {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        match spawn_for_daemon(
+            &shared,
+            cwd,
+            shared.process_env().clone(),
+            Some(paths.dir.join("daemon.json")),
+        ) {
+            Ok(h) => {
+                append_log(
+                    &paths.log,
+                    &format!("http listening addr={} port={}", h.addr(), h.port()),
+                );
+                Some(h)
+            }
+            Err(e) => {
+                append_log(&paths.log, &format!("http bind failed: {e}"));
+                None
+            }
+        }
+    };
+    // Global discovery registry (~/.oir/daemon.json): pid/port/token/
+    // socket/version/started_at, 0600 atomic write. A failure here is
+    // logged, not fatal: the socket daemon still serves clients.
+    {
+        let (port, token) = http_handle
+            .as_ref()
+            .map_or((0, String::new()), |h| (h.port(), h.token().to_owned()));
+        let info = DaemonRegistry {
+            pid: std::process::id(),
+            port,
+            token,
+            socket: paths.socket.display().to_string(),
+            version: VERSION.to_owned(),
+            started_at: now_secs(),
+        };
+        if let Err(e) = write_registry(&paths.registry, &info) {
+            append_log(&paths.log, &format!("daemon.json write failed: {e}"));
+        }
+    }
     let shutdown = Rc::new(Notify::new());
     let shut = shutdown.notified();
     tokio::pin!(shut);
@@ -185,12 +230,18 @@ async fn run_daemon() -> ExitCode {
             }
         }
     }
+    if let Some(http) = http_handle.take() {
+        http.stop();
+    }
     crate::kernel::peer::kill_all_children();
     crate::tools::shell::kill_all_live_bash();
     shared.flush_stores();
     drop(listener);
     transport::remove_socket_file(&paths.socket);
     let _ = std::fs::remove_file(&paths.pid);
+    // Remove only our own registry entry (another profile's daemon
+    // may have overwritten it since we started).
+    remove_registry_if_pid(&paths.registry, std::process::id());
     append_log(&paths.log, "daemon stopped");
     ExitCode::SUCCESS
 }

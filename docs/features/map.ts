@@ -17,9 +17,8 @@
 //     array (`string[]`); a real code literal → `api` (never start it with `--`: the
 //     SDK drift gate runs rg without `-e`, so a flag-shaped api can never pass);
 //     nothing landed yet → `at: "crate::…"` keeps the planned module.
-//   - `fields` keeps the extra facts: `oi: <path in the oi checkout>` (checked by
-//     scripts/feature-gate.ts against $OI_SRC), `flag: --x` (checked by the same gate
-//     with rg outside docs/), `crate: <module>`.
+//   - `fields` keeps the extra facts: `flag: --x` (checked by
+//     scripts/feature-gate.ts with rg outside docs/), `crate: <module>`.
 //   - keys derive from nesting: area key + segment, e.g. `flags-print`, `cli-slash-help`.
 //   - the `build` area lives here (it describes the repo's own skeleton, this file
 //     included); every other area is under ./areas/ and composed below.
@@ -62,7 +61,6 @@ const build = area("构建", {
 		does: "oir hello binary：main 只转进 client::cli::run，--version 打印 oir 0.0.14",
 		entry: "crates/oir/src/main.rs",
 		api: "oir::client::cli::run",
-		fields: ["oi: docs/architecture.md"],
 		expect: "cargo run -p oir -- --version → oir 0.0.14",
 	}),
 	workspace: feature({
@@ -70,16 +68,14 @@ const build = area("构建", {
 		does: "Cargo workspace 骨架：edition 2024 / resolver 3，单成员 crates/oir，clippy pedantic + unwrap/expect deny",
 		entry: "Cargo.toml",
 		api: 'resolver = "3"',
-		fields: ["oi: docs/architecture.md"],
 		expect: 'cargo metadata --no-deps → 1 member crates/oir；Cargo.toml 含 resolver = "3"',
 	}),
 	"release-profile": feature({
 		status: "done",
-		does: "release profile：opt-level z、lto fat、codegen-units 1、panic immediate-abort、strip；发布 3 个 target——Linux x64 musl（静态，cargo-zigbuild 在 ubuntu-latest 交叉编译）、macOS arm64（原生）、Windows x64 MSVC（windows-latest、x86_64-pc-windows-msvc、普通 cargo 构建，oir-windows-x64.exe），linux-arm64 已去掉，资产名不变；build job 三个 leg 都按各自基线 +5% 做产物大小门禁",
+		does: "release profile：opt-level z、lto fat、codegen-units 1、panic immediate-abort、strip；发布 3 个 target——Linux x64 musl（静态，cargo-zigbuild 在 ubuntu-latest 交叉编译）、macOS arm64（原生）、Windows x64 MSVC（windows-latest、x86_64-pc-windows-msvc、普通 cargo 构建，oir-windows-x64.exe），linux-arm64 已去掉，资产名不变；build job 三个 leg 都按各自实测基线 +5% 做产物大小门禁（axum HTTP 面后基线更新：darwin 实测 3,084,768 B → 上限 3,239,006；linux / windows 在原上限 4,483,273 / 4,008,883 基础上再上调约 5%）",
 		entry: "Cargo.toml",
 		ui: ["Cargo.toml", ".github/workflows/release.yml"],
 		api: 'opt-level = "z"',
-		fields: ["oi: docs/architecture.md"],
 		expect: 'rg -n \'lto = "fat"\' Cargo.toml → 1 行；rg -n "cargo zigbuild" .github/workflows/release.yml → 命中；rg -n "windows-latest" .github/workflows/release.yml → 命中（Windows leg）；rg -n "aarch64" .github/workflows/release.yml → 零命中（linux-arm64 已去掉）；cargo build --release 产物为 strip 后的单二进制',
 	}),
 	toolchain: feature({
@@ -87,7 +83,6 @@ const build = area("构建", {
 		does: "rust-toolchain 固定 1.100.0 + clippy/rustfmt 组件",
 		entry: "rust-toolchain.toml",
 		api: 'channel = "1.100.0"',
-		fields: ["oi: docs/architecture.md"],
 		expect: "rustc --version（仓库内）→ 1.100.0；cargo fmt --check / cargo clippy 可用",
 	}),
 	"architecture-doc": feature({
@@ -95,7 +90,6 @@ const build = area("构建", {
 		does: "架构映射文档 docs/architecture.md：crates/oir 的 kernel / tools / client 三层与 oi 对照",
 		entry: "docs/architecture.md",
 		ui: ["docs/architecture.md"],
-		fields: ["oi: docs/architecture.md"],
 		expect: "docs/architecture.md 存在且含 kernel/tools/client 分层说明",
 	}),
 	"check-sh": feature({
@@ -104,7 +98,6 @@ const build = area("构建", {
 		entry: "scripts/check.sh",
 		ui: ["scripts/check.sh", "rustfmt.toml", "Cargo.toml"],
 		api: "cargo clippy -p oir --all-targets -- -D warnings",
-		fields: ["oi: docs/architecture.md"],
 		expect: "bash scripts/check.sh → 每 stage ok（ok test: <N> passed 的 N 随测试数增长）、ok lines300: <N> files, max 300 lines、末行 gate ok",
 	}),
 	ci: feature({

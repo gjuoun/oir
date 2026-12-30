@@ -4,24 +4,28 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-
 use super::Store;
 use super::StoreError;
-use super::rows::non_empty;
+use super::hub::EventHub;
+use super::leases::SessCache;
 use super::types::{Event, SessionInfo};
+use rusqlite::Connection;
 
 pub(super) const MIN_MS: u64 = 2;
 pub(super) const MAX_MS: u64 = 50;
 pub(super) const STEP_MS: u64 = 4;
 pub(super) const CAP: usize = 64;
 
-/// (canonical session id, cached head or None for empty head).
-pub(super) type HeadRow = (String, Option<String>);
+/// Buffered append; job_name rides along for the Step-3 jobs projection (not a column).
+pub(super) struct PendingEvent {
+    pub(super) ev: Event,
+    #[allow(dead_code)]
+    pub(super) job_name: String,
+}
 
-/// Shared state of a Store: the connection, batching queue, head cache and
-/// flusher wake-up signal. Lock order is only ever this one mutex.
+/// Shared Store state: connection, pending queue, session caches, id lease window.
 pub(super) struct Inner {
+    pub(super) hub: EventHub,
     pub(super) state: Mutex<State>,
     pub(super) cv: Condvar,
     pub(super) thread: Mutex<Option<JoinHandle<()>>>,
@@ -29,26 +33,34 @@ pub(super) struct Inner {
 }
 
 pub(super) struct State {
+    pub(super) hub: EventHub,
     pub(super) conn: Connection,
-    pub(super) pending: Vec<Event>,
-    pub(super) heads: HashMap<String, Option<String>>,
+    pub(super) pending: Vec<PendingEvent>,
+    pub(super) sessions: HashMap<String, SessCache>,
     pub(super) aliases: HashMap<String, String>,
     pub(super) sticky: Option<String>,
     pub(super) stop: bool,
     pub(super) deadline: Option<Instant>,
+    pub(super) ev_next: i64,
+    pub(super) ev_leased_until: i64,
 }
 
 impl Inner {
-    pub(super) fn new(conn: Connection) -> Arc<Self> {
+    pub(super) fn new(conn: Connection, ev_next: i64) -> Arc<Self> {
+        let hub = EventHub::new();
         Arc::new(Inner {
+            hub: hub.clone(),
             state: Mutex::new(State {
+                hub,
                 conn,
                 pending: Vec::new(),
-                heads: HashMap::new(),
+                sessions: HashMap::new(),
                 aliases: HashMap::new(),
                 sticky: None,
                 stop: false,
                 deadline: None,
+                ev_next,
+                ev_leased_until: ev_next - 1,
             }),
             cv: Condvar::new(),
             thread: Mutex::new(None),
@@ -76,13 +88,19 @@ impl Inner {
 
 impl Store {
     pub(super) fn from_conn(conn: Connection) -> Store {
+        let ev_next: i64 = conn
+            .query_row(
+                "SELECT next_value FROM counters WHERE name = 'event_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(1);
         Store {
-            inner: Inner::new(conn),
+            inner: Inner::new(conn, ev_next),
         }
     }
 
-    /// Starts the per-Store background writer thread (small stack; one
-    /// thread per Store, not per session).
+    /// Starts the per-Store background writer thread (one per Store).
     pub(super) fn start_flusher(&self) -> Result<(), StoreError> {
         let weak = Arc::downgrade(&self.inner);
         let handle = std::thread::Builder::new()
@@ -111,70 +129,22 @@ pub(super) fn delay_ms(depth: usize) -> u64 {
 }
 
 impl State {
-    /// Resolves a session id (exact, then prefix) to its canonical id and
-    /// head, preferring the in-memory cache so steady-state appends do not
-    /// SELECT the sessions table.
-    pub(super) fn resolve_head(&mut self, sid: &str) -> Result<Option<HeadRow>, StoreError> {
-        if let Some(canonical) = self.aliases.get(sid).cloned()
-            && let Some(head) = self.heads.get(&canonical)
-        {
-            return Ok(Some((canonical, head.clone())));
-        }
-        if let Some(head) = self.heads.get(sid) {
-            return Ok(Some((sid.to_string(), head.clone())));
-        }
-        let Some((canonical, head)) = self.lookup_head_db(sid)? else {
-            return Ok(None);
-        };
-        self.heads.insert(canonical.clone(), head.clone());
-        self.aliases.insert(sid.to_string(), canonical.clone());
-        Ok(Some((canonical, head)))
-    }
-
-    fn lookup_head_db(&self, id: &str) -> Result<Option<HeadRow>, StoreError> {
-        if id.is_empty() {
-            return Ok(None);
-        }
-        let conn = &self.conn;
-        let exact = conn
-            .prepare_cached("SELECT id, head FROM sessions WHERE id = ?1")?
-            .query_row(params![id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })
-            .optional()?;
-        if exact.is_some() {
-            return Ok(exact);
-        }
-        let prefix = format!("{id}%");
-        conn.prepare_cached(
-            "SELECT id, head FROM sessions WHERE id LIKE ?1 ORDER BY created_ns DESC, id DESC LIMIT 1",
-        )?
-        .query_row(params![prefix], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
-        .optional()
-        .map_err(StoreError::from)
-    }
-
-    /// Merges buffered head and pending event count into a DB session row.
+    /// Applies SessCache pending aggregates over a DB session row.
     pub(super) fn overlay_session(&self, info: &mut SessionInfo) {
-        if let Some(head) = self.heads.get(&info.id) {
-            info.head = head.clone().unwrap_or_default();
-        }
-        let mut pending = 0usize;
-        let mut latest = info.updated_ns;
-        for ev in &self.pending {
-            if ev.session_id == info.id {
-                pending += 1;
-                latest = latest.max(ev.ts_ns);
+        if let Some(c) = self.sessions.get(&info.id) {
+            info.head = c.head;
+            info.head_seq = c.head_seq;
+            info.n_events += c.pend_n;
+            info.tokens_in_total += c.pend_tok_in;
+            info.tokens_out_total += c.pend_tok_out;
+            info.cost_micro_total += c.pend_cost;
+            if c.pend_n > 0 {
+                info.updated_ns = info.updated_ns.max(c.pend_updated_ns);
             }
         }
-        info.n_events += i64::try_from(pending).unwrap_or(i64::MAX);
-        info.updated_ns = latest;
     }
 
-    /// Schedules a flush for one new pending event: depth >= cap writes
-    /// immediately, otherwise the earliest dynamic deadline is tightened.
+    /// Schedules a flush: depth >= cap writes now, else tighten the earliest deadline.
     pub(super) fn note_append(&mut self) -> Result<(), StoreError> {
         let depth = self.pending.len();
         if depth >= CAP {
@@ -182,70 +152,6 @@ impl State {
         }
         let deadline = Instant::now() + Duration::from_millis(delay_ms(depth));
         self.deadline = Some(self.deadline.map_or(deadline, |cur| cur.min(deadline)));
-        Ok(())
-    }
-
-    /// Writes every pending event and its session head in one immediate
-    /// transaction. A failure keeps the pending queue and records a sticky
-    /// error returned by the next flush/write operation.
-    pub(super) fn flush_locked(&mut self) -> Result<(), StoreError> {
-        if let Some(msg) = self.sticky.clone() {
-            return Err(StoreError::Io(std::io::Error::other(msg)));
-        }
-        if self.pending.is_empty() {
-            self.deadline = None;
-            return Ok(());
-        }
-        match self.write_pending() {
-            Ok(()) => {
-                self.pending.clear();
-                self.deadline = None;
-                Ok(())
-            }
-            Err(err) => {
-                self.sticky = Some(err.to_string());
-                Err(err)
-            }
-        }
-    }
-
-    fn write_pending(&mut self) -> Result<(), StoreError> {
-        let Self { conn, pending, .. } = self;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut latest: Vec<(String, String)> = Vec::new();
-        {
-            let mut insert = tx.prepare_cached(
-                "INSERT INTO events(id, parent_id, session_id, ts_ns, kind, plugin_id, \
-                 tokens_in, tokens_out, tainted, payload) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            )?;
-            for ev in pending.iter() {
-                insert.execute(params![
-                    ev.id.as_str(),
-                    non_empty(&ev.parent_id),
-                    ev.session_id.as_str(),
-                    ev.ts_ns,
-                    ev.kind.as_str(),
-                    non_empty(&ev.plugin_id),
-                    ev.tokens_in,
-                    ev.tokens_out,
-                    ev.tainted,
-                    ev.payload.as_bytes(),
-                ])?;
-                if let Some(entry) = latest.iter_mut().find(|(sid, _)| sid == &ev.session_id) {
-                    entry.1 = ev.id.clone();
-                } else {
-                    latest.push((ev.session_id.clone(), ev.id.clone()));
-                }
-            }
-        }
-        {
-            let mut update = tx.prepare_cached("UPDATE sessions SET head = ?1 WHERE id = ?2")?;
-            for (sid, head) in &latest {
-                update.execute(params![head, sid])?;
-            }
-        }
-        tx.commit()?;
         Ok(())
     }
 }

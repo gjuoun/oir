@@ -34,7 +34,7 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
         if let Some(info) = store.get_session(id).map_err(|e| format!("{e:?}"))? {
             return Ok(info.id);
         }
-        return store
+        let sid = store
             .create_session(
                 &cwd_s,
                 SessionOptions {
@@ -44,7 +44,9 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
                     ..Default::default()
                 },
             )
-            .map_err(|e| format!("{e:?}"));
+            .map_err(|e| format!("{e:?}"))?;
+        stamp_profile(store, &sid, cfg);
+        return Ok(sid);
     }
     if cfg.continue_last
         && let Some(info) = store
@@ -53,7 +55,7 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
     {
         return Ok(info.id);
     }
-    store
+    let sid = store
         .create_session(
             &cwd_s,
             SessionOptions {
@@ -62,5 +64,13 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
                 ..Default::default()
             },
         )
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| format!("{e:?}"))?;
+    stamp_profile(store, &sid, cfg);
+    Ok(sid)
+}
+
+/// Records the launch profile on a freshly created root session
+/// (OIR-191): resumed sessions keep the profile already on their row.
+fn stamp_profile(store: &mut Store, sid: &str, cfg: &Config) {
+    let _ = store.set_profile(sid, &cfg.profile);
 }

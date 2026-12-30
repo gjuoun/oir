@@ -10,7 +10,6 @@ export const ext = area("扩展面", {
 		does: "扩展面 plugins（~/.config/oi/plugins JS 插件加载与宿主 API）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/codemode/mod.rs",
-		fields: ["oi: src/plane/plane.zig", "oi: src/plane/Isolate.zig"],
 		expect: "rg -n 'mod plugins|struct Plugin|trait Plugin' crates/oir/src → 零命中（quickjs 引擎只服务于 codemode）",
 		see: ["config-plugins", "flags-plugin"],
 	}),
@@ -20,7 +19,6 @@ export const ext = area("扩展面", {
 		entry: "crates/oir/src/kernel/hooks/mod.rs",
 		ui: ["crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/hooks/types.rs", "crates/oir/src/kernel/turn/hooks_notice.rs"],
 		api: '"session_start"',
-		fields: ["oi: src/hooks.zig"],
 		expect: "cargo test -p oir hooks → matcher/exit 语义/stop continue 用例绿",
 	}),
 	skills: feature({
@@ -28,7 +26,6 @@ export const ext = area("扩展面", {
 		does: "扩展面 skills（SKILL.md 发现、提示注入与 /<name> 展开）——OIR-90 删除（故意不实现）：skills 模块与系统提示的 skills 段已移除，/name 作为普通 prompt 送模型",
 		at: "crate::kernel::skills（已删除；OIR-90）",
 		entry: "crates/oir/src/kernel/turn/prompt_sections.rs",
-		fields: ["oi: src/skills.zig"],
 		expect: "rg -n 'expand_slash|Skills::load' crates/oir/src → 零命中；cargo test -p oir agent:: → system prompt 只剩 preamble",
 		see: ["cli-skills"],
 	}),
@@ -37,7 +34,6 @@ export const ext = area("扩展面", {
 		does: "扩展面自定义 slash commands（Markdown 模板与 $ARGUMENTS 展开）——OIR-90 删除（故意不实现）：commands 模块已移除，slash 文本作为普通 prompt 原样送模型，不做展开或模型 pin",
 		at: "crate::kernel::commands（已删除；OIR-90）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/commands.zig"],
 		expect: "rg -n 'CommandSet|prepare_command_prompt' crates/oir/src → 零命中；oir \"/foo bar\" 原样到达模型",
 	}),
 	prompts: feature({
@@ -46,7 +42,6 @@ export const ext = area("扩展面", {
 		entry: "crates/oir/src/kernel/mcp/supervisor.rs",
 		ui: ["crates/oir/src/kernel/mcp/supervisor.rs", "crates/oir/src/kernel/mcp/render.rs"],
 		api: "pub async fn list_prompts",
-		fields: ["oi: src/plane/plane.zig", "oi: src/plane/mcp.zig"],
 		expect: "cargo test -p oir mcp → list_prompts/get_prompt 用例绿",
 	}),
 	"subagent-profiles": feature({
@@ -54,7 +49,6 @@ export const ext = area("扩展面", {
 		does: "扩展面 subagent：模板化 subagent：无内置模板，preset 全部来自用户 agents/*.md 文件模板（frontmatter+body；tools 白名单在 reachable_defs 与 compact/tool_calls 执行层双层过滤；没有任何模板时三个 agent 工具不声明），子 agent 继承父 MCP supervisor、<cwd>、<project_context> 与 <active_agent name> 前缀，不派生子 agent",
 		entry: "crates/oir/src/kernel/subagent/profile.rs",
 		api: "pub const DEFAULT_CONTEXT: Context = Context::Fresh",
-		fields: ["oi: src/subagent.zig"],
 		expect: "cargo test -p oir subagent → 无内置默认模板/模板解析/prompt/steer/kill 三工具用例绿",
 	}),
 	"peer-acp": feature({
@@ -80,7 +74,6 @@ export const ext = area("扩展面", {
 		entry: "crates/oir/src/kernel/mcp/mod.rs",
 		ui: ["crates/oir/src/kernel/mcp/mod.rs", "crates/oir/src/kernel/mcp/config.rs", "crates/oir/src/kernel/mcp/transport.rs", "crates/oir/src/kernel/mcp/transport_stdio.rs", "crates/oir/src/kernel/mcp/transport_sse.rs", "crates/oir/src/kernel/config/mod.rs"],
 		api: "parse_mcp_value",
-		fields: ["oi: src/plane/mcp.zig", "oi: src/plane/mcp_http.zig", "oi: src/oauth.zig"],
 		expect: "cargo test -p oir mcp:: → http/sse/stdio/config 用例绿（stdio 假 server 握手/list/call/崩溃/badjson/超时/drop 杀子进程、sse endpoint+POST+id 匹配+超时、三 transport 配置形状与错误组合；--no-default-features 下 stdio 用例同样绿）",
 		see: ["cli-sub-mcp"],
 	}),
@@ -105,7 +98,6 @@ export const ext = area("扩展面", {
 			"crates/oir/src/kernel/wire/gemini/mod.rs",
 		],
 		api: "pub fn select",
-		fields: ["oi: src/wire/anthropic.zig", "oi: src/wire/responses.zig", "oi: src/wire/completions.zig", "oi: src/wire/gemini.zig"],
 		expect: "cargo test -p oir wire → 四家 build/parser 用例绿",
 	}),
 });

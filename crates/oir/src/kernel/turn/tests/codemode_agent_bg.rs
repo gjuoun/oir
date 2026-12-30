@@ -60,7 +60,7 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
     assert_eq!(
-        children[0].spawn_event, "",
+        children[0].spawn_event, None,
         "detached background child has no parent spawn event"
     );
     assert_eq!(report["job_id"], children[0].id, "{report}");

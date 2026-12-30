@@ -8,7 +8,7 @@ section: peer
 
 # Peer 模板
 
-每个 peer 由一个 markdown 模板定义：文件名去掉 `.md` 就是 peer 名，正文是这个 peer 的角色 prompt。模板放在全局配置目录的 `peers/` 下（默认 `~/.config/oir/peers/`，解析与缓存指纹规则见 [配置目录与 Schema](/zh/docs/config-location/)）。项目层的 `<cwd>/.oir/peers/*.md` 一律被拒绝（见下文「信任与安全」），且同名项目模板会覆盖全局模板的结果。
+每个 peer 由一个 markdown 模板定义：文件名去掉 `.md` 就是 peer 名，正文是这个 peer 的角色 prompt。模板放在全局配置目录的 `peers/` 下（默认 `~/.oir/profile/default/peers/`，解析与缓存指纹规则见 [配置目录与 Schema](/zh/docs/config-location/)）。项目层的 `<cwd>/.oir/peers/*.md` 一律被拒绝（见下文「信任与安全」），且同名项目模板会覆盖全局模板的结果。
 
 覆盖采用 **fail-closed** 规则：项目层同名模板被拒绝时，该 peer 名直接报错（**不会**回退到全局模板）。
 

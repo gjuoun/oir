@@ -1,6 +1,5 @@
 //! Per-daemon shared read-only derivations (OIR-73): config and the system
-//! prompt build once per fingerprint (file metadata mtime+len) and stay shared
-//! as Arc across sessions; a changed fingerprint rebuilds the entry.
+//! prompt build once per fingerprint and stay shared as Arc across sessions.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -34,8 +33,7 @@ fn evict_one<K: Eq + std::hash::Hash + Clone, V>(map: &mut HashMap<K, V>) {
     }
 }
 
-/// Per-daemon cache holder. All locking is short and never held across
-/// an await (supervisor connect happens outside the lock).
+/// Per-daemon cache holder. Locking is short, never held across an await.
 #[derive(Default)]
 pub(crate) struct Shared {
     state: Mutex<State>,
@@ -108,8 +106,7 @@ fn canonical_db(db: &Path) -> PathBuf {
     }
 }
 
-/// Cache key of the file-layer Config: cwd + config-file fingerprint + env
-/// hash (hashed, not formatted: Debug of a full process env is several KiB).
+/// Cache key of the file-layer Config: cwd + config fingerprint + env hash.
 fn base_key(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     use std::hash::{Hash, Hasher};
     let mut key = format!("{}|{}", cwd.display(), config_fp(cwd, env));
@@ -123,13 +120,18 @@ fn base_key(cwd: &Path, env: &BTreeMap<String, String>) -> String {
     key
 }
 
-/// Cache key of an override-applied Config: the base key plus every override
-/// field, length-prefixed so no two override sets can collide.
+/// Cache key of an override-applied Config: base key + every override field.
 fn applied_key(base: &str, o: &CliOverrides) -> String {
     use std::fmt::Write as _;
     let mut key = String::from(base);
     key.push_str("|o:");
-    for part in [&o.model, &o.session, &o.effort, &o.output_format] {
+    for part in [
+        &o.profile,
+        &o.model,
+        &o.session,
+        &o.effort,
+        &o.output_format,
+    ] {
         match part {
             Some(v) => {
                 let _ = write!(key, "{}:{v}", v.len());
@@ -167,14 +169,21 @@ impl Shared {
         overrides: &CliOverrides,
         env: &BTreeMap<String, String>,
     ) -> Result<Arc<Config>, ConfigError> {
+        // A `--profile` override selects a different config root
+        // (OIR-191): fold it into the env map for the file-layer load.
+        let effective;
+        let env = if overrides.profile.is_some() {
+            effective = config::effective_env(env, overrides.profile.as_deref())?;
+            &effective
+        } else {
+            env
+        };
         let base_key = base_key(cwd, env);
         let base = self.base_config(&base_key, cwd, env)?;
         if overrides == &CliOverrides::default() {
             return Ok(base);
         }
-        // Cache the override-applied Config too: every CLI Run carries the
-        // same effort/output_format overrides, so concurrent sessions in one
-        // cwd share one Arc instead of cloning the whole Config each (C-4).
+        // Cache the override-applied Config too (C-4), shared across sessions.
         let applied_key = applied_key(&base_key, overrides);
         if let Some(hit) = self.lock_state().configs.get(&applied_key) {
             return Ok(hit.clone());

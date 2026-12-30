@@ -1,5 +1,5 @@
 use super::Cli;
-use super::types::{Command, OutputFormat};
+use super::types::{Command, OutputFormat, SessionCommand};
 
 pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     let prompt_run = cli.command.is_none();
@@ -26,6 +26,31 @@ pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
         if cli.work_dir.is_some() {
             return Err("--work-dir can only be used with a prompt run".to_string());
         }
+    }
+    // `--profile` selects the config root at launch only (OIR-191):
+    // continue/steer/queue/stop/show take the profile recorded on the
+    // session row instead of a flag.
+    if cli.profile.is_some() && cli.continue_last {
+        return Err(
+            "--profile can only be used when starting a new session; --continue takes the profile recorded on the session"
+                .to_string(),
+        );
+    }
+    if cli.profile.is_some()
+        && matches!(
+            cli.command,
+            Some(Command::Session(
+                SessionCommand::Steer { .. }
+                    | SessionCommand::Queue { .. }
+                    | SessionCommand::Stop { .. }
+                    | SessionCommand::Show { .. }
+            ))
+        )
+    {
+        return Err(
+            "--profile can only be used when starting a new session; session steer/queue/stop/show take the profile recorded on the session"
+                .to_string(),
+        );
     }
     if cli.continue_last && cli.session_flag {
         return Err("--continue cannot be used with --session".to_string());

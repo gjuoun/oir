@@ -1,11 +1,9 @@
-use std::path::{Path, PathBuf};
-
-use serde_json::{Value, json};
-
 use crate::kernel::catalog::{ModelResolver, ResolvedModel};
 use crate::kernel::config::Subagents;
 use crate::kernel::store::{AppendOptions, Event, SessionInfo, SessionOptions, Store};
 use crate::kernel::types::kind;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 use super::error::SubagentError;
 use super::limits::Limits;
@@ -28,7 +26,7 @@ pub struct SpawnPlan {
     /// the template declares no model (child keeps the parent spec).
     pub resolved: Option<ResolvedModel>,
     pub cwd: PathBuf,
-    pub spawn_event_id: String,
+    pub spawn_event_id: Option<i64>,
     /// True when `job_id` continued an existing job instead of
     /// creating a new session.
     pub resumed: bool,
@@ -170,7 +168,7 @@ fn prepare_spawn_mode(
         };
         return Ok(SpawnPlan {
             job_id: info.id.clone(),
-            spawn_event_id: info.spawn_event.clone(),
+            spawn_event_id: info.spawn_event,
             request,
             template,
             resolved: template_model,
@@ -199,26 +197,32 @@ fn prepare_spawn_mode(
     let effective_model = template.model.as_deref().unwrap_or(model);
     let name = template.name.clone();
     let job_id = store.new_session_id()?;
-    let spawn_id = if detached {
-        String::new()
+    let spawn_id: Option<i64> = if detached {
+        None
     } else {
-        store
-            .append(
-                parent_sid,
-                KIND_SPAWN,
-                &spawn_payload(
-                    call_id,
-                    &job_id,
-                    &name,
-                    &template.description,
-                    request.context,
-                    effective_model,
-                ),
-                AppendOptions::default(),
-            )?
-            .id
+        Some(
+            store
+                .append(
+                    parent_sid,
+                    KIND_SPAWN,
+                    &spawn_payload(
+                        call_id,
+                        &job_id,
+                        &name,
+                        &template.description,
+                        request.context,
+                        effective_model,
+                    ),
+                    AppendOptions {
+                        job_status: Some("running".to_owned()),
+                        job_name: request.name.clone().unwrap_or_else(|| name.clone()),
+                        ..AppendOptions::default()
+                    },
+                )?
+                .id,
+        )
     };
-    let head = fork_event.as_ref().map_or_default(|e| e.id.clone());
+    let head = fork_event.as_ref().map(|e| e.id);
     let title: String = request
         .task
         .lines()
@@ -233,7 +237,7 @@ fn prepare_spawn_mode(
         SessionOptions {
             id: Some(job_id.clone()),
             parent_session: parent_sid.to_owned(),
-            spawn_event: spawn_id.clone(),
+            spawn_event: spawn_id,
             agent: name.clone(),
             head,
             title,

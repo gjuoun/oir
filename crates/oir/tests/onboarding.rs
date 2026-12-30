@@ -26,6 +26,7 @@ fn run_bin(cfg: &Path, work: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_oir"))
         .args(args)
         .env("OIR_CONFIG_DIR", cfg)
+        .env("HOME", cfg.parent().unwrap())
         .current_dir(work)
         .stdin(Stdio::null())
         .output()
@@ -46,7 +47,7 @@ fn assert_guidance(out: &Output, cfg: &Path) {
         "guidance names config path: {stderr}"
     );
     assert!(
-        stderr.contains("api_key_env"),
+        stderr.contains("${OPENAI_API_KEY}"),
         "guidance shows example: {stderr}"
     );
     assert!(

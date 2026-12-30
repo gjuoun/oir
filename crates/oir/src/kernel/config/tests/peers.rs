@@ -90,7 +90,11 @@ fn peer_template_load_project_overrides_global_and_errors_scoped() {
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
     let none_cli = CliOverrides::default();
-    let global_peers = xdg_config.join("oir").join("peers");
+    let global_peers = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("peers");
     write(&global_peers.join("agy.md"), AGY);
     write(&global_peers.join("deep.md"), DEEP);
     write(

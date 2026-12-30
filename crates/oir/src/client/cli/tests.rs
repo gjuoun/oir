@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::kernel::config::Config;
 
 mod global;
+mod init_profile;
 mod line_edit;
 mod markdown;
 mod output;
@@ -19,6 +20,7 @@ mod wiring;
 pub(super) fn cfg_for(db: PathBuf, cwd: PathBuf, session: Option<String>, cont: bool) -> Config {
     Config {
         cwd,
+        profile: "default".to_owned(),
         model: None,
         db,
         session,

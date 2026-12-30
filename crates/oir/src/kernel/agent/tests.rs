@@ -2,14 +2,18 @@ use super::*;
 
 pub(super) fn ev(kind: &str, payload: &str) -> Event {
     Event {
-        id: String::new(),
-        parent_id: String::new(),
+        id: 0,
+        parent_id: None,
+        seq: 0,
+        depth: 0,
         session_id: "s1".to_owned(),
         ts_ns: 0,
         kind: kind.to_owned(),
-        plugin_id: String::new(),
         tokens_in: 0,
         tokens_out: 0,
+        job_status: None,
+        job_ref: None,
+        cost_micro: 0,
         tainted: false,
         payload: payload.to_owned(),
     }

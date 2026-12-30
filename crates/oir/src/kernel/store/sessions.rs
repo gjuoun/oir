@@ -2,6 +2,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::Store;
 use super::StoreError;
+use super::leases::SessCache;
 use super::rows::{SESSION_COLS, new_session_id, non_empty, now_ns, read_session};
 use super::types::{SessionInfo, SessionOptions};
 
@@ -20,6 +21,41 @@ fn fresh_session_id(conn: &rusqlite::Connection) -> Result<String, StoreError> {
     }
 }
 
+/// The profile a new session records (OIR-191): the parent session's
+/// profile when a parent is named and found (children always inherit),
+/// else `default`. Callers starting a root session under a non-default
+/// profile stamp it afterwards with [`Store::set_profile`].
+fn session_profile(
+    conn: &rusqlite::Connection,
+    parent_session: &str,
+) -> Result<String, StoreError> {
+    if !parent_session.is_empty() {
+        let parent: Option<String> = conn
+            .query_row(
+                "SELECT profile FROM sessions WHERE id = ?1",
+                params![parent_session],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(profile) = parent.filter(|p| !p.is_empty()) {
+            return Ok(profile);
+        }
+    }
+    Ok("default".to_owned())
+}
+
+/// Normalizes a profile name for recording (strips an `oir-` preset
+/// prefix; empty means `default`).
+pub(super) fn normalize_recorded_profile(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let name = trimmed.strip_prefix("oir-").unwrap_or(trimmed);
+    if name.is_empty() {
+        "default".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
 impl Store {
     /// A fresh short session id (`s_` + 6 base36) not present in the store.
     pub(crate) fn new_session_id(&self) -> Result<String, StoreError> {
@@ -27,7 +63,10 @@ impl Store {
         fresh_session_id(&state.conn)
     }
 
-    /// Creates a session synchronously; opts.id keeps an imported session's identity.
+    /// Creates a session synchronously; opts.id keeps an imported
+    /// session's identity. Does not flush: spawn/head may name pending
+    /// events (those columns deliberately carry no FK). Seeds the
+    /// first 256-seq lease and the root_session denormalization.
     pub fn create_session(
         &mut self,
         cwd: &str,
@@ -38,24 +77,49 @@ impl Store {
             Some(id) => id,
             None => fresh_session_id(&state.conn)?,
         };
+        let created = now_ns();
+        // Profile (OIR-191): a child session inherits its parent's
+        // recorded profile; a root session records the caller's
+        // profile (empty = `default`).
+        let profile = session_profile(&state.conn, &opts.parent_session)?;
+        let root_session = if opts.parent_session.is_empty() {
+            sid.clone()
+        } else {
+            let root: Option<String> = state
+                .conn
+                .query_row(
+                    "SELECT root_session FROM sessions WHERE id = ?1",
+                    params![opts.parent_session],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            root.unwrap_or_else(|| sid.clone())
+        };
+        let head_depth = state.head_depth_for(opts.head)?;
         state.conn.execute(
-            "INSERT INTO sessions(id, created_ns, head, cwd, title, parent_session, spawn_event, agent, name, model, effort) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO sessions(id, created_ns, updated_ns, head, head_seq, \
+             seq_leased_until, cwd, title, parent_session, spawn_event, agent, name, model, effort, root_session, profile) \
+             VALUES (?1, ?2, ?2, ?3, 0, 256, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 sid,
-                now_ns(),
-                non_empty(&opts.head),
+                created,
+                opts.head,
                 cwd,
                 opts.title,
                 non_empty(&opts.parent_session),
-                non_empty(&opts.spawn_event),
+                opts.spawn_event,
                 non_empty(&opts.agent),
                 non_empty(&opts.name),
                 non_empty(&opts.model),
                 non_empty(&opts.effort),
+                root_session,
+                profile,
             ],
         )?;
-        state.heads.remove(&sid);
+        state
+            .sessions
+            .insert(sid.clone(), SessCache::fresh(opts.head, head_depth));
+        state.aliases.remove(&sid);
         Ok(sid)
     }
 
@@ -134,6 +198,19 @@ impl Store {
         Ok(out)
     }
 
+    /// Stamps the config profile a root session was created under
+    /// (OIR-191; child sessions inherit at creation). An `oir-`
+    /// preset prefix is stripped; empty records `default`.
+    pub fn set_profile(&mut self, sid: &str, profile: &str) -> Result<(), StoreError> {
+        let profile = normalize_recorded_profile(profile);
+        let state = self.lock_state();
+        state.conn.execute(
+            "UPDATE sessions SET profile = ?1 WHERE id = ?2",
+            params![profile, sid],
+        )?;
+        Ok(())
+    }
+
     /// Records the run config (model/effort) for detached resolution;
     /// empty values never overwrite a recorded one.
     pub fn set_run_config(
@@ -146,6 +223,22 @@ impl Store {
         state.conn.execute(
             "UPDATE sessions SET model = CASE WHEN ?1 <> '' THEN ?1 ELSE model END, effort = CASE WHEN ?2 <> '' THEN ?2 ELSE effort END WHERE id = ?3",
             params![model, effort, sid],
+        )?;
+        Ok(())
+    }
+
+    /// Records (or clears) the spawn event a session was created by.
+    /// The peer path appends its spawn event into the child session and
+    /// stamps it back here so the jobs projection can find the child.
+    pub(crate) fn set_spawn_event(
+        &self,
+        sid: &str,
+        spawn_event: Option<i64>,
+    ) -> Result<(), StoreError> {
+        let state = self.lock_state();
+        state.conn.execute(
+            "UPDATE sessions SET spawn_event = ?1 WHERE id = ?2",
+            params![spawn_event, sid],
         )?;
         Ok(())
     }

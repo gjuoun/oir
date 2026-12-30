@@ -65,7 +65,7 @@ fn mcp_config_parse_http_only() {
 fn mcp_config_env_ref_resolution() {
     let cfg = parse(
         r#"{"servers":{
-            "b":{"url":"https://mcp.example/mcp","headers":{"Authorization":{"env":"API_KEY"}}}
+            "b":{"url":"https://mcp.example/mcp","headers":{"Authorization":"Bearer ${API_KEY}"}}
         }}"#,
         &env(&[("API_KEY", "secret-1")]),
     )
@@ -74,12 +74,12 @@ fn mcp_config_env_ref_resolution() {
         cfg[0].transport,
         McpTransport::Http {
             url: "https://mcp.example/mcp".into(),
-            headers: vec![("Authorization".into(), "secret-1".into())],
+            headers: vec![("Authorization".into(), "Bearer secret-1".into())],
         }
     );
 
     let err = parse(
-        r#"{"servers":{"a":{"url":"https://mcp.example/mcp","headers":{"TOKEN":{"env":"MISSING_VAR"}}}}}"#,
+        r#"{"servers":{"a":{"url":"https://mcp.example/mcp","headers":{"TOKEN":"${MISSING_VAR}"}}}}"#,
         &env(&[]),
     )
     .unwrap_err();
@@ -92,7 +92,7 @@ fn mcp_config_env_ref_resolution() {
         &env(&[]),
     )
     .unwrap_err();
-    assert!(keychain.to_lowercase().contains("keychain"), "{keychain}");
+    assert!(keychain.contains("${VAR}"), "{keychain}");
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn mcp_config_validation_errors() {
         ),
         (
             r#"{"servers":{"a":{"url":"https://example.com/mcp","headers":{"K":{"keychain":"x"}}}}}"#,
-            "keychain",
+            "${VAR}",
         ),
         (
             r#"{"servers":{"a":{"command":"x","headers":{"X":"y"}}}}"#,
@@ -150,7 +150,7 @@ fn mcp_config_validation_errors() {
             "invalid environment variable name",
         ),
         (
-            r#"{"servers":{"a":{"type":"stdio","command":"x","env":{"K":{"env":"MISSING_VAR"}}}}}"#,
+            r#"{"servers":{"a":{"type":"stdio","command":"x","env":{"K":"${MISSING_VAR}"}}}}"#,
             "MISSING_VAR",
         ),
         (
@@ -241,7 +241,7 @@ fn mcp_config_transports() {
 
     // stdio: explicit type, args, literal + env-ref env values.
     let cfg = parse(
-        r#"{"servers":{"echo":{"type":"stdio","command":"npx","args":["-y","srv"],"env":{"LIT":"v","REF":{"env":"MY_VAR"}}}}}"#,
+        r#"{"servers":{"echo":{"type":"stdio","command":"npx","args":["-y","srv"],"env":{"LIT":"v","REF":"${MY_VAR}"}}}}"#,
         &env(&[("MY_VAR", "resolved")]),
     )
     .expect("parse stdio server");

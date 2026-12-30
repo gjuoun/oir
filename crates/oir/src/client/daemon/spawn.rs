@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use super::paths::DaemonPaths;
+use super::registry::{DaemonRegistry, read_registry};
 use super::transport::{self, ClientStream};
 
 pub(super) const INITIAL_POLL_INTERVAL: Duration = Duration::from_micros(200);
@@ -22,16 +23,18 @@ pub(crate) async fn connect_or_spawn(paths: &DaemonPaths) -> Result<ClientStream
     if let Ok(stream) = transport::connect(&paths.socket).await {
         return Ok(stream);
     }
-    spawn_daemon()?;
+    spawn_daemon(paths)?;
     wait_ready(&paths.socket).await
 }
 
 /// Detaches the current executable as oir __daemon in its own process group.
-pub(crate) fn spawn_daemon() -> Result<(), String> {
+/// The profile is propagated via `OIR_PROFILE` so the daemon derives
+/// the same config dir even when `--profile` was only a CLI flag.
+pub(crate) fn spawn_daemon(paths: &DaemonPaths) -> Result<(), String> {
     let exe =
         std::env::current_exe().map_err(|e| format!("failed to locate oir executable: {e}"))?;
     let mut command = Command::new(exe);
-    command.arg("__daemon");
+    command.arg("__daemon").env("OIR_PROFILE", &paths.profile);
     // Detach into its own process group (Unix) / process group via
     // CREATE_NEW_PROCESS_GROUP (Windows) so terminal Ctrl-C and job
     // teardown of the client never take the daemon with them.
@@ -65,19 +68,24 @@ pub(crate) fn read_pid(paths: &DaemonPaths) -> Option<u32> {
 pub(crate) struct DaemonStatus {
     pub running: bool,
     pub pid: Option<u32>,
+    /// The `~/.oir/daemon.json` entry, when present.
+    pub registry: Option<DaemonRegistry>,
 }
 
 /// Probes the daemon socket: a successful connect means it is running.
 pub(crate) async fn status(paths: &DaemonPaths) -> DaemonStatus {
+    let registry = read_registry(&paths.registry);
     if transport::connect(&paths.socket).await.is_ok() {
         return DaemonStatus {
             running: true,
-            pid: read_pid(paths),
+            pid: read_pid(paths).or_else(|| registry.as_ref().map(|r| r.pid)),
+            registry,
         };
     }
     DaemonStatus {
         running: false,
         pid: None,
+        registry,
     }
 }
 
@@ -94,7 +102,7 @@ pub(crate) async fn start(paths: &DaemonPaths) -> Result<StartOutcome, String> {
             pid: read_pid(paths),
         });
     }
-    spawn_daemon()?;
+    spawn_daemon(paths)?;
     drop(wait_ready(&paths.socket).await?);
     Ok(StartOutcome::Started {
         pid: wait_pid(paths).await,
@@ -117,13 +125,19 @@ async fn wait_pid(paths: &DaemonPaths) -> Option<u32> {
     }
 }
 
-/// Waits until the daemon stops accepting and removes its pid file.
+/// Waits until the daemon stops accepting and removes its pid file
+/// (and its own `daemon.json` registry entry).
 pub(crate) async fn wait_gone(paths: &DaemonPaths) -> Result<(), String> {
     let start = tokio::time::Instant::now();
     let mut poll = INITIAL_POLL_INTERVAL;
+    let initial_registry_pid = read_registry(&paths.registry).map(|r| r.pid);
     loop {
         let socket_gone = transport::connect(&paths.socket).await.is_err();
-        if socket_gone && !paths.pid.exists() {
+        let registry_gone = match read_registry(&paths.registry) {
+            None => true,
+            Some(info) => Some(info.pid) != initial_registry_pid,
+        };
+        if socket_gone && !paths.pid.exists() && registry_gone {
             return Ok(());
         }
         if start.elapsed() >= STOP_TIMEOUT {

@@ -23,4 +23,6 @@ pub mod kind {
     pub const PEER_MESSAGE: &str = "peer_message";
     pub const PEER_TOOL: &str = "peer_tool";
     pub const PEER_REPORT: &str = "peer_report";
+    /// Background shell job completion (internal; not model-visible).
+    pub const BASH_JOB: &str = "bash_job";
 }

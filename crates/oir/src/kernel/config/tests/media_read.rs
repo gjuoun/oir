@@ -24,7 +24,13 @@ fn load(cwd: &std::path::Path, env: &BTreeEnv) -> Config {
 #[test]
 fn config_media_read_parse_and_merge() {
     let (tmp, cwd, env) = fixture("media-read");
-    let user = tmp.0.join("xdg-config").join("oir").join("config.json");
+    let user = tmp
+        .0
+        .join("home")
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     let project = cwd.join(".oir").join("config.json");
 
     // Default: empty map, media_read falls back to the session model.
@@ -53,7 +59,13 @@ fn config_media_read_parse_and_merge() {
 #[test]
 fn config_media_read_rejects_bad_values() {
     let (tmp, cwd, env) = fixture("media-read-bad");
-    let user = tmp.0.join("xdg-config").join("oir").join("config.json");
+    let user = tmp
+        .0
+        .join("home")
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     let none = CliOverrides::default();
     let cases: [(&str, &str); 5] = [
         ("array value", r#"{"media_read": []}"#),
@@ -79,7 +91,13 @@ fn config_media_read_rejects_bad_values() {
 #[test]
 fn config_media_read_resolve_maps_to_specs() {
     let (tmp, cwd, env) = fixture("media-read-resolve");
-    let user = tmp.0.join("xdg-config").join("oir").join("config.json");
+    let user = tmp
+        .0
+        .join("home")
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     write(
         &user,
         r#"{

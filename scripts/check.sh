@@ -17,9 +17,8 @@
 #   source (there is no generated markdown view), so the stage runs:
 #     bun run features:check   domain-ts structure gate (status/does/expect/entry)
 #     bun run features:drift   domain-ts entry gate (entry files exist in repo)
-#     scripts/feature-gate.ts  the repo's own gate: entry/ui/api/flag/oi pointers outside docs/
-#                             + node floor (134, from package.json features:gate) and the 8 required areas;
-#                             oi paths resolve against $OI_SRC (default ../oi beside this repo)
+#     scripts/feature-gate.ts  the repo's own gate: entry/ui/api/flag pointers outside docs/
+#                             + node floor (134, from package.json features:gate) and the 8 required areas
 #     bun run typecheck        tsc --noEmit over docs/features/** and scripts/*.ts
 #   `bun run features` renders the map to stdout on demand (no file).
 #   The old internal featuremap gate (the m0 arch check's `--stage featuremap`)

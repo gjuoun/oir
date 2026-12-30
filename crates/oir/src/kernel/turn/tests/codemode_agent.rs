@@ -63,7 +63,7 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let child = &children[0];
     assert_eq!(child.agent, "worker");
     assert_eq!(
-        child.spawn_event, "",
+        child.spawn_event, None,
         "detached spawn leaves spawn_event empty"
     );
     assert_eq!(kinds(&fx.store, &child.id), ["user", "assistant"]);

@@ -100,8 +100,8 @@ Gemini 的 `reasoning` 为 `true` 时发送 `thinkingConfig`：`efforts` 与 `th
 
 每个 provider 二选一提供凭据：
 
-- `api_key`：密钥直接写在配置里。`config.json` 建议设为仅本人可读（`chmod 600`，代码不强制检查）。
-- `api_key_env`：写环境变量名，运行时读取该变量的值。两个都写报配置错误；两个都不写在加载配置时报缺凭据；环境变量未设置或为空时，在发起该 provider 请求时报错且不发请求。
+- `api_key`：字符串配置值，按 [配置指南](/zh/docs/configuration/) 的三段规则解析——字面量（密钥直接写在配置里，`config.json` 建议设为仅本人可读 `chmod 600`，代码不强制检查）、`${NAME}` 插值（例如 `"${OPENAI_API_KEY}"`，变量未设置时配置加载报错）或 `!command`。
+- `api_key_env`：旧写法，写环境变量名，等价于 `api_key: "${VAR}"`，推荐用 `api_key` 的插值拼写。两个都写报配置错误；两个都不写在加载配置时报缺凭据；环境变量未设置或为空时在加载配置时报错。
 
 密钥值不写日志、不进错误信息。
 

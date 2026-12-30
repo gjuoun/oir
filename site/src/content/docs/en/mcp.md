@@ -22,19 +22,19 @@ Server definitions come from the `mcp` key. User-layer and project-layer servers
         "type": "stdio",
         "command": "npx",
         "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
-        "env": { "LOG_LEVEL": "info", "API_KEY": { "env": "MY_API_KEY" } }
+        "env": { "LOG_LEVEL": "info", "API_KEY": "${MY_API_KEY}" }
       },
       "remote": {
         "type": "http",
         "url": "https://mcp.example.com/mcp",
-        "headers": { "Authorization": { "env": "MCP_TOKEN" } }
+        "headers": { "Authorization": "Bearer ${MCP_TOKEN}" }
       }
     }
   }
 }
 ```
 
-For the field rules of each transport, and how `env` and `headers` values resolve and fail, see the [Configuration guide](/docs/configuration/).
+For the field rules of each transport, and how `env` and `headers` values resolve and fail, see the [Configuration guide](/docs/configuration/): string values resolve as a literal, a `"${NAME}"` interpolation, or a `!command`; object-form values were removed.
 
 ## Tools
 

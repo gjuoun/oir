@@ -22,7 +22,11 @@ fn layers(tag: &str) -> Layers {
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
     Layers {
-        user_config: xdg_config.join("oir").join("config.json"),
+        user_config: home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         project_config: cwd.join(".oir").join("config.json"),
         cwd,
         env: env_with(&home, &xdg_config, &xdg_data),

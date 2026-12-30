@@ -72,6 +72,7 @@ pub enum ServeAction {
     Stop,
     Restart,
     Status,
+    List,
 }
 
 use super::ParseError;

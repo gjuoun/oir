@@ -73,6 +73,7 @@ fn base_cmd(tree: &Tree, args: &[&str]) -> Command {
     cmd.args(args)
         .current_dir(tree.work())
         .env("OIR_CONFIG_DIR", tree.cfg())
+        .env("HOME", tree.0.clone())
         .env("XDG_CONFIG_HOME", tree.0.join("xdg"))
         .env("XDG_DATA_HOME", tree.0.join("data"))
         .stdin(Stdio::null());

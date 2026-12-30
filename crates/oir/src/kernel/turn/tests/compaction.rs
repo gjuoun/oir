@@ -160,8 +160,8 @@ async fn turn_compacts_over_threshold() {
     let payload: serde_json::Value =
         serde_json::from_str(&compactions[0].payload).expect("compaction payload");
     assert_eq!(payload["mode"], "cached", "{payload}");
-    let keep_from = payload["keep_from"].as_str().expect("keep_from string");
-    assert!(!keep_from.is_empty(), "{payload}");
+    let keep_from = payload["keep_from"].as_i64().expect("keep_from integer");
+    assert!(keep_from != 0, "{payload}");
     assert!(
         events.iter().any(|e| e.id == keep_from),
         "keep_from is an existing event id: {keep_from}"

@@ -17,7 +17,6 @@ export const tools = area("工具", {
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/files/read_window.rs", REGISTRY, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "read"',
-		fields: ["oi: src/tools.zig"],
 		expect: "cargo test -p oir tools::tests::read → 窗口/截断/守卫用例绿；cargo test -p oir tools::tests::read_image → 图片指向 media_read、binary 与 BM 文本用例绿",
 	}),
 	"media-read": feature({
@@ -26,7 +25,6 @@ export const tools = area("工具", {
 		entry: FILES,
 		ui: [FILES, REGISTRY, "crates/oir/src/tools/files/media_read.rs", "crates/oir/src/tools/files/image.rs", "crates/oir/src/tools/files/image_resize.rs", "crates/oir/src/kernel/turn/media_read.rs", "crates/oir/src/kernel/turn/compact.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "media_read"',
-		fields: ["oi: src/media.zig"],
 		expect: "cargo test -p oir tools::tests::media_read → png/jpeg/gif/webp/bmp、缩放/转换/omit/EXIF 与非图片报错用例绿；cargo test -p oir turn::tests::media_read → mock 请求含图片 block + query、文本回答为 tool result、text-only 模型报错、专用模型生效用例绿；cargo test -p oir --test config_bind_e2e read_image → 真二进制 e2e 绿",
 	}),
 	write: feature({
@@ -35,7 +33,6 @@ export const tools = area("工具", {
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/specs.rs"],
 		api: 'name: "write"',
-		fields: ["oi: src/tools.zig"],
 		expect: "cargo test -p oir tools → write 改前快照用例绿",
 	}),
 	edit: feature({
@@ -44,7 +41,6 @@ export const tools = area("工具", {
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/files/edit.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "edit"',
-		fields: ["oi: src/tools.zig"],
 		expect: "cargo test -p oir tools::tests::edit → 多条 edits/唯一命中/重叠/no-op/原子性用例绿",
 	}),
 	bash: feature({
@@ -53,7 +49,6 @@ export const tools = area("工具", {
 		entry: FILES,
 		ui: [FILES, "crates/oir/src/tools/shell/mod.rs", "crates/oir/src/tools/specs.rs"],
 		api: 'name: "bash"',
-		fields: ["oi: src/tools.zig"],
 		expect: "cargo test -p oir tools::tests::bash → schema 含 timeout_ms、30 s 软截断返回 job 句柄且未设 timeout_ms 时 promote 用例不变；cargo test -p oir tools::files::bash::tests → 已知长命令 5 s 探针、普通命令 30 s、test seam 优先用例绿；cargo test -p oir tools::tests::bash_timeout → 后台 timeout 结算 Cancelled/Timeout、前台 timeout_ms=300 被杀返回且无第二条 bash-result、进程组无残留用例绿；cargo test -p oir tools::shell → 后台 timeout/前台登记/kill_all_live_bash 同步杀组用例绿；cargo test -p oir kernel::turn::tests::background_notify → notify job 注入 <bash-result> 续跑、notify=false 不等待、poll limit 仅在有运行 notify job 时触发用例绿",
 	}),
 	process: feature({
@@ -62,7 +57,6 @@ export const tools = area("工具", {
 		entry: "crates/oir/src/tools/shell/process.rs",
 		ui: ["crates/oir/src/tools/shell/process.rs", "crates/oir/src/kernel/turn/job_control.rs", "crates/oir/src/tools/shell/poll.rs"],
 		api: 'enum": ["list", "status", "kill"]',
-		fields: ["oi: src/shells.zig"],
 		expect: "cargo test -p oir kernel::turn::tests::job_tools → owner 隔离/status 尾读与截断/agent kill 清 steer 与 finished no-op/peer MaxTokens/poll 拒绝用例绿；cargo test -p oir kernel::jobs → timeout plumbing、cascade 级联杀子 job+丢弃 pending+恰一条报告用例绿；cargo test -p oir tools::shell → 64 淘汰优先级、poll 5-in-10 窗口、kill 不计用例绿",
 	}),
 	grep: feature({
@@ -70,7 +64,6 @@ export const tools = area("工具", {
 		does: "工具 grep（正则搜索文件内容，gitignore 感知）——不下沉：M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash），见 OIR-28",
 		entry: "crates/oir/src/tools/specs.rs",
 		ui: ["crates/oir/src/tools/specs.rs"],
-		fields: ["oi: src/search.zig"],
 		expect: NOT_SUNK,
 	}),
 	glob: feature({
@@ -78,7 +71,6 @@ export const tools = area("工具", {
 		does: "工具 glob（按 glob 找文件，最新优先）——不下沉：M2-T10 起工具面对齐 vanilla PI 的 4 个（read/write/edit/bash），见 OIR-28",
 		entry: "crates/oir/src/tools/specs.rs",
 		ui: ["crates/oir/src/tools/specs.rs"],
-		fields: ["oi: src/search.zig"],
 		expect: NOT_SUNK,
 	}),
 	"bash-output": feature({
@@ -86,7 +78,6 @@ export const tools = area("工具", {
 		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 job_status 工具（或 process alias 的 action: status）",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		ui: ["crates/oir/src/tools/shell/process.rs"],
-		fields: ["oi: src/shells.zig"],
 		expect: NOT_SUNK,
 	}),
 	"bash-kill": feature({
@@ -94,7 +85,6 @@ export const tools = area("工具", {
 		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 job_kill 工具（或 process alias 的 action: kill，杀进程组）",
 		entry: "crates/oir/src/tools/shell/process.rs",
 		ui: ["crates/oir/src/tools/shell/process.rs"],
-		fields: ["oi: src/shells.zig"],
 		expect: NOT_SUNK,
 	}),
 	"web-fetch": feature({
@@ -102,7 +92,6 @@ export const tools = area("工具", {
 		does: "工具 web_fetch（抓取 URL 转 Markdown/文本/图片）——M2 决定不做（dropped）：web 工具不做",
 		at: "crate::tools::web（M2 决定不做 dropped）",
 		entry: "crates/oir/src/tools/mod.rs",
-		fields: ["oi: src/web.zig"],
 		expect: "rg -n 'fn web_fetch|mod web' crates/oir/src/tools → 零命中",
 	}),
 	"web-search": feature({
@@ -110,7 +99,6 @@ export const tools = area("工具", {
 		does: "工具 web_search（网络搜索）——M2 决定不做（dropped）：web 工具不做",
 		at: "crate::tools::web（M2 决定不做 dropped）",
 		entry: "crates/oir/src/tools/mod.rs",
-		fields: ["oi: src/web.zig"],
 		expect: "rg -n 'fn web_search|mod web' crates/oir/src/tools → 零命中",
 	}),
 	agent: feature({
@@ -119,7 +107,6 @@ export const tools = area("工具", {
 		entry: "crates/oir/src/kernel/subagent/mod.rs",
 		ui: ["crates/oir/src/kernel/subagent/mod.rs", "crates/oir/src/kernel/turn/subagent.rs"],
 		api: "Context::Fork",
-		fields: ["oi: src/subagent.zig"],
 		expect: "cargo test -p oir subagent → 模板 prompt/continue/steer/kill/深度拒绝/始终后台 ack 用例绿；cargo test -p oir codemode → codemode 内 agent 用例绿；cargo test -p oir agent_executor → timeout 取消结算 outcome=timeout 与子 session 退出回收 notify=false job 用例绿",
 	}),
 	peer: feature({
@@ -134,7 +121,6 @@ export const tools = area("工具", {
 		does: "工具 tool_search（发现延迟加载的 plugin/MCP/web 工具）——M2 决定不做（dropped）：延迟加载工具面不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "crates/oir/src/tools/mod.rs",
-		fields: ["oi: src/plane/plane.zig"],
 		expect: "rg -n 'tool_search' crates/oir/src/tools → 零命中",
 	}),
 	codemode: feature({
@@ -143,7 +129,6 @@ export const tools = area("工具", {
 		entry: "crates/oir/src/kernel/codemode/mod.rs",
 		ui: ["crates/oir/src/kernel/codemode/mod.rs", "crates/oir/src/kernel/codemode/blocks.rs", "crates/oir/src/kernel/codemode/declare.rs", "crates/oir/src/kernel/codemode/declare_types.rs", "crates/oir/src/kernel/codemode/input_shape.rs", "crates/oir/src/kernel/codemode/exec.rs", "crates/oir/src/kernel/turn/tool_calls.rs", "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/kernel/turn/prompt_sections.rs", "crates/oir/src/kernel/turn/codemode_prompt.rs", "crates/oir/src/kernel/turn/project_context.rs", "crates/oir/src/kernel/turn/compact.rs", "crates/oir/src/kernel/dispatch/mcp.rs", "crates/oir/src/tools/output.rs"],
 		api: "rquickjs",
-		fields: ["oi: src/plane/codemode.zig", "oi: src/plane/plane.zig"],
 		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS/api.get/api.search 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_results_are_strings_and_image_surface_is_gone → string 结果与 image surface 移除用例绿",
 	}),
 });

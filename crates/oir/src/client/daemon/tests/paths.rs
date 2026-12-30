@@ -12,6 +12,8 @@ fn paths_short_config_dir_lives_under_config_dir() {
     assert_eq!(paths.pid, dir.join("daemon.pid"));
     assert_eq!(paths.log, dir.join("daemon.log"));
     assert_eq!(paths.lock, dir.join("daemon.lock"));
+    assert_eq!(paths.profile, "default");
+    assert_eq!(paths.registry, dir.join("daemon.json"));
     assert!(paths.socket.as_os_str().len() <= super::MAX_SOCKET_PATH_BYTES);
 }
 
@@ -47,8 +49,29 @@ fn paths_from_env_uses_oir_config_dir() {
     env.insert("OIR_CONFIG_DIR".to_owned(), "/tmp/oir-env-cfg".to_owned());
     let paths = DaemonPaths::from_env(&env);
     assert_eq!(paths.dir, PathBuf::from("/tmp/oir-env-cfg"));
+    assert_eq!(paths.profile, "default");
     assert_eq!(paths.socket, PathBuf::from("/tmp/oir-env-cfg/daemon.sock"));
     assert_eq!(paths.pid, PathBuf::from("/tmp/oir-env-cfg/daemon.pid"));
     assert_eq!(paths.log, PathBuf::from("/tmp/oir-env-cfg/daemon.log"));
     assert_eq!(paths.lock, PathBuf::from("/tmp/oir-env-cfg/daemon.lock"));
+}
+
+#[test]
+fn paths_from_env_honors_profile_and_home_registry() {
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/tmp/oir-home".to_owned());
+    env.insert("OIR_PROFILE".to_owned(), "oir-relay".to_owned());
+    let paths = DaemonPaths::from_env(&env);
+    assert_eq!(paths.profile, "relay");
+    assert_eq!(paths.dir, PathBuf::from("/tmp/oir-home/.oir/profile/relay"));
+    assert_eq!(
+        paths.registry,
+        PathBuf::from("/tmp/oir-home/.oir/daemon.json")
+    );
+    let explicit = DaemonPaths::from_env_for_profile(&env, Some("headless"));
+    assert_eq!(explicit.profile, "headless");
+    assert_eq!(
+        explicit.dir,
+        PathBuf::from("/tmp/oir-home/.oir/profile/headless")
+    );
 }

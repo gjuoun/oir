@@ -59,7 +59,11 @@ fn hooks_config_parses_string_and_object_forms() {
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
     write(
-        &xdg_config.join("oir").join("config.json"),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         r#"{
                 "hooks": {
                     "session_start": [
@@ -104,7 +108,11 @@ fn hooks_config_rejects_bad_values() {
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
-    let config_path = xdg_config.join("oir").join("config.json");
+    let config_path = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     let cases = [
         (r#"{"hooks": ["x"]}"#, "hooks"),
         (r#"{"hooks": {"nope": ["x"]}}"#, "nope"),
@@ -133,7 +141,11 @@ fn hooks_config_accumulates_layers_in_order() {
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
     write(
-        &xdg_config.join("oir").join("config.json"),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         r#"{"hooks": {"stop": ["user-cmd"]}}"#,
     );
     write(

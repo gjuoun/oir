@@ -23,6 +23,8 @@ pub(super) struct Server {
     pub(super) conn: tokio::sync::Mutex<ServerConn>,
 }
 
+// Pre-existing Stdio variant holds an 8 KiB BufReader; boxing it is out of scope for the HTTP leg.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum ServerConn {
     Stdio(StdioConn),
     #[cfg(feature = "tls")]

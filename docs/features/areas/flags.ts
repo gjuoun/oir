@@ -16,7 +16,7 @@ export const flags = area("flags", {
 		does: "flag -p/--print：一次性模式——跑一个 turn、按 --output-format 打印后退出（默认是交互模式）；必须带 prompt（或 --prompt-file），非 text 输出格式只在此模式可用",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/mod.rs"],
-		fields: ["oi: src/main.zig", "flag: --print"],
+		fields: ["flag: --print"],
 		expect: "cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿（-p 一次性 + 无 prompt 退出 2 + 非 -p 给 json 退出 2）",
 	}),
 	"prompt-file": feature({
@@ -25,7 +25,7 @@ export const flags = area("flags", {
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/prompt.rs"],
 		api: "cannot use both a prompt and --prompt-file",
-		fields: ["oi: src/main.zig", "flag: --prompt-file"],
+		fields: ["flag: --prompt-file"],
 		expect: "cargo test -p oir cli::tests::parse → --prompt-file 互斥断言绿",
 	}),
 	"output-format": feature({
@@ -34,7 +34,7 @@ export const flags = area("flags", {
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/turn/mod.rs", "crates/oir/src/kernel/stats.rs"],
 		api: "StreamJson",
-		fields: ["oi: src/main.zig", "flag: --output-format"],
+		fields: ["flag: --output-format"],
 		expect: "oir -p hi --output-format json → 一行 result JSON，含 stats.tool_calls/tool_errors/poll_calls/retries/stop_reasons；oir hi --output-format json（无 -p）→ 退出 2",
 	}),
 	file: feature({
@@ -42,7 +42,6 @@ export const flags = area("flags", {
 		does: "flag --file 已移除（OIR-125）：不再支持 CLI 内联附件，传入报 unexpected argument；图片改用 media_read",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/prompt.rs"],
-		fields: ["oi: src/main.zig"],
 		expect: "oir hi --file a.txt → unexpected argument",
 	}),
 	session: feature({
@@ -50,7 +49,7 @@ export const flags = area("flags", {
 		does: "flag -s/--session [<id>]：带 id 时存在就续用，不存在就用该 id 新建，不带 id 时新建 session（默认每次运行也是新建 session）；--work-dir &lt;path&gt; 指定本轮 cwd",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig", "flag: --session"],
+		fields: ["flag: --session"],
 		expect: "oir -p --session s_custom hi → 以指定 id 新建会话；oir -p --session s_custom again → 续用同一会话；oir -p --session hi → 新建会话；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿",
 	}),
 	interactive: feature({
@@ -59,7 +58,6 @@ export const flags = area("flags", {
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/client/cli/interactive.rs", "crates/oir/src/client/cli/render.rs", "crates/oir/src/client/cli/markdown.rs", "crates/oir/src/client/cli/markdown/table.rs", "crates/oir/src/client/cli/tool_display.rs", "crates/oir/src/client/cli/user_block.rs", "crates/oir/src/client/cli/session_format.rs", "crates/oir/src/client/cli/wrap.rs", "crates/oir/src/client/cli/line_edit.rs", "crates/oir/src/client/cli/tty_read.rs"],
 		api: "columns_from",
-		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir --test interactive_e2e → interactive_piped_reuses_session_and_exits 与 interactive_initial_prompt_then_loop_eof 绿；cargo test -p oir markdown → markdown 用例绿；cargo test -p oir inner_tool → 内层事件用例绿；cargo test -p oir line_edit → 按键解析用例绿；cargo test -p oir cli::interactive → columns_default_to_80_and_read_env 绿",
 	}),
 	continue: feature({
@@ -67,7 +65,7 @@ export const flags = area("flags", {
 		does: "flag -c/--continue：继续当前目录最近的 session（latest_session_for_cwd；没有就新建）；与 --session 冲突；默认每次运行新建 session，不再自动复用目录会话",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig", "flag: --continue"],
+		fields: ["flag: --continue"],
 		expect: "oir -p -c hi → 续用该目录最近会话（或新建）；oir -c --session &lt;id&gt; → 冲突退出 2；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿",
 	}),
 	"no-save": feature({
@@ -75,7 +73,6 @@ export const flags = area("flags", {
 		does: "flag --no-save 已移除（OIR-125）：CLI 不再提供内存 store 开关，传入报 unexpected argument",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs"],
-		fields: ["oi: src/main.zig"],
 		expect: "oir hi --no-save → unexpected argument",
 	}),
 	yes: feature({
@@ -83,7 +80,6 @@ export const flags = area("flags", {
 		does: "flag -y/--yes（auto 权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；工具调用不再设 gate",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	yolo: feature({
@@ -91,7 +87,6 @@ export const flags = area("flags", {
 		does: "flag --yolo（跳过审批）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；所有工具调用直接执行",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	"read-only": feature({
@@ -99,7 +94,6 @@ export const flags = area("flags", {
 		does: "flag --read-only（只读权限模式）——OIR-90 删除 permission 系统：该 flag 已移除，传入报 unexpected argument；没有只读模式",
 		entry: CLI,
 		ui: [CLI],
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 	}),
 	model: feature({
@@ -107,7 +101,6 @@ export const flags = area("flags", {
 		does: "flag -m/--model：从已配置 models 中选择模型（优先于 config model，未知 id 报错列出已配置 id）",
 		entry: CLI,
 		api: '"model" =>',
-		fields: ["oi: src/main.zig"],
 		expect: 'rg -n "model" crates/oir/src/client/cli/args.rs → set_long 分支命中',
 	}),
 	effort: feature({
@@ -116,7 +109,7 @@ export const flags = area("flags", {
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		api: "enum Effort",
-		fields: ["oi: src/main.zig", "flag: --effort"],
+		fields: ["flag: --effort"],
 		expect: "cargo test -p oir cli::tests::parse → 五个 effort 值接受、bogus 拒绝断言绿",
 	}),
 	fast: feature({
@@ -124,7 +117,7 @@ export const flags = area("flags", {
 		does: "flag --fast：fast 模式——覆盖 config fast，经 StreamOptions.fast 下发（responses/completions service_tier / anthropic speed=fast；模型 caps 不支持时不发）",
 		entry: CLI,
 		ui: [CLI, "crates/oir/src/kernel/config/mod.rs", "crates/oir/src/kernel/wire/mod.rs"],
-		fields: ["oi: src/main.zig", "flag: --fast"],
+		fields: ["flag: --fast"],
 		expect: "cargo test -p oir cli::tests::parse → --fast 解析断言绿",
 	}),
 	"no-net": feature({
@@ -132,7 +125,6 @@ export const flags = area("flags", {
 		does: "flag --no-net（禁用网络与 web 工具）——M2 决定不做（dropped）：无 OS sandbox/network 策略，web 工具也未做",
 		at: "crate::client::cli（M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/args.rs",
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["sandbox-scope"],
 	}),
@@ -141,7 +133,6 @@ export const flags = area("flags", {
 		does: "flag --db（覆盖 SQLite 数据库路径）——OIR-30 删除：DB 由 OIR_CONFIG_DIR 决定（<config dir>/oir.db），传该 flag 直接报错",
 		entry: "crates/oir/src/client/cli/tests/parse.rs",
 		api: "db must no longer parse",
-		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir cli::tests::parse → 「--db 不再解析」断言绿",
 	}),
 	"write-root": feature({
@@ -149,7 +140,6 @@ export const flags = area("flags", {
 		does: "flag --write-root（追加可写根目录）——M2 决定不做（dropped）：sandbox 卡未合，flag 未做",
 		at: "crate::kernel::scope（M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/args.rs",
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-write-roots"],
 	}),
@@ -158,7 +148,6 @@ export const flags = area("flags", {
 		does: "flag --plugin（加载指定插件文件）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/args.rs",
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-plugins", "ext-plugins"],
 	}),
@@ -167,7 +156,6 @@ export const flags = area("flags", {
 		does: "flag --no-plugins（禁用全部插件）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/args.rs",
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-plugins", "ext-plugins"],
 	}),
@@ -176,16 +164,21 @@ export const flags = area("flags", {
 		does: "flag --sandbox（启用 OS sandbox：off/on/require）——M2 决定不做（dropped）：OS sandbox 不做",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/args.rs",
-		fields: ["oi: src/main.zig"],
 		expect: NO_FLAG,
 		see: ["config-sandbox", "sandbox-scope"],
+	}),
+	"api-token-env": feature({
+		status: "done",
+		does: "env OIR_API_TOKEN（非空时用作 daemon loopback HTTP API 的 bearer token；未设则 daemon 启动时随机生成，token 与绑定端口经 HttpHandle getter / <配置目录>/daemon.json 可读）",
+		entry: "crates/oir/src/client/daemon/http_server.rs",
+		fields: ["flag: OIR_API_TOKEN"],
+		expect: "cargo test -p oir client::daemon::http → 无 token 401、正确 token 200 绿；rg -n 'OIR_API_TOKEN' crates/oir/src/client/daemon/http_server.rs → 命中 resolve_token",
 	}),
 	help: feature({
 		status: "done",
 		does: "flag -h/--help：手写帮助文本（name oir、about 与各 flag 说明，help_text）",
 		entry: CLI,
 		api: "oir — a Rust-native coding agent runtime",
-		fields: ["oi: src/main.zig"],
 		expect: "cargo run -p oir -- --help → 打印 Usage: oir [OPTIONS] 与 flag 列表",
 	}),
 	version: feature({
@@ -193,7 +186,15 @@ export const flags = area("flags", {
 		does: "flag -v/--version：打印版本（手写解析器读 CARGO_PKG_VERSION（version_text））",
 		entry: "Cargo.toml",
 		api: 'version = "0.0.14"',
-		fields: ["oi: src/main.zig"],
 		expect: "cargo run -p oir -- --version → oir 0.0.14",
+	}),
+	profile: feature({
+		status: "done",
+		does: "flag --profile <PROFILE>（仅启动新 session/-p）：选配置根 ~/.oir/profile/<profile>（preset 名 oir- 前缀自动剥离，如 oir-relay → relay；默认 default；也可用 env OIR_PROFILE）；continue/steer/queue 不带该 flag，改从 session 行记录的 profile 定位配置根与 daemon；与 -c 或 session steer/queue/stop/show 同用报冲突退出 2",
+		entry: CLI,
+		ui: [CLI, "crates/oir/src/kernel/config/profile.rs", "crates/oir/src/client/cli/session_profile.rs"],
+		api: '"profile" =>',
+		fields: ["flag: --profile"],
+		expect: "cargo test -p oir cli::session_profile::tests → --profile 解析/剥离前缀、-c 与 steer 冲突、session 行 profile 解析用例绿；cargo test -p oir config::tests::profile → 默认/headless/relay 根与 OIR_CONFIG_DIR 优先用例绿",
 	}),
 });

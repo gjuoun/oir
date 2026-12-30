@@ -16,13 +16,13 @@ pub(crate) fn guidance(path: &Path) -> String {
         "providers": { "openai": {
             "api": "openai-compatible",
             "base_url": "https://api.openai.com/v1",
-            "api_key_env": "OPENAI_API_KEY",
+            "api_key": "${OPENAI_API_KEY}",
         } },
         "models": { "gpt-5": { "provider": "openai" } },
     }))
     .unwrap_or_default();
     format!(
-        "oir: no provider or model is configured yet, so there is nothing to run.\nCreate {} with a provider, a model, and a credential, for example:\n\n{example}\n\nThe config directory is $OIR_CONFIG_DIR when set, else $XDG_CONFIG_HOME/oir, else ~/.config/oir.\nRun `oir init` to generate a template config at that path, fill in your provider, model, and credential per {CONFIG_DOCS_URL}, or write config.json yourself.\n",
+        "oir: no provider or model is configured yet, so there is nothing to run.\nCreate {} with a provider, a model, and a credential, for example:\n\n{example}\n\nThe config directory is $OIR_CONFIG_DIR when set, else ~/.oir/profile/<profile> (profile from --profile or $OIR_PROFILE, default `default`; a legacy ~/.config/oir migrates to ~/.oir/profile/default on first use).\nRun `oir init` to generate a template config at that path, fill in your provider, model, and credential per {CONFIG_DOCS_URL}, or write config.json yourself.\n",
         path.display()
     )
 }

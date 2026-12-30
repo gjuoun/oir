@@ -163,7 +163,9 @@ fn cli_turn_limits_from_config() {
         r#"{"subagents": true, "subagent_max_parallel": 2}"#,
     )
     .expect("write project config");
-    let cfg = config::load(&dir, &CliOverrides::default()).expect("load config");
+    // Explicit temp HOME: never resolve config from the real env (OIR-191 rework).
+    let env = std::collections::BTreeMap::from([("HOME".to_string(), dir.display().to_string())]);
+    let cfg = config::load_with(&dir, &CliOverrides::default(), &env).expect("load config");
     assert_eq!(cfg.subagents, config::Subagents::On);
     let limits = turn_limits(&cfg);
     assert_eq!(limits, subagent::Limits::from_parts(2));

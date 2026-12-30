@@ -13,7 +13,6 @@ export const sandbox = area("sandbox", {
 		does: "sandbox macOS Seatbelt：sandbox-exec 生成 SBPL 写限制与网络限制——M2 决定不做（dropped）：OS sandbox 不做",
 		at: PLANNED,
 		entry: "crates/oir/src/tools/shell/mod.rs",
-		fields: ["oi: src/sandbox.zig"],
 		expect: "rg -n 'sandbox-exec|SBPL' crates/oir/src → 零命中",
 	}),
 	landlock: feature({
@@ -21,7 +20,6 @@ export const sandbox = area("sandbox", {
 		does: "sandbox Linux Landlock：按写根与 network 开关设置规则——M2 决定不做（dropped）：OS sandbox 不做",
 		at: PLANNED,
 		entry: "crates/oir/src/tools/shell/mod.rs",
-		fields: ["oi: src/sandbox.zig"],
 		expect: "rg -n -i 'landlock' crates/oir/src → 零命中",
 	}),
 	scope: feature({
@@ -29,7 +27,6 @@ export const sandbox = area("sandbox", {
 		does: "sandbox write roots / network：Scope 收窄写根与网络策略——M2 决定不做（dropped）：OS sandbox 不做（Windows 同：无 AppContainer/Job-Object sandbox，no-op）",
 		at: PLANNED,
 		entry: "crates/oir/src/tools/shell/mod.rs",
-		fields: ["oi: src/sandbox.zig", "oi: src/Scope.zig"],
 		expect: "rg -n 'write-root|no-net' crates/oir/src → 零命中（flag 未做）",
 		see: ["config-write-roots", "flags-write-root", "flags-no-net"],
 	}),
@@ -38,7 +35,6 @@ export const sandbox = area("sandbox", {
 		does: "sandbox __sandbox 重入：re-exec 辅助进程约束后 exec 真实命令——M2 决定不做（dropped）：OS sandbox 不做",
 		at: PLANNED,
 		entry: "crates/oir/src/main.rs",
-		fields: ["oi: src/sandbox.zig", "oi: src/main.zig"],
 		expect: "rg -n '__sandbox' crates/oir/src → 零命中",
 	}),
 });

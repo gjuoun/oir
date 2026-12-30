@@ -8,7 +8,7 @@ use crate::client::daemon::{client, spawn};
 use super::args::ServeAction;
 
 /// Runs a top-level subcommand (`oir serve ...`); no config is loaded.
-pub(super) fn run_serve(action: ServeAction) -> ExitCode {
+pub(super) fn run_serve(action: ServeAction, profile: Option<&str>) -> ExitCode {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -20,7 +20,7 @@ pub(super) fn run_serve(action: ServeAction) -> ExitCode {
         }
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env(&env);
+    let paths = DaemonPaths::from_env_for_profile(&env, profile);
     match rt.block_on(serve_action(action, &paths)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
@@ -37,7 +37,7 @@ fn pid_text(pid: Option<u32>) -> String {
 async fn serve_action(action: ServeAction, paths: &DaemonPaths) -> Result<(), String> {
     let socket = paths.socket.display();
     match action {
-        ServeAction::Status => {
+        ServeAction::Status | ServeAction::List => {
             let state = spawn::status(paths).await;
             if state.running {
                 println!(
@@ -46,6 +46,17 @@ async fn serve_action(action: ServeAction, paths: &DaemonPaths) -> Result<(), St
                 );
             } else {
                 println!("daemon not running socket={socket}");
+            }
+            if let Some(info) = &state.registry {
+                println!(
+                    "daemon.json pid={} port={} socket={} version={} started_at={} registry={}",
+                    info.pid,
+                    info.port,
+                    info.socket,
+                    info.version,
+                    info.started_at,
+                    paths.registry.display()
+                );
             }
         }
         ServeAction::Start => match spawn::start(paths).await? {

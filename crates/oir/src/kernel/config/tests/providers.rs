@@ -12,8 +12,17 @@ fn load_with_config(body: &str) -> Result<super::super::Config, String> {
     let xdg_data = tmp.0.join("xdg-data");
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
-    let env = env_with(&home, &xdg_config, &xdg_data);
-    super::write(&xdg_config.join("oir").join("config.json"), body);
+    let mut env = env_with(&home, &xdg_config, &xdg_data);
+    env.insert("ANTHROPIC_API_KEY".to_owned(), "sk-ant-test".to_owned());
+    env.insert("E".to_owned(), "sk-e".to_owned());
+    super::write(
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
+        body,
+    );
     load_with(&cwd, &CliOverrides::default(), &env).map_err(|e| e.to_string())
 }
 
@@ -21,7 +30,7 @@ const GOOD: &str = r#"{
   "model": "group/flash",
   "providers": {
     "acme": {"api": "openai-compatible", "base_url": "http://gateway:3425/v1", "api_key": "sk-test"},
-    "anthropic": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "api_key_env": "ANTHROPIC_API_KEY"},
+    "anthropic": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "api_key": "${ANTHROPIC_API_KEY}"},
     "openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "sk-o"},
     "gemini": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "sk-g"}
   },
@@ -58,7 +67,7 @@ fn providers_parse_and_resolve_all_four_wires() {
     assert_eq!(anth.api, WireApi::Anthropic);
     assert_eq!(
         anth.credential,
-        Credential::ApiKeyEnv("ANTHROPIC_API_KEY".to_owned())
+        Credential::ApiKey("sk-ant-test".to_owned())
     );
 }
 
@@ -95,7 +104,7 @@ fn providers_reject_bad_api_missing_base_and_both_credentials() {
     for v in ["openai-compatible", "anthropic", "responses", "gemini"] {
         assert!(err.contains(v), "{err}");
     }
-    // Both-credentials error says so.
+    // Both api_key and the legacy api_key_env together still error.
     let err = load_with_config(cases[3].0).unwrap_err();
     assert!(err.contains("only one of"), "{err}");
     // Missing credential error says so.
@@ -135,14 +144,19 @@ fn providers_models_merge_key_by_key_across_layers() {
     let xdg_data = tmp.0.join("xdg-data");
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
-    let env = env_with(&home, &xdg_config, &xdg_data);
+    let mut env = env_with(&home, &xdg_config, &xdg_data);
+    env.insert("E".to_owned(), "sk-e".to_owned());
     super::write(
-        &xdg_config.join("oir").join("config.json"),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         r#"{"providers":{"acme":{"api":"openai-compatible","base_url":"http://user/v1","api_key":"k1"}},"models":{"group/flash":{"provider":"acme"}}}"#,
     );
     super::write(
         &cwd.join(".oir").join("config.json"),
-        r#"{"providers":{"extra":{"api":"anthropic","base_url":"http://proj/v1","api_key_env":"E"}},"models":{"claude-x":{"provider":"extra"}}}"#,
+        r#"{"providers":{"extra":{"api":"anthropic","base_url":"http://proj/v1","api_key":"${E}"}},"models":{"claude-x":{"provider":"extra"}}}"#,
     );
     let cfg = load_with(&cwd, &CliOverrides::default(), &env).unwrap();
     assert!(

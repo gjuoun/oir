@@ -87,14 +87,21 @@ async fn hooks_e2e_config_file_loads_hooks() {
     });
     std::fs::write(config_home.join("config.json"), config_body.to_string())
         .expect("write config.json");
-    // The child runs a single test with one thread, so mutating the
-    // process env here is safe.
-    // SAFETY: single-threaded child test process (--test-threads=1 spawned above).
-    unsafe {
-        std::env::set_var("OIR_CONFIG_DIR", &config_home);
-    }
-    let cfg = crate::kernel::config::load(&work, &crate::kernel::config::CliOverrides::default())
-        .expect("load config");
+    // Explicit env map: never resolve config from the real process env
+    // (OIR-191 rework) — OIR_CONFIG_DIR/HOME both point into the temp tree.
+    let env = std::collections::BTreeMap::from([
+        (
+            "OIR_CONFIG_DIR".to_string(),
+            config_home.display().to_string(),
+        ),
+        ("HOME".to_string(), fx.dir.display().to_string()),
+    ]);
+    let cfg = crate::kernel::config::load_with(
+        &work,
+        &crate::kernel::config::CliOverrides::default(),
+        &env,
+    )
+    .expect("load config");
     assert_eq!(cfg.hooks.len(), 1, "{:?}", cfg.hooks);
     assert_eq!(cfg.hooks[0].event, HookEvent::SessionStart);
     let mut p = params();

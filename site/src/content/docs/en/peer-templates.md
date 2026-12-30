@@ -8,7 +8,7 @@ section: peer
 
 # Peer templates
 
-Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.config/oir/peers/`; resolution and cache-fingerprint rules in [Config location and schema](/docs/config-location/)). Project templates under `<cwd>/.oir/peers/*.md` are always rejected (see Trust and security below), and a same-named project template overrides the global result.
+Each peer is defined by a markdown template: the file stem (without `.md`) is the peer name, and the body is the peer role prompt. Templates live in the `peers/` directory of the global config dir (default `~/.oir/profile/default/peers/`; resolution and cache-fingerprint rules in [Config location and schema](/docs/config-location/)). Project templates under `<cwd>/.oir/peers/*.md` are always rejected (see Trust and security below), and a same-named project template overrides the global result.
 
 Overrides are **fail-closed**: if a project template is rejected, that peer name errors instead of falling back to the global template.
 

@@ -37,7 +37,7 @@ pub(crate) async fn run_request(
                 }
                 mismatch_seen = true;
                 wait_old_exit(paths).await;
-                spawn::spawn_daemon()?;
+                spawn::spawn_daemon(paths)?;
                 let _ = spawn::wait_ready(&paths.socket).await?;
             }
         }

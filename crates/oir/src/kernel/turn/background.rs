@@ -36,12 +36,20 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
         .to_string();
         // L3: on append failure the not-yet-injected reports go back
         // to the front of the completed queue for a later retry.
+        let job_ref = store
+            .get_session(&report.job_id)
+            .ok()
+            .flatten()
+            .and_then(|s| s.spawn_event);
+        let job_status = terminal_status(report.outcome);
         if let Err(e) = store.append(
             sid,
             kind::CONTEXT,
             &payload,
             AppendOptions {
                 tainted: true,
+                job_ref,
+                job_status: Some(job_status.to_owned()),
                 ..Default::default()
             },
         ) {
@@ -52,6 +60,17 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
         }
     }
     Ok(true)
+}
+
+/// Maps a job outcome onto the jobs-projection terminal vocabulary.
+fn terminal_status(outcome: crate::kernel::jobs::JobOutcome) -> &'static str {
+    use crate::kernel::jobs::JobOutcome;
+    match outcome {
+        JobOutcome::Ok => "done",
+        JobOutcome::Timeout => "timeout",
+        JobOutcome::Killed => "killed",
+        JobOutcome::Error | JobOutcome::MaxTokens => "error",
+    }
 }
 
 /// Append a <bash-result> context event for every completed notify job of
@@ -84,6 +103,22 @@ pub(super) fn inject_completed(store: &mut Store, sid: &str) -> Result<bool, Tur
             ),
         };
         let payload = json!({ "text": text, "source": "harness" }).to_string();
+        store.append(
+            sid,
+            kind::BASH_JOB,
+            &json!({
+                "job_id": job.id,
+                "command": job.command,
+                "exit_code": job.exit_code,
+                "outcome": crate::kernel::jobs::outcome_str(job.outcome),
+            })
+            .to_string(),
+            AppendOptions {
+                job_status: Some(terminal_status(job.outcome).to_owned()),
+                job_name: job.command.lines().next().unwrap_or("").to_owned(),
+                ..Default::default()
+            },
+        )?;
         store.append(
             sid,
             kind::CONTEXT,

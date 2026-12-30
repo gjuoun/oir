@@ -100,8 +100,8 @@ When Gemini's `reasoning` is `true` it sends `thinkingConfig`: if both `efforts`
 
 Each provider supplies its credential in exactly one of two ways:
 
-- `api_key`: the secret written directly in config. Keep `config.json` owner-only readable (`chmod 600` is recommended; the code does not enforce it).
-- `api_key_env`: names an environment variable read at request time. Setting both is a config error; setting neither fails config loading as a missing credential; an unset or empty variable fails the request for that provider before anything is sent.
+- `api_key`: a string config value, resolved by the three forms in the [Configuration guide](/docs/configuration/) — a literal (the secret written directly in config; keep `config.json` owner-only readable, `chmod 600` recommended, not enforced), a `${NAME}` interpolation (for example `"${OPENAI_API_KEY}"`; an unset variable fails config loading), or a `!command`.
+- `api_key_env`: the older spelling, naming an environment variable; equivalent to `api_key: "${VAR}"`, and the interpolation spelling is preferred. Setting both is a config error; setting neither fails config loading as a missing credential; an unset or empty variable fails config loading.
 
 Secret values are never logged and never placed in error messages.
 

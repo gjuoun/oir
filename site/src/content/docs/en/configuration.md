@@ -74,11 +74,21 @@ Peer template frontmatter is parsed strictly. If any of the following applies, t
 
 For the full field list and examples, see [Peer templates](/docs/peer-templates/).
 
+## Config value resolution
+
+Every string-valued config entry (`model` / `session` / `effort`, a provider's `base_url` and `api_key`, and an MCP server's `command`, `url`, `args`, plus `env` / `headers` values) is resolved at config load by the same three forms:
+
+- **Literal string**: an ordinary string is used as-is.
+- **`${NAME}` interpolation**: a string may embed variable references (several times, in the middle of text), replaced at load with the same-named environment variable's value. Names must match `[A-Za-z_][A-Za-z0-9_]*`; an unclosed `${`, an invalid name, or an unset variable is a config error naming the key.
+- **`!command`**: a value starting with `!` runs the rest as a shell command (`sh -c` on Unix, `cmd /C` on Windows) at load; stdout is trimmed and used, with a 10-second timeout. An empty command, a spawn failure, a non-zero exit, or a timeout is a config error.
+
+Values must be strings: an object value (the old env-reference object) is no longer accepted and errors, pointing at the string forms `"${VAR}"`, `"!command"`, or a literal.
+
 ## mcp transport rules
 
 The value of the `mcp` key is a JSON object. Its top level is `servers`, which also accepts `mcpServers`; when both exist, `servers` wins. Server names may use only `[A-Za-z0-9-]`. The `type` field selects the transport, and `transport` is accepted as an alias:
 
-- `stdio`: a local child process. `command` is required. `args` is an array of strings (default empty). `env` is an object whose values are literal strings or `{"env":"VAR"}`, resolved at config load (a missing variable is an error; names must be non-empty and contain no `=` or NUL). If `type` is omitted and `command` is present, the transport is inferred as stdio.
+- `stdio`: a local child process. `command` is required. `args` is an array of strings (default empty). `env` is an object whose values are strings resolved by the three forms above (literal, interpolation, or `!command`; a missing variable or failed command is an error; names must be non-empty and contain no `=` or NUL). If `type` is omitted and `command` is present, the transport is inferred as stdio.
 - `http`: streamable HTTP. The spellings `streamable-http` and `streamableHttp` are also accepted, and it is the default when `type` is omitted. `url` is required. `headers` works as below.
 - `sse`: legacy HTTP+SSE. `url` and `headers` follow the same rules as `http`.
 
@@ -86,7 +96,7 @@ General rules:
 
 - `url` must be an http(s) URL. Plain `http://` is allowed for any host.
 - One server may not set both `url` and `command`. An unknown `type`, a stdio server without `command`, an http/sse server without `url`, and malformed `args` or `env` values are config errors. `headers` applies only to http/sse, and `args`/`env` only to stdio.
-- A `headers` value may be a literal string or `{"env":"VAR"}`. Other values, such as `{"keychain":...}`, are errors.
+- A `headers` value must be a string and resolves by the three forms above (literal, interpolation, or `!command`); object values are errors.
 
 For examples and tool naming, see [MCP](/docs/mcp/).
 

@@ -21,7 +21,7 @@ fn prepared_agent_is_send() {
     fn assert_send<T: Send>() {}
     assert_send::<crate::kernel::turn::turn_subagent::PreparedAgent>();
 }
-pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, String) {
+pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, i64) {
     let events = store.head_path(sid).expect("head path");
     let spawn = events
         .iter()
@@ -30,7 +30,7 @@ pub(super) fn job_id_from_spawn(store: &Store, sid: &str) -> (String, String) {
     let payload: serde_json::Value = serde_json::from_str(&spawn.payload).expect("spawn payload");
     (
         payload["job_id"].as_str().expect("job id").to_owned(),
-        spawn.id.clone(),
+        spawn.id,
     )
 }
 pub(super) fn two_agent_calls_sse(args1: &str, args2: &str) -> String {

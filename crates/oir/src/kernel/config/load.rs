@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use super::apply::apply_json;
+use super::profile::{DEFAULT_PROFILE, home_of, legacy_config_dir, profile_from_env, profile_root};
 use super::types::{CacheRetention, CliOverrides, Config, ConfigError, Subagents};
 
 /// Loads configuration from the current process environment.
@@ -19,21 +20,47 @@ pub fn load_with(
     cli: &CliOverrides,
     env: &BTreeMap<String, String>,
 ) -> Result<Config, ConfigError> {
-    let mut cfg = load_base(cwd, env)?;
+    let effective = effective_env(env, cli.profile.as_deref())?;
+    let mut cfg = load_base(cwd, &effective)?;
     apply_cli(&mut cfg, cli);
     Ok(cfg)
+}
+
+/// Env map with the CLI `--profile` folded into `OIR_PROFILE` so the
+/// file-layer load resolves the same config root.
+pub fn effective_env(
+    env: &BTreeMap<String, String>,
+    profile: Option<&str>,
+) -> Result<BTreeMap<String, String>, ConfigError> {
+    let Some(raw) = profile else {
+        return Ok(env.clone());
+    };
+    let normalized = super::profile::normalize_profile(raw).map_err(profile_error)?;
+    let mut effective = env.clone();
+    effective.insert("OIR_PROFILE".to_string(), normalized);
+    Ok(effective)
+}
+
+fn profile_error(message: String) -> ConfigError {
+    ConfigError::InvalidValue {
+        path: PathBuf::from("environment"),
+        key: "profile".to_string(),
+        message,
+    }
 }
 
 /// Loads only the file layers (defaults → user config → project config)
 /// without CLI flag overrides. Cached by the daemon per config fingerprint.
 pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, ConfigError> {
-    let user_config_dir = config_dir(env)?;
+    let profile = profile_from_env(env, None).map_err(profile_error)?;
+    let user_config_dir = config_dir(env, &profile)?;
     let db = user_config_dir.as_deref().map_or_else(
         || PathBuf::from("oir").join("oir.db"),
         |dir| dir.join("oir.db"),
     );
     let mut cfg = Config {
         cwd: cwd.to_path_buf(),
+        profile,
         model: None,
         db,
         session: None,
@@ -117,6 +144,10 @@ pub fn apply_overrides(base: &Config, cli: &CliOverrides) -> Config {
 }
 
 fn apply_cli(cfg: &mut Config, cli: &CliOverrides) {
+    if let Some(profile) = &cli.profile {
+        cfg.profile =
+            super::profile::normalize_profile(profile).unwrap_or_else(|_| profile.clone());
+    }
     if let Some(model) = &cli.model {
         cfg.model = Some(model.clone());
     }
@@ -164,25 +195,40 @@ fn validate_model_providers(
     Ok(())
 }
 
-fn config_home(env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    match env_non_empty(env, "XDG_CONFIG_HOME") {
-        Some(v) => Some(PathBuf::from(v)),
-        None => env_non_empty(env, "HOME").map(|home| PathBuf::from(home).join(".config")),
-    }
+/// Resolves the config dir for one profile from an env map (OIR-191):
+/// `OIR_CONFIG_DIR` wins (checked for existence by `config_dir` on the
+/// load path), else `$HOME/.oir/profile/<profile>`, else — only when
+/// `HOME` is unset — `$XDG_CONFIG_HOME/oir`. This lookup is pure: it
+/// never touches the filesystem, so dispatch seams (daemon paths,
+/// transcripts, prompt context) cannot mutate a real `$HOME` from
+/// tests. Legacy migration happens only on the config-load path
+/// (`config_dir`), on first load of the default profile.
+pub fn config_dir_from(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    let profile = profile_from_env(env, None).unwrap_or_else(|_| DEFAULT_PROFILE.to_owned());
+    resolve_config_dir(env, &profile)
 }
 
-/// Resolves the oir config dir from an explicit env map (OIR-30):
-/// OIR_CONFIG_DIR wins, else $XDG_CONFIG_HOME/oir, else
-/// $HOME/.config/oir. None when nothing is set. Existence is checked
-/// by config_dir on the config-load path; dispatch reuses this seam.
-pub fn config_dir_from(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+/// Config dir for an explicit profile (CLI `--profile` seam). Pure.
+pub fn config_dir_for_profile(env: &BTreeMap<String, String>, profile: &str) -> Option<PathBuf> {
+    let profile =
+        super::profile::normalize_profile(profile).unwrap_or_else(|_| DEFAULT_PROFILE.to_owned());
+    resolve_config_dir(env, &profile)
+}
+
+fn resolve_config_dir(env: &BTreeMap<String, String>, profile: &str) -> Option<PathBuf> {
     if let Some(v) = env_non_empty(env, "OIR_CONFIG_DIR") {
         return Some(PathBuf::from(v));
     }
-    config_home(env).map(|dir| dir.join("oir"))
+    let Some(home) = home_of(env) else {
+        return legacy_config_dir(env);
+    };
+    Some(profile_root(&home, profile))
 }
 
-fn config_dir(env: &BTreeMap<String, String>) -> Result<Option<PathBuf>, ConfigError> {
+fn config_dir(
+    env: &BTreeMap<String, String>,
+    profile: &str,
+) -> Result<Option<PathBuf>, ConfigError> {
     if let Some(v) = env_non_empty(env, "OIR_CONFIG_DIR") {
         let dir = PathBuf::from(v);
         if !dir.is_dir() {
@@ -194,9 +240,9 @@ fn config_dir(env: &BTreeMap<String, String>) -> Result<Option<PathBuf>, ConfigE
         }
         return Ok(Some(dir));
     }
-    Ok(config_home(env).map(|dir| dir.join("oir")))
+    Ok(resolve_config_dir(env, profile)
+        .map(|dir| super::profile::migrate_legacy_if_needed(env, profile, &dir)))
 }
-
 fn env_non_empty<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
     env.get(key).map(String::as_str).filter(|v| !v.is_empty())
 }

@@ -1,7 +1,9 @@
 //! Explicit provider config parsing (OIR-65).
 //!
 //! providers.<name>: api (required, one of four canonical values),
-//! base_url (required, non-empty), credential api_key xor api_key_env.
+//! base_url (required, non-empty), credential api_key (literal,
+//! `${VAR}` interpolation, or `!command` — OIR-191). The old
+//! `api_key_env` key is treated equivalently to `api_key: "${VAR}"` (prefer the ${VAR} spelling).
 //! models.<id> parsing lives in `models.rs` (OIR-67).
 
 use std::collections::BTreeMap;
@@ -9,6 +11,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::resolve_value::resolve_config_string;
 use super::types::ConfigError;
 use super::values::string_value;
 use crate::kernel::catalog::{Credential, ModelCaps, WireApi};
@@ -86,6 +89,7 @@ fn optional_nonempty_string(
 pub(super) fn parse_providers(
     path: &Path,
     value: &Value,
+    env: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, ProviderConfig>, ConfigError> {
     let Some(root) = value.as_object() else {
         return Err(ConfigError::InvalidType {
@@ -114,27 +118,58 @@ pub(super) fn parse_providers(
                 ),
             )
         })?;
-        let base_url = required_string(path, obj, &parent, "base_url")?;
+        let base_url_raw = required_string(path, obj, &parent, "base_url")?;
+        let base_url =
+            resolve_config_string(path, &format!("{parent}.base_url"), &base_url_raw, env)?;
         let api_key = optional_nonempty_string(path, obj, &parent, "api_key")?;
         let api_key_env = optional_nonempty_string(path, obj, &parent, "api_key_env")?;
+        if api_key.is_some() && api_key_env.is_some() {
+            return Err(invalid_value(
+                path,
+                parent.clone(),
+                "only one of api_key / api_key_env may be set".to_string(),
+            ));
+        }
         let credential = match (api_key, api_key_env) {
-            (Some(_), Some(_)) => {
-                return Err(invalid_value(
-                    path,
-                    parent,
-                    "only one of api_key / api_key_env may be set".to_string(),
-                ));
+            (Some(raw_key), None) => Credential::ApiKey(resolve_config_string(
+                path,
+                &format!("{parent}.api_key"),
+                &raw_key,
+                env,
+            )?),
+            (None, Some(var)) => {
+                // Equivalent legacy handling (OIR-191): `api_key_env: "VAR"`
+                // means `api_key: "${VAR}"`; prefer the ${VAR} spelling.
+                let key = env.get(var.as_str()).filter(|v| !v.is_empty()).ok_or_else(|| {
+                    invalid_value(
+                        path,
+                        format!("{parent}.api_key_env"),
+                        format!(
+                            "environment variable {var} is not set (from api_key_env; replace `api_key_env: \"{var}\"` with `api_key: \"${{{var}}}\"`)"
+                        ),
+                    )
+                })?;
+                Credential::ApiKey(key.clone())
             }
-            (Some(key), None) => Credential::ApiKey(key),
-            (None, Some(var)) => Credential::ApiKeyEnv(var),
             (None, None) => {
                 return Err(invalid_value(
                     path,
                     parent,
-                    "missing credential: set api_key or api_key_env".to_string(),
+                    "missing credential: set api_key (a literal, a ${VAR} interpolation, or a !command)"
+                        .to_string(),
                 ));
             }
+            (Some(_), Some(_)) => unreachable!("both-present handled above"),
         };
+        if let Credential::ApiKey(key) = &credential
+            && key.trim().is_empty()
+        {
+            return Err(invalid_value(
+                path,
+                format!("{parent}.api_key"),
+                "api_key must resolve to a non-empty string".to_string(),
+            ));
+        }
         out.insert(
             name.clone(),
             ProviderConfig {

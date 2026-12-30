@@ -3,8 +3,13 @@
 pub mod bundle;
 pub mod client;
 pub mod connection;
+pub mod http;
+pub mod http_server;
+pub(crate) mod http_shapes;
+pub(crate) mod http_stream;
 pub mod paths;
 pub mod proto;
+pub mod registry;
 pub mod server;
 pub mod session;
 pub mod session_control;

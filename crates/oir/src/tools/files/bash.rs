@@ -234,7 +234,7 @@ mod tests {
             "cargo build -p oir > /tmp/oir-build.log 2>&1",
             "cargo check -p oir --all-targets 2>&1 | tail -20",
             "cargo clippy -p oir",
-            "OI_SRC=/x bash scripts/check.sh",
+            "CI_ENV=/x bash scripts/check.sh",
             "bun run scripts/feature-gate.ts . 113 build",
         ] {
             assert_eq!(

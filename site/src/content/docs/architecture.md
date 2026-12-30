@@ -22,7 +22,7 @@ oir 用一个 Turn 循环把用户输入、模型回复和工具调用串起来�
 
 ## 默认 daemon 模式
 
-CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按配置目录隔离的本地轻量 daemon（空闲 RSS 约 2 MB）。daemon 运行在单线程 `current_thread` Tokio runtime + `LocalSet` 上，并发推进各会话并共享 `Config`、`Bundle`（预组装系统提示）、`mcp::Supervisor`、按 DB 隔离的 `Store`、`Sessions` 控制状态与按线程惰性复用的 QuickJS `AsyncRuntime` 池（上限 2）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket；Windows 命名管道随进程消失）；`oir serve start|restart|status` 用来开关或查询 daemon。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
+CLI 进程本身不跑 Turn：每条 prompt / session 命令把参数发给按配置目录隔离的本地轻量 daemon（空闲 RSS 约 2 MB）。daemon 运行在单线程 `current_thread` Tokio runtime + `LocalSet` 上，并发推进各会话并共享 `Config`、`Bundle`（预组装系统提示）、`mcp::Supervisor`、按 DB 隔离的 `Store`、`Sessions` 控制状态与按线程惰性复用的 QuickJS `AsyncRuntime` 池（上限 2）。daemon 常驻运行直到通过 `oir serve stop` 显式停止（先 flush 所有 store，再退出并删除 socket；Windows 命名管道随进程消失）；`oir serve start|restart|status|list` 用来开关或查询 daemon。各 profile 的 daemon 还在 `127.0.0.1` 上开一个只读 HTTP+SSE 观察 API：端口由系统分配，token 与端口经 `~/.oir/daemon.json` 注册表发现，见 [HTTP 与 SSE 只读 API](/zh/docs/http-api/)。配置目录与 daemon 文件位置见 [配置目录与 Schema](/zh/docs/config-location/)，生命周期与 socket 细节见 [CLI 参考](/zh/docs/cli/) 的 Daemon 模式。
 
 ## Turn 生命周期
 
@@ -47,14 +47,14 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 - 数据库文件是配置目录下的 `oir.db`（位置与回退见 [配置目录与 Schema](/zh/docs/config-location/)）。
 - 数据库包含 `sessions`、`events`、`mcp_catalog`、`blobs` 与 `projects` 等表。
-- 数据库按 `PRAGMA user_version` 执行 v1–v5 迁移：v1 给 sessions 增加 parent_session / spawn_event / agent 与索引，v2 建 `blobs`，v3 建 `projects`，v4 给 mcp_catalog 增加 expires_ns / cache_scope / auth_hash，v5 建 `idx_sessions_cwd_created` 索引供按 cwd 查最新会话。
+- 数据库是 fresh-only schema（PRAGMA user_version = 1，16 KiB 页）：sessions、events、blobs、projects、mcp_catalog、counters 与 jobs 表一次建齐，旧库 open 直接拒开（无迁移路径）。事件 id 是租赁整数、seq 是 per-session 租赁序号（崩溃留洞、永不复用）；idx_sessions_cwd_created 供按 cwd 查最新会话，idx_jobs_root 供按根会话读 jobs 投影行（spawn 事件建行、job_ref 事件回放状态、子会话事件累加 n_events）。
 
 ### 追加、head 与路径
 
 - 追加事件先在内存排队并立即推进内存 head（`parent_id` 指向当前 head）；后台 flusher 在一个 `IMMEDIATE` 事务里批量插入事件并更新 `sessions.head`，读合并未刷盘事件（read-your-writes），Turn 结束时强制 flush。
 - 事件路径用递归 CTE 从叶到根取得；当前 head 的路径也按同样方式读取。
 - `assistant` 事件 payload 含内容块、`stop_reason` 与 usage（仅写 `input_tokens` / `output_tokens`，不含 `cache_read_tokens` / `cache_write_tokens`）；只有产生文本或思考 delta 的步骤才会记录自埋点的 `ttft_ms`（请求发出→首个 content/thinking delta）与 `decode_ms`（首个 delta→流结束，毫秒），纯工具调用步骤与旧数据不含这两个字段。
-- 移动 head 接受完整 id、前缀或后缀（真实事件 id 为 `e_` + 24 位十六进制共 26 字符），非空参数均要求 ≥4 字符（先判长度再查库），传空串 `""` 会把 `sessions.head` 清为 `NULL`；只移动 head，从不删除事件，因此支持 rewind 与分支。
+- 移动 head 只接受完整整数事件 id（先 flush 并校验归属本会话），只移动 head、从不删除事件，因此支持 rewind 与分支；游标读用 events_after_seq（per-session seq）与 events_after_id（全局 id）。
 
 ### 会话与 Blob
 

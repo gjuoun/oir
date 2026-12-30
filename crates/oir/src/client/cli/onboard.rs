@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::args::Cli;
 use crate::kernel::catalog::Credential;
-use crate::kernel::config::{Config, config_dir_from};
+use crate::kernel::config::{Config, config_dir_for_profile, config_dir_from};
 
 pub(super) use config::{build_config, read_existing, write_config};
 pub(super) use defaults::{CONFIG_DOCS_URL, guidance, write_template};
@@ -41,7 +41,18 @@ pub(super) fn will_run_turn(cli: &Cli) -> bool {
     }
 }
 
-/// `<config dir>/config.json` resolved from an env map, if resolvable.
-pub(super) fn config_path_from_env(env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    config_dir_from(env).map(|dir| dir.join("config.json"))
+/// `<config dir>/config.json` for the effective profile, resolved
+/// from an env map: an explicit profile (CLI `--profile` folded in by
+/// the caller, or the loaded config's effective profile) wins over
+/// `$OIR_PROFILE` via `config_dir_for_profile` (which strips the
+/// `oir-` preset prefix); `OIR_CONFIG_DIR` still wins over both.
+pub(super) fn config_path_for(
+    env: &BTreeMap<String, String>,
+    profile: Option<&str>,
+) -> Option<PathBuf> {
+    let dir = match profile {
+        Some(profile) => config_dir_for_profile(env, profile),
+        None => config_dir_from(env),
+    };
+    dir.map(|dir| dir.join("config.json"))
 }

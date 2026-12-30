@@ -19,7 +19,7 @@ oir session show <ID>
 oir session steer <ID> <TEXT...>
 oir session queue <ID> <TEXT...>
 oir session stop <ID>
-oir serve <start|stop|restart|status>
+oir serve <start|stop|restart|status|list>
 oir init
 oir peers
 ```
@@ -51,14 +51,15 @@ echo "修复编译错误" | oir -p --prompt-file -
 ## 安装脚本与平台
 
 - `OIR_RELEASES_URL=...`：覆盖发布源，默认 `https://github.com/gjuoun/oir/releases`。
-- 卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon，再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录）。配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
+- 卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon，再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录）。配置与会话数据仍保留在 `~/.oir/profile/default`（旧位置的 `~/.config/oir` 若有也保留），需要的话自行删除。
 - Windows x64：不走 POSIX 安装脚本，从 GitHub Releases 下载 `oir-windows-x64.exe` 放进 PATH。daemon 在 Windows 上用命名管道（`\\.\pipe\oir-<hash>`）通信，不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2。
 ## Daemon 模式
 
 每条 prompt 运行都经本地轻量 daemon 执行（空闲 RSS 约 2 MB）；daemon 按配置目录隔离（不同配置目录各自一个 daemon），通过本地 Unix domain socket 通信（Windows 为命名管道，协议相同）。配置目录解析与 daemon 的 socket/pid/日志文件位置见 [配置目录与 Schema](/zh/docs/config-location/)。`--version` 与 `--help` 在本地处理（退出码：帮助/版本 0、用法错误 2）。
 
 - daemon 首次调用自动拉起；后续调用复用同一进程。并发首调经配置目录下的 `daemon.lock` 串行化启动，只会有一个 daemon 绑定 socket，其余进程复用已就绪的 daemon。daemon 不在、上次被强杀留下 stale socket、或 `Run` 请求检测到二进制升级导致版本不一致时，客户端会清理并重新拉起（仅 `Run` 请求携带版本并自动重试一次；控制子命令与 `serve` 不做版本校验）。
-- daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询）。`serve` 不需要加载配置，只按配置目录定位 daemon。
+- daemon 常驻运行直到显式停止，没有空闲自动退出。用 `oir serve <start|stop|restart|status|list>` 开关或查询 daemon：`start` 拉起 daemon（已在运行则报告现有进程）并等 ready 后打印 pid/socket；`stop` 让 daemon flush 所有 store 后退出、等 socket 与 pid 文件消失；`restart` 先 stop 再 start；`status` / `list` 打印运行状态、pid、socket 路径与 CLI 二进制编译期版本（非向运行中 daemon 查询），并在全局注册表 `~/.oir/daemon.json` 有条目时打印它的 pid/port/socket/version/started_at 与注册表路径。`serve` 不需要加载配置，只按配置目录定位 daemon。
+- daemon 还在 `127.0.0.1` 上开只读 HTTP+SSE API（端口由系统分配，token 在 `~/.oir/daemon.json` 与配置目录的 `daemon.json` 里，也可用 `OIR_API_TOKEN` 指定），路由、鉴权、`Last-Event-ID` 续传与心跳见 [HTTP 与 SSE 只读 API](/zh/docs/http-api/)。
 - daemon 由首个客户端拉起并继承其环境；`Run` 请求会携带客户端环境变量供配置解析，但预组装系统提示的上下文指纹、控制子命令（`list` / `show` / `steer` / `queue` / `stop`）以及工具子进程仍使用 daemon 进程的 cwd / 环境（已知限制）。
 - CLI 没有进程内执行模式；所有 prompt 运行均经 daemon 执行。
 - 断开 = Run 连接进行中的 abort：客户端断开 `Run` 连接（含 Ctrl-C 丢连接）时，daemon 立即把该 session 标记为 stopped、杀光其名下全部 job（含 notify=false 与子孙 job）并丢弃 pending，**不**再启动 detached 唤醒轮；控制连接（`list/show/steer/queue/stop` 等）断开不受影响。重连新 `Run` 会清掉 stopped 标记。
@@ -80,18 +81,19 @@ echo "修复编译错误" | oir -p --prompt-file -
 
 ## Flags
 
-| Flag                           | 说明                                                                                                                              |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `-p, --print`                  | 一次性模式（print mode）：跑一个 turn、按 `--output-format` 打印然后退出；必须带 prompt（或 `--prompt-file`），没带时报错退出 2。 |
-| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`；非 text 格式只在 `-p` 下可用，未传 `-p` 时报错退出 2。                                    |
-| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                    |
-| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                             |
-| `-c, --continue`               | 继续当前目录最近的 session（没有就新建）。与 `--session` 冲突。                                                                   |
-| `-s, --session [<ID>]`         | 指定会话：带 ID 时存在就续用，不存在就用这个 id 新建；不带 ID 时新建 session。与 `--continue` 冲突。                              |
-| `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。 |
-| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                           |
-| `--fast`                       | fast 模式。                                                                                                                       |
-| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.14`）。                                                                                                 |
+| Flag                           | 说明                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p, --print`                  | 一次性模式（print mode）：跑一个 turn、按 `--output-format` 打印然后退出；必须带 prompt（或 `--prompt-file`），没带时报错退出 2。                                                                                                                                                                                                |
+| `--output-format <FORMAT>`     | `text`（默认）/ `json` / `stream-json`；非 text 格式只在 `-p` 下可用，未传 `-p` 时报错退出 2。                                                                                                                                                                                                                                   |
+| `--prompt-file <PATH>`         | 从文件读取 prompt：上限 16 MiB，`-` 读 stdin，拒绝空文件、纯空白与非法 UTF-8，并去掉末尾换行。                                                                                                                                                                                                                                   |
+| `-m, --model <MODEL>`          | 从已配置 models 中选择模型（优先于 config 的 `model`；未知 id 报错并列出已配置 id）。                                                                                                                                                                                                                                            |
+| `-c, --continue`               | 继续当前目录最近的 session（没有就新建）。与 `--session` 冲突。                                                                                                                                                                                                                                                                  |
+| `-s, --session [<ID>]`         | 指定会话：带 ID 时存在就续用，不存在就用这个 id 新建；不带 ID 时新建 session。与 `--continue` 冲突。                                                                                                                                                                                                                             |
+| `--work-dir <PATH>`            | 指定本次运行的 working directory（session cwd 与 prompt/tool cwd 都用它）；目录不存在或不是目录报错退出 2；只能用于 prompt 运行。                                                                                                                                                                                                |
+| `--profile <PROFILE>`          | 选择配置根 profile（`~/.oir/profile/<profile>`；preset 名自动剥 `oir-` 前缀，如 `oir-relay` → `relay`；缺省 `default`，也可用环境变量 `OIR_PROFILE`）；仅启动新 session / `-p` 时用，与 `-c` 或 `session steer/queue/stop/show` 同用报冲突退出 2，后者从 session 行记录的 profile 定位配置根与 daemon（没有 profile 下载命令）。 |
+| `--effort <EFFORT>`            | 推理强度：`low` / `medium` / `high` / `xhigh` / `max`。                                                                                                                                                                                                                                                                          |
+| `--fast`                       | fast 模式。                                                                                                                                                                                                                                                                                                                      |
+| `-h, --help` / `-v, --version` | 打印帮助 / 版本（`oir 0.0.14`）。                                                                                                                                                                                                                                                                                                |
 
 已移除的 flags（传入任一都会以参数错误退出，退出码 2）：`-g` / `--global`、`--new`、`--interactive` / `-i`（不传 `-p` 默认进交互，每次新建 session，继续用 `-c`/`--continue`，指定用 `-s`/`--session <ID>`）；`--file`、`--no-save`（prompt 为位置参数，读文件用 `--prompt-file`）；`--db`、`--image`；以及权限 flags `--read-only` / `-y` / `--yes` / `--yolo`（工具调用不再设 gate）。
 

@@ -22,8 +22,20 @@ export const cli = area("CLI 命令", {
 			"crates/oir/src/client/daemon/paths.rs",
 		],
 		api: "__daemon",
-		fields: ["oi: src/main.zig"],
 		expect: "cargo test -p oir --test daemon_e2e → daemon e2e 用例绿；cargo test -p oir daemon → 并发启动只绑一个 daemon、启动锁内不误删 socket 用例绿；cargo test -p oir client::daemon::session_control::tests_disconnect → 断开杀 bash 进程组且无 detached 唤醒轮用例绿；oir serve status → daemon running/not running",
+	}),
+	"daemon-http": feature({
+		status: "done",
+		does: "daemon 只读 loopback HTTP+SSE 观察 API（axum 0.8，只绑 127.0.0.1:0、OS 选端口，端口/token 经 HttpHandle getter 与 <配置目录>/daemon.json 可读）：GET /api/sessions 与 /api/sessions/{id}（摘要）、/api/sessions/{id}/events?since_seq=（per-session seq 游标分页）、/api/sessions/{id}/jobs（job 树）、/api/stream（全局 SSE，AG-UI 风格 JSON 事件带 session_id/seq/id）；全局流 Last-Event-ID 固定为全局 events.id 游标（events_after_id 重放 + 按 id 去重），与 per-session since_seq 分开（裸 since_seq 无 session_id 报 400，session_id+since_seq 为按会话续传），keep-alive heartbeat（周期注释帧）；bearer token 鉴权（Authorization: Bearer <token>，失败 401；token = env OIR_API_TOKEN 或启动随机生成）、dev CORS（本机 origin 反射 + OPTIONS 预检）；只读、无写操作（无 steer/stop）、无 TLS；HTTP 在独立线程 multi_thread runtime 上跑（daemon 本体仍 current_thread+LocalSet），随 daemon shutdown 优雅停机（先于 flush_stores）",
+		entry: "crates/oir/src/client/daemon/http.rs",
+		ui: [
+			"crates/oir/src/client/daemon/http_server.rs",
+			"crates/oir/src/client/daemon/http_stream.rs",
+			"crates/oir/src/client/daemon/http_shapes.rs",
+			"crates/oir/src/client/daemon/server.rs",
+		],
+		api: "/api/stream",
+		expect: "cargo test -p oir client::daemon::http → 无 token 401/各路由 JSON 形状/since_seq 分页/SSE Last-Event-ID（全局 id）续传 + heartbeat/CORS/只绑 127.0.0.1 绿；cargo test -p oir --test daemon_e2e daemon_http_api_serves_sessions_and_events → 真 binary 经 daemon.json 端口/token 原始 TCP 验证绿",
 	}),
 	"sub-sessions": feature({
 		status: "done",
@@ -39,7 +51,6 @@ export const cli = area("CLI 命令", {
 			"crates/oir/src/client/daemon/session_turn.rs",
 		],
 		api: "session list",
-		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
 		expect: "oir session list → 每行 id/state/created/updated/title；oir --help → 列出 -p/--print、-c/--continue、--session [&lt;ID&gt;]、--work-dir &lt;PATH&gt;；oir session stop &lt;id&gt; → 取消当前 turn（退出码 130）；cargo test -p oir client::daemon::session::tests → stop 只剩 notify=false 活 job 成功并杀掉用例绿；cargo test -p oir client::daemon::session_control::tests_runner → stop 子 sid 父收到恰一条 cancelled 唤醒轮用例绿；oir session new → unexpected argument",
 	}),
 	"sub-init": feature({
@@ -48,7 +59,6 @@ export const cli = area("CLI 命令", {
 		entry: "crates/oir/src/client/cli/run.rs",
 		ui: ["crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/onboard/defaults.rs"],
 		api: "already configured in",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir --test onboarding → init_writes_template_non_interactively 与 init_with_existing_config_is_a_noop 绿",
 	}),
 	"sub-peers": feature({
@@ -65,7 +75,6 @@ export const cli = area("CLI 命令", {
 		entry: "crates/oir/src/client/cli/onboard.rs",
 		ui: ["crates/oir/src/client/cli/onboard.rs", "crates/oir/src/client/cli/run.rs", "crates/oir/src/client/cli/onboard/defaults.rs"],
 		api: "no provider or model is configured yet",
-		fields: ["oi: docs/getting-started.md"],
 		expect: "cargo test -p oir --test onboarding → non_tty_turn_prints_guidance_and_writes_nothing 绿（指引内容 + exit 2 + 不写 config）",
 	}),
 	"sub-log": feature({
@@ -73,7 +82,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 log（打印会话事件树）——M2 决定不做（dropped）",
 		at: "crate::client::commands（计划；M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/checkpoint.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-rewind": feature({
@@ -81,7 +89,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 rewind（按事件回退 head 并还原文件）——M2 决定不做（dropped）",
 		at: "crate::kernel::rewind（计划；M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/store/events.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/rewind.zig"],
 		expect: NO_SUBCOMMAND,
 		see: ["session-rewind"],
 	}),
@@ -90,7 +97,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 checkpoint（导出/导入会话 checkpoint）——M2 决定不做（dropped）",
 		at: "crate::kernel::checkpoint（计划；M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/store/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/checkpoint.zig"],
 		expect: NO_SUBCOMMAND,
 		see: ["session-checkpoint"],
 	}),
@@ -99,15 +105,13 @@ export const cli = area("CLI 命令", {
 		does: "子命令 doctor（环境/插件/技能诊断）——未实现",
 		at: "crate::client::commands（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/skills.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-secret": feature({
 		status: "gap",
-		does: "子命令 secret（读写/删除密钥）——keychain 已移除，凭据由 config.json 的 provider api_key/api_key_env 提供；secret 子命令未实现",
+		does: "子命令 secret（读写/删除密钥）——keychain 已移除，凭据由 config.json 的 provider api_key 提供；secret 子命令未实现",
 		at: "crate::client::commands（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/secrets.zig"],
 		expect: "oir secret → unexpected argument；rg -n 'find-generic-password' crates/oir/src → 零命中（keychain 已移除）",
 	}),
 	"sub-rpc": feature({
@@ -115,12 +119,11 @@ export const cli = area("CLI 命令", {
 		does: "子命令 rpc（ACP JSON-RPC over stdio）——缺失",
 		at: "crate::client::acp（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/rpc.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-serve": feature({
 		status: "done",
-		does: "子命令 serve start|stop|restart|status：开关/查询本地 daemon（不加载配置；stop 先 flush 全部 store 再退出并等 socket 消失）；不做 HTTP API",
+		does: "子命令 serve start|stop|restart|status|list：开关/查询本地 daemon（不加载配置；stop 先 flush 全部 store 再退出并等 socket 消失）；status/list 读 $HOME/.oir/daemon.json 注册表（pid/port/token/socket/version/started_at）展示本机 daemon——daemon 本身另有只读 loopback HTTP+SSE API（见 daemon-http 节点），serve 子命令不直接调该 API",
 		at: "crate::client::cli::args::Command",
 		entry: "crates/oir/src/client/cli/args.rs",
 		ui: [
@@ -128,16 +131,16 @@ export const cli = area("CLI 命令", {
 			"crates/oir/src/client/cli/run.rs",
 			"crates/oir/src/client/daemon/spawn.rs",
 			"crates/oir/src/client/daemon/client.rs",
+			"crates/oir/src/client/cli/serve.rs",
+			"crates/oir/src/client/daemon/registry.rs",
 		],
-		fields: ["oi: src/serve.zig"],
-		expect: "oir serve status → daemon not running；oir serve start → daemon started pid=… socket=…；oir serve stop → daemon stopped",
+		expect: "oir serve status → daemon not running；oir serve start → daemon started pid=… socket=…；oir serve stop → daemon stopped；oir serve list → 读 daemon.json 展示 pid/port/socket/version/started_at（无条目则 daemon not running）",
 	}),
 	"sub-replay": feature({
 		status: "todo",
 		does: "子命令 replay（回放会话模型请求）——未实现",
 		at: "crate::kernel::replay（计划）",
 		entry: "crates/oir/src/kernel/llm/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/replay.zig"],
 		expect: NO_SUBCOMMAND,
 		see: ["session-replay"],
 	}),
@@ -147,7 +150,6 @@ export const cli = area("CLI 命令", {
 		at: "crate::kernel::catalog（计划）",
 		entry: "crates/oir/src/kernel/catalog/mod.rs",
 		api: "enum WireApi",
-		fields: ["oi: src/cli/commands.zig", "oi: src/catalog.zig"],
 		expect: "oir models → unexpected argument；rg -n 'enum WireApi' crates/oir/src/kernel/catalog/mod.rs → 命中",
 	}),
 	"sub-update": feature({
@@ -155,7 +157,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 update（自更新二进制）——缺失",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/update.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-mcp": feature({
@@ -163,7 +164,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 mcp（管理 MCP server 与登录）——缺失，留 follow-up",
 		at: "crate::plane::mcp（计划）",
 		entry: "crates/oir/src/kernel/mcp/mod.rs",
-		fields: ["oi: src/cli/mcp_cmd.zig", "oi: src/plane/mcp.zig"],
 		expect: NO_SUBCOMMAND,
 		see: ["ext-mcp-server"],
 	}),
@@ -172,7 +172,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 login（订阅账号登录：Codex/Grok）——未实现",
 		at: "crate::client::commands（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/login_cmd.zig", "oi: src/oauth.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-logout": feature({
@@ -180,7 +179,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 logout（登出订阅或移除 provider key）——未实现",
 		at: "crate::client::commands（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/main.zig", "oi: src/secrets.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"sub-usage": feature({
@@ -188,7 +186,6 @@ export const cli = area("CLI 命令", {
 		does: "子命令 usage（查询订阅额度）——未实现",
 		at: "crate::client::commands（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/subscription.zig"],
 		expect: NO_SUBCOMMAND,
 	}),
 	"slash-help": feature({
@@ -196,7 +193,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /help（命令与快捷键帮助）——未实现：默认交互 REPL 已实现但仍无 slash 分派，/help 作为普通 prompt 送模型",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/help\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-new": feature({
@@ -204,7 +200,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /new（别名 /clear，新建会话）——未实现：REPL 内无 slash 分派（换会话退出后用 CLI --session / 默认新建）",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/new\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-resume": feature({
@@ -212,7 +207,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /resume（恢复历史会话）——未实现",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/resume\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-model": feature({
@@ -220,7 +214,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /model（切换模型）——未实现",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/model\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-mode": feature({
@@ -228,7 +221,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /mode（切换 permission mode）——未实现；permission 系统已删除（OIR-90）",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/mode\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-tree": feature({
@@ -236,7 +228,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /tree（查看会话事件树）——未实现",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/tree\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-rewind": feature({
@@ -244,7 +235,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /rewind（回退到指定事件）——未实现",
 		at: "crate::kernel::rewind（计划）",
 		entry: "crates/oir/src/kernel/store/events.rs",
-		fields: ["oi: src/cli/repl.zig", "oi: src/rewind.zig"],
 		expect: "oir \"/rewind\" → 作为普通 prompt 送模型（无 slash 分派）",
 		see: ["session-rewind"],
 	}),
@@ -253,7 +243,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /compact（立即压缩上下文）——未实现；自动压缩见 session-compaction",
 		at: "crate::kernel::context（计划）",
 		entry: "crates/oir/src/kernel/context/compaction.rs",
-		fields: ["oi: src/commands.zig", "oi: src/context.zig"],
 		expect: "oir \"/compact\" → 作为普通 prompt 送模型（无 slash 分派）",
 		see: ["session-compaction"],
 	}),
@@ -262,7 +251,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /agents（列出/停止子 agent）——未实现",
 		at: "crate::kernel::subagent（计划）",
 		entry: "crates/oir/src/kernel/subagent/mod.rs",
-		fields: ["oi: src/cli/repl.zig", "oi: src/subagent.zig"],
 		expect: "oir \"/agents\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	"slash-reload": feature({
@@ -270,7 +258,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /reload（热重载插件/agent/命令/skill）——缺失",
 		at: "crate::plane::quickjs（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "oir \"/reload\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 	skills: feature({
@@ -278,7 +265,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /skills（打印已安装 skill 列表）——OIR-90 删除 skills：没有内置 /skills 分派，oir \"/skills\" 作为普通 prompt 送模型",
 		at: "crate::client::cli（已删除；OIR-90）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig", "oi: src/skills.zig"],
 		expect: "rg -n '\"/skills\"' crates/oir/src/client/cli/run.rs → 零命中；oir \"/skills\" 原样到达模型",
 	}),
 	"slash-exit": feature({
@@ -286,7 +272,6 @@ export const cli = area("CLI 命令", {
 		does: "slash 命令 /exit（别名 /quit，退出）——未实现：默认交互 REPL 用裸 exit 或 EOF（Ctrl-D）退出 0，/exit 作为普通 prompt 送模型",
 		at: "crate::client::cli（计划）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/repl.zig"],
 		expect: "cargo test -p oir --test interactive_e2e → interactive_piped_reuses_session_and_exits 绿（exit/EOF 退出 0）；oir \"/exit\" → 作为普通 prompt 送模型（无 slash 分派）",
 	}),
 });

@@ -40,7 +40,7 @@ pub fn run() -> ExitCode {
     }
 
     if let Some(Command::Serve { action }) = &cli.command {
-        return serve::run_serve(*action);
+        return serve::run_serve(*action, cli.profile.as_deref());
     }
 
     let base = match std::env::current_dir() {
@@ -59,10 +59,42 @@ pub fn run() -> ExitCode {
     };
 
     if matches!(cli.command, Some(Command::Init)) {
-        return run_init(&cwd);
+        let env: BTreeMap<String, String> = std::env::vars().collect();
+        return run_init_with(&cwd, &env, cli.profile.as_deref());
     }
 
-    let overrides = cli.overrides();
+    let mut overrides = cli.overrides();
+    // Session-targeted runs carry no `--profile` (OIR-191): resolve
+    // the profile recorded on the session (or the latest session for
+    // `-c`) so config + daemon come from that profile's root.
+    if overrides.profile.is_none() {
+        let env: BTreeMap<String, String> = std::env::vars().collect();
+        let (session_id, cont_cwd): (Option<String>, Option<std::path::PathBuf>) =
+            match &cli.command {
+                Some(Command::Session(cmd)) => {
+                    use super::args::SessionCommand;
+                    let id = match cmd {
+                        SessionCommand::List => None,
+                        SessionCommand::Show { id }
+                        | SessionCommand::Steer { id, .. }
+                        | SessionCommand::Queue { id, .. }
+                        | SessionCommand::Stop { id } => Some(id.clone()),
+                    };
+                    (id, None)
+                }
+                None if cli.continue_last => (None, Some(cwd.clone())),
+                None => (cli.session.clone(), None),
+                Some(_) => (None, None),
+            };
+        if session_id.is_some() || cont_cwd.is_some() {
+            overrides.profile = Some(super::session_profile::resolve_session_profile(
+                &env,
+                None,
+                session_id.as_deref(),
+                cont_cwd.as_deref(),
+            ));
+        }
+    }
     let cfg = match config::load(&cwd, &overrides) {
         Ok(cfg) => cfg,
         Err(err) => {
@@ -174,22 +206,33 @@ pub(super) fn resolve_work_dir(base: &Path, raw: &Path) -> Result<std::path::Pat
     }
 }
 
-fn config_path() -> Result<std::path::PathBuf, ExitCode> {
-    let env: BTreeMap<String, String> = std::env::vars().collect();
-    onboard::config_path_from_env(&env).ok_or_else(|| {
+pub(super) fn config_path(
+    env: &BTreeMap<String, String>,
+    profile: Option<&str>,
+) -> Result<std::path::PathBuf, ExitCode> {
+    onboard::config_path_for(env, profile).ok_or_else(|| {
         eprintln!("oir: cannot determine the config directory; set OIR_CONFIG_DIR or HOME");
         ExitCode::from(2)
     })
 }
 
-fn load_for_init(cwd: &Path, path: &Path) -> Result<Config, ExitCode> {
+fn load_for_init(
+    cwd: &Path,
+    path: &Path,
+    env: &BTreeMap<String, String>,
+    profile: Option<&str>,
+) -> Result<Config, ExitCode> {
     if let Some(parent) = path.parent()
         && let Err(err) = std::fs::create_dir_all(parent)
     {
         eprintln!("oir: failed to create {}: {err}", parent.display());
         return Err(ExitCode::from(2));
     }
-    match config::load(cwd, &CliOverrides::default()) {
+    let overrides = CliOverrides {
+        profile: profile.map(str::to_owned),
+        ..CliOverrides::default()
+    };
+    match config::load_with(cwd, &overrides, env) {
         Ok(cfg) => Ok(cfg),
         Err(err) => {
             eprintln!("oir: {err}");
@@ -206,13 +249,19 @@ fn already_configured(path: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `oir init` (agent path): write the placeholder template, never prompt.
-fn run_init(cwd: &Path) -> ExitCode {
-    let path = match config_path() {
+/// `oir init` (agent path): write the placeholder template, never
+/// prompt. Takes an explicit env map + effective profile (tests pin
+/// a temp HOME here, never the process env / real HOME).
+pub(super) fn run_init_with(
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    profile: Option<&str>,
+) -> ExitCode {
+    let path = match config_path(env, profile) {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let cfg = match load_for_init(cwd, &path) {
+    let cfg = match load_for_init(cwd, &path, env, profile) {
         Ok(cfg) => cfg,
         Err(code) => return code,
     };
@@ -241,7 +290,9 @@ fn ensure_configured(cli: &Cli, cfg: &Config) -> Result<(), ExitCode> {
     if !onboard::will_run_turn(cli) || !onboard::needs_onboarding(cfg) {
         return Ok(());
     }
-    let path = config_path()?;
+    // Guidance path follows the loaded config's effective profile.
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let path = config_path(&env, Some(&cfg.profile))?;
     eprint!("{}", onboard::guidance(&path));
     Err(ExitCode::from(2))
 }

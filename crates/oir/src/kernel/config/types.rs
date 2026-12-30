@@ -44,6 +44,9 @@ impl CacheRetention {
 pub struct Config {
     /// Working directory the session runs in.
     pub cwd: PathBuf,
+    /// Active profile name (OIR-191): selects the config root
+    /// `~/.oir/profile/<profile>` and is recorded on sessions.
+    pub profile: String,
     /// Model id, if configured.
     pub model: Option<String>,
     /// SQLite store path.
@@ -127,6 +130,8 @@ impl Subagents {
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CliOverrides {
+    /// `--profile` (launch only): config-root profile selection.
+    pub profile: Option<String>,
     pub model: Option<String>,
     pub session: Option<String>,
     pub continue_last: bool,

@@ -74,11 +74,21 @@ Peer 模板的 frontmatter 是严格解析的。下列任一情况都会让该�
 
 完整字段与示例见 [Peer 模板](/zh/docs/peer-templates/)。
 
+## 配置值解析
+
+凡是按字符串解析的配置值（顶层 `model` / `session` / `effort`，provider 的 `base_url` 与 `api_key`，以及 MCP server 的 `command`、`url`、`args` 与 `env` / `headers` 的值）都按同一种三段规则在配置加载时解析：
+
+- **字面字符串**：普通字符串原样使用。
+- **`${NAME}` 插值**：字符串里可以嵌入变量引用（可出现多次，也可嵌在文本中间），加载时替换为同名环境变量的值。变量名须是 `[A-Za-z_][A-Za-z0-9_]*`；`${` 未闭合、变量名非法或变量未设置都报配置错误并点名配置键。
+- **`!command`**：值以 `!` 开头时，其余部分是 shell 命令（Unix 上用 `sh -c`，Windows 上用 `cmd /C`），加载时执行，取 stdout 并去掉首尾空白，超时 10 秒；命令为空、启动失败、退出非零或超时都报配置错误。
+
+值都必须是字符串：把值写成对象（旧的环境变量引用对象）不再接受，报配置错误并提示改用字符串 `"${VAR}"`、`"!command"` 或字面字符串。
+
 ## mcp 键的 transport 规则
 
 `mcp` 键的值是 JSON 对象，顶层为 `servers`（也接受 `mcpServers`；同时存在时 `servers` 优先）。server 名只能使用 `[A-Za-z0-9-]`。`type` 字段选择 transport（也接受别名 `transport`）：
 
-- `stdio`：本地子进程。`command` 必填，`args` 为字符串数组（默认空），`env` 为对象，值可以是字面字符串或 `{"env":"VAR"}`（配置加载时解析，缺少变量报错；变量名不能为空且不能含 `=` 或 NUL）。省略 `type` 但带 `command` 时推断为 stdio。
+- `stdio`：本地子进程。`command` 必填，`args` 为字符串数组（默认空），`env` 为对象，其值是字符串并按上节三段规则解析（字面量、变量插值或 `!command`；缺少变量或命令失败时报错；键名不能为空且不能含 `=` 或 NUL）。省略 `type` 但带 `command` 时推断为 stdio。
 - `http`：streamable HTTP（也接受 `streamable-http`、`streamableHttp`；省略 `type` 时的默认）。`url` 必填，`headers` 同下。
 - `sse`：legacy HTTP+SSE。`url` 与 `headers` 的规则与 http 相同。
 
@@ -86,7 +96,7 @@ Peer 模板的 frontmatter 是严格解析的。下列任一情况都会让该�
 
 - `url` 必须是 http(s) URL；明文 `http://` 允许用于任何 host。
 - 同一 server 不能同时给 `url` 和 `command`。未知 `type`、stdio 缺 `command`、http/sse 缺 `url`、非法的 `args`/`env` 类型都报配置错误。`headers` 只适用于 http/sse，`args`/`env` 只适用于 stdio。
-- `headers` 的值可以是字面字符串或 `{"env":"VAR"}`；`{"keychain":...}` 等其他值报错。
+- `headers` 的值必须是字符串，按上节三段规则解析（字面量、变量插值或 `!command`）；对象值一律报错。
 
 示例与工具命名见 [MCP](/zh/docs/mcp/)。
 

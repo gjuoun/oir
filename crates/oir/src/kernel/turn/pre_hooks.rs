@@ -1,12 +1,20 @@
 use super::hooks_notice::append_hook_notices;
 use super::*;
 
+/// Whether a user prompt was appended this turn, and if so the parent
+/// event the new head must rewind to (None = the user event is a root).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum UserParent {
+    NoPrompt,
+    Parent(Option<i64>),
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_pre_hooks(
     store: &mut Store,
     sid: &str,
     prompt: Option<&str>,
-    user_parent: Option<&str>,
+    user_parent: UserParent,
     params: &TurnParams,
     setup: &TurnSetup,
     hook_ctx: &hooks::HookCtx<'_>,
@@ -55,7 +63,7 @@ pub(super) async fn run_pre_hooks(
         let out =
             hooks::run_hooks(&params.hooks, HookEvent::UserPrompt, &payload, "", hook_ctx).await;
         if out.get_str("block").is_some() {
-            if let Some(parent) = user_parent {
+            if let UserParent::Parent(parent) = user_parent {
                 store.set_head(sid, parent)?;
             }
             let outcome = TurnOutcome {

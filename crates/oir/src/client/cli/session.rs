@@ -105,6 +105,7 @@ pub(super) fn run_turn(
     interactive: Option<usize>,
 ) -> (u8, Option<String>) {
     let overrides = CliOverrides {
+        profile: Some(cfg.profile.clone()),
         model: cfg.model.clone(),
         session: cfg.session.clone(),
         continue_last: cfg.continue_last,
@@ -126,7 +127,7 @@ pub(super) fn run_turn(
         }
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env(&env);
+    let paths = DaemonPaths::from_env_for_profile(&env, Some(&cfg.profile));
     let (exit, session_id, cancelled) = {
         let mut out = std::io::stdout().lock();
         let mut err = std::io::stderr().lock();
@@ -223,7 +224,7 @@ fn control(cfg: &Config, request: &Request) -> ExitCode {
         }
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env(&env);
+    let paths = DaemonPaths::from_env_for_profile(&env, Some(&cfg.profile));
     let exit = {
         let mut out = std::io::stdout().lock();
         let mut err = std::io::stderr().lock();

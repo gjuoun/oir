@@ -19,7 +19,11 @@ fn config_max_steps_removed() {
     load_with(&cwd, &cli, &env).unwrap();
 
     // The user config is rejected and the error names the key and OIR-141.
-    let user = xdg_config.join("oir").join("config.json");
+    let user = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("config.json");
     write(&user, r#"{"max_steps": 200}"#);
     let err = load_with(&cwd, &cli, &env).unwrap_err().to_string();
     assert!(err.contains("max_steps"), "unexpected error: {err}");

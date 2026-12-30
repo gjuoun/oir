@@ -12,11 +12,10 @@ const APPLY = "crates/oir/src/kernel/config/apply.rs";
 export const config = area("配置键", {
 	db: feature({
 		status: "gap",
-		does: "配置键 db（覆盖数据库路径）——OIR-30 删除：DB 由 OIR_CONFIG_DIR 决定（<config dir>/oir.db）；出现该键报配置错误",
+		does: "配置键 db（覆盖数据库路径）——OIR-30 删除：DB 由配置目录决定（OIR_CONFIG_DIR 优先，否则 ~/.oir/profile/<profile>/oir.db，<profile> 由 --profile/$OIR_PROFILE 选择）；出现该键报配置错误",
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("db")',
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 db 键的 config 报错且错误点名 db",
 		see: ["flags-db"],
 	}),
@@ -25,7 +24,6 @@ export const config = area("配置键", {
 		does: "配置键 model：默认模型 id（从已配置 models 中选择，CLI -m 覆盖选择）",
 		entry: CFG,
 		api: "pub model: Option<String>",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → model 键解析用例绿",
 	}),
 	effort: feature({
@@ -34,7 +32,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/mod.rs", "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub effort: String",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_wire_e2e → completions reasoning_effort=low / responses reasoning.effort=low 断言绿",
 		see: ["flags-effort"],
 	}),
@@ -44,7 +41,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/mod.rs", "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub fast: bool",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_wire_e2e → responses fast=true 发 service_tier=priority，anthropic 发 speed=fast",
 		see: ["flags-fast"],
 	}),
@@ -54,7 +50,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"permission_mode",',
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 permission_mode 的 config 报错且错误点名 permission_mode 与 removed",
 	}),
 	"auto-mode": feature({
@@ -63,19 +58,17 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("auto_mode")',
-		fields: ["oi: src/config.zig", "oi: src/reviewer.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 auto_mode 的 config 报错且错误点名 auto_mode",
 	}),
 	providers: feature({
 		status: "done",
-		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key 或 api_key_env）与 model（provider + pi 对齐能力字段）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
+		does: "配置键 providers + models：显式 provider（api 四值/base_url/api_key（字面量//!command））与 model（provider + pi 对齐能力字段）声明——解析校验后 Config::resolve_model 产出 ModelSpec 供 llm 消费；未知 model/provider 报错点名",
 		entry: "crates/oir/src/kernel/config/providers.rs",
 		ui: [
 			"crates/oir/src/kernel/config/providers.rs",
 			"crates/oir/src/kernel/config/resolve.rs",
 		],
 		api: "pub struct ProviderConfig",
-		fields: ["oi: src/config.zig", "oi: src/catalog.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config::tests::providers → 四 api 解析、错误点名、跨层合并用例绿",
 	}),
 	"prompt-cache": feature({
@@ -84,7 +77,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/anthropic/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/completions/build.rs"],
 		api: "pub cache_retention: CacheRetention",
-		fields: ["oi: src/config.zig", "oi: src/wire/anthropic.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_wire_e2e → PI_CACHE_RETENTION=long 发 24h retention / cache_control ttl 1h，short+auto 自定义 base_url 不发 prompt_cache_key，prompt_cache 配置键报 removed",
 	}),
 	sandbox: feature({
@@ -92,7 +84,6 @@ export const config = area("配置键", {
 		does: "配置键 sandbox（off/on/require 沙盒策略）——M2 决定不做（dropped）：OS sandbox 不做，键不解析",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/config/mod.rs",
-		fields: ["oi: src/config.zig", "oi: src/sandbox.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"sandbox\"' crates/oir/src/kernel/config → 零命中",
 		see: ["flags-sandbox"],
 	}),
@@ -101,7 +92,6 @@ export const config = area("配置键", {
 		does: "配置键 network（网络访问开关）——M2 决定不做（dropped）：network 策略不做，键不解析",
 		at: "crate::plane::sandbox（M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/config/mod.rs",
-		fields: ["oi: src/config.zig", "oi: src/sandbox.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"network\"' crates/oir/src/kernel/config → 零命中",
 	}),
 	"write-roots": feature({
@@ -110,7 +100,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"write_roots"',
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 write_roots 的 config 报错；outside 写入直接执行（无 gate）",
 		see: ["flags-write-root"],
 	}),
@@ -120,7 +109,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/client/cli/turn.rs", "crates/oir/src/kernel/turn/mod.rs"],
 		api: "pub max_tokens: u32",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_turn_params_reads_limits → 默认 16384、模型 maxTokens 覆盖、显式 max_tokens=1234 优先",
 	}),
 	"max-steps": feature({
@@ -129,7 +117,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("max_steps")',
-		fields: ["oi: src/config.zig", "oi: src/Turn.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_max_steps_removed → 含 max_steps 的 config 报错且错误点名 OIR-141",
 	}),
 	"compact-threshold": feature({
@@ -138,7 +125,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("compact_threshold")',
-		fields: ["oi: src/config.zig", "oi: src/context.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_compact_threshold_removed → 含 compact_threshold 的 config 报错且错误点名 OIR-79",
 		see: ["session-compaction", "config-context-window"],
 	}),
@@ -148,7 +134,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("bash_timeout_ms")',
-		fields: ["oi: src/config.zig", "oi: src/tools.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bash_timeout_key_removed → 含 bash_timeout_ms 的 config 报错且错误点名 OIR-119",
 	}),
 	"budget-usd": feature({
@@ -157,7 +142,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: 'contains_key("budget_usd")',
-		fields: ["oi: src/config.zig", "oi: src/Turn.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 budget_usd 的 config 报错且错误点名 budget_usd",
 	}),
 	permissions: feature({
@@ -166,7 +150,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"permissions"',
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 permissions 的 config 报错且点名 permissions 与 removed",
 	}),
 	hooks: feature({
@@ -175,7 +158,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/hooks/mod.rs", "crates/oir/src/kernel/config/hooks.rs"],
 		api: "pub hooks: Vec<HookSpec>",
-		fields: ["oi: src/config.zig", "oi: src/hooks.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → hooks 六事件/timeout 范围用例绿",
 		see: ["ext-hooks"],
 	}),
@@ -185,7 +167,6 @@ export const config = area("配置键", {
 		entry: APPLY,
 		ui: [APPLY, CFG],
 		api: '"skills"',
-		fields: ["oi: src/config.zig", "oi: src/skills.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 含 skills 的 config 报错且点名 skills 与 removed",
 		see: ["ext-skills"],
 	}),
@@ -195,7 +176,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/config/resolve.rs", "crates/oir/src/client/daemon/session.rs"],
 		api: "pub media_read: BTreeMap<String, String>",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_media_read → 解析/合并/非法值/resolve 用例绿；cargo test -p oir --test config_bind_e2e read_image → media_read.image 专用模型 e2e 绿",
 	}),
 	subagents: feature({
@@ -204,7 +184,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/mod.rs"],
 		api: "pub subagents: Subagents",
-		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → subagents on/explicit 与 off/false 报错用例绿",
 	}),
 	"subagent-max-parallel": feature({
@@ -213,7 +192,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/limits.rs"],
 		api: "pub subagent_max_parallel: u32",
-		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
 		expect: "rg -n 'from_config' crates/oir/src/kernel/subagent/limits.rs → 1 行",
 	}),
 	"peer-max-parallel": feature({
@@ -230,7 +208,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/subagent/template.rs"],
 		api: "pub fn load_templates(",
-		fields: ["oi: src/config.zig", "oi: src/subagent.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config → 无模板时注册表为空/模板加载覆盖用例绿",
 	}),
 	"append-system-prompt": feature({
@@ -239,7 +216,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, APPLY, "crates/oir/src/kernel/turn/setup.rs", "crates/oir/src/client/daemon/bundle.rs"],
 		api: "pub append_system_prompt: Option<String>",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir append → config_append_system_prompt_inline_and_file_variants 与 turn_root_system_prompt_gets_append_child_does_not / turn_root_system_prompt_section_stable_without_append 用例绿（root 请求 system 含 append、child 请求不含；缺省与现状字节一致）",
 		see: ["config-subagents"],
 	}),
@@ -249,7 +225,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/context/tokens.rs", "crates/oir/src/kernel/turn/step.rs"],
 		api: "contextWindow",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir context_threshold_derived → 默认模型压缩点 83712、1M/384k 332288、1024 小窗 870",
 	}),
 	input: feature({
@@ -258,7 +233,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/catalog/caps.rs", "crates/oir/src/kernel/turn/media_read.rs"],
 		api: "accepts_image",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir catalog → input 解析照旧；cargo test -p oir turn::tests::media_read → input 不含 image 的 media_read 报错 string",
 	}),
 	cost: feature({
@@ -267,7 +241,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/cost.rs", "crates/oir/src/client/cli/events.rs"],
 		api: "cacheRead",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir cost_compute_breakdown → 7.125 成本分解；config_bind_result_cost 断言 result.cost 五项",
 	}),
 	"thinking-level-map": feature({
@@ -276,7 +249,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/effort.rs", "crates/oir/src/kernel/wire/gemini/build.rs"],
 		api: "thinkingLevelMap",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_thinking_level_map → 映射/null 钳制/xhigh/max 显式/Gemini 大写用例绿",
 	}),
 	compat: feature({
@@ -285,7 +257,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/kernel/wire/completions/build.rs", "crates/oir/src/kernel/wire/responses/build.rs", "crates/oir/src/kernel/wire/mod.rs"],
 		api: "maxTokensField",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_wire_compat → 开关 body 字段断言绿；session_headers_* → 四家 wire header 断言绿",
 	}),
 	"model-name": feature({
@@ -294,7 +265,6 @@ export const config = area("配置键", {
 		entry: CFG,
 		ui: [CFG, "crates/oir/src/client/cli/events.rs", "crates/oir/src/client/cli/turn.rs"],
 		api: "model_name",
-		fields: ["oi: src/config.zig", "oi: docs/configuration.md"],
 		expect: "cargo test -p oir config_bind_result_cost → result.model_name 为配置的 name",
 	}),
 	plugins: feature({
@@ -302,7 +272,6 @@ export const config = area("配置键", {
 		does: "配置键 plugins（插件启用/options/secrets/net）——M2 决定不做（dropped）：插件/quickjs 宿主不做，键不解析",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/config/mod.rs",
-		fields: ["oi: src/config.zig", "oi: src/plane/plane.zig", "oi: docs/configuration.md"],
 		expect: "rg -n '\"plugins\"' crates/oir/src/kernel/config → 零命中",
 		see: ["flags-plugin", "flags-no-plugins"],
 	}),

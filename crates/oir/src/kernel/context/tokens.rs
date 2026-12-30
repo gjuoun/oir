@@ -109,14 +109,10 @@ pub fn visible(path: &[Event]) -> Visible {
         }
         let keep_from = serde_json::from_str::<Value>(&path[i].payload)
             .ok()
-            .and_then(|v| {
-                v.get("keep_from")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
+            .and_then(|v| v.get("keep_from").and_then(Value::as_i64))
+            .unwrap_or(0);
         let mut start = i + 1;
-        if !keep_from.is_empty()
+        if keep_from != 0
             && let Some(j) = path[..i].iter().position(|ev| ev.id == keep_from)
         {
             start = j;

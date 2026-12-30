@@ -17,6 +17,7 @@ mod serve;
 mod session;
 mod session_format;
 mod session_local;
+mod session_profile;
 #[cfg(test)]
 mod tests;
 mod tool_display;

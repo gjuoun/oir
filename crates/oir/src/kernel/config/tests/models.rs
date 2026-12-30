@@ -15,7 +15,14 @@ fn load_with_config(body: &str) -> Result<super::super::Config, String> {
     let cwd = tmp.0.join("project");
     fs::create_dir_all(&cwd).unwrap();
     let env = env_with(&home, &xdg_config, &xdg_data);
-    write(&xdg_config.join("oir").join("config.json"), body);
+    write(
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
+        body,
+    );
     load_with(&cwd, &CliOverrides::default(), &env).map_err(|e| e.to_string())
 }
 

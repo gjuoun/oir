@@ -186,12 +186,20 @@ pub(super) fn record_started(
             },
         )
         .map_err(|e| format!("create peer session: {e}"))?;
-    let _ = store.append(
+    if let Ok(ev) = store.append(
         job_id,
         KIND_SPAWN,
         &payload.to_string(),
-        AppendOptions::default(),
-    );
+        AppendOptions {
+            job_status: Some("running".to_owned()),
+            job_name: name.to_owned(),
+            ..AppendOptions::default()
+        },
+    ) {
+        // Stamp the spawn event back so the jobs projection finds this
+        // child session at flush time (OIR-188 Step 3).
+        let _ = store.set_spawn_event(job_id, Some(ev.id));
+    }
     Ok(())
 }
 

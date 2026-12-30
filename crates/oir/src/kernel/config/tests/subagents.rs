@@ -96,7 +96,11 @@ fn config_dir_env_and_db_follow() {
         r#"{"session": "dir-session"}"#,
     );
     write(
-        &xdg_config.join("oir").join("config.json"),
+        &home
+            .join(".oir")
+            .join("profile")
+            .join("default")
+            .join("config.json"),
         r#"{"model": "xdg-model"}"#,
     );
     let mut env = base_env.clone();
@@ -113,7 +117,13 @@ fn config_dir_env_and_db_follow() {
     // Not set: db follows the config dir, not XDG_DATA_HOME.
     let cfg = load_with(&cwd, &none_cli, &base_env).unwrap();
     assert_eq!(cfg.model.as_deref(), Some("xdg-model"));
-    assert_eq!(cfg.db, xdg_config.join("oir").join("oir.db"));
+    assert_eq!(
+        cfg.db,
+        home.join(".oir")
+            .join("profile")
+            .join("default")
+            .join("oir.db")
+    );
 
     // OIR_DB is dead: it no longer moves the db.
     let mut env = base_env.clone();
@@ -188,7 +198,11 @@ fn config_worker_template_loading() {
     assert_eq!(names(&cfg), Vec::<String>::new());
 
     // Global and project templates load; project wins on a name clash.
-    let global_agents = xdg_config.join("oir").join("agents");
+    let global_agents = home
+        .join(".oir")
+        .join("profile")
+        .join("default")
+        .join("agents");
     let project_agents = cwd.join(".oir").join("agents");
     fs::create_dir_all(&global_agents).unwrap();
     fs::create_dir_all(&project_agents).unwrap();

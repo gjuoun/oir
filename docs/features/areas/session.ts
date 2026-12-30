@@ -12,16 +12,22 @@ export const session = area("session", {
 		entry: "crates/oir/src/client/cli/turn.rs",
 		ui: ["crates/oir/src/client/cli/turn.rs", "crates/oir/src/client/cli/args.rs", "crates/oir/src/kernel/store/sessions.rs"],
 		api: "latest_session_for_cwd",
-		fields: ["oi: src/main.zig", "oi: src/Store.zig"],
 		expect: "cargo test -p oir --test session_control_e2e → e2e_directory_session_list_show_and_session_flag 绿；cargo test -p oir --test global_session → e2e_session_selection_default_continue_and_named 绿；oir session new → unexpected argument（session new/continue 已删）",
+	}),
+	hub: feature({
+		status: "done",
+		does: "内核事件 hub + since_seq 续传 + history 读接口（OIR-189）：每 Store 一份 EventHub（clone 共享），事件在 flush 事务提交后广播给每订阅者独立 broadcast 环（容量 256，lag 丢最旧、可凭 seq 从库补齐），Run 与 detached（subagent/peer/bash）append 全走此路、不受 TurnEvent root-only emit_events 门控，观察者断开不 abort/block turn；subscribe_since 先订阅再读历史（seq>since)、按 seq 去重不重不漏；history 只读三接口 session_summary/history_events（seq 游标分页 + next_cursor）/job_tree（jobs_for_root + 子会话父子嵌套）",
+		entry: "crates/oir/src/kernel/store/hub.rs",
+		ui: ["crates/oir/src/kernel/store/hub.rs", "crates/oir/src/kernel/store/resume.rs", "crates/oir/src/kernel/store/history.rs", "crates/oir/src/kernel/store/batch.rs"],
+		api: "subscribe_since",
+		expect: "cargo test -p oir --lib hub → hub 广播 Run+detached/多订阅者/丢弃不 abort/lag 补读绿；cargo test -p oir --lib since_seq → 跨 flush 续传去重绿；cargo test -p oir --lib history → 摘要/events 游标分页/job 树绿",
 	}),
 	store: feature({
 		status: "done",
-		does: "SQLite event tree：sessions/events/blobs/projects schema 与攒批 append（后台 flusher 按动态 timer min 2ms/max 50ms/cap 64 批量事务写，flush 强制落盘，读合并 pending overlay）；set_head 先 flush 再在分支上移动 head；并发 session 共享 db 时 busy_timeout=5000、cache_size=-8；v5 建 idx_sessions_cwd_created 索引供 latest_session_for_cwd 单行查询；短 session id（s_+6 base36 共 8 字符，root/child 共用生成器、查库查重重摇，list 按 created_ns DESC）",
+		does: "SQLite 事件树（fresh DB，user_version=1，16 KiB 页；旧库 open 直接拒开，无迁移路径）：整数 leased id 与 per-session leased seq（durable counters/seq_leased_until 高水位，崩溃留洞永不复用）；攒批 append（后台 flusher 动态 timer min 2ms/max 50ms/cap 64，单 IMMEDIATE 事务批量插入事件、维护 sessions 聚合（n_events/tokens/cost/updated_ns/head_seq）与 jobs 投影（agent_spawn/peer_spawn/bash_job 各一行、job_ref 回放终态、rebuild_jobs 可整表重建），flush 强制落盘，读合并 pending overlay）；游标读 events_after_seq/events_after_id 与 jobs_for_root（走 idx_jobs_root）；set_head 仅接受完整整数 id、先 flush 再校验归属；短 session id（s_+6 base36 共 8 字符，查库查重重摇，list 按 created_ns DESC）",
 		entry: "crates/oir/src/kernel/store/mod.rs",
-		ui: ["crates/oir/src/kernel/store/mod.rs", "crates/oir/src/kernel/store/schema.rs", "crates/oir/src/kernel/store/events.rs"],
-		api: "CREATE TABLE IF NOT EXISTS events",
-		fields: ["oi: src/Store.zig", "oi: src/sqlite.zig"],
+		ui: ["crates/oir/src/kernel/store/mod.rs", "crates/oir/src/kernel/store/schema.rs", "crates/oir/src/kernel/store/events.rs", "crates/oir/src/kernel/store/jobs.rs", "crates/oir/src/kernel/store/leases.rs"],
+		api: "CREATE TABLE events",
 		expect: "cargo test -p oir store → schema/open/events/sessions/blobs 测试绿",
 	}),
 	views: feature({
@@ -29,7 +35,6 @@ export const session = area("session", {
 		does: "sessions/log 视图（会话列表与事件树输出）——M2 决定不做（dropped）",
 		at: "crate::client::commands（计划；M2 决定不做 dropped）",
 		entry: "crates/oir/src/client/cli/mod.rs",
-		fields: ["oi: src/cli/commands.zig", "oi: src/checkpoint.zig"],
 		expect: "oir sessions / oir log → 报 unexpected argument（无子命令；手写解析器）",
 	}),
 	rewind: feature({
@@ -38,7 +43,6 @@ export const session = area("session", {
 		entry: "crates/oir/src/kernel/store/events.rs",
 		api: "fn set_head",
 		at: "crate::kernel::rewind（计划；M2 决定不做 dropped）",
-		fields: ["oi: src/rewind.zig"],
 		expect: "rg -n 'fn set_head' crates/oir/src/kernel/store/events.rs → 1 行；oir rewind → unexpected argument",
 	}),
 	checkpoint: feature({
@@ -46,7 +50,6 @@ export const session = area("session", {
 		does: "checkpoint：会话树、子会话与 blob 的 JSON 导出/导入——M2 决定不做（dropped）",
 		at: "crate::kernel::checkpoint（计划；M2 决定不做 dropped）",
 		entry: "crates/oir/src/kernel/store/mod.rs",
-		fields: ["oi: src/checkpoint.zig"],
 		expect: "oir checkpoint → 报 unexpected argument（无子命令；手写解析器）",
 	}),
 	replay: feature({
@@ -54,7 +57,6 @@ export const session = area("session", {
 		does: "replay：回放录制的模型请求用于测试",
 		at: "crate::kernel::replay（计划）",
 		entry: "crates/oir/src/kernel/llm/mod.rs",
-		fields: ["oi: src/replay.zig"],
 		expect: "rg -n 'fn replay\\(|struct Replay|mod replay' crates/oir/src → 零命中（无会话回放模块）",
 	}),
 	timings: feature({
@@ -71,7 +73,6 @@ export const session = area("session", {
 		entry: "crates/oir/src/kernel/context/mod.rs",
 		ui: ["crates/oir/src/kernel/context/mod.rs", "crates/oir/src/kernel/turn/compact.rs"],
 		api: "keep_from",
-		fields: ["oi: src/context.zig", "oi: src/agent.zig"],
 		expect: "cargo test -p oir compaction → summary/keep_from/cutoff 重试测试绿",
 	}),
 	control: feature({
@@ -85,7 +86,6 @@ export const session = area("session", {
 			"crates/oir/src/kernel/turn/loop.rs",
 		],
 		api: "already running",
-		fields: ["oi: src/main.zig", "oi: src/cli/commands.zig"],
 		expect: "cargo test -p oir → session registry/steer/queue/stop 测试绿；oir session show <id> → 含 state: running|idle 与 stats 统计行",
 	}),
 	stats: feature({
@@ -99,7 +99,6 @@ export const session = area("session", {
 			"crates/oir/src/client/cli/render.rs",
 		],
 		api: "SessionStats",
-		fields: ["oi: src/Store.zig", "oi: src/cli/commands.zig"],
 		expect: "cargo test -p oir stats → stats_derive_from_events 绿",
 	}),
 	title: feature({
@@ -107,7 +106,6 @@ export const session = area("session", {
 		does: "title：按首轮对话生成并持久化会话标题",
 		at: "crate::kernel::title（计划）",
 		entry: "crates/oir/src/kernel/store/sessions.rs",
-		fields: ["oi: src/title.zig"],
 		expect: "rg -n 'TITLE' crates/oir/src/kernel/types.rs → 仅事件名字典项，无按首轮对话生成标题的逻辑",
 	}),
 });

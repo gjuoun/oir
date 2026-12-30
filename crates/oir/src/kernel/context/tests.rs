@@ -5,14 +5,18 @@ mod images;
 
 fn ev(kind: &str, payload: &str, tokens_in: i64, tokens_out: i64) -> Event {
     Event {
-        id: String::new(),
-        parent_id: String::new(),
+        id: 0,
+        parent_id: None,
+        seq: 0,
+        depth: 0,
         session_id: "s1".to_owned(),
         ts_ns: 0,
         kind: kind.to_owned(),
-        plugin_id: String::new(),
         tokens_in,
         tokens_out,
+        job_status: None,
+        job_ref: None,
+        cost_micro: 0,
         tainted: false,
         payload: payload.to_owned(),
     }
@@ -64,22 +68,18 @@ fn context_threshold_predicate() {
     assert!(!over_threshold(10, 0), "zero threshold disables");
 }
 
-fn ev_id(id: &str, kind: &str, payload: &str) -> Event {
+fn ev_id(id: i64, kind: &str, payload: &str) -> Event {
     let mut e = ev(kind, payload, 0, 0);
-    e.id = id.to_owned();
+    e.id = id;
     e
 }
 
 #[test]
 fn context_visible_follows_keep_from() {
     let path = vec![
-        ev_id("u1", kind::USER, r#"{"text":"first"}"#),
-        ev_id("a1", kind::ASSISTANT, r#"{"content":[]}"#),
-        ev_id(
-            "c1",
-            kind::COMPACTION,
-            r#"{"summary":"s","keep_from":"a1"}"#,
-        ),
+        ev_id(1, kind::USER, r#"{"text":"first"}"#),
+        ev_id(2, kind::ASSISTANT, r#"{"content":[]}"#),
+        ev_id(3, kind::COMPACTION, r#"{"summary":"s","keep_from":2}"#),
     ];
     assert_eq!(
         visible(&path),
@@ -90,13 +90,9 @@ fn context_visible_follows_keep_from() {
     );
 
     let missing = vec![
-        ev_id("u1", kind::USER, r#"{"text":"first"}"#),
-        ev_id(
-            "c1",
-            kind::COMPACTION,
-            r#"{"summary":"s","keep_from":"nope"}"#,
-        ),
-        ev_id("u2", kind::USER, r#"{"text":"after"}"#),
+        ev_id(1, kind::USER, r#"{"text":"first"}"#),
+        ev_id(3, kind::COMPACTION, r#"{"summary":"s","keep_from":999}"#),
+        ev_id(4, kind::USER, r#"{"text":"after"}"#),
     ];
     assert_eq!(
         visible(&missing),
@@ -119,11 +115,11 @@ fn context_choose_cut_keeps_last_turn() {
     let big = "y".repeat(1600);
     let result = format!(r#"{{"tool_use_id":"t","content":"{big}"}}"#);
     let path = vec![
-        ev_id("u1", kind::USER, r#"{"text":"first"}"#),
-        ev_id("a1", kind::ASSISTANT, r#"{"content":[]}"#),
-        ev_id("r1", kind::TOOL_RESULT, &result),
-        ev_id("a2", kind::ASSISTANT, r#"{"content":[]}"#),
-        ev_id("r2", kind::TOOL_RESULT, &result),
+        ev_id(1, kind::USER, r#"{"text":"first"}"#),
+        ev_id(2, kind::ASSISTANT, r#"{"content":[]}"#),
+        ev_id(5, kind::TOOL_RESULT, &result),
+        ev_id(6, kind::ASSISTANT, r#"{"content":[]}"#),
+        ev_id(7, kind::TOOL_RESULT, &result),
     ];
     assert_eq!(choose_cut(&path, 0, 10), 3, "tight budget keeps last turn");
     assert_eq!(

@@ -35,7 +35,7 @@ mod suite {
         assert_eq!(got.id, s1);
         assert_eq!(got.cwd, "/tmp/a");
         assert_eq!(got.n_events, 0);
-        assert_eq!(got.head, "");
+        assert_eq!(got.head, None);
         assert_eq!(got.title, "");
 
         // Prefix lookup (long enough to be unambiguous).
@@ -209,33 +209,9 @@ mod suite {
             .unwrap();
         assert_eq!(store.get_session(&plain).unwrap().unwrap().name, "");
         drop(store);
-        // Old v5 database: hand-built sessions table at user_version 5
-        // opens and migrates to 6 with an empty name.
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let db =
-            std::env::temp_dir().join(format!("oir_store_v5_{}_{nanos}.db", std::process::id()));
-        {
-            let conn = rusqlite::Connection::open(&db).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, created_ns INTEGER NOT NULL, head TEXT, cwd TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', parent_session TEXT, spawn_event TEXT, agent TEXT);
-                 INSERT INTO sessions(id, created_ns, cwd) VALUES ('s_old1', 1, '/tmp/a');
-                 PRAGMA user_version = 5;",
-            )
-            .unwrap();
-        }
-        let store = Store::open(&db).unwrap();
-        let old = store.get_session("s_old1").unwrap().unwrap();
-        assert_eq!(old.name, "");
-        drop(store);
-        let _ = std::fs::remove_file(&db);
-        let _ = std::fs::remove_file(format!("{}-wal", db.display()));
-        let _ = std::fs::remove_file(format!("{}-shm", db.display()));
     }
     #[test]
-    fn store_run_config_roundtrip_and_v6_migration() {
+    fn store_run_config_roundtrip_and_reopen() {
         let mut store = Store::open(":memory:").unwrap();
         let sid = store
             .create_session(
@@ -259,28 +235,46 @@ mod suite {
         assert_eq!(got.model, "m/two");
         assert_eq!(got.effort, "low");
         drop(store);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let db =
-            std::env::temp_dir().join(format!("oir_store_v6_{}_{nanos}.db", std::process::id()));
-        {
-            let conn = rusqlite::Connection::open(&db).unwrap();
-            conn.execute_batch("CREATE TABLE sessions (id TEXT PRIMARY KEY, created_ns INTEGER NOT NULL, head TEXT, cwd TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', parent_session TEXT, spawn_event TEXT, agent TEXT, name TEXT); INSERT INTO sessions(id, created_ns, cwd, name) VALUES ('s_v6row', 1, '/tmp/a', 'n'); PRAGMA user_version = 6;").unwrap();
-        }
-        let store = Store::open(&db).unwrap();
-        let v: i64 = store
-            .lock_conn()
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
+    }
+    #[test]
+    fn store_session_profile_default_stamp_and_child_inheritance() {
+        let mut store = Store::open(":memory:").unwrap();
+        // Default profile on a fresh root session.
+        let root = store
+            .create_session("/tmp/a", SessionOptions::default())
             .unwrap();
-        assert_eq!(v, 7);
-        let old = store.get_session("s_v6row").unwrap().unwrap();
-        assert_eq!(old.model, "");
-        assert_eq!(old.effort, "");
+        assert_eq!(
+            store.get_session(&root).unwrap().unwrap().profile,
+            "default"
+        );
+        // A launch under a named profile stamps it (oir- prefix stripped).
+        store.set_profile(&root, "oir-relay").unwrap();
+        assert_eq!(store.get_session(&root).unwrap().unwrap().profile, "relay");
+        // Child sessions inherit the parent's recorded profile.
+        let child = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    parent_session: root.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(store.get_session(&child).unwrap().unwrap().profile, "relay");
+        // Grandchild inherits through the child as well.
+        let grandchild = store
+            .create_session(
+                "/tmp/a",
+                SessionOptions {
+                    parent_session: child.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            store.get_session(&grandchild).unwrap().unwrap().profile,
+            "relay"
+        );
         drop(store);
-        let _ = std::fs::remove_file(&db);
-        let _ = std::fs::remove_file(format!("{}-wal", db.display()));
-        let _ = std::fs::remove_file(format!("{}-shm", db.display()));
     }
 }

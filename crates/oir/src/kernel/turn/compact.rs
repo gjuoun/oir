@@ -82,7 +82,7 @@ pub(super) async fn compact(
             return Ok(None);
         };
         let cut = context::choose_cut(&events, vis.start, keep_budget);
-        let keep_from = events.get(cut).map_or("", |ev| ev.id.as_str());
+        let keep_from = events.get(cut).map(|ev| ev.id);
         let payload =
             context::compaction_payload(&summary, keep_from, estimate, mode, result.usage);
         let usage = result.usage;

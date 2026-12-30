@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::mock::{
-    MockServer, TempTree, anthropic_text, completions_text, gemini_text, responses_text, run_oir,
+    MockServer, TempTree, anthropic_text, completions_text, gemini_text, responses_text,
     run_oir_with,
 };
 
@@ -27,7 +27,7 @@ fn write_config(tree: &TempTree, base_url: &str, model: &str, credential_api: &s
             "openai": {"api": "responses", "base_url": base_url, "api_key": "test-key"},
             "anthropic": {"api": "anthropic", "base_url": base_url, "api_key": "test-key"},
             "gemini": {"api": "gemini", "base_url": base_url, "api_key": "test-key"},
-            "envprov": {"api": credential_api, "base_url": base_url, "api_key_env": "OIR65_E2E_KEY"}
+            "envprov": {"api": credential_api, "base_url": base_url, "api_key": "${OIR65_E2E_KEY}"}
         },
         "models": {
             "group/flash": {"provider": "acme"},
@@ -50,11 +50,13 @@ fn config_models_unknown_model_lists_known() {
         "group/flash",
         "openai-compatible",
     );
-    let out = run_oir(
+    let out = run_oir_with(
         &tree,
         &tree.work(),
         &server,
         &["-p", "-m", "nope-model", "hi"],
+        &[("OIR65_E2E_KEY", "env-secret-42")],
+        &[],
     );
     assert!(
         !out.success,
@@ -83,11 +85,13 @@ fn config_models_four_apis_hit_correct_paths() {
         let tree = TempTree::new("models-four");
         let server = dispatch_server();
         write_config(&tree, &server.base_url(), model, "openai-compatible");
-        let out = run_oir(
+        let out = run_oir_with(
             &tree,
             &tree.work(),
             &server,
             &["-p", "-m", model, "hi", "--output-format", "json"],
+            &[("OIR65_E2E_KEY", "env-secret-42")],
+            &[],
         );
         assert!(
             out.success,

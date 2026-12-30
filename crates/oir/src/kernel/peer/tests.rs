@@ -23,6 +23,8 @@ mod job_limits;
 mod job_tests;
 #[path = "tests/job_timeout.rs"]
 mod job_timeout;
+#[path = "tests/jobs_projection.rs"]
+mod jobs_projection;
 #[path = "tests/lifecycle.rs"]
 mod lifecycle;
 #[path = "tests/peer_guard.rs"]

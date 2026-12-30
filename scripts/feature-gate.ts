@@ -10,10 +10,7 @@
 //      file; `ui`, when present, must be a string[] and every file in it must exist;
 //   b. every `api` and every `fields: ["flag: --x"]` must be found by rg OUTSIDE
 //      docs/, site/, .github/, node_modules/ and target/ — "the literal is still in the code";
-//   c. every `fields: ["oi: src/x.zig"]` must exist in the oi checkout (OI_SRC, default
-//      ../oi beside the repo) — the check the retired internal featuremap gate
-//      (the m0 arch check's `--stage featuremap`) used to do;
-//   d. node total >= min-total, every required area present, no empty area.
+//   c. node total >= min-total, every required area present, no empty area.
 //
 // Usage: bun run scripts/feature-gate.ts [repo-root] [min-total] [area,area,...]
 // Prints `FAIL feature-gate: ...` per problem (exit 1) or one `ok features:gate: ...` line.
@@ -161,22 +158,7 @@ for (const r of rows) {
 	}
 }
 
-// c. oi source pointers must exist in the oi checkout — never silently skipped.
-const oiRoot = process.env.OI_SRC ?? resolve(repoArg, "..", "oi");
-const needsOi = rows.some((r) => (r.def.fields ?? []).some((f) => f.startsWith("oi: ")));
-if (needsOi && !existsSync(oiRoot)) {
-	console.error(`FAIL feature-gate: oi checkout not found at ${oiRoot} (set OI_SRC to override)`);
-	process.exit(1);
-}
-for (const r of rows) {
-	for (const f of r.def.fields ?? []) {
-		if (!f.startsWith("oi: ")) continue;
-		const rel = f.slice("oi:".length).trim();
-		if (!existsSync(join(oiRoot, rel))) fail(`oi path not found: ${r.key} -> ${rel}`);
-	}
-}
-
-// d. coverage: total floor, required areas, no empty area.
+// c. coverage: total floor, required areas, no empty area.
 const perArea = new Map<string, number>();
 for (const r of rows) perArea.set(r.area, (perArea.get(r.area) ?? 0) + 1);
 for (const area of Object.keys(mod.map)) {

@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use super::hooks::hooks_value;
 use super::models::parse_models;
 use super::providers::parse_providers;
+use super::resolve_value::resolved_string_value;
 use super::types::{Config, ConfigError};
 use super::values::{
     bool_value, nonneg_u32, on_off_value, string_value, subagents_value, u32_value,
@@ -22,7 +23,7 @@ pub(super) fn apply_json(
     env: &BTreeMap<String, String>,
 ) -> Result<(), ConfigError> {
     if let Some(value) = obj.get("model") {
-        cfg.model = Some(string_value(path, "model", value)?);
+        cfg.model = Some(resolved_string_value(path, "model", value, env)?);
     }
     if obj.contains_key("base_url") {
         return Err(ConfigError::InvalidValue {
@@ -78,7 +79,7 @@ pub(super) fn apply_json(
         });
     }
     if let Some(value) = obj.get("session") {
-        cfg.session = Some(string_value(path, "session", value)?);
+        cfg.session = Some(resolved_string_value(path, "session", value, env)?);
     }
     if let Some(value) = obj.get("continue_last") {
         cfg.continue_last = bool_value(path, "continue_last", value)?;
@@ -116,7 +117,7 @@ pub(super) fn apply_json(
         cfg.max_tokens = nonneg_u32(path, "max_tokens", value)?;
     }
     if let Some(value) = obj.get("effort") {
-        let s = string_value(path, "effort", value)?;
+        let s = resolved_string_value(path, "effort", value, env)?;
         if s.is_empty() {
             return Err(ConfigError::InvalidValue {
                 path: path.to_path_buf(),
@@ -143,7 +144,7 @@ pub(super) fn apply_json(
         });
     }
     if let Some(value) = obj.get("providers") {
-        cfg.providers.extend(parse_providers(path, value)?);
+        cfg.providers.extend(parse_providers(path, value, env)?);
     }
     if let Some(value) = obj.get("models") {
         cfg.models.extend(parse_models(path, value)?);
