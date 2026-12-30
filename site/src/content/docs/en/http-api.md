@@ -1,7 +1,7 @@
 ---
 
 title: HTTP and SSE read-only API
-description: The daemon loopback read-only HTTP+SSE API: routes, bearer token, daemon.json discovery, SSE resume and heartbeat.
+description: "The daemon loopback read-only HTTP+SSE API: routes, bearer token, daemon.json discovery, SSE resume and heartbeat."
 order: 14
 section: internals
 ---
