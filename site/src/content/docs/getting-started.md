@@ -18,7 +18,7 @@ oir 是一个轻量、为 print mode 而生的 Rust 单二进制 coding agent：
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.13` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录、`OIR_RELEASES_URL=...` 覆盖发布源（默认 `https://github.com/gjuoun/oir/releases`）。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH（daemon 在 Windows 上用命名管道通信、不生成 socket 文件；shell 工具需要 PATH 里有 `sh`，如 Git Bash 或 MSYS2）。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.13` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH。Windows 的运行要求见 [CLI 参考](/zh/docs/cli/)。
 
 | 平台        | v0.0.13 体积（约） |
 | ----------- | ------------------ |
@@ -27,8 +27,6 @@ curl -fsSL https://oir.qqntt.com/install.sh | sh
 | Windows x64 | 3.8 MB             |
 
 安装后运行 `oir --version` 确认版本，当前输出为 `oir 0.0.13`。安装脚本成功后还会打印下一步提示：跑 `oir init` 写一份带占位符的模板配置，再填好 provider、模型与 API key（或自己写 `config.json`）。
-
-卸载：`curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` 会先尝试停掉 daemon 再删除 `~/.local/bin/oir`（可用 `OIR_INSTALL_DIR` 指定其他目录），配置与会话数据仍保留在 `~/.config/oir`，需要的话自行删除。
 
 ## 配置
 
@@ -72,7 +70,7 @@ oir -p --output-format json "检查当前目录并给出摘要"
 echo "把 TODO 整理成 notes.md" | oir -p --prompt-file -
 ```
 
-工具调用没有权限 gate：写文件和 shell 命令直接执行。一次 `-p` 运行被后台 job 完成唤醒时会按唤醒轮次继续跑后续 turn，每个唤醒轮次各输出一条 result（`json` 每轮一行）；有后台 job 时提前结束的 `end_turn` 照常触发 stop hooks 与 `turn_end` 通知，`poll_limit` 结束的 turn 仅触发 `turn_end` 通知。
+工具调用没有权限 gate：写文件和 shell 命令直接执行。后台 job 的唤醒与输出规则见 [CLI 参考](/zh/docs/cli/)。
 
 默认每次运行都新建一个 session；想接着上次的会话继续，用 `-c` / `--continue`（继续当前目录最近的 session），或用 `--session <id>` 指定会话（存在就续用，不存在就用该 id 新建，不带 id 则新建）：
 
@@ -90,16 +88,10 @@ cd ~/code/a && oir -p --session my-work "继续"  # 一次性：打开（或新�
 - `-c` / `--continue`：继续当前目录最近的 session（没有就新建）。
 - `-s` / `--session [<id>]`：带 id 时续用或新建该 session，不带 id 时新建 session。
 - `--work-dir <path>`：指定本次运行的 cwd（session cwd 与 prompt/tool cwd 都用它；目录不存在或不是目录会报错）。
-- `--model` / `--effort` / `--fast`：按次覆盖模型、推理强度与 fast 模式。
-- 会话控制子命令：`oir session list`、`oir session show <id>`、`oir session steer|queue|stop <id> ...`。
 
 ### 交互模式
 
 交互模式仍然保留：不传 `-p` 时默认进入终端循环（`› ` 提示符、同一 session、`exit` / Ctrl-D 退出、Ctrl+J / Shift+Enter 多行输入、Ctrl-C 取消 turn 或按两次退出、工具调用以整行宽灰底块显示 `✓ <tool> <参数>` / 失败 `✗`）。传入位置 prompt 会先跑该 prompt 再进入循环。细节见 [CLI 参考](/zh/docs/cli/)。
-
-## 故意不做的：skills 与 commands
-
-oir 故意不做 skills（`SKILL.md` 发现与 system prompt 注入）和 commands（自定义 slash commands）。oir 围绕轻量与 print mode 设计，不需要它们；这不是缺功能，也不是待办，没有相关的配置键和子命令。
 
 ## 下一步
 
