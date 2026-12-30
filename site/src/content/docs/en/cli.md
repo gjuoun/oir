@@ -48,6 +48,11 @@ oir -p --prompt-file task.md
 echo "Fix the compile error" | oir -p --prompt-file -
 ```
 
+## Install script and platforms
+
+- `OIR_RELEASES_URL=...`: overrides the release base URL. Default `https://github.com/gjuoun/oir/releases`.
+- Uninstall: `curl -fsSL https://oir.qqntt.com/install.sh | sh -s -- --uninstall` stops the daemon first, then removes `~/.local/bin/oir` (honours `OIR_INSTALL_DIR`). Config and session data stay in `~/.config/oir`; delete them yourself if you want.
+- Windows x64: skip the POSIX install script. Download `oir-windows-x64.exe` from GitHub Releases and put it on your PATH. On Windows the daemon talks over a named pipe (`\\.\pipe\oir-<hash>`) and creates no socket file. Shell tools need `sh` on PATH, for example Git Bash or MSYS2.
 ## Daemon mode
 
 Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), isolated per config directory (each config directory has its own daemon) and reached over a local Unix domain socket (a named pipe on Windows; same protocol). See [Config location and schema](/docs/config-location/) for config directory resolution and the daemon's socket/pid/log file locations. `--version` and `--help` are handled locally (exit codes: help/version 0, usage errors 2).
