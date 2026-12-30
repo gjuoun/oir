@@ -165,7 +165,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "源码",
     home: {
       eyebrow: "Rust 单二进制 · 为 print mode 而生",
-      lead: "约 2.8–4.1 MB 零依赖二进制、约 2 MB 空闲 RSS、启动即跑。一次性 -p/--print 面向脚本、agent 与管道，内置 codemode、MCP 与子 Agent。",
+      lead: "约 2.9–4.2 MB 零依赖二进制、约 2 MB 空闲 RSS、启动即跑。一次性 -p/--print 面向脚本、agent 与管道，内置 codemode、MCP 与子 Agent。",
       primaryCta: "快速开始",
       repoCta: "GitHub 仓库",
       quickStartHeading: "print mode",
@@ -219,7 +219,7 @@ export const ui: Record<Lang, UiCopy> = {
     footerSource: "Source",
     home: {
       eyebrow: "Lightweight Rust binary · Built for print mode",
-      lead: "A ~2.8–4.1 MB single binary with zero runtime dependencies, ~2 MB idle RSS, and fast startup. Built for one-shot -p/--print in scripts, agents, and pipes, with codemode, MCP, and Subagents built in.",
+      lead: "A ~2.9–4.2 MB single binary with zero runtime dependencies, ~2 MB idle RSS, and fast startup. Built for one-shot -p/--print in scripts, agents, and pipes, with codemode, MCP, and Subagents built in.",
       primaryCta: "Quick start",
       repoCta: "GitHub repository",
       quickStartHeading: "print mode",
