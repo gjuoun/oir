@@ -41,9 +41,54 @@ The `model` key is the default model (a turn needs `model` or `-m`); the `effort
 | `media_read`                                         | Per-kind model override map: only the `image` kind is accepted (other kinds are config errors), and values must be non-empty model ids; `media_read` uses that model for one fresh model request and the model must exist in `models` (otherwise session start errors naming `media_read.image`); when unset it falls back to the session model, and a model whose `input` lacks image makes the tool error.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `append_system_prompt` / `append_system_prompt_file` | Text inserted into the **root session's** system prompt after the `&lt;codemode&gt;` section (before `&lt;project_context&gt;` and `&lt;cwd&gt;`); see below. Not passed to subagents.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-- `db`, `budget_usd`, `auto_mode`, `compact_threshold`, `bash_timeout_ms`, `max_steps`, `prompt_cache`, top-level `base_url` and `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` are removed; any of them in `config.json` is a config error naming the key (`compact_threshold` now derives from the model's `contextWindow` and effective output cap; `bash_timeout_ms` became the fixed 30 s blocking bash timeout with a 5 s probe for known-long commands; `max_steps` was dropped — turns have no step limit; migrate `prompt_cache` by deleting the key: use the runtime environment variable `PI_CACHE_RETENTION=long` for long retention and the per-model `compat.promptCacheKeyMode` for `prompt_cache_key`; there is no retention config key — retention is resolved at runtime). Like commands (custom slash commands), `skills` is deliberately not implemented and will not be added back — oir is built around being lightweight and print-mode-first (see [Quick start](/docs/getting-started/)).
+- `db`, `budget_usd`, `auto_mode`, `compact_threshold`, `bash_timeout_ms`, `max_steps`, `prompt_cache`, top-level `base_url` and `permission_mode` / `mode` / `permissions` / `write_roots` / `skills` are removed; any of them in `config.json` is a config error naming the key (`compact_threshold` now derives from the model's `contextWindow` and effective output cap; `bash_timeout_ms` became the fixed 30 s blocking bash timeout with a 5 s probe for known-long commands; `max_steps` was dropped — turns have no step limit; migrate `prompt_cache` by deleting the key: use the runtime environment variable `PI_CACHE_RETENTION=long` for long retention and the per-model `compat.promptCacheKeyMode` for `prompt_cache_key`; there is no retention config key — retention is resolved at runtime). Like commands (custom slash commands), `skills` is deliberately not implemented and will not be added back — oir is built around being lightweight and print-mode-first.
 - Unknown top-level keys are ignored, as are unknown keys inside `providers` / `models` / `compat`; unknown keys inside closed maps such as `media_read` kinds are config errors. Type errors and invalid values (for example an unknown provider `api`, or a model pointing at an undefined provider) are config errors naming the file and key.
 - The `--no-save` CLI flag has been removed.
+- The legacy `type: oir` peer templates were removed. Their files error with a migration hint: use a subagent template under `agents/*.md` instead (see [Peer templates](/docs/peer-templates/)).
+
+## Subagent template fields
+
+A template is a markdown file with frontmatter, stored at `<config dir>/agents/*.md` or `<cwd>/.oir/agents/*.md`. A project template overrides a same-named global one. The file name without `.md` is the preset name, and the body becomes the subagent's system prompt.
+
+- `description` (required): one-line summary listed under `agent_prompt`'s available presets.
+- `model` (optional): model id override. Defaults to the parent session's model.
+- `effort` (optional): reasoning effort override. Defaults to the parent turn.
+- `context` (optional): `fresh` or `fork`. Default `fresh`.
+- `tools` (optional): inner-tool allowlist, either a flow list such as `[read, bash]` or comma-separated names. Covers built-ins and `mcp__*`. Omitted allows all tools.
+- Unknown keys are ignored.
+
+A new job must pass `preset`. Continuing a finished job may omit it. For how presets are used, see [Subagents](/docs/subagents/).
+
+## Peer template parse rules
+
+Peer template frontmatter is parsed strictly. If any of the following applies, that template file fails to parse. The peer is left out of the tool surface, `oir peers` lists `<name> ERROR <message>` (the exit code stays 0), and `peer_prompt` naming it reports the parse error. Other templates and sessions are not affected.
+
+- Must start with `---` and close with `---`. The body becomes the role prompt.
+- Unknown keys (including misspellings), an unrecognized `type`, or a missing required `description`.
+- Non-empty lines without a colon, or duplicate keys.
+- `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`). Keys may be quoted, for example `{"FOO": "bar"}`. Empty or blank values, duplicate keys, empty keys, comma holes, and block-style maps are errors.
+- `command` must be a flow list whose first element (the program name) is non-empty. Double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element. An unquoted value containing `[ ] { }`, or a missing comma after a quoted value, is an error.
+- A template file must be a regular file (after resolving symlinks) of at most 1 MiB. Two files in one directory whose names differ only by case (for example `foo.md` and `foo.MD`) all error, and none is usable.
+- `workdir` is not a template field. It is a `peer_prompt` call argument. Writing `workdir:` in template frontmatter errors as an unknown key.
+- The legacy `type: oir` template files were removed. They error with a migration hint: use a subagent template under `agents/*.md` instead.
+
+For the full field list and examples, see [Peer templates](/docs/peer-templates/).
+
+## mcp transport rules
+
+The value of the `mcp` key is a JSON object. Its top level is `servers`, which also accepts `mcpServers`; when both exist, `servers` wins. Server names may use only `[A-Za-z0-9-]`. The `type` field selects the transport, and `transport` is accepted as an alias:
+
+- `stdio`: a local child process. `command` is required. `args` is an array of strings (default empty). `env` is an object whose values are literal strings or `{"env":"VAR"}`, resolved at config load (a missing variable is an error; names must be non-empty and contain no `=` or NUL). If `type` is omitted and `command` is present, the transport is inferred as stdio.
+- `http`: streamable HTTP. The spellings `streamable-http` and `streamableHttp` are also accepted, and it is the default when `type` is omitted. `url` is required. `headers` works as below.
+- `sse`: legacy HTTP+SSE. `url` and `headers` follow the same rules as `http`.
+
+General rules:
+
+- `url` must be http(s). Plain `http://` is allowed only for loopback hosts (`localhost`, `127.x.x.x`, `::1`). Remote servers must use https.
+- One server may not set both `url` and `command`. An unknown `type`, a stdio server without `command`, an http/sse server without `url`, and malformed `args` or `env` values are config errors. `headers` applies only to http/sse, and `args`/`env` only to stdio.
+- A `headers` value may be a literal string or `{"env":"VAR"}`. Other values, such as `{"keychain":...}`, are errors.
+
+For examples and tool naming, see [MCP](/docs/mcp/).
 
 ## Appending to the system prompt
 
