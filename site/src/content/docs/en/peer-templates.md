@@ -12,16 +12,7 @@ Each peer is defined by a markdown template: the file stem (without `.md`) is th
 
 Overrides are **fail-closed**: if a project template is rejected, that peer name errors instead of falling back to the global template.
 
-Frontmatter is parsed strictly. Any of the following fails that template file — it is excluded from the tool surface, `oir peers` prints a `<name> ERROR <message>` row (still exiting 0), and `peer_prompt` naming it reports the parse error, without affecting other templates or sessions:
-
-- Must start with `---` and close with `---`; the body becomes the role prompt.
-- Unknown keys (including misspellings), unrecognized `type`, or missing required `description`.
-- Non-empty lines without a colon, or duplicate keys.
-- `env` must be a flow map (`env: {KEY: "value"}` or `env: {}`), and keys may be quoted (e.g. `{"FOO": "bar"}`); empty or blank values, duplicate keys, empty keys, comma holes, or block-style maps error.
-- `command` must be a flow list whose first element (the program name) is non-empty; double-quoted strings support `\"` escaping, and `""` is allowed as an empty argv element; unquoted values containing `[ ] { }` and missing commas after a quoted value error.
-- A template file must be a regular file (after resolving symlinks) of at most 1 MiB; two files in one directory whose names differ only by case (`foo.md` and `foo.MD`, or `Foo.md` and `foo.md`) all error and none is usable.
-- `workdir` is no longer a template field: it is a `peer_prompt` call argument; writing `workdir:` in template frontmatter errors as an unknown key.
-- Legacy `type: oir` template files were removed: they error with a migration hint — use a subagent template under `agents/*.md` instead.
+Frontmatter is parsed strictly. A template that fails to parse is excluded from the tool surface. The parse rules and how errors appear are in the [Configuration guide](/docs/configuration/).
 
 First-turn prompt: the first `session/prompt` carries two text blocks (role prompt body + `task`; only the `task` block when the body is empty); later turns always send only `task`.
 
