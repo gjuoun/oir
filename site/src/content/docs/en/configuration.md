@@ -84,7 +84,7 @@ The value of the `mcp` key is a JSON object. Its top level is `servers`, which a
 
 General rules:
 
-- `url` must be http(s). Plain `http://` is allowed only for loopback hosts (`localhost`, `127.x.x.x`, `::1`). Remote servers must use https.
+- `url` must be an http(s) URL. Plain `http://` is allowed for any host.
 - One server may not set both `url` and `command`. An unknown `type`, a stdio server without `command`, an http/sse server without `url`, and malformed `args` or `env` values are config errors. `headers` applies only to http/sse, and `args`/`env` only to stdio.
 - A `headers` value may be a literal string or `{"env":"VAR"}`. Other values, such as `{"keychain":...}`, are errors.
 
