@@ -235,10 +235,10 @@ if want ui; then
 fi
 
 # panel: nsh check + nsh test + package + nsh build --split (the panel
-# package's build). nsh test (46 lib unit tests, measured 46/46 in <1s)
-# runs right after nsh check so failures surface before packaging, under
-# a throwaway HOME (the five *.test.ts files read no HOME/env; verified
-# 46/46 with an empty temp HOME). The web package step lands the static
+# package's build). nsh test (87 lib unit tests across seven *.test.ts
+# files) runs right after nsh check so failures surface before packaging,
+# under a throwaway HOME (the *.test.ts files read no HOME/env; verified
+# 87/87 with an empty temp HOME). The web package step lands the static
 # site at apps/panel/.nsh/out/index.html (-o .nsh --name out), which
 # build --split alone does not emit in nsh 0.11.1.
 if want panel; then run_stage panel bash -c 'cd apps/panel && nsh check && (h=$(mktemp -d) || exit 1; HOME=$h nsh test; rc=$?; rm -rf "$h"; exit $rc) && nsh package --target web -o .nsh --name out && nsh build --split'; fi
