@@ -6,7 +6,6 @@ import {
 	daemonLabelFor,
 	deriveSessionStatus,
 	flattenSwarm,
-	formatCostMicro,
 	loadAggregatedSessions,
 	mergeDaemonRoots,
 	summarizeSwarm,
@@ -109,7 +108,6 @@ test("swarm tree (>=2 levels): descendant counts, per-node token/cost subtree su
 	expect(root.subtreeTokensIn).toBe(200);
 	expect(root.subtreeTokensOut).toBe(20);
 	expect(root.subtreeCostMicro).toBe(2_000_000);
-	expect(formatCostMicro(root.subtreeCostMicro)).toBe("$2.00");
 
 	const flat = flattenSwarm(root);
 	expect(flat.map((n) => n.sessionId)).toEqual(["root1", "childA", "grandA", "childB"]);

@@ -37,7 +37,11 @@ async fn codemode_agent_ctx_fork_inherits_parent_history() {
     let seq = kinds(&fx.store, &fx.sid);
     let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
     assert!(pos("tool_result") < pos("context"), "{seq:?}");
-    let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    let ack_ev = events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("codemode ack");
+    let payload: serde_json::Value = serde_json::from_str(&ack_ev.payload).unwrap();
     assert!(
         payload["content"]
             .as_str()

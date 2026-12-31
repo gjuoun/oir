@@ -3,11 +3,13 @@
 //! is shared (via `Rc`) across every inner agent call of one outer
 //! codemode call. All fields are owned clones (`Store` is a cheap Arc
 //! handle), so the async hook future is `'static` and job turns run
-//! while the parent turn awaits the script. Inner calls are detached:
-//! the job session is real and no `agent_spawn` or inner `tool_result`
-//! event is written to the parent; only the outer codemode `tool_result`
-//! lands there, and the drained job's `<agent-result>` message still lands on the
-//! parent at the next step boundary.
+//! while the parent turn awaits the script. Inner calls run detached
+//! from the script's flow: a new job's `agent_spawn` event is written
+//! to the parent (so the job enters the jobs projection and its
+//! completion transitions from that `spawn_event`), but no inner
+//! `tool_result` event is written; only the outer codemode
+//! `tool_result` lands there, and the drained job's `<agent-result>`
+//! message still lands on the parent at the next step boundary.
 
 use std::rc::Rc;
 
@@ -141,7 +143,6 @@ impl AgentHost {
             &self.tool_ctx,
             &self.params,
             &self.setup,
-            true,
         )
         .await
         {

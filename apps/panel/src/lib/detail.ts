@@ -26,14 +26,6 @@ export function formatTokenCount(n: number): string {
 	return sign + out;
 }
 
-export function formatCostMicroDisplay(micro: number): string {
-	const v = Number.isFinite(micro) ? Math.trunc(micro) : 0;
-	const sign = v < 0 ? "-" : "";
-	const abs = Math.abs(v);
-	const dollars = Math.floor(abs / 1_000_000);
-	const frac = String(abs % 1_000_000).padStart(6, "0");
-	return `${sign}$${formatTokenCount(dollars)}.${frac}`;
-}
 
 export interface HeaderRow {
 	label: string;
@@ -53,7 +45,6 @@ export function headerRows(s: SessionSummary): HeaderRow[] {
 		{ label: "Events", value: formatTokenCount(s.n_events ?? 0) },
 		{ label: "Tokens in", value: formatTokenCount(s.tokens_in_total ?? 0) },
 		{ label: "Tokens out", value: formatTokenCount(s.tokens_out_total ?? 0) },
-		{ label: "Cost", value: formatCostMicroDisplay(s.cost_micro_total ?? 0) },
 		{ label: "Head seq", value: formatTokenCount(s.head_seq ?? 0) },
 	];
 }
@@ -572,6 +563,47 @@ export function buildRenderBlocks(events: readonly NormalizedEvent[]): RenderBlo
 	return blocks;
 }
 
+export type ToolCallBlock = Extract<RenderBlock, { type: "tool_call" }>;
+
+export type DisplayBlock =
+	| RenderBlock
+	| { type: "tool_group"; key: string; blocks: ToolCallBlock[]; complete: boolean };
+
+export function isStreamingTail(blocks: readonly RenderBlock[], historyMaxSeq: number): boolean {
+	const last = blocks[blocks.length - 1];
+	if (!last || last.type !== "text" || last.role !== "assistant") return false;
+	const lastSeq = last.seqs.length > 0 ? Math.max(...last.seqs) : last.seq;
+	return lastSeq > historyMaxSeq;
+}
+
+export function groupRenderBlocks(blocks: readonly RenderBlock[]): DisplayBlock[] {
+	const out: DisplayBlock[] = [];
+	let i = 0;
+	while (i < blocks.length) {
+		const b = blocks[i];
+		if (b.type !== "tool_call") {
+			out.push(b);
+			i += 1;
+			continue;
+		}
+		let j = i + 1;
+		while (j < blocks.length && blocks[j].type === "tool_call") j += 1;
+		const run = blocks.slice(i, j) as ToolCallBlock[];
+		if (run.length >= 2) {
+			out.push({
+				type: "tool_group",
+				key: `toolgroup:${run[0].startSeq}`,
+				blocks: run,
+				complete: run.every((x) => x.complete),
+			});
+		} else {
+			out.push(run[0]);
+		}
+		i = j;
+	}
+	return out;
+}
+
 export interface JobTreeFlatRow {
 	node: JobTreeNode;
 	depth: number;
@@ -606,6 +638,26 @@ export function jobTreeRows(payload: SessionJobsResponse | null | undefined): Jo
 	return flattenJobTree(payload?.tree ?? []);
 }
 
+export interface SessionTab {
+	sessionId: string;
+	label: string;
+	status: string;
+}
+
+export function tabsFromJobs(mainId: string, payload: SessionJobsResponse | null | undefined): SessionTab[] {
+	const rows = jobTreeRows(payload);
+	const rootRow = rows.find((r) => r.sessionId === mainId);
+	const mainLabel = rootRow?.title || payload?.root?.title || mainId;
+	const tabs: SessionTab[] = [{ sessionId: mainId, label: mainLabel, status: rootRow?.status ?? "" }];
+	const seen = new Set<string>([mainId]);
+	for (const row of rows) {
+		if (!row.sessionId || seen.has(row.sessionId)) continue;
+		seen.add(row.sessionId);
+		tabs.push({ sessionId: row.sessionId, label: row.title || row.sessionId, status: row.status });
+	}
+	return tabs;
+}
+
 export interface SessionDetailClientLike {
 	getSession(id: string): Promise<SessionSummary>;
 	getSessionEvents(id: string, opts?: { sinceSeq?: number; limit?: number }): Promise<SessionEventsResponse>;
@@ -625,7 +677,7 @@ export interface SessionDetailData {
 export async function loadSessionDetail(
 	client: SessionDetailClientLike,
 	sessionId: string,
-	opts?: { limit?: number },
+	opts?: { limit?: number; rootSessionId?: string },
 ): Promise<SessionDetailData> {
 	const [summary, history, jobsResult] = await Promise.all([
 		client.getSession(sessionId),
@@ -633,7 +685,7 @@ export async function loadSessionDetail(
 			(sinceSeq, limit) => client.getSessionEvents(sessionId, { sinceSeq, limit }),
 			{ limit: opts?.limit },
 		),
-		client.getSessionJobs(sessionId).then(
+		client.getSessionJobs(opts?.rootSessionId ?? sessionId).then(
 			(jobs) => ({ jobs, error: undefined as string | undefined }),
 			(e: unknown) => ({
 				jobs: null,

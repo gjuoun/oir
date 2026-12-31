@@ -11,6 +11,7 @@ import { DaemonSwitcher } from "./src/components/DaemonSwitcher.tsx";
 
 interface SelectedSession {
 	baseUrl: string;
+	rootSessionId: string;
 	sessionId: string;
 }
 
@@ -58,17 +59,20 @@ function App() {
 			<Board
 				store={store}
 				connections={() => connections()}
-				onOpenSession={(baseUrl, sessionId) => selected.set({ baseUrl, sessionId })}
+				onOpenSession={(baseUrl, sessionId) =>
+					selected.set({ baseUrl, rootSessionId: sessionId, sessionId })
+				}
 			/>
 			{sel() ? (
 				<ConversationSheet
 					client={store.clientFor(sel()!.baseUrl)}
 					sessionId={sel()!.sessionId}
+					rootSessionId={sel()!.rootSessionId}
 					daemonLabel={daemonLabelFor(sel()!.baseUrl)}
 					onClose={() => selected.set(null)}
 					onOpenSession={(sessionId) => {
 						const cur = selected();
-						if (cur) selected.set({ baseUrl: cur.baseUrl, sessionId });
+						if (cur) selected.set({ baseUrl: cur.baseUrl, rootSessionId: cur.rootSessionId, sessionId });
 					}}
 				/>
 			) : null}

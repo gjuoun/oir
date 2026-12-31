@@ -84,12 +84,6 @@ export function rowsForBucket(
 	return rows.filter((row) => bucketFor(row.status) === bucket);
 }
 
-export function totalCostMicro(rows: readonly RootSessionRow[]): number {
-	let total = 0;
-	for (const row of rows) total += row.costMicro ?? 0;
-	return total;
-}
-
 export function relativeTime(ns: number, nowMs: number = Date.now()): string {
 	if (!ns || ns <= 0) return "—";
 	const ms = ns / 1_000_000;

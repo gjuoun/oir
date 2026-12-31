@@ -10,17 +10,13 @@ import {
 	rowsForBucket,
 	relativeTime,
 	toneForStatus,
-	totalCostMicro,
 } from "../lib/board.ts";
 import type { BucketDef } from "../lib/board.ts";
-import {
-	formatCostMicro,
-	formatUpdatedNs,
-	loadAggregatedSessions,
-} from "../lib/sessions.ts";
+import { loadAggregatedSessions } from "../lib/sessions.ts";
 import type { AggregatedSessions, RootSessionRow } from "../lib/sessions.ts";
-import { formatTokenCount } from "../lib/detail.ts";
+import { Badge } from "../ui/Badge.tsx";
 import { Dot } from "../ui/Dot.tsx";
+import { Surface } from "../ui/Surface.tsx";
 
 export interface BoardProps {
 	store: ConnectionStore;
@@ -29,40 +25,35 @@ export interface BoardProps {
 	onOpenSession: (baseUrl: string, sessionId: string) => void;
 }
 
-function SessionCard(props: {
-	row: RootSessionRow;
-	onOpen: () => void;
-}) {
+function SessionCard(props: { row: RootSessionRow; onOpen: () => void }) {
 	const session = () => props.row.session;
 	return (
-		<View
-			class="gap-1.5 rounded-md border border-border bg-surface p-3 hover:bg-selection"
-			onPress={() => props.onOpen()}
-		>
-			<View class="flex-row items-center gap-2">
-				<Dot tone={toneForStatus(props.row.status)} pulse={props.row.status === "running"} />
-				<Text class="flex-1 text-sm font-medium text-foreground">
-					{session().title || session().id}
-				</Text>
-				<Text class="text-xs text-muted-foreground">
-					{relativeTime(session().updated_ns)}
-				</Text>
-			</View>
-			<Text class="text-xs text-muted-foreground">
-				{`${session().id} · ${props.row.daemonLabel} · ${session().model || "—"}`}
-			</Text>
-			<View class="flex-row items-center justify-between gap-2">
-				<Text class="text-xs text-muted-foreground">
-					{`${formatTokenCount(props.row.tokensIn)}↑ ${formatTokenCount(props.row.tokensOut)}↓ · ${formatCostMicro(props.row.costMicro)}`}
-				</Text>
-				{props.row.descendantCount ? (
-					<Text class="text-xs text-purple">{`⑂ ${props.row.descendantCount}`}</Text>
+		<Surface class="gap-1.5 hover:bg-selection" onPress={() => props.onOpen()}>
+			<View class="gap-1.5">
+				<View class="flex-row items-center gap-2">
+					<Dot tone={toneForStatus(props.row.status)} pulse={props.row.status === "running"} />
+					<Text class="flex-1 text-sm font-medium text-foreground">
+						{session().title || session().id}
+					</Text>
+					<Text class="text-xs text-muted-foreground">
+						{relativeTime(session().updated_ns)}
+					</Text>
+				</View>
+				<View class="flex-row items-center gap-2">
+					<Text class="text-xs text-muted-foreground">
+						{`${session().id} · ${props.row.daemonLabel} · ${session().model || "—"}`}
+					</Text>
+					{props.row.descendantCount ? (
+						<Badge tone="purple" icon="gitBranch">
+							{String(props.row.descendantCount)}
+						</Badge>
+					) : null}
+				</View>
+				{props.row.jobsError ? (
+					<Text class="text-xs text-warning">{`jobs unavailable · ${props.row.jobsError}`}</Text>
 				) : null}
 			</View>
-			{props.row.jobsError ? (
-				<Text class="text-xs text-warning">{`jobs unavailable · ${props.row.jobsError}`}</Text>
-			) : null}
-		</View>
+		</Surface>
 	);
 }
 
@@ -147,7 +138,7 @@ export function Board(props: BoardProps) {
 				))}
 				<View class="flex-1" />
 				<Text class="text-xs text-muted-foreground">
-					{`${rows().length} session(s) · ${formatCostMicro(totalCostMicro(rows()))} total`}
+					{`${rows().length} session(s)`}
 				</Text>
 			</View>
 			{aggregated()?.truncations.map((t) => (

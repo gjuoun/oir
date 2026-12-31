@@ -2,20 +2,24 @@ import { test, expect } from "nsh/test";
 import {
 	SessionEventFeed,
 	buildRenderBlocks,
+	isStreamingTail,
+	groupRenderBlocks,
 	dedupeAndSortBySeq,
 	extractPayloadText,
 	fetchAllHistory,
 	findSeqGaps,
 	flattenJobTree,
-	formatCostMicroDisplay,
 	formatTokenCount,
 	headerRows,
 	mergeBySeq,
 	normalizeAnyEvent,
 	normalizeRestEvent,
 	normalizeStreamEvent,
+	tabsFromJobs,
+	loadSessionDetail,
 } from "./detail.ts";
 import type { JobTreeNode, SessionEvent, SessionSummary } from "./client.ts";
+import type { RenderBlock } from "./detail.ts";
 
 function ev(seq: number, kind: string, payload: unknown, over: Partial<SessionEvent> = {}): SessionEvent {
 	return {
@@ -61,7 +65,7 @@ function summary(over: Partial<SessionSummary> = {}): SessionSummary {
 	};
 }
 
-test("header: tokens grouped and cost_micro converted, agreeing numerically with summary", () => {
+test("header: tokens grouped, agreeing numerically with summary", () => {
 	const s = summary();
 	const rows = new Map(headerRows(s).map((r) => [r.label, r.value]));
 	expect(rows.get("Model")).toBe("model-x");
@@ -71,17 +75,12 @@ test("header: tokens grouped and cost_micro converted, agreeing numerically with
 	expect(rows.get("Root session")).toBe("root9");
 	expect(rows.get("Tokens in")).toBe("1,234,567");
 	expect(rows.get("Tokens out")).toBe("89,012");
-	expect(rows.get("Cost")).toBe("$1.234567");
+	expect(rows.has("Cost")).toBe(false);
 	// Round-trip: formatted values parse back to the exact summary fields.
 	expect(Number((rows.get("Tokens in") ?? "").replace(/,/g, ""))).toBe(s.tokens_in_total);
 	expect(Number((rows.get("Tokens out") ?? "").replace(/,/g, ""))).toBe(s.tokens_out_total);
-	expect(Math.round(parseFloat((rows.get("Cost") ?? "").replace(/[$,]/g, "")) * 1_000_000)).toBe(s.cost_micro_total);
 	expect(formatTokenCount(0)).toBe("0");
 	expect(formatTokenCount(1000)).toBe("1,000");
-	expect(formatCostMicroDisplay(0)).toBe("$0.000000");
-	expect(formatCostMicroDisplay(1)).toBe("$0.000001");
-	expect(formatCostMicroDisplay(2_000_000)).toBe("$2.000000");
-	expect(formatCostMicroDisplay(12345678901)).toBe("$12,345.678901");
 });
 
 test("history paging: >1000 events across 2 pages, no truncation, no gap", async () => {
@@ -251,6 +250,103 @@ test("text, turn boundaries, and CUSTOM passthrough (both vocabularies)", () => 
 	expect(extractPayloadText("plain")).toBe("plain");
 });
 
+function toolB(startSeq: number, complete = true): RenderBlock {
+	return {
+		type: "tool_call",
+		toolCallId: "call-" + startSeq,
+		name: "bash",
+		args: "{}",
+		startSeq,
+		seqs: [startSeq],
+		complete,
+		unpaired: false,
+	};
+}
+
+function textB(seq: number): RenderBlock {
+	return { type: "text", role: "assistant", text: "hi", seq, seqs: [seq] };
+}
+
+test("grouping: empty input stays empty", () => {
+	expect(groupRenderBlocks([])).toEqual([]);
+});
+
+test("grouping: single tool call stays ungrouped", () => {
+	const out = groupRenderBlocks([toolB(1)]);
+	expect(out.length).toBe(1);
+	expect(out[0].type).toBe("tool_call");
+});
+
+test("grouping: two adjacent tool calls form one group", () => {
+	const out = groupRenderBlocks([toolB(1), toolB(2)]);
+	expect(out.length).toBe(1);
+	const g = out[0];
+	expect(g.type).toBe("tool_group");
+	if (g.type === "tool_group") {
+		expect(g.blocks.length).toBe(2);
+		expect(g.complete).toBe(true);
+		expect(g.key).toBe("toolgroup:1");
+	}
+});
+
+test("grouping: text breaks a run", () => {
+	const out = groupRenderBlocks([toolB(1), textB(2), toolB(3)]);
+	expect(out.map((b) => b.type)).toEqual(["tool_call", "text", "tool_call"]);
+});
+
+test("grouping: run_finished breaks a run", () => {
+	const out = groupRenderBlocks([toolB(1), { type: "run_finished", runId: "r1", seq: 2 }, toolB(3)]);
+	expect(out.map((b) => b.type)).toEqual(["tool_call", "run_finished", "tool_call"]);
+});
+
+test("grouping: incomplete group is not complete", () => {
+	const out = groupRenderBlocks([toolB(1, true), toolB(2, false)]);
+	expect(out.length).toBe(1);
+	const g = out[0];
+	if (g.type === "tool_group") expect(g.complete).toBe(false);
+	else expect(g.type).toBe("tool_group");
+});
+
+test("grouping: key stable after append", () => {
+	const before = groupRenderBlocks([toolB(1), toolB(2)])[0];
+	const after = groupRenderBlocks([toolB(1), toolB(2), toolB(3)])[0];
+	const afterText = groupRenderBlocks([toolB(1), toolB(2), textB(3)])[0];
+	expect(before.type).toBe("tool_group");
+	expect(after.type).toBe("tool_group");
+	if (before.type === "tool_group" && after.type === "tool_group") expect(after.key).toBe(before.key);
+	expect(afterText.type).toBe("tool_group");
+	if (before.type === "tool_group" && afterText.type === "tool_group") expect(afterText.key).toBe(before.key);
+	if (after.type === "tool_group") expect(after.blocks.length).toBe(3);
+});
+
+test("streaming tail: history tail stays non-streaming when tool_result merges into an earlier block", () => {
+	const history = [
+		normalizeRestEvent(ev(2, "tool_use", { tool_call_id: "c1", name: "bash" })),
+		normalizeRestEvent(ev(5, "assistant", { content: "tail text" })),
+	];
+	const merged = normalizeRestEvent(ev(9, "tool_result", { tool_call_id: "c1", content: "done" }));
+	const blocks = buildRenderBlocks([...history, merged]);
+	const last = blocks[blocks.length - 1];
+	expect(last.type).toBe("text");
+	expect(isStreamingTail(blocks, 5)).toBe(false);
+});
+
+test("streaming tail: live-appended assistant text is streaming", () => {
+	const history = [
+		normalizeRestEvent(ev(2, "tool_use", { tool_call_id: "c1", name: "bash" })),
+		normalizeRestEvent(ev(5, "assistant", { content: "tail text" })),
+	];
+	const live = normalizeRestEvent(ev(10, "assistant", { content: "more text" }));
+	const blocks = buildRenderBlocks([...history, live]);
+	expect(isStreamingTail(blocks, 5)).toBe(true);
+	expect(isStreamingTail([{ type: "text", role: "assistant", text: "tail more", seq: 5, seqs: [5, 10] }], 5)).toBe(true);
+});
+
+test("streaming tail: non-text or non-assistant last block is never streaming", () => {
+	expect(isStreamingTail([textB(3), toolB(10)], 5)).toBe(false);
+	expect(isStreamingTail([], 5)).toBe(false);
+	expect(isStreamingTail([{ type: "text", role: "user", text: "hi", seq: 10, seqs: [10] }], 5)).toBe(false);
+});
 test("job tree: flattening preserves API parent/child order and depth", () => {
 	const s = (id: string, parent: string) => summary({ id, parent_session: parent, root_session: "root" });
 	const job = (sessionId: string, status: string) => ({
@@ -286,6 +382,23 @@ test("job tree: flattening preserves API parent/child order and depth", () => {
 	expect(flat.map((r) => r.depth)).toEqual([0, 1, 2, 1]);
 	expect(flat.map((r) => r.status)).toEqual(["running", "running", "completed", "failed"]);
 	expect(flat[2].session?.parent_session).toBe("childA");
+	const tabs = tabsFromJobs("root", { root_session: "root", root: s("root", ""), sessions: [], jobs: [], tree });
+	expect(tabs.map((t) => t.sessionId)).toEqual(["root", "childA", "grandA", "childB"]);
+	expect(tabs[0].status).toBe("running");
+	expect(tabs[1].label).toBe("My session");
+	expect(tabsFromJobs("root", null)).toEqual([{ sessionId: "root", label: "root", status: "" }]);
+	const dupTree: JobTreeNode[] = [
+		{
+			job: { spawn_event_id: 1, session_id: "root", parent_session: "", root_session: "root", kind: "child", agent: "runner", name: "root", status: "running", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 },
+			session: s("root", ""),
+			children: [
+				{ job: { spawn_event_id: 2, session_id: "", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "", status: "running", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: null, children: [] },
+				{ job: { spawn_event_id: 3, session_id: "kid", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "kid", status: "done", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: s("kid", "root"), children: [] },
+				{ job: { spawn_event_id: 4, session_id: "kid", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "kid", status: "done", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: s("kid", "root"), children: [] },
+			],
+		},
+	];
+	expect(tabsFromJobs("root", { root_session: "root", root: null, sessions: [], jobs: [], tree: dupTree }).map((t) => t.sessionId)).toEqual(["root", "kid"]);
 });
 test("real kernel shapes: tool_use id pairs with tool_result tool_use_id + payload name", () => {
 	const start = normalizeRestEvent(ev(1, "tool_use", { id: "t1", name: "read", input: { path: "a.txt" } }));
@@ -319,4 +432,24 @@ test("real kernel shapes: tool_use id pairs with tool_result tool_use_id + paylo
 		expect(lone[0].name).toBe("read");
 		expect(lone[0].unpaired).toBe(true);
 	}
+});
+
+test("loadSessionDetail: rootSessionId routes the single jobs request to the root", async () => {
+	const jobsCalls: string[] = [];
+	const client = {
+		getSession: async (id: string) => summary({ id }),
+		getSessionEvents: async () => ({ session_id: "kid", since_seq: 0, events: [], next_since_seq: 0, has_more: false }),
+		getSessionJobs: async (id: string) => {
+			jobsCalls.push(id);
+			return { root_session: "root", root: null, sessions: [], jobs: [], tree: [] };
+		},
+	};
+	const data = await loadSessionDetail(client, "kid", { rootSessionId: "root" });
+	expect(jobsCalls).toEqual(["root"]);
+	expect(data.summary.id).toBe("kid");
+	expect(data.jobs?.root_session).toBe("root");
+	const jobsCalls2: string[] = jobsCalls;
+	jobsCalls2.length = 0;
+	await loadSessionDetail(client, "kid");
+	expect(jobsCalls2).toEqual(["kid"]);
 });
