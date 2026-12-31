@@ -161,8 +161,7 @@ pub(super) fn apply_jobs(tx: &Transaction<'_>, pending: &[PendingEvent]) -> Resu
     Ok(())
 }
 
-#[allow(dead_code)]
-const REBUILD_INSERT: &str = "INSERT INTO jobs(spawn_event_id, root_session, parent_session, \
+pub(super) const REBUILD_INSERT: &str = "INSERT INTO jobs(spawn_event_id, root_session, parent_session, \
     session_id, kind, agent, name, status, created_ns, updated_ns, ended_ns, n_events) \
     SELECT e.id, \
       (SELECT root_session FROM sessions \
@@ -190,8 +189,7 @@ const REBUILD_INSERT: &str = "INSERT INTO jobs(spawn_event_id, root_session, par
     FROM events e LEFT JOIN sessions child ON child.spawn_event = e.id \
     WHERE e.kind IN ('agent_spawn', 'peer_spawn', 'bash_job')";
 
-#[allow(dead_code)]
-const REBUILD_REPLAY: &str = "UPDATE jobs SET \
+pub(super) const REBUILD_REPLAY: &str = "UPDATE jobs SET \
     status = COALESCE((SELECT job_status FROM events WHERE job_ref = jobs.spawn_event_id \
                         AND job_status IS NOT NULL ORDER BY id DESC LIMIT 1), status), \
     updated_ns = COALESCE((SELECT ts_ns FROM events WHERE job_ref = jobs.spawn_event_id \

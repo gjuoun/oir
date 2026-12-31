@@ -47,7 +47,7 @@ oir 把每个会话保存为 SQLite 里的一棵不可变事件树：Turn、工�
 
 - 数据库文件是配置目录下的 `oir.db`（位置与回退见 [配置目录与 Schema](/zh/docs/config-location/)）。
 - 数据库包含 `sessions`、`events`、`mcp_catalog`、`blobs` 与 `projects` 等表。
-- 数据库是 fresh-only schema（PRAGMA user_version = 2，16 KiB 页）：sessions、events、blobs、projects、mcp_catalog、counters 与 jobs 表一次建齐，旧库 open 直接拒开（无迁移路径）。事件 id 是租赁整数、seq 是 per-session 租赁序号（崩溃留洞、永不复用）；idx_sessions_cwd_created 供按 cwd 查最新会话，idx_jobs_root 供按根会话读 jobs 投影行（spawn 事件建行、job_ref 事件回放状态、子会话事件累加 n_events）。
+- 数据库 schema 为 PRAGMA user_version = 2（16 KiB 页）：sessions、events、blobs、projects、mcp_catalog、counters 与 jobs 表一次建齐；v7 旧库（≤0.0.14）在 open 时自动迁到 v2（一次性原子临时文件替换：整数 id/seq/depth、session 聚合、profile 取打开方配置 profile、jobs 投影从 payload 重建、blobs/projects/mcp_catalog 照搬、v7 payload 原样保留），其它版本仍拒开。事件 id 是租赁整数、seq 是 per-session 租赁序号（崩溃留洞、永不复用）；idx_sessions_cwd_created 供按 cwd 查最新会话，idx_jobs_root 供按根会话读 jobs 投影行（spawn 事件建行、job_ref 事件回放状态、子会话事件累加 n_events）。
 
 ### 追加、head 与路径
 
