@@ -6,6 +6,7 @@ mod global;
 mod init_profile;
 mod line_edit;
 mod markdown;
+mod models;
 mod output;
 mod parse;
 mod peers;
