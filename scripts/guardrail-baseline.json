@@ -1,1 +1,97 @@
-[]
+[
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/App.tsx",
+    "count": 10
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/components/Board.tsx",
+    "count": 6
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/components/ConversationSheet.tsx",
+    "count": 3
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/components/DaemonSwitcher.tsx",
+    "count": 3
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/board.ts",
+    "count": 6
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/client.test.ts",
+    "count": 3
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/client.ts",
+    "count": 29
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/detail.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/detail.ts",
+    "count": 5
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/errors.ts",
+    "count": 3
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/sessions.test.ts",
+    "count": 9
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/sessions.ts",
+    "count": 63
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/sse.ts",
+    "count": 59
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/storage.ts",
+    "count": 10
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/store.ts",
+    "count": 13
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/stream.test.ts",
+    "count": 3
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/lib/types.ts",
+    "count": 10
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/ui/Dot.tsx",
+    "count": 1
+  },
+  {
+    "rule": "no-comments",
+    "file": "apps/panel/src/ui/Field.tsx",
+    "count": 1
+  }
+]

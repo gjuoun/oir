@@ -1,0 +1,57 @@
+{
+  // Baseline guide (dual-track public baseline): Google TypeScript Style Guide,
+  // https://google.github.io/styleguide/tsguide.html — paired toolchain Biome
+  // (format + lint in one), per repo-guardrails references/lint-and-style.md.
+  // This file holds the comments because biome.json itself is strict JSON
+  // (comments / unknown keys are deserialize errors there — verified against
+  // Biome 2.6.12); biome.json therefore only extends this file.
+  // Local overrides (registered deviations, each with its reason):
+  // - indentStyle "tab" (apps/site uses space/2): panel TS/TSX stocks are tab-indented
+  //   (measured: every indented line in App.tsx + src/** starts with a tab, 0 with
+  //   2 spaces), so the config aligns to stock style instead of reformatting it.
+  // - lineWidth 100 matches apps/site.
+  // - linter preset "none" matches apps/site: this leg adds no new linter rules;
+  //   guardrail owns only what the linter cannot express (scripts/guardrail.ts),
+  //   and lint + guardrail run together in scripts/check.sh with no rule twice.
+  // - assist disabled: the organize-imports assist would rewrite stock imports
+  //   (e.g. src/ui/Field.tsx); source changes this leg are limited to real lint hits.
+  // - lint script runs biome lint (not site's biome check): the formatter
+  //   above is declared (tab/100) for a dedicated format commit, but stock source
+  //   is not Biome-formatted — measured biome format --write at tab/100 changes
+  //   approx. 794 lines of TS/TSX plus approx. 595 lines of e2e-web.mjs, so enabling
+  //   the format gate now would force exactly the large reformat this leg forbids.
+  //   The format gate is tracked in docs/features/map.ts (web-panel gaps).
+  // - files.includes covers only ts/tsx/mjs globs and excludes
+  //   !.nsh/** (nsh-generated output) and !node_modules/**. Panel JSON manifests
+  //   stay out of this surface (local override vs site): they are 2-space stock,
+  //   unlike the tab-indented TS/TSX. e2e-web.mjs stock is 2-space, aligned via
+  //   the mjs override below instead of reformatting it.
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": {
+    "includes": ["**/*.ts", "**/*.tsx", "**/*.mjs", "!.nsh/**", "!node_modules/**"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "tab",
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none"
+    }
+  },
+  "assist": {
+    "enabled": false
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.mjs"],
+      "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 2,
+        "lineWidth": 100
+      }
+    }
+  ]
+}

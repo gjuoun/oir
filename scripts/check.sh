@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / guardrail / lines300 / boundary / panel / ui.
+# check.sh — repo gate (H1-T7 / OIR-45): fmt / clippy / test / unit / lite / features / guardrail / lint / lines300 / boundary / panel / panel-e2e / ui.
 #
 # Usage: bash scripts/check.sh [stage ...]
-#   stages: fmt clippy test unit lite features guardrail lines300 boundary panel ui   (default: all except unit and ui, in this order)
+#   stages: fmt clippy test unit lite features guardrail lint lines300 boundary panel panel-e2e ui   (default: all except unit, panel-e2e and ui, in this order)
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
@@ -34,8 +34,19 @@
 #   checks (verify pointers exist, gaps shape, user_version, version) + the
 #   shrink-only baseline ledger scripts/guardrail-baseline.json (actual > ledger
 #   fails; actual < ledger fails as stale-baseline; --baseline respects the ratchet).
+# lint: root bun run lint (turbo: @oir/panel biome lint + @oir/site biome check)
+#   plus cd apps/site && bun run schema:check; missing node_modules FAILs with a
+#   bun install hint (same as features). The linter owns every rule Biome can
+#   express; guardrail owns only what it cannot — both run in this gate, no rule twice.
 # ui (opt-in, not in defaults): clippy with --features ui plus lib tests
 #   under a temp HOME (same isolation as test/unit).
+# panel-e2e (opt-in, not in defaults): apps/panel e2e:web against a real
+#   daemon (the script builds cargo --features ui itself, then drives
+#   headless Chrome via CDP). Chrome is found via $OIR_E2E_CHROME, then
+#   /Applications/Google Chrome, then the macOS Playwright cache — CI
+#   (ubuntu, no Chrome installed) cannot run it, so it stays out of the
+#   default gate; the daemon/seed/serve steps run under a temp HOME
+#   created inside e2e-web.mjs.
 # Cargo.toml opts into the unstable `panic-immediate-abort` profile key
 # (release builds use -Zbuild-std=std,panic_abort); cargo only parses that
 # manifest key with RUSTC_BOOTSTRAP=1, so every stage needs it.
@@ -54,13 +65,13 @@ cd "$ROOT" || exit 1
 
 STAGES=("$@")
 if [ ${#STAGES[@]} -eq 0 ]; then
-  STAGES=(fmt clippy test lite features guardrail lines300 boundary panel)
+  STAGES=(fmt clippy test lite features guardrail lint lines300 boundary panel)
 fi
 
 # Unknown stages fail the gate before anything runs.
 for s in "${STAGES[@]}"; do
   case "$s" in
-    fmt|clippy|test|unit|lite|features|guardrail|lines300|boundary|panel|ui) ;;
+    fmt|clippy|test|unit|lite|features|guardrail|lint|lines300|boundary|panel|panel-e2e|ui) ;;
     *) echo "FAIL $s (unknown stage)"; exit 1 ;;
   esac
 done
@@ -151,6 +162,31 @@ fi
 
 if want guardrail; then run_stage guardrail bun run --silent guardrail; fi
 
+if want lint; then
+  echo "== lint =="
+  if [ ! -d node_modules ]; then
+    echo "FAIL lint (node_modules missing: run bun install)"
+    fail=1
+  else
+    lint_fail=0
+    if bun run lint >"$LOG" 2>&1; then
+      echo "  ok turbo lint"
+    else
+      echo "  FAIL turbo lint"
+      tail -30 "$LOG"
+      lint_fail=1
+    fi
+    if (cd apps/site && bun run schema:check) >"$LOG" 2>&1; then
+      echo "  ok site schema:check"
+    else
+      echo "  FAIL site schema:check"
+      tail -30 "$LOG"
+      lint_fail=1
+    fi
+    if [ "$lint_fail" -eq 0 ]; then echo "ok lint"; else echo "FAIL lint"; fail=1; fi
+  fi
+fi
+
 if want lines300; then
   echo "== lines300 =="
   count=0
@@ -198,10 +234,18 @@ if want ui; then
   run_test_home ui cargo test -p oir --features ui --lib
 fi
 
-# panel: nsh check + nsh build --split (the panel package's build). The web
-# package step lands the static site at apps/panel/.nsh/out/index.html
-# (-o .nsh --name out), which build --split alone does not emit in nsh 0.11.1.
-if want panel; then run_stage panel bash -c 'cd apps/panel && nsh check && nsh package --target web -o .nsh --name out && nsh build --split'; fi
+# panel: nsh check + nsh test + package + nsh build --split (the panel
+# package's build). nsh test (46 lib unit tests, measured 46/46 in <1s)
+# runs right after nsh check so failures surface before packaging, under
+# a throwaway HOME (the five *.test.ts files read no HOME/env; verified
+# 46/46 with an empty temp HOME). The web package step lands the static
+# site at apps/panel/.nsh/out/index.html (-o .nsh --name out), which
+# build --split alone does not emit in nsh 0.11.1.
+if want panel; then run_stage panel bash -c 'cd apps/panel && nsh check && (h=$(mktemp -d) || exit 1; HOME=$h nsh test; rc=$?; rm -rf "$h"; exit $rc) && nsh package --target web -o .nsh --name out && nsh build --split'; fi
+
+# panel-e2e: opt-in only (see the header note) — e2e:web builds the
+# --features ui binary and talks to a real daemon under a temp HOME.
+if want panel-e2e; then run_stage panel-e2e bash -c 'cd apps/panel && bun run e2e:web'; fi
 
 if [ "$fail" -eq 0 ]; then
   echo "gate ok"

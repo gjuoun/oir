@@ -13,17 +13,20 @@ The same repo ships `apps/site/` (Astro docs, bun workspace member) and the doma
 bun install                          # install dev deps (domain-ts feature gates, typescript)
 export RUSTC_BOOTSTRAP=1             # required: Cargo.toml opts into the unstable panic-immediate-abort profile key
 bash scripts/check.sh [stage ...]    # repo gate; prints "ok <stage>" / "FAIL <stage>" per stage, then "gate ok"
-                                     # stages: fmt clippy test unit lite features guardrail lines300 boundary
-                                     # default order: fmt clippy test lite features guardrail lines300 boundary (unit is opt-in)
+                                     # stages: fmt clippy test unit lite features guardrail lint lines300 boundary panel panel-e2e ui
+                                     # default order: fmt clippy test lite features guardrail lint lines300 boundary panel (unit/panel-e2e/ui opt-in)
                                      #   fmt      cargo fmt --check
                                      #   clippy   cargo clippy -p oir --all-targets -- -D warnings
                                      #   test     cargo test -p oir (lib unit + integration/e2e) under a temp HOME (path printed; EXIT trap cleanup; OIR_CONFIG_DIR/XDG_CONFIG_HOME unset)
                                      #   unit     cargo test -p oir --lib under the same temp HOME (lib unit tests only; the CI subset)
                                      #   lite     cargo check -p oir --no-default-features --all-targets (no-tls build stays green)
                                      #   features features:check + features:drift + feature-gate + typecheck (needs node_modules)
-                                     #   guardrail scripts/guardrail.ts selftest + 4 rules + doc/map drift checks + shrink-only baseline ledger
+                                     #   guardrail scripts/guardrail.ts selftest + 6 rules (no-external-checkout, no-local-paths, no-ignore-without-reason, no-test-real-home, no-directive-without-reason, no-comments) + doc/map drift checks + shrink-only baseline ledger (19 rows, all no-comments)
+                                     #   lint     root bun run lint (turbo: @oir/panel biome lint + @oir/site biome check) + cd apps/site && bun run schema:check; FAILs with a bun install hint when node_modules is missing (local gate only — CI's explicit stage list in ci.yml does not include lint)
                                      #   lines300 every apps/**/*.rs (tests included) must be <= 300 lines
                                      #   boundary apps/oir/src/{kernel,tools} must not reference crate::client
+                                     #   panel    cd apps/panel && nsh check + nsh test (46 cases, under a throwaway temp HOME) + nsh package --target web -o .nsh --name out + nsh build --split
+                                     #   panel-e2e (opt-in, not in defaults) cd apps/panel && bun run e2e:web against a real daemon (the script self-builds the --features ui binary; needs a local Chrome)
                                      # test/unit resolve CARGO_HOME/RUSTUP_HOME/MISE_STATE_DIR against the caller's HOME before swapping to the temp HOME (mise shims)
 cargo test -p oir                    # full Rust test suite (cargo test -p oir --lib for unit only)
 cargo test -p oir -- --ignored       # 7 #[ignore] tests (perf probes / live gateway / real agy); each carries a reason
@@ -33,11 +36,14 @@ bun run features:drift               # domain-ts pointer gate (entry file exists
 bun run features:gate                # repo gate: entry/ui exist, api/flag literals rg in code, node floor 134 + 8 areas
 bun run guardrail                    # guardrail rules selftest + scan + drift checks against scripts/guardrail-baseline.json
 bun run scripts/guardrail.ts --baseline  # rewrite the ledger (refuses raises / new rows for tracked rules)
-bun run typecheck                    # tsc --noEmit over docs/features/** and scripts/*.ts
-cd apps/site && bun run lint              # biome check .
+bun run typecheck                    # ROOT tsc --noEmit over docs/features/** and scripts/*.ts ONLY (not via turbo; panel/site typecheck faces are the turbo typecheck tasks)
+cd apps/site && bun run lint              # biome check . (full: lint + formatter)
 cd apps/site && bun run schema:check      # bun scripts/config-schema-check.ts
 cd apps/site && bun run typecheck         # astro check
 cd apps/site && bun run build             # astro build
+cd apps/panel && bun run lint             # biome lint . (linter only; formatter declared in biome.jsonc, gate pending a dedicated format commit)
+bun run lint                           # turbo lint over @oir/panel + @oir/site (the TS subset of the lint stage)
+bun run check                          # turbo run typecheck lint test build (TS workspace subset only; Rust faces live in check.sh)
 ```
 
 ## Layout
@@ -54,10 +60,10 @@ cd apps/site && bun run build             # astro build
 | `docs/guardrails.md` | Five-layer guardrails inventory (`layer | evidence file | strength | gap`), OIR-172 9 lessons → mechanism | gap table with gap pilot plans, new-rule target layers, skill gaps |
 | `scripts/check.sh` | Local gate runner: the stages above, one `ok`/`FAIL` line each, final `gate ok`/`gate FAILED`; `test`/`unit` run under a temp HOME (printed path + EXIT trap cleanup) |
 | `scripts/feature-gate.ts` | Repo's own feature-map gate: entry/ui files exist, api/flag literals exist in code outside docs/, node floor + required areas |
-| `scripts/guardrail.ts` + `scripts/guardrail-baseline.json` | Guardrail rule engine (4 pure rules + `RULES` + selftest), doc/map drift checks (verify pointer exists, gaps shape, user_version, version), shrink-only baseline ledger (`[{rule,file,count}]`) |
-| `apps/site/` | Astro documentation site, bun workspace member `oir-site` (biome lint, config schema check, astro typecheck and build); `apps/panel/` is the panel placeholder and `packages/` is reserved for shared workspace packages — root `package.json` workspaces (`apps/*`, `packages/*`) + `turbo.json` drive workspace build/typecheck/lint/test; `bunfig.toml` pins the hoisted install linker (the isolated workspace linker breaks the domain-ts github prepare script and root tsc `@types/node` resolution) |
-| `.github/workflows/` | `ci.yml` (runs fmt clippy lite unit lines300 boundary), `release.yml` (three-target release build with artifact size gate, plus `oir-ui-*` legs built `--features ui` with no size gate this release) and `cloudflare.yml` (deploys apps/site/ to Cloudflare Pages on push to main when apps/site/** changed; root frozen-lockfile workspace install, then site typecheck + lint + build) |
-| `tsconfig.json`, `package.json` | TypeScript strict config and bun scripts for the feature map and typecheck |
+| `scripts/guardrail.ts` + `scripts/guardrail-baseline.json` | Guardrail rule engine (6 pure rules + `RULES` + selftest: `no-external-checkout`, `no-local-paths`, `no-ignore-without-reason`, `no-test-real-home`, `no-directive-without-reason`, `no-comments`), doc/map drift checks (verify pointer exists, gaps shape, user_version, version), shrink-only baseline ledger (`[{rule,file,count}]`, 19 rows all `no-comments`) |
+| `apps/site/` | Astro documentation site, bun workspace member `@oir/site` (biome check, config schema check, astro typecheck and build); `apps/panel/` is `@oir/panel`, the real embedded TSX/nsh panel app (`nsh check` / `nsh test` 46 cases / `nsh package` + `nsh build --split`, `biome lint .` — formatter declared in `biome.jsonc` but not yet in the gate, pending a dedicated format commit), and `packages/` is reserved (option (b)): root `package.json` workspaces keep the `packages/*` empty glob with admission rules in `packages/README.md` (≥2 consumers, `@oir/<name>`, own lint script) — root package name `oir` stays (private, unreferenced); `turbo.json` drives workspace build/typecheck/lint/test; `bunfig.toml` pins the hoisted install linker (the isolated workspace linker breaks the domain-ts github prepare script and root tsc `@types/node` resolution) |
+| `.github/workflows/` | `ci.yml` (runs fmt clippy lite unit lines300 boundary panel — the panel stage includes `nsh test`; lint/guardrail/features/test stages stay local-only by Jun's decision), `release.yml` (three-target release build with artifact size gate, plus `oir-ui-*` legs built `--features ui` with no size gate this release) and `cloudflare.yml` (deploys apps/site/ to Cloudflare Pages on push to main when apps/site/** changed; root frozen-lockfile workspace install, then site typecheck + lint + build) |
+| `tsconfig.json`, `package.json` | Root TypeScript config: `strict: true` only, include covers `docs/features/**` + `scripts/*.ts` — root `bun run typecheck` stays on that surface; the package typecheck faces go through the turbo `typecheck` tasks (panel `nsh check`, site `astro check`) |
 
 ## Conventions
 
@@ -71,17 +77,30 @@ cd apps/site && bun run build             # astro build
   through pure data types such as `ToolCtx` / `ToolOutput`.
 - Tests must isolate HOME: `scripts/check.sh test`/`unit` run cargo test under a fresh temp
   HOME (mktemp -d + EXIT trap, `OIR_CONFIG_DIR`/`XDG_CONFIG_HOME` unset, temp HOME path
-  printed); in code use explicit env maps (`BTreeMap<String, String>`), a temp HOME via
+  printed); the `panel` stage likewise runs `nsh test` under a throwaway temp HOME; in code
+  use explicit env maps (`BTreeMap<String, String>`), a temp HOME via
   `TempTree`/`TempDir`, and `OIR_CONFIG_DIR`; never touch the real HOME
   (`no-test-real-home` rule flags `HOME`/`OIR_CONFIG_DIR`/`XDG_CONFIG_HOME` literals passed
-  to `std::env::var/var_os` in test files).
+  to `std::env::var/var_os` in Rust test files, and TS `*.test.ts(x)` reads of those keys
+  from `process.env` in four forms: dot (`process.env.HOME`), bracket (`process.env["HOME"]`),
+  optional-chain (`process.env?.HOME`), destructuring (`const { HOME } = process.env`)).
 - Guardrails are mechanisms, not prose: `bun run guardrail` runs `scripts/guardrail.ts`
   (selftest positive/negative samples for every rule + ratchet; rules: `no-external-checkout`,
-  `no-local-paths`, `no-ignore-without-reason`, `no-test-real-home`; drift checks:
+  `no-local-paths`, `no-ignore-without-reason`, `no-test-real-home`, `no-directive-without-reason`,
+  `no-comments` (panel pilot); drift checks:
   `verify-pointer-exists`, `map-gaps-shape`, `user-version-consistent`,
   `version-consistent`). `scripts/guardrail-baseline.json` is shrink-only: actual > ledger
   fails, actual < ledger fails as stale-baseline, `--baseline` refuses raises and new rows
   for already-tracked rules. The `guardrail` stage runs in the default `check.sh` gate.
+- Biome runs dual-track, registered here: `@oir/site` runs `biome check .` (full: lint +
+  formatter); `@oir/panel` runs `biome lint .` only — its formatter is declared in
+  `biome.jsonc` (tab/100) but the format gate waits for a dedicated format commit (owner:
+  panel maintainers). The linter owns every rule Biome can express; guardrail owns only
+  what it cannot — both run together in the `lint`/`guardrail` stages, no rule twice.
+- Gate division of labor: `bash scripts/check.sh` is the whole-repo gate (Rust faces +
+  turbo lint + panel stage); root `bun run check` (turbo) is the TS-subset gate
+  (typecheck/lint/test/build over `@oir/panel` + `@oir/site`) — turbo `test` alone is not
+  the repo test surface (Rust tests live in `check.sh test`/`unit`).
 - `docs/features/map.ts` is the single source of the feature map (no generated markdown
   view). For a behaviour change, change `expect` first and then the code (or both in the
   same commit); pointer changes update the map and keep `features:check`, `features:drift`,

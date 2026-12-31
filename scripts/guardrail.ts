@@ -21,7 +21,26 @@
 //   no-test-real-home         test files (tests/**, *_tests.rs, tests.rs, tests/**)
 //                             must not pass HOME / OIR_CONFIG_DIR / XDG_CONFIG_HOME
 //                             literals to std::env::var / var_os (env maps and temp
-//                             HOME argument passing stay allowed).
+//                             HOME argument passing stay allowed); TS tests
+//                             (*.test.ts(x), tests/**.ts(x)) must not read
+//                             HOME / OIR_CONFIG_DIR / XDG_CONFIG_HOME via
+//                             process.env dot / optional-chain access, any
+//                             bracket access (masked lines keep only the
+//                             process.env[ ... ] shape, so computed keys are
+//                             blocked too -- intentionally strict), or
+//                             const { HOME } = process.env destructuring
+//                             (env maps / temp dirs allowed, string literals
+//                             masked, e2e-web.mjs orchestration out of scope).
+//   no-directive-without-reason  .ts/.tsx/.mjs/.js suppression directives must
+//                             carry a colon followed by a reason; for block
+//                             comments the reason is searched in the whole
+//                             comment text (shared directiveHasReason with
+//                             the no-comments sanctioned exclusion).
+//   no-comments               pilot: apps/panel .ts/.tsx only; one violation
+//                             per comment-bearing line via the TS AST scan,
+//                             sanctioned reasoned directives and triple-slash
+//                             reference tags excluded; stock lives in the
+//                             shrink-only ledger (baseline day on adoption).
 //
 // Doc/map drift rules (hard zero, NOT ledger-tracked; each has a selftest):
 //   verify-pointer-exists     every `verify:` pointer in docs/features/**/*.ts must
@@ -39,6 +58,7 @@
 // Usage: bun run scripts/guardrail.ts [--baseline]
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 
 export interface ScanFile {
 	readonly path: string;
@@ -69,6 +89,8 @@ export const RULES: readonly string[] = [
 	"no-local-paths",
 	"no-ignore-without-reason",
 	"no-test-real-home",
+	"no-directive-without-reason",
+	"no-comments",
 ];
 
 const BASELINE_PATH = "scripts/guardrail-baseline.json";
@@ -79,6 +101,7 @@ const SKIP_PREFIXES: readonly string[] = [
 	"apps/site/node_modules/",
 	"apps/site/dist/",
 	"apps/site/.astro/",
+	"apps/panel/.nsh/",
 ];
 const TEXT_EXTENSIONS: readonly string[] = [
 	".rs",
@@ -129,11 +152,16 @@ function lineNumberAt(text: string, index: number): number {
 function isCodeOrDocs(path: string): boolean {
 	return (
 		path.startsWith("apps/") ||
+		path.startsWith("packages/") ||
 		path.startsWith("scripts/") ||
 		path.startsWith(".github/workflows/") ||
 		path.startsWith("docs/") ||
 		path === "AGENTS.md" ||
-		path === "package.json"
+		path === "package.json" ||
+		path === "turbo.json" ||
+		path === "bunfig.toml" ||
+		path === "biome.json" ||
+		(!path.includes("/") && /^tsconfig[^/]*\.json$/.test(path))
 	);
 }
 
@@ -184,6 +212,23 @@ export function ruleNoIgnoreWithoutReason(file: ScanFile): Violation[] {
 }
 
 export function ruleNoTestRealHome(file: ScanFile): Violation[] {
+	if (/\.(ts|tsx)$/.test(file.path)) {
+		if (!isTsTestFile(file.path)) return [];
+		const scan = scanTsSource(file);
+		const tsLines = blankedCodeLines(file, scan);
+		const tsOut: Violation[] = [];
+		for (let i = 0; i < tsLines.length; i++) {
+			const line = tsLines[i] ?? "";
+			if (
+				TS_TEST_HOME_PATTERN.test(line) ||
+				TS_TEST_HOME_BRACKET_PATTERN.test(line) ||
+				TS_TEST_HOME_DESTRUCTURE_PATTERN.test(line)
+			) {
+				tsOut.push({ rule: "no-test-real-home", file: file.path, line: i + 1 });
+			}
+		}
+		return tsOut;
+	}
 	if (!isTestFile(file.path)) return [];
 	const out: Violation[] = [];
 	const lines = linesOf(file.text);
@@ -197,6 +242,153 @@ export function ruleNoTestRealHome(file: ScanFile): Violation[] {
 	return out;
 }
 
+// Sanctioned directives are excluded before counting (reason after a colon
+// required; triple-slash reference tags need no reason). One shared helper
+// decides "has a reason" for both directive rules: the whole comment text
+// is searched, so a block directive whose colon+reason sits on a later line
+// counts the same in no-directive-without-reason and in no-comments.
+const DIRECTIVE_TOKEN_PATTERN =
+	/^\s*(?:\/\/|\/\*)\s*(?:biome-ignore(?:-all)?|eslint-disable(?:-next-line|-line)?|@ts-(?:ignore|expect-error|nocheck))\b/;
+const REFERENCE_TAG_PATTERN = /^\s*\/\/\/\s*<reference\b/;
+
+export function directiveHasReason(text: string): boolean {
+	const m = DIRECTIVE_TOKEN_PATTERN.exec(text);
+	if (!m) return false;
+	let body = text.slice(m[0].length);
+	body = body.replace(/\*\/\s*$/, "");
+	body = body.replace(/^\s*\*\s?/gm, " ");
+	return /:\s*\S/.test(body);
+}
+
+function isSanctionedDirective(text: string): boolean {
+	return REFERENCE_TAG_PATTERN.test(text) || directiveHasReason(text);
+}
+
+const TS_TEST_HOME_PATTERN =
+	/\bprocess\.env\s*\??\.\s*(?:HOME|OIR_CONFIG_DIR|XDG_CONFIG_HOME)\b/;
+// Bracket access on masked lines: string literals are blanked, so only the
+// process.env[ ... ] shape survives. Any bracket access is flagged on
+// purpose (computed keys blocked too); a bracket inside a string literal
+// is masked away and never fires.
+const TS_TEST_HOME_BRACKET_PATTERN = /\bprocess\.env\s*\??\s*\[/;
+const TS_TEST_HOME_DESTRUCTURE_PATTERN =
+	/\b(?:const|let|var)\s*\{[^}]*\b(?:HOME|OIR_CONFIG_DIR|XDG_CONFIG_HOME)\b[^}]*\}\s*=\s*process\.env\b/;
+const TS_SOURCE_PATTERN = /\.(ts|tsx|mjs|js)$/;
+
+interface CommentRange {
+	readonly pos: number;
+	readonly end: number;
+	readonly text: string;
+}
+
+interface TsScan {
+	readonly comments: CommentRange[];
+	readonly blank: readonly (readonly [number, number])[];
+}
+
+// AST scan (skill scanSource skeleton, trimmed): collect leading/trailing and
+// JSDoc comment ranges; blank string, template-literal and regex literal
+// ranges (for substitution templates only the literal parts, so embedded
+// expressions stay real code). Comment ranges are returned separately.
+function scanTsSource(file: ScanFile): TsScan {
+	const kind = file.path.endsWith(".tsx")
+		? ts.ScriptKind.TSX
+		: file.path.endsWith(".ts")
+			? ts.ScriptKind.TS
+			: ts.ScriptKind.JS;
+	const src = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, kind);
+	const comments: CommentRange[] = [];
+	const blank: [number, number][] = [];
+	const seen = new Set<number>();
+	const addComment = (pos: number, end: number): void => {
+		if (seen.has(pos)) return;
+		seen.add(pos);
+		comments.push({ pos, end, text: file.text.slice(pos, end) });
+	};
+	const collect = (n: ts.Node): void => {
+		for (const c of ts.getLeadingCommentRanges(file.text, n.getFullStart()) ?? []) addComment(c.pos, c.end);
+		for (const c of ts.getTrailingCommentRanges(file.text, n.end) ?? []) addComment(c.pos, c.end);
+	};
+	const walk = (n: ts.Node): void => {
+		collect(n);
+		for (const jd of ts.getJSDocCommentsAndTags(n)) addComment(jd.getStart(src), jd.end);
+		if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isRegularExpressionLiteral(n)) {
+			blank.push([n.getStart(src), n.end]);
+		} else if (ts.isTemplateExpression(n)) {
+			blank.push([n.head.getStart(src), n.head.end]);
+			for (const span of n.templateSpans) blank.push([span.literal.getStart(src), span.literal.end]);
+		}
+		for (const ch of n.getChildren(src)) walk(ch);
+	};
+	walk(src);
+	collect(src.endOfFileToken);
+	return { comments, blank };
+}
+
+function lineAtOffset(text: string, pos: number): number {
+	let line = 1;
+	for (let i = 0; i < pos && i < text.length; i++) {
+		if (text[i] === "\n") line++;
+	}
+	return line;
+}
+
+// Code lines with comment and literal ranges blanked out, so token rules
+// never fire inside strings, templates, regexes or comments.
+function blankedCodeLines(file: ScanFile, scan: TsScan): string[] {
+	const masked = new Uint8Array(file.text.length);
+	for (const [a, b] of scan.blank) {
+		for (let i = a; i < b && i < masked.length; i++) masked[i] = 1;
+	}
+	for (const c of scan.comments) {
+		for (let i = c.pos; i < c.end && i < masked.length; i++) masked[i] = 1;
+	}
+	const rawLines = linesOf(file.text);
+	const outLines: string[] = [];
+	let start = 0;
+	for (const raw of rawLines) {
+		let out = "";
+		for (let j = 0; j < raw.length; j++) out += masked[start + j] ? " " : raw[j];
+		outLines.push(out);
+		start += raw.length + 1;
+	}
+	return outLines;
+}
+
+export function isTsTestFile(path: string): boolean {
+	if (!/\.(ts|tsx)$/.test(path)) return false;
+	const base = path.slice(path.lastIndexOf("/") + 1);
+	if (base.endsWith(".test.ts") || base.endsWith(".test.tsx")) return true;
+	return /(^|\/)tests\//.test(path);
+}
+
+export function ruleNoDirectiveWithoutReason(file: ScanFile): Violation[] {
+	if (!TS_SOURCE_PATTERN.test(file.path)) return [];
+	const scan = scanTsSource(file);
+	const out: Violation[] = [];
+	for (const c of scan.comments) {
+		if (!DIRECTIVE_TOKEN_PATTERN.test(c.text)) continue;
+		if (!directiveHasReason(c.text)) {
+			out.push({ rule: "no-directive-without-reason", file: file.path, line: lineAtOffset(file.text, c.pos) });
+		}
+	}
+	return out;
+}
+
+export function ruleNoComments(file: ScanFile): Violation[] {
+	if (!file.path.startsWith("apps/panel/") || !/\.(ts|tsx)$/.test(file.path)) return [];
+	if (file.path.includes("/.nsh/")) return [];
+	const scan = scanTsSource(file);
+	const lines = new Set<number>();
+	for (const c of scan.comments) {
+		if (isSanctionedDirective(c.text)) continue;
+		const first = lineAtOffset(file.text, c.pos);
+		const last = lineAtOffset(file.text, Math.max(c.pos, c.end - 1));
+		for (let l = first; l <= last; l++) lines.add(l);
+	}
+	return [...lines].sort((a, b) => a - b).map((line) => ({ rule: "no-comments", file: file.path, line }));
+}
+
 export function applyRule(rule: string, file: ScanFile): Violation[] {
 	switch (rule) {
 		case "no-external-checkout":
@@ -207,6 +399,10 @@ export function applyRule(rule: string, file: ScanFile): Violation[] {
 			return ruleNoIgnoreWithoutReason(file);
 		case "no-test-real-home":
 			return ruleNoTestRealHome(file);
+		case "no-directive-without-reason":
+			return ruleNoDirectiveWithoutReason(file);
+		case "no-comments":
+			return ruleNoComments(file);
 		default:
 			return [];
 	}
@@ -588,6 +784,79 @@ export function runSelftest(): boolean {
 			"no-test-real-home ignores non-test files",
 			ruleNoTestRealHome(homeProd).length === 0,
 		) && ok;
+	const extPkg: ScanFile = { path: "packages/lib/x.ts", text: "process.env." + "OI" + "_SRC\n" };
+	ok = check("no-external-checkout covers packages/", ruleNoExternalCheckout(extPkg).length === 1) && ok;
+	const extTurbo: ScanFile = { path: "turbo.json", text: '"x": "' + "OI" + '_SRC"\n' };
+	ok = check("no-external-checkout covers root turbo.json", ruleNoExternalCheckout(extTurbo).length === 1) && ok;
+	const extTsconfig: ScanFile = { path: "tsconfig.json", text: '"x": "' + "OI" + '_SRC"\n' };
+	ok = check("no-external-checkout covers root tsconfig", ruleNoExternalCheckout(extTsconfig).length === 1) && ok;
+	const extBunfig: ScanFile = { path: "bunfig.toml", text: 'x = "' + "OI" + '_SRC"\n' };
+	ok = check("no-external-checkout covers root bunfig.toml", ruleNoExternalCheckout(extBunfig).length === 1) && ok;
+	const extBiome: ScanFile = { path: "biome.json", text: '"x": "' + "OI" + '_SRC"\n' };
+	ok = check("no-external-checkout covers root biome.json", ruleNoExternalCheckout(extBiome).length === 1) && ok;
+
+	const dirBad: ScanFile = { path: "apps/panel/src/x.ts", text: "// biome-ignore lint/x\nconst a = 1;\n" };
+	ok = check("no-directive-without-reason flags bare suppression directive", ruleNoDirectiveWithoutReason(dirBad).length === 1) && ok;
+	const dirBadTs: ScanFile = { path: "apps/panel/src/x.tsx", text: "// @ts-ignore\nconst a = 1;\n" };
+	ok = check("no-directive-without-reason flags bare @ts directive", ruleNoDirectiveWithoutReason(dirBadTs).length === 1) && ok;
+	const dirBadMjs: ScanFile = { path: "scripts/x.mjs", text: "/* eslint-disable-next-line */\nconst a = 1;\n" };
+	ok = check("no-directive-without-reason flags bare eslint directive in .mjs", ruleNoDirectiveWithoutReason(dirBadMjs).length === 1) && ok;
+	const dirGood: ScanFile = { path: "apps/panel/src/x.ts", text: "// biome-ignore lint/x: reason here\nconst a = 1;\n// @ts-expect-error: reason here\nconst b = 2;\n" };
+	ok = check("no-directive-without-reason accepts reasoned directives", ruleNoDirectiveWithoutReason(dirGood).length === 0) && ok;
+	const dirString: ScanFile = { path: "apps/panel/src/x.ts", text: 'const s = "// biome-ignore lint/x";\nconst t = `// @ts-ignore`;\n' };
+	ok = check("no-directive-without-reason ignores directives inside strings/templates", ruleNoDirectiveWithoutReason(dirString).length === 0) && ok;
+	const dirNonTs: ScanFile = { path: "apps/oir/src/x.rs", text: "// biome-ignore lint/x\nfn t() {}\n" };
+	ok = check("no-directive-without-reason ignores non-TS/JS files", ruleNoDirectiveWithoutReason(dirNonTs).length === 0) && ok;
+	const dirBlockGood: ScanFile = { path: "apps/panel/src/x.ts", text: "/* biome-ignore lint/x\n   : reason on second line */\nconst a = 1;\n" };
+	ok = check("no-directive-without-reason accepts block directive with reason on a later line", ruleNoDirectiveWithoutReason(dirBlockGood).length === 0) && ok;
+	const dirBlockBad: ScanFile = { path: "apps/panel/src/x.ts", text: "/* biome-ignore lint/x\n   more explanation without a colon */\nconst a = 1;\n" };
+	ok = check("no-directive-without-reason flags multi-line block directive without a reason", ruleNoDirectiveWithoutReason(dirBlockBad).length === 1) && ok;
+
+	const tsHomeBad: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const h = process.env.HOME;\n" };
+	ok = check("no-test-real-home flags process.env.HOME in TS test", ruleNoTestRealHome(tsHomeBad).length === 1) && ok;
+	const tsHomeBad2: ScanFile = { path: "apps/panel/tests/x.tsx", text: "const h = process.env.OIR_CONFIG_DIR;\n" };
+	ok = check("no-test-real-home flags env read in tests/ TSX", ruleNoTestRealHome(tsHomeBad2).length === 1) && ok;
+	const tsHomeBad3: ScanFile = { path: "apps/panel/src/lib/y.test.tsx", text: "const h = process.env.XDG_CONFIG_HOME;\n" };
+	ok = check("no-test-real-home flags XDG_CONFIG_HOME in .test.tsx", ruleNoTestRealHome(tsHomeBad3).length === 1) && ok;
+	const tsHomeMap: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "run({ env: { HOME: tmp, OIR_CONFIG_DIR: cfg } });\nconst s = \"process.env.HOME\";\n" };
+	ok = check("no-test-real-home allows TS env maps and ignores strings", ruleNoTestRealHome(tsHomeMap).length === 0) && ok;
+	const tsHomeProd: ScanFile = { path: "apps/panel/src/lib/x.ts", text: "const h = process.env.HOME;\n" };
+	ok = check("no-test-real-home ignores non-test TS files", ruleNoTestRealHome(tsHomeProd).length === 0) && ok;
+	const e2eHome: ScanFile = { path: "apps/panel/e2e-web.mjs", text: "spawnSync('x', [], { env: { HOME: root } });\nif (process.env.OIR_E2E_CHROME) {}\n" };
+	ok = check("no-test-real-home does not flag e2e-web.mjs orchestration", ruleNoTestRealHome(e2eHome).length === 0) && ok;
+	const tsHomeOpt: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const h = process.env?.HOME;\n" };
+	ok = check("no-test-real-home flags process.env?.HOME optional chain in TS test", ruleNoTestRealHome(tsHomeOpt).length === 1) && ok;
+	const tsHomeBracket: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: 'const h = process.env["HOME"];\n' };
+	ok = check("no-test-real-home flags process.env bracket access in TS test (intentionally strict: computed keys blocked too)", ruleNoTestRealHome(tsHomeBracket).length === 1) && ok;
+	const tsHomeBracketComputed: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const h = process.env[key];\n" };
+	ok = check("no-test-real-home flags computed-key process.env bracket access", ruleNoTestRealHome(tsHomeBracketComputed).length === 1) && ok;
+	const tsHomeBracketString: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: 'const s = "process.env[HOME]";\n' };
+	ok = check("no-test-real-home ignores bracket text inside a string literal", ruleNoTestRealHome(tsHomeBracketString).length === 0) && ok;
+	const tsHomeEnvMapBracket: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: 'run(env, { HOME: tmp });\nconst h = env["HOME"];\n' };
+	ok = check("no-test-real-home allows env map argument and non-process env bracket access", ruleNoTestRealHome(tsHomeEnvMapBracket).length === 0) && ok;
+	const tsHomeDestructure: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const { HOME } = process.env;\n" };
+	ok = check("no-test-real-home flags const { HOME } = process.env destructuring", ruleNoTestRealHome(tsHomeDestructure).length === 1) && ok;
+	const tsHomeDestructureCfg: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const { OIR_CONFIG_DIR } = process.env;\n" };
+	ok = check("no-test-real-home flags destructured OIR_CONFIG_DIR from process.env", ruleNoTestRealHome(tsHomeDestructureCfg).length === 1) && ok;
+	const tsHomeDestructureOther: ScanFile = { path: "apps/panel/src/lib/x.test.ts", text: "const { FOO } = process.env;\n" };
+	ok = check("no-test-real-home allows destructuring an unrelated key from process.env", ruleNoTestRealHome(tsHomeDestructureOther).length === 0) && ok;
+
+	const cmBad: ScanFile = { path: "apps/panel/src/x.ts", text: "// a comment\nconst a = 1; // trailing\n" };
+	ok = check("no-comments flags panel comments incl. trailing", ruleNoComments(cmBad).length === 2) && ok;
+	const cmUrl: ScanFile = { path: "apps/panel/src/x.ts", text: 'const u = "https://example.com/a//b";\nconst r = /a\\/\\/b/;\nconst t = `x // not a comment`;\n' };
+	ok = check("no-comments ignores // inside strings, regexes and templates", ruleNoComments(cmUrl).length === 0) && ok;
+	const cmBlock: ScanFile = { path: "apps/panel/src/x.ts", text: "/** doc\n * more\n */\nconst a = 1;\n" };
+	ok = check("no-comments counts each JSDoc line", ruleNoComments(cmBlock).length === 3) && ok;
+	const cmSanctioned: ScanFile = { path: "apps/panel/src/x.ts", text: "/// <reference path=\"x\" />\n// biome-ignore lint/x: reason here\nconst a = 1;\n" };
+	ok = check("no-comments excludes sanctioned directives", ruleNoComments(cmSanctioned).length === 0) && ok;
+	const cmBlockSanctioned: ScanFile = { path: "apps/panel/src/x.ts", text: "/* biome-ignore lint/x\n   : reason on second line */\nconst a = 1;\n" };
+	ok = check("no-comments excludes multi-line block directive with reason on a later line", ruleNoComments(cmBlockSanctioned).length === 0) && ok;
+	const cmBlockUnsanctioned: ScanFile = { path: "apps/panel/src/x.ts", text: "/* biome-ignore lint/x\n   more explanation without a colon */\nconst a = 1;\n" };
+	ok = check("no-comments counts multi-line block directive without a reason", ruleNoComments(cmBlockUnsanctioned).length === 2) && ok;
+	const cmOutside: ScanFile = { path: "apps/site/src/x.ts", text: "// a comment\nconst a = 1;\n" };
+	ok = check("no-comments ignores files outside the panel pilot", ruleNoComments(cmOutside).length === 0) && ok;
+	const cmMjs: ScanFile = { path: "apps/panel/e2e-web.mjs", text: "// a comment\nconst a = 1;\n" };
+	ok = check("no-comments ignores panel .mjs (pilot is .ts/.tsx only)", ruleNoComments(cmMjs).length === 0) && ok;
 
 	const up = compareCounts(new Map([["no-local-paths|x.ts", 2]]), new Map([["no-local-paths|x.ts", 1]]));
 	ok = check("ratchet rejects over-baseline", up.length === 1) && ok;
