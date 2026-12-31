@@ -22,6 +22,7 @@ oir session stop <ID>
 oir serve <start|stop|restart|status|list>
 oir init
 oir peers
+oir models [--json]
 oir ui
 ```
 
@@ -76,6 +77,10 @@ Every prompt run goes through the lightweight local daemon (~2 MB idle RSS), iso
 - `oir session stop <ID>`: cancels the running turn and clears pending `steer`/`queue` (exits 0 itself, or 1 if idle; the cancelled Run process ends with `stop_reason: cancelled` and exit 130); with only live jobs (no live run) it still succeeds and kills those jobs; the cascade recursively kills the jobs the session owns and discards pending results. Stopping a child session does not mark the parent stopped: the parent receives one cancelled report and wakes normally. A peer job has no daemon session lease, so `session stop <peer_job_id>` reports not running — use `peer_kill` / `job_kill` to terminate a peer. The session stays resumable. Extra trailing positional args are ignored.
 
 `session list` / `show` / `steer` / `queue` / `stop` also honor `--output-format json|stream-json`, emitting `sessions` / `session` / `ack` JSON lines.
+
+## Models subcommand
+
+- `oir models [--json]`: list the configured models (id ascending), one per line with `|`-separated fields (`id | provider: … | wireApi: … | contextWindow: … | maxTokens: … | [name: … | ]input: … | [cost: input=… output=… cacheRead=… cacheWrite=…]`; the name segment is omitted when unset, the cost segment when all zero, and wireApi is `unknown` when the provider is not configured), printing `(no models configured)` when there are none; `--json` prints a JSON array with the same fields (`id` / `provider` / `wireApi` / `contextWindow` / `maxTokens` / `[name]` / `input` / `[cost]`, `[]` when empty) with values left as-is (JSON escaping only); single-line sanitization of control/bidi characters applies to text output only. It reads no stdin, starts no daemon, and exits 2 on config load failure; `--json` is valid only for `models` (other commands/arguments report `unexpected argument '--json'`).
 
 ## Peer subcommands
 
