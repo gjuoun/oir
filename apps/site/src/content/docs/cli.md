@@ -22,6 +22,7 @@ oir session stop <ID>
 oir serve <start|stop|restart|status|list>
 oir init
 oir peers
+oir models [--json]
 oir ui
 ```
 
@@ -76,6 +77,10 @@ echo "修复编译错误" | oir -p --prompt-file -
 - `oir session stop <ID>`：取消正在运行的 turn 并清空待投递 `steer` / `queue`（自身退出 0，空闲则退出 1；被取消的运行进程以 `stop_reason: cancelled`、退出码 130 结束）；只剩活 job（无活 run）时同样 success 并杀光这些 job；级联递归杀其名下子 job 并丢弃 pending。stop 子 session 时父不被标记 stopped，父照常收到一条 cancelled 报告并被唤醒；peer job 没有 daemon session 租约，`session stop <peer_job_id>` 会报 not running，终止 peer 请用 `peer_kill` / `job_kill`。会话仍可继续；忽略多余尾部位置参数。
 
 `session list` / `show` / `steer` / `queue` / `stop` 也支持 `--output-format json|stream-json`，输出 `sessions` / `session` / `ack` JSON 行。
+
+## Models 子命令
+
+- `oir models [--json]`：列出当前配置的模型（id 升序），每行一个、字段用 `|` 分隔（`id | provider: … | wireApi: … | contextWindow: … | maxTokens: … | [name: … | ]input: … | [cost: input=… output=… cacheRead=… cacheWrite=…]`；name 缺省省略该段，cost 全零省略该段，provider 未配置时 wireApi 为 `unknown`），无模型时输出 `(no models configured)`；`--json` 输出同字段的 JSON 数组（`id` / `provider` / `wireApi` / `contextWindow` / `maxTokens` / `[name]` / `input` / `[cost]`，无模型为 `[]`），值保持原样（仅 JSON 转义）；控制字符/双向分隔符的单行化只作用于文本输出。不读 stdin、不启动 daemon，配置加载失败退出 2；`--json` 只对 `models` 合法（其它命令/参数报 `unexpected argument '--json'`）。
 
 ## Peer 子命令
 
