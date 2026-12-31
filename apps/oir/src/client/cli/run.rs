@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use crate::kernel::config::{self, CliOverrides, Config};
 
 use super::args::{Cli, Command, ParseError, help_text, validate_cli_conflicts, version_text};
+use super::models::single_line;
 use super::onboard;
 use super::serve;
 use super::session;
@@ -110,41 +111,25 @@ pub fn run() -> ExitCode {
         print!("{}", render_peers(&cfg));
         return ExitCode::SUCCESS;
     }
+    if let Some(Command::Models { json }) = &cli.command {
+        print!("{}", super::models::render_models(&cfg, *json));
+        return ExitCode::SUCCESS;
+    }
     if let Err(code) = ensure_configured(&cli, &cfg) {
         return code;
     }
 
     match &cli.command {
         Some(Command::Session(cmd)) => session::run_session_command(cmd, &cfg),
-        Some(Command::Serve { .. } | Command::Init | Command::Peers | Command::Ui) => {
-            ExitCode::from(2)
-        }
+        Some(
+            Command::Serve { .. }
+            | Command::Init
+            | Command::Peers
+            | Command::Models { .. }
+            | Command::Ui,
+        ) => ExitCode::from(2),
         None => session::run_top(&cli, &cfg),
     }
-}
-
-/// Replace control/bidi separators so a template field cannot forge lines.
-fn single_line(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{061c}'
-                        | '\u{200e}'
-                        | '\u{200f}'
-                        | '\u{2028}'
-                        | '\u{2029}'
-                        | '\u{202a}'..='\u{202e}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-            {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect()
 }
 
 /// Render peers: one row per valid template, then one ERROR row per
