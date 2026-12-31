@@ -9,6 +9,7 @@ mod events;
 mod interactive;
 mod line_edit;
 mod markdown;
+mod models;
 mod onboard;
 mod prompt;
 mod render;
