@@ -62,7 +62,7 @@ pub use request::{
     AgentAction, AgentRequest, SpawnRequest, input_starts_new_job, parse_agent_request,
     parse_agent_request_for, parse_spawn_request,
 };
-pub use spawn::{SpawnPlan, prepare_spawn, prepare_spawn_detached};
+pub use spawn::{SpawnPlan, prepare_spawn};
 pub use template::{
     Template, default_templates, load_templates, lookup_template, parse_template, template_names,
 };

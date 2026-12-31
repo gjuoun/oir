@@ -7,8 +7,8 @@
 
 pub(super) static ENTRIES: &[(&str, &[u8])] = &[
     (
-        "app.19784a9ee5.js",
-        include_bytes!("../../../assets/ui/app.19784a9ee5.js"),
+        "app.ccef73a559.js",
+        include_bytes!("../../../assets/ui/app.ccef73a559.js"),
     ),
     (
         "assets/src/ui/icons/check.34d5f35561.svg",
@@ -167,8 +167,8 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/ui/browser.bda84172ce/web-bridge.js"),
     ),
     (
-        "facades/nsh-base.f443459117.js",
-        include_bytes!("../../../assets/ui/facades/nsh-base.f443459117.js"),
+        "facades/nsh-base.5c33cf2fb5.js",
+        include_bytes!("../../../assets/ui/facades/nsh-base.5c33cf2fb5.js"),
     ),
     (
         "facades/nsh-rt.15bd902d3a.js",
@@ -187,8 +187,8 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/ui/manifest.webmanifest"),
     ),
     (
-        "nsh-math.82747787d7.wasm",
-        include_bytes!("../../../assets/ui/nsh-math.82747787d7.wasm"),
+        "nsh-math.8525c28d60.wasm",
+        include_bytes!("../../../assets/ui/nsh-math.8525c28d60.wasm"),
     ),
     (
         "nsh-math.cc869361ca.bin",
@@ -215,7 +215,7 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/ui/nsh.18c164d87a.js"),
     ),
     (
-        "nsh.3b4a338232.wasm",
-        include_bytes!("../../../assets/ui/nsh.3b4a338232.wasm"),
+        "nsh.27b84d7c71.wasm",
+        include_bytes!("../../../assets/ui/nsh.27b84d7c71.wasm"),
     ),
 ];

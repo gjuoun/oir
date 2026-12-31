@@ -9,7 +9,8 @@ import {
 	formatTokenCount,
 	groupRenderBlocks,
 	isStreamingTail,
-	jobTreeRows,
+	maxSeqOf,
+	tabsFromJobs,
 	loadSessionDetail,
 } from "../lib/detail.ts";
 import type { DisplayBlock, RenderBlock, SessionDetailData, ToolCallBlock } from "../lib/detail.ts";
@@ -34,7 +35,7 @@ export interface ConversationSheetProps {
 	client: DaemonClient;
 	sessionId: string;
 	daemonLabel?: string;
-	defaultJobsOpen?: boolean;
+	rootSessionId?: string;
 	onClose: () => void;
 	onOpenSession?: (sessionId: string) => void;
 }
@@ -96,7 +97,7 @@ function BlockView(props: {
 		const b = props.block;
 		return b.type === "text" ? readableText(b.text) : "";
 	};
-	const isStreamingTail = () => {
+	const isStreamingBlock = () => {
 		const b = props.block;
 		return b.type === "text" && props.streamingTailKey !== "" && blockKey(b) === props.streamingTailKey;
 	};
@@ -124,7 +125,7 @@ function BlockView(props: {
 				) : (
 					<View class="gap-1 rounded-md bg-surface px-3 py-2">
 						<Text class="text-xs text-muted-foreground">{textRole()}</Text>
-						<Markdown text={textBody()} tone="default" streaming={isStreamingTail()} />
+						<Markdown text={textBody()} tone="default" streaming={isStreamingBlock()} />
 					</View>
 				)
 			) : null}
@@ -178,13 +179,12 @@ function Conversation(props: ConversationSheetProps) {
 	const loading = signal(true);
 	const error = signal<string | null>(null);
 	const liveStatus = signal("connecting…");
-	const eventCount = signal(0);
 	const historyMaxSeq = signal(0);
-	const jobsOpen = signal(props.defaultJobsOpen ?? false);
 	const expanded = signal<Record<string, boolean>>({});
 
 	effect(() => {
 		const sessionId = props.sessionId;
+		const rootIdValue = props.rootSessionId ?? sessionId;
 		const client = untracked(() => props.client);
 		let cancelled = false;
 		let feed: SessionEventFeed | null = null;
@@ -192,20 +192,19 @@ function Conversation(props: ConversationSheetProps) {
 		loading.set(true);
 		error.set(null);
 		liveStatus.set("loading history…");
-		jobsOpen.set(props.defaultJobsOpen ?? false);
 		expanded.set({});
 		historyMaxSeq.set(0);
 		void (async () => {
 			try {
-				const data: SessionDetailData = await loadSessionDetail(client, sessionId);
+				const data: SessionDetailData = await loadSessionDetail(client, sessionId, { rootSessionId: rootIdValue });
 				if (cancelled) return;
 				feed = new SessionEventFeed(data.normalized, data.nextSinceSeq);
 				summary.set(data.summary);
 				blocks.set(feed.getBlocks());
-				eventCount.set(feed.getEvents().length);
-				historyMaxSeq.set(data.normalized.reduce((max, e) => Math.max(max, e.seq), 0));
+				historyMaxSeq.set(maxSeqOf(data.normalized));
 				jobs.set(data.jobs);
 				jobsError.set(data.jobsError ?? null);
+				if (cancelled) return;
 				loading.set(false);
 				liveStatus.set("connecting live…");
 				if (cancelled) return;
@@ -221,7 +220,6 @@ function Conversation(props: ConversationSheetProps) {
 						if (e.sessionId && e.sessionId !== sessionId) return;
 						if (f.addLiveFrame(e)) {
 							blocks.set(f.getBlocks());
-							eventCount.set(f.getEvents().length);
 						}
 					},
 				});
@@ -242,8 +240,7 @@ function Conversation(props: ConversationSheetProps) {
 	});
 
 	const currentSummary = () => summary();
-	const jobRows = () => jobTreeRows(jobs());
-	const descendants = () => jobRows().filter((r) => r.depth > 0).length;
+	const tabs = () => tabsFromJobs(props.rootSessionId ?? props.sessionId, jobs());
 	const jobStatus = () => {
 		const list = jobs()?.jobs ?? [];
 		const bySession = list.find((x) => x.session_id === props.sessionId);
@@ -274,28 +271,25 @@ function Conversation(props: ConversationSheetProps) {
 
 	return (
 		<View class="h-full flex-1 gap-0">
-			<View class="flex-row items-center gap-2 border-b border-border px-4 py-3">
-				<View class="flex-1 gap-0.5">
+			<View class="gap-1 border-b border-border px-4 py-2">
+				<View class="flex-row items-center gap-2">
 					<Text class="text-sm font-semibold text-foreground">
 						{currentSummary()?.title || currentSummary()?.id || props.sessionId}
 					</Text>
 					<Text class="text-xs text-muted-foreground">
-						{props.daemonLabel ?? ""}
+						{`${props.sessionId} · ${props.daemonLabel ?? ""}`}
 					</Text>
-				</View>
-				<View class="flex-row items-center gap-1.5">
 					<Dot tone={activity().tone} pulse={activity().tone === "primary"} />
 					<Text class="text-xs text-muted-foreground">{activity().text}</Text>
+					<View class="flex-1" />
+					<Button
+						variant="ghost"
+						size="icon"
+						icon="x"
+						accessibilityLabel="Close"
+						onPress={() => props.onClose()}
+					/>
 				</View>
-				<Button
-					variant="ghost"
-					size="icon"
-					icon="x"
-					accessibilityLabel="Close"
-					onPress={() => props.onClose()}
-				/>
-			</View>
-			<View class="border-b border-border px-4 py-2">
 				<Text class="text-xs text-muted-foreground">
 					{currentSummary()
 						? `${currentSummary()!.model || "—"} · effort ${currentSummary()!.effort || "—"} · ${formatTokenCount(currentSummary()!.tokens_in_total ?? 0)}↑ ${formatTokenCount(currentSummary()!.tokens_out_total ?? 0)}↓ · ${relativeTime(currentSummary()!.updated_ns)}`
@@ -307,38 +301,37 @@ function Conversation(props: ConversationSheetProps) {
 					<Text class="text-xs text-destructive">{`Failed to load session: ${error()}`}</Text>
 				) : null}
 			</View>
-			<View class="border-b border-border px-4 py-2">
-				<Collapsible
-					open={jobsOpen()}
-					onToggle={() => jobsOpen.set(!jobsOpen())}
-					title="swarm"
-					summary={
-						jobsError()
-							? `unavailable · ${jobsError()}`
-							: `${descendants()} agent(s) · ${eventCount()} event(s)`
-					}
-				>
-					<View class="gap-1 pt-2">
-						{jobRows().length === 0 ? (
-							<Text class="text-xs text-muted-foreground">No job data.</Text>
-						) : null}
-						{jobRows().map((row) => (
-							<View
-								class="flex-row items-center gap-2 rounded-md px-2 py-1 hover:bg-selection"
-								onPress={() => {
-									if (row.sessionId && row.sessionId !== props.sessionId) {
-										props.onOpenSession?.(row.sessionId);
-									}
-								}}
+			<View class="gap-1 border-b border-border px-4 py-2">
+				{jobsError() ? (
+					<Text class="text-xs text-warning">{`swarm unavailable · ${jobsError()}`}</Text>
+				) : null}
+				<View class="flex-row items-center gap-1.5">
+					{tabs().map((tab) => (
+						<View
+							class={
+								tab.sessionId === props.sessionId
+									? "flex-row items-center gap-1.5 rounded-md border border-primary bg-selection px-2 py-1"
+									: "flex-row items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1"
+							}
+							onPress={() => {
+								if (tab.sessionId !== props.sessionId) {
+									props.onOpenSession?.(tab.sessionId);
+								}
+							}}
+						>
+							<Dot tone={toneForStatus(tab.status)} pulse={tab.status === "running"} />
+							<Text
+								class={
+									tab.sessionId === props.sessionId
+										? "text-xs font-medium text-foreground"
+										: "text-xs text-muted-foreground"
+								}
 							>
-								<Dot tone={toneForStatus(row.status)} />
-								<Text class="flex-1 text-xs text-foreground">
-									{`${row.title} (${row.sessionId || "—"}) — ${row.status}`}
-								</Text>
-							</View>
-						))}
-					</View>
-				</Collapsible>
+								{tab.label}
+							</Text>
+						</View>
+					))}
+				</View>
 			</View>
 			<View class="flex-1 min-h-0">
 				<List
@@ -382,7 +375,7 @@ export function ConversationSheet(props: ConversationSheetProps) {
 				client={props.client}
 				sessionId={props.sessionId}
 				daemonLabel={props.daemonLabel}
-				defaultJobsOpen={props.defaultJobsOpen}
+				rootSessionId={props.rootSessionId}
 				onClose={props.onClose}
 				onOpenSession={props.onOpenSession}
 			/>

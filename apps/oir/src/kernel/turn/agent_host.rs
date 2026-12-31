@@ -143,7 +143,6 @@ impl AgentHost {
             &self.tool_ctx,
             &self.params,
             &self.setup,
-            true,
         )
         .await
         {

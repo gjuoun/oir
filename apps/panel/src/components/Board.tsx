@@ -15,7 +15,6 @@ import type { BucketDef } from "../lib/board.ts";
 import { loadAggregatedSessions } from "../lib/sessions.ts";
 import type { AggregatedSessions, RootSessionRow } from "../lib/sessions.ts";
 import { Badge } from "../ui/Badge.tsx";
-import { ContextMenu } from "../ui/ContextMenu.tsx";
 import { Dot } from "../ui/Dot.tsx";
 import { Surface } from "../ui/Surface.tsx";
 
@@ -23,54 +22,38 @@ export interface BoardProps {
 	store: ConnectionStore;
 	/** Reactive connection states (the App-level signal accessor). */
 	connections: () => ConnectionState[];
-	onOpenSession: (
-		baseUrl: string,
-		sessionId: string,
-		opts?: { defaultJobsOpen?: boolean },
-	) => void;
+	onOpenSession: (baseUrl: string, sessionId: string) => void;
 }
 
-function SessionCard(props: {
-	row: RootSessionRow;
-	onOpen: (defaultJobsOpen?: boolean) => void;
-}) {
+function SessionCard(props: { row: RootSessionRow; onOpen: () => void }) {
 	const session = () => props.row.session;
 	return (
-		<ContextMenu
-			trigger={
-				<Surface class="gap-1.5 hover:bg-selection" onPress={() => props.onOpen(false)}>
-					<View class="gap-1.5">
-						<View class="flex-row items-center gap-2">
-							<Dot tone={toneForStatus(props.row.status)} pulse={props.row.status === "running"} />
-							<Text class="flex-1 text-sm font-medium text-foreground">
-								{session().title || session().id}
-							</Text>
-							<Text class="text-xs text-muted-foreground">
-								{relativeTime(session().updated_ns)}
-							</Text>
-						</View>
-						<Text class="text-xs text-muted-foreground">
-							{`${session().id} · ${props.row.daemonLabel} · ${session().model || "—"}`}
-						</Text>
-						{props.row.descendantCount ? (
-							<View class="flex-row">
-								<Badge tone="purple" icon="gitBranch">
-									{String(props.row.descendantCount)}
-								</Badge>
-							</View>
-						) : null}
-						{props.row.jobsError ? (
-							<Text class="text-xs text-warning">{`jobs unavailable · ${props.row.jobsError}`}</Text>
-						) : null}
-					</View>
-				</Surface>
-			}
-			items={[
-				{ id: "open", label: "Open conversation" },
-				{ id: "swarm", label: "View swarm" },
-			]}
-			onSelect={(id) => props.onOpen(id === "swarm")}
-		/>
+		<Surface class="gap-1.5 hover:bg-selection" onPress={() => props.onOpen()}>
+			<View class="gap-1.5">
+				<View class="flex-row items-center gap-2">
+					<Dot tone={toneForStatus(props.row.status)} pulse={props.row.status === "running"} />
+					<Text class="flex-1 text-sm font-medium text-foreground">
+						{session().title || session().id}
+					</Text>
+					<Text class="text-xs text-muted-foreground">
+						{relativeTime(session().updated_ns)}
+					</Text>
+				</View>
+				<View class="flex-row items-center gap-2">
+					<Text class="text-xs text-muted-foreground">
+						{`${session().id} · ${props.row.daemonLabel} · ${session().model || "—"}`}
+					</Text>
+					{props.row.descendantCount ? (
+						<Badge tone="purple" icon="gitBranch">
+							{String(props.row.descendantCount)}
+						</Badge>
+					) : null}
+				</View>
+				{props.row.jobsError ? (
+					<Text class="text-xs text-warning">{`jobs unavailable · ${props.row.jobsError}`}</Text>
+				) : null}
+			</View>
+		</Surface>
 	);
 }
 
@@ -135,11 +118,7 @@ export function Board(props: BoardProps) {
 				{(row) => (
 					<SessionCard
 						row={row()}
-						onOpen={(defaultJobsOpen) =>
-							props.onOpenSession(row().daemonBaseUrl, row().session.id, {
-								defaultJobsOpen: !!defaultJobsOpen,
-							})
-						}
+						onOpen={() => props.onOpenSession(row().daemonBaseUrl, row().session.id)}
 					/>
 				)}
 			</Each>

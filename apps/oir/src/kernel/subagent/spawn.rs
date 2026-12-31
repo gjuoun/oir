@@ -36,95 +36,12 @@ pub struct SpawnPlan {
 /// Validate limits/preset, record the parent agent_spawn event, create
 /// the job session, and seed a fork job. With `job_id`, continues that
 /// existing job instead. Blocking; async callers offload to a thread.
-#[allow(clippy::too_many_arguments)]
-pub fn prepare_spawn(
-    store: &mut Store,
-    parent_sid: &str,
-    parent_cwd: &Path,
-    call_id: &str,
-    input: &Value,
-    parent_head: &[Event],
-    mode: Subagents,
-    depth: u8,
-    limits: &Limits,
-    model: &str,
-    templates: &[Template],
-    resolver: Option<&ModelResolver>,
-) -> Result<SpawnPlan, SubagentError> {
-    prepare_spawn_mode(
-        store,
-        parent_sid,
-        parent_cwd,
-        call_id,
-        input,
-        parent_head,
-        mode,
-        depth,
-        limits,
-        model,
-        templates,
-        resolver,
-    )
-}
-
-/// Detached spawn for codemode inner agent calls: identical to
-/// prepare_spawn — the job session is created (parent_session set,
-/// `spawn_event` linked), fork seeding still happens, and the parent
-/// `agent_spawn` event is appended exactly as for a direct spawn, so
-/// the job enters the jobs projection and completion transitions
-/// apply. Resuming an existing job appends no new event.
-#[allow(clippy::too_many_arguments)]
-pub fn prepare_spawn_detached(
-    store: &mut Store,
-    parent_sid: &str,
-    parent_cwd: &Path,
-    call_id: &str,
-    input: &Value,
-    parent_head: &[Event],
-    mode: Subagents,
-    depth: u8,
-    limits: &Limits,
-    model: &str,
-    templates: &[Template],
-    resolver: Option<&ModelResolver>,
-) -> Result<SpawnPlan, SubagentError> {
-    prepare_spawn_mode(
-        store,
-        parent_sid,
-        parent_cwd,
-        call_id,
-        input,
-        parent_head,
-        mode,
-        depth,
-        limits,
-        model,
-        templates,
-        resolver,
-    )
-}
-
-/// Resolve the template's `model:` before any store write (OIR-174):
-/// no model -> `None` (child keeps the parent spec); a model the
-/// resolver cannot resolve -> explicit error, never a silent fallback.
-fn resolve_template_model(
-    template: &Template,
-    resolver: Option<&ModelResolver>,
-) -> Result<Option<ResolvedModel>, SubagentError> {
-    let Some(id) = template.model.as_deref() else {
-        return Ok(None);
-    };
-    let fail = |reason: String| SubagentError::UnresolvableModel {
-        template: template.name.clone(),
-        model: id.to_owned(),
-        reason,
-    };
-    let resolver = resolver.ok_or_else(|| fail("no model resolver configured".to_owned()))?;
-    resolver(id).map(Some).map_err(fail)
-}
-
+/// Detached (codemode inner) calls use this same entry: the parent
+/// agent_spawn event is recorded like a direct spawn, so the job
+/// enters the jobs projection; resuming an existing job appends
+/// nothing.
 #[allow(clippy::too_many_arguments, clippy::trivially_copy_pass_by_ref)]
-fn prepare_spawn_mode(
+pub fn prepare_spawn(
     store: &mut Store,
     parent_sid: &str,
     parent_cwd: &Path,
@@ -290,4 +207,23 @@ fn prepare_spawn_mode(
         resumed: false,
         name: job_name,
     })
+}
+
+/// Resolve the template's `model:` before any store write (OIR-174):
+/// no model -> `None` (child keeps the parent spec); a model the
+/// resolver cannot resolve -> explicit error, never a silent fallback.
+fn resolve_template_model(
+    template: &Template,
+    resolver: Option<&ModelResolver>,
+) -> Result<Option<ResolvedModel>, SubagentError> {
+    let Some(id) = template.model.as_deref() else {
+        return Ok(None);
+    };
+    let fail = |reason: String| SubagentError::UnresolvableModel {
+        template: template.name.clone(),
+        model: id.to_owned(),
+        reason,
+    };
+    let resolver = resolver.ok_or_else(|| fail("no model resolver configured".to_owned()))?;
+    resolver(id).map(Some).map_err(fail)
 }

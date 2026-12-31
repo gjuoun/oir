@@ -516,10 +516,6 @@ export function formatUpdatedNs(ns: number): string {
 	return d.toISOString().replace("T", " ").slice(0, 19);
 }
 
-export function formatCostMicro(micro: number): string {
-	return `$${((micro ?? 0) / 1_000_000).toFixed(2)}`;
-}
-
 export function formatStatusLabel(status: string, derived: boolean): string {
 	return derived ? `${status} (derived)` : status;
 }

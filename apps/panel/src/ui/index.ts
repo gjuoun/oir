@@ -8,8 +8,6 @@ export {
 	buttonVariantClass,
 } from "./Button.tsx";
 export type { ButtonSize, ButtonVariant } from "./Button.tsx";
-export { CardMenu, ContextMenu, contextMenuPopupClass, menuItemClass } from "./ContextMenu.tsx";
-export type { MenuItemData } from "./ContextMenu.tsx";
 export { Collapsible, collapsibleChevron } from "./Collapsible.tsx";
 export { Dot } from "./Dot.tsx";
 export { Field } from "./Field.tsx";

@@ -11,9 +11,9 @@
 | D1 | Markdown 用 nsh/base 原生 TextView（markdown prop），t03 只做 ui 封装（Markdown 组件 + classes 映射 + links 拦截过滤 + renderCodeBlock 接 CodeBlock），不引入任何新依赖 | 探针四项门槛全过：web 目标子集渲染带样式、classes 可强制气泡色、links=report 可拦截过滤且不打开、NSH 运行时 parse 探针通过（§1.2 证据 5）。代价是 wasm 体积（§4 第 1 项，待 Jun 确认）|
 | D2 | micromark/mdast 栈否决（本轮实测失败，非弃嫌） | nsh check 与 nsh package --target web 都能过，但 NSH 运行时探针报 document is not defined——其传递依赖 decode-named-character-reference 的 browser exports 指向用 document.createElement 的 DOM 实现（§1.2 证据 3） |
 | D3 | 子集契约由 TextView 原生覆盖：heading/bold/italic/inline code/code fence/link/list（嵌套与 task）/quote/paragraph/hr 全部原生渲染，另含 table/alerts/footnotes/math；wrapper 只管 tone classes、link 过滤、code 接管与 options 收窄（html/images 关闭） | 覆盖面超过原自研子集且经探针实证（§1.4）；marked lexer 路线存档为备选（证据 2 可用但体积与依赖面不占优），不做 hybrid |
-| D4 | 组件层缺口：t02 补 6 件（Icon、Button、Badge、Surface、ContextMenu、Collapsible），Markdown 与 CodeBlock 归 t03（TextView 封装）；Dot/Field 保留原 API | nsh/base 已有原语全部复用（Button/Collapsible/ContextMenu/MenuItem/Sheet/Dialog/Popover/Tooltip 等，§2.1）；缺口全是给原语穿 token 外衣而非造轮子 |
+| D4 | 组件层缺口：t02 补 6 件（Icon、Button、Badge、Surface、ContextMenu、Collapsible），Markdown 与 CodeBlock 归 t03（TextView 封装）；Dot/Field 保留原 API | nsh/base 已有原语全部复用（Button/Collapsible/ContextMenu/MenuItem/Sheet/Dialog/Popover/Tooltip 等，§2.1）；缺口全是给原语穿 token 外衣而非造轮子（注：ContextMenu wrapper 已于 t10 删除，见 §3.3） |
 | D5 | 布局沿用现状骨架（顶栏 + 五列看板 + 右侧 Sheet 560px），布局任务（t04）只换装与减负：卡片去 cost、顶栏去总 cost、控件文字转 icon（t03 只做 markdown 封装，不做布局减负；归属更正见 §5 对账注记） | 骨架已通过 Jun 验收（OIR-195），agent-2 的五列分桶与状态映射现行有效；本轮痛点是密度与渲染，不是结构（§3） |
-| D6 | 面板保持只读观察面：无 composer、无写操作；卡片右键菜单只有 view/navigation 动作（§3.3） | 现状 nsh.json capabilities 只有 loopback GET；任何写菜单项（stop/delete session 等）不在本轮 |
+| D6 | 面板保持只读观察面：无 composer、无写操作；卡片右键菜单已按 Jun 2026-12-31 反馈删除（t10），左键点卡开 Sheet、子代理导航改 Sheet 内 tab 条（§3.3） | 现状 nsh.json capabilities 只有 loopback GET；任何写菜单项（stop/delete session 等）不在本轮 |
 
 ## 1. Markdown 渲染
 
@@ -125,7 +125,7 @@ t03 单测面（src/lib/markdown.test.ts，nsh test）：linkActionFor 五例—
 | Sheet | side（top/bottom/left/right), open, onOpenChange({open, reason}), popupClass, backdropClass, autoFocus 等；modal 语义：打开期间焦点陷阱、Esc/backdrop 关闭；内容每次打开重建 | ConversationSheet 已用（side=right, w-[560px]） |
 | Dialog | open, onOpenChange, accessibilityLabel, animation, backdropClass, class | DaemonSwitcher 加 daemon 弹窗已用 |
 | Popover | popupClass, trigger | DaemonSwitcher 已用 |
-| ContextMenu | trigger, children（菜单项每次打开时生成）, presentation（auto/popover/sheet), popupClass, offset, margin, disabled, onOpenChange；次键点击/长按/Shift+F10/Menu 键打开。另有 items/onSelect 数据形态，但类型注明仅 iOS/Android 系统菜单用，web/桌面走 children | 未用，本轮卡片右键菜单用它 |
+| ContextMenu | trigger, children（菜单项每次打开时生成）, presentation（auto/popover/sheet), popupClass, offset, margin, disabled, onOpenChange；次键点击/长按/Shift+F10/Menu 键打开。另有 items/onSelect 数据形态，但类型注明仅 iOS/Android 系统菜单用，web/桌面走 children | 未用，本轮卡片右键菜单用它（注：ContextMenu wrapper 已于 t10 删除，见 §3.3） |
 | Menu / MenuItem / MenuSeparator / MenuBar / MenuButton | MenuItem 已确认字段：disabled, destructive（data-destructive 样式钩子）, checked, role, closeOnSelect，及 onSelect 类回调（以类型为准） | 未用，ContextMenu 的子项用 MenuItem |
 | Collapsible | open（受控，app 持状态）, reveal（原生高度弹簧动画）, revealSpring, content（关闭时不在树中，只在 open 时渲染）, children（常显区，trigger 由 app 自己放一个可按的 View 并翻转 open）；类型注明内容关闭时 out of the tree | 未用，ToolGroup 与 jobs 折叠用它 |
 | TextView | markdown/html/document 三入口；parse 静态解析；classes/styles 逐 part 上色（根 class 的文本样式传导各 part）；links=report（默认，onLinkPress 上报不开）或 open（走 openUrl 能力）；options={{ streaming: true }} 对流式半成品按闭合处理且按块复用；renderCodeBlock/renderCustom/renderImage/renderMath 接管点；codeBlockActions 内置 copy 动作 | 未用，本轮 chat 渲染主路线（D1，证据 5 按 (a)-(f) 逐项实测） |
@@ -142,7 +142,7 @@ t02 只做下面 6 件，全部在 apps/panel/src/ui/ 新增文件（Dot/Field �
 2. Button.tsx：包 base Button 的变体封装（variant primary/outline/ghost/danger × size sm/md/icon）。
 3. Badge.tsx：tone 徽标。
 4. Surface.tsx：卡片容器。
-5. ContextMenu.tsx：包 base ContextMenu + MenuItem 的数据驱动菜单（CardContextMenu 语义由此封装承载）。
+5. ContextMenu.tsx：包 base ContextMenu + MenuItem 的数据驱动菜单（CardContextMenu 语义由此封装承载）。（注：ContextMenu wrapper 已于 t10 删除，见 §3.3）
 6. Collapsible.tsx：包 base Collapsible 的受控折叠行（trigger 行内置）。
 
 明确延后（不在 t02，后续任务按 §1/§3 需要时做，勿在 t02 顺手实现）：
@@ -178,7 +178,7 @@ t02 只做下面 6 件，全部在 apps/panel/src/ui/ 新增文件（Dot/Field �
 - 包装 View：rounded-md border border-border p-3，tone 映射 bg-surface/bg-card/bg-background；onPress 存在时透传给 View（卡片整卡可点）。
 - 消费点：SessionCard、tool_call 卡、daemon 连接行、Sheet 内分组容器。
 
-5) ContextMenu 封装（src/ui/ContextMenu.tsx，导出 CardMenu 或同等命名）
+5) ContextMenu 封装（src/ui/ContextMenu.tsx，导出 CardMenu 或同等命名）（注：ContextMenu wrapper 已于 t10 删除，见 §3.3）
 - props: { trigger: JSX.Element; items: MenuItemData[]; onSelect: (id: string) => void; popupClass?: string }
 - MenuItemData = { id: string; label: string; icon?: IconName; disabled?: boolean }
 - 包装 base ContextMenu（trigger 透传、children 为 items 映射的 base MenuItem，MenuItem 的 onSelect 回调转 onSelect(id)）。默认 popupClass 给 bg-popover border border-border rounded-md p-1（token 已有）。
@@ -204,11 +204,11 @@ CodeBlock（src/ui/CodeBlock.tsx，经 renderCodeBlock 接入）：
 - props: { text: string; lang?: string | null; maxLines?: number }；renderCodeBlock 回调把 TextViewCodeBlock 的 code 与 language 喂进来（已验证可返回任意自有 View）。
 - 形态（t07 定版）：View（bg-background border border-border rounded-md p-2）内 Text（font-mono text-xs text-code）。CodeBlock 双重角色：经 Markdown 的 renderCodeBlock 接管全部围栏代码块，同时保留 ui/index.ts 的独立导出（截断纯函数 truncateLines 供外部使用）。
 - 截断纯函数（导出可测）：truncateLines(text, maxLines?) 返回 { shown, hiddenLines }，按行切、超限时 shown 为前 maxLines 行；组件在 hiddenLines 大于 0 时追加 muted 行（形如 … N more lines）。maxLines 缺省不截断。
-- 路线定版（t07，以深色方案多 token 实测为准；探针在 /tmp 副本用 CDP Emulation 强设 prefers-color-scheme=dark，主题为面板自身 nsh.json cssVars，样本含 ts/rs/python 三围栏的注释/关键字/字符串/数字/函数调用/标点加普通段落；截图 /tmp/oir196-t07-ab.png，逐 token 前景取计算样式并与截图内相邻盒面像素配对核验——A 盒面主色像素 rgb(62,66,61)、B 盒面 rgb(37,41,37)，与计算样式一致；截图人工阅览工具无输出，故以像素采样为准）：
+- 路线定版（t07，以深色方案多 token 实测为准；探针在 /tmp 副本用 CDP Emulation 强设 prefers-color-scheme=dark，主题为面板自身 nsh.json cssVars，样本含 ts/rs/python 三围栏的注释/关键字/字符串/数字/函数调用/标点加普通段落；截图 /tmp/oir196-t07-ab.png（captureBeyondViewport 渲染 artifact：路线 B 的区块被画成一字一行，颜色/配对不受影响，证据以逐 token 像素采样为准；viewport-fit 重截正确显示）：逐 token 前景取计算样式并与截图内相邻盒面像素配对核验——A 盒面主色像素 rgb(62,66,61)、B 盒面 rgb(37,41,37)，与计算样式一致；截图人工阅览工具无输出，故以像素采样为准）：
   - 路线 A（不接管，classes.codeBlockCode="text-code"，原生 palette）：各 token 对原生盒面 rgb(62,66,61) 的对比度为注释 rgb(125,122,114) 2.39:1、关键字 rgb(196,167,255) 5.03:1、纯文本/标点（即 text-code 琥珀 rgb(243,184,0)）5.69:1、变量/数字 rgb(245,178,122) 5.62:1、函数调用 rgb(130,184,255) 5.00:1、字符串 rgb(159,214,138) 6.07:1、rust 宏 rgb(111,211,216) 5.84:1。多数 token 达 AA，但注释在 ts/rs/python 三样本中均为 2.39:1，低于 4.5:1 目标，路线 A 整体不达标。
   - 路线 C（先行核查）：生成类型 .nsh/types/nsh/base.d.ts 的 TextViewClasses 与 TextViewStyles 只有 codeBlock/codeBlockHeader/codeBlockScroll/codeBlockCode/code 等整块分槽，没有逐 token 种类（keyword/string/number/comment/function）的分槽（EditorToken 仅供编辑器装饰色，非 TextView），无法按 token 种类重着色。退而求其次的整盒改色变体 C1（classes.codeBlock="bg-background"）实测盒面变 rgb(37,41,37)，注释升至 3.44:1 仍低于 4.5:1；C2（codeBlock="bg-black"）纯黑盒面下注释 4.90:1、其余 token 均达标，但纯黑不在 §2.3 的 token 色板内、与主题盒面（muted rgb(62,66,61)）脱节，不采用。
-  - 路线 B（定版落地）：renderCodeBlock 接管为 CodeBlock 单色，全部代码文本统一 text-code 琥珀 rgb(243,184,0) 在 bg-background rgb(37,41,37) 盒面上为 8.20:1，所有 token 种类同值达标；语言标签 muted rgb(140,143,137) 在同一盒面为 4.50:1。代价：丢失原生逐 token 高亮与原生盒面的 actions 外壳，以可读性优先。onPrimary 场景：CodeBlock 盒面恒为 bg-background，置于 bg-primary 用户气泡内时琥珀字对盒面仍为 8.20:1，气泡外段落仍走 toneClasses 的 primary-foreground，围栏在两种 tone 下均可读。
-  - 旧 9.42:1 声明撤回：该数字把琥珀前景误配了 sidebar 底色 rgb(27,29,27)（对该错误组合的算术本身为 9.42）。与实际相邻盒面正确配对后，琥珀对原生盒面为 5.69:1、对 CodeBlock 的 bg-background 盒面为 8.20:1。同时须注明：t05 spot-check「原生 token 普遍 1.35–2.03:1、紫 rgb(130,80,223)、rust rgb(149,56,0)」的宽泛说法未在本次 ts/rs/python 样本的原生 palette 中复现（关键字实测 rgb(196,167,255) 为 5.03:1），该宽泛表述不成立；但注释 2.39:1 的失败在三样本中一致复现，且无逐 token 重着色入口，故最终仍定版 B 而非 A。
+  - 路线 B（定版落地）：renderCodeBlock 接管为 CodeBlock 单色，全部代码文本统一 text-code 琥珀 rgb(243,184,0) 在 bg-background rgb(37,41,37) 盒面上为 8.20:1，所有 token 种类同值达标；语言标签 muted rgb(140,143,137) 在同一盒面为 4.50:1。代价：丢失原生逐 token 高亮与原生盒面的 actions 外壳（含内置 copy 动作已无），以可读性优先；长行现在换行（CodeBlock 的 Text 未设 wrap={false}、TextViewCodeBlock.wrap 未透传，原生为横向滚动）。onPrimary 场景：CodeBlock 盒面恒为 bg-background，置于 bg-primary 用户气泡内时琥珀字对盒面仍为 8.20:1，气泡外段落仍走 toneClasses 的 primary-foreground，围栏在两种 tone 下均可读。
+  - 旧 9.42:1 声明撤回：该数字把琥珀前景误配了 sidebar 底色 rgb(27,29,27)（对该错误组合的算术本身为 9.42）。与实际相邻盒面正确配对后，琥珀对原生盒面为 5.69:1、对 CodeBlock 的 bg-background 盒面为 8.20:1。同时须注明：t05 spot-check「原生 token 普遍 1.35–2.03:1、紫 rgb(130,80,223)、rust rgb(149,56,0)」是原生 palette 的 LIGHT 方案颜色（无头 Chrome 默认 prefers-color-scheme），而面板主题固定深色、t07 探针强设 dark 后测得的是 DARK 方案变体（关键字 rgb(196,167,255) 为 5.03:1 等）；原生 palette 随 prefers-color-scheme 切换，故两组数字并存而非互相否定。路线 B 决定仍成立：A 在深色方案下注释 2.39:1 不达 AA（且无逐 token 重着色入口），在浅色方案下多数 token 亦不达 AA，故定版 B 而非 A。
   - classes.codeBlockCode 的保留：Markdown 仍传 codeBlockCode="text-code"（两 tone 一致），接管后围栏由 CodeBlock 内部的 text-code 类实际着色，该 classes 项对被接管的围栏不再生效，仅在原生渲染路径下给纯文本 run 着色，保留它使两条路径的声明一致。
 
 t03 任务单（fresh runner 顺序执行）：
@@ -229,7 +229,7 @@ t03 任务单（fresh runner 顺序执行）：
 
 ### 3.1 布局草图（沿用现状结构，标注本轮变化）
 
-现状结构（实读）：App.tsx 顶栏一行（标题 + DaemonSwitcher + flex 占位）→ Board（概览条：五桶计数 + 总量文字；下方 Scroll 横向五列，每列列头 + Each 卡片）→ 选中后 ConversationSheet 以右侧 Sheet 覆盖（560px）。本轮不变此骨架，只做三类事：卡片/顶栏减负（去 cost）、文字控件转 icon、卡片挂右键菜单与 chat 内容换 Markdown/折叠（后者由 markdown 与 chat 任务完成，布局任务只预留容器形态）。
+现状结构（实读）：App.tsx 顶栏一行（标题 + DaemonSwitcher + flex 占位）→ Board（概览条：五桶计数 + 总量文字；下方 Scroll 横向五列，每列列头 + Each 卡片）→ 选中后 ConversationSheet 以右侧 Sheet 覆盖（560px）。本轮不变此骨架，只做三类事：卡片/顶栏减负（去 cost）、文字控件转 icon、信息密度紧凑（卡片与 Sheet 头部各 1-2 行）、子代理 peers 改为 tab 切换、删除卡片右键菜单（左键开 Sheet），chat 内容换 Markdown/折叠。
 
 草图（变化点用星号）：
 
@@ -240,11 +240,11 @@ t03 任务单（fresh runner 顺序执行）：
 │ ●N running  ◐N queued  ●N done  ●N failed  ●N stopped          │  五桶计数条（保留）
 │ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐             │
 │ │● 标题        2m│ │● 标题        …│ │…             │             │  卡片：标题行保留
-│ │id · daemon · m│ │               │ │  右键菜单挂整卡│            │  副行保留；meta 行去 cost/tokens(*)
+│ │id · daemon · m│ │               │ │  无右键菜单，左键开│            │  副行保留；meta 行去 cost/tokens(*)
 │ │[* 👥⑂ 2]      │ │               │ │               │            │  后代数改 Badge+图标(*)
 │ └──────────────┘ └──────────────┘ └──────────────┘             │
 └────────────────────────────────────────────────────────────────┘
-点卡 → 右侧 Sheet 560px（现状；内部：头[状态点+活动文字+*×icon关闭] / meta 一行[*去cost] / jobs 折叠行[*icon] / chat List）
+点卡 → 右侧 Sheet 560px（内部：紧凑头 2 行[标题·id·daemon·状态点+活动文字+×icon关闭 / meta 一行] / 子代理 tab 条[主会话+各子代理，Dot+标题，点 tab 切会话，自根会话 jobs 构建故看子会话时 tab 条仍稳定] / chat List）
 ```
 
 ### 3.2 当前触点清单（文件与行号以本次实读为准，均为近似行号）
@@ -257,22 +257,26 @@ t03 任务单（fresh runner 顺序执行）：
 
 文字控件转 icon（其余纯文字按钮保留文字，见表注明）：
 - ConversationSheet.tsx 关闭钮「Close」文字 Button（约 L247-252）：改 ui Button 的 icon 变体 + Icon x，accessibilityLabel="Close"（Jun 点名的例子）。
-- ConversationSheet.tsx tool 卡头行：完成态「✓」/进行态「●」字符（约 L95-97）改 Icon check（完成）与 Dot pulse（进行，复用现有 Dot）；展开箭头 ▾/▸（约 L102）改 Icon chevronDown/chevronRight。custom 行同款箭头（约 L122）、jobs 折叠行箭头（约 L272）同样处理，且与 Collapsible 封装的内置 trigger 行合并（折叠行统一走封装，不再手写箭头）。
+- ConversationSheet.tsx tool 卡头行：完成态「✓」/进行态「●」字符（约 L95-97）改 Icon check（完成）与 Dot pulse（进行，复用现有 Dot）；展开箭头 ▾/▸（约 L102）改 Icon chevronDown/chevronRight。custom 行同款箭头（约 L122）、jobs 折叠行箭头同样处理（该 swarm 折叠行已于 t10 删除，改为 tab 条，见下方 t10 段，其余折叠行统一走 Collapsible 封装）。
 - DaemonSwitcher.tsx：Popover trigger 的下拉箭头字符改 Icon chevronDown（label 文字保留）；「+ Daemon」改 plus 图标 + 文字（e2e 影响见 §3.5）。Reconnect/Disconnect/Delete/Cancel/Add connect 保留文字标签（动作语义靠文字，icon 化无收益且伤可读性），仅切换到 ui Button 变体（Delete 用 danger）。
 - SessionCard 的后代标记「⑂ N」纯文字（约 L58-60）：改 Badge（gitBranch 图标 + 计数），Surface 卡内一行。
+信息密度与子代理 tab（Jun 2026-12-31 新反馈，t10 落地）：
+- SessionCard 压到 2 行：行1 Dot+标题+相对时间；行2 id · daemon · model 与后代 Badge 内联（flex-row，仅 descendantCount 时显示 Badge），jobsError 行保留。无 per-info 多行。
+- ConversationSheet 页眉压到 2 行：行1 标题（text-sm font-semibold）· id · daemonLabel · 状态（Dot+活动文字）内联，Close icon Button 在右（accessibilityLabel 仍为 Close）；行2 meta 一行 model · effort · tokens · 相对时间，loading 与 error 态保留。
+- swarm Collapsible 删除，改为 tab 条：detail.ts 的 tabsFromJobs(mainId, payload) 纯函数自根会话的 jobs 树构建 tabs（主会话 tab 在首位 + depth>0 且 sessionId 非空的去重子会话，label 为 row.title，带状态 Dot）。App 的 SelectedSession 持 {baseUrl, rootSessionId, sessionId}：点卡时 rootSessionId=sessionId=被点会话，点 tab 只改 sessionId，故看子会话时 tab 条仍自根会话构建、稳定可见；ConversationSheet 以 rootSessionId（缺省回退 sessionId）取 jobs，真 jobsError 时在 tab 条附近显式 swarm unavailable。空 jobs 树时只剩主 tab。defaultJobsOpen wiring 已全删。
+- ContextMenu wrapper 无其他消费者后删除：ui/ContextMenu.tsx、其 ui/index.ts barrel 导出与 ui.test.ts 的 contextMenuPopupClass/menuItemClass 引用一并不存；左键点卡开 Sheet，无右键菜单。
 
 连续 Tool Use 分组缝（chat 任务接入点，非本节布局任务动作）：
 - transcript 数据模型在 src/lib/detail.ts：normalizeRestEvent/normalizeStreamEvent 归一为 NormalizedEvent，再由 buildRenderBlocks（约 L460 起）按 messageId 合并 text、按 toolCallId 配对 tool_call，输出 RenderBlock[]（类型约 L444-458：text/tool_call/run_started/run_finished/custom 四类）。ConversationSheet.tsx 的 BlockView 按 RenderBlock 类型分派渲染，List 以 blockKey（board.ts 约 L108）为 key。
-- 分组纯函数落点：detail.ts 紧邻 buildRenderBlocks 新增 groupRenderBlocks(blocks): DisplayBlock[]，DisplayBlock = RenderBlock | { type: "tool_group", key, blocks: tool_call 块数组, complete }。规则：相邻 tool_call 块连成 run，run 长度 ≥2 合为一组（run_started/run_finished/custom/text 均断开 run，长度 1 的保持单块原样）；key 取首块 startSeq 拼 toolgroup 前缀（追加帧时首块不变，key 稳定）；complete 为组内全 complete。board.ts 的 blockKey 增 tool_group 分支返回该 key。
+- 分组纯函数落点：detail.ts 紧邻 buildRenderBlocks 新增 groupRenderBlocks(blocks): DisplayBlock[]，DisplayBlock = RenderBlock | { type: "tool_group", key, blocks: tool_call 块数组, complete }。规则：相邻 tool_call 块连成 run，run 长度 ≥2 合为一组（run_started/run_finished/custom/text 均断开 run，长度 1 的保持单块原样）；key 取首块 startSeq 拼 toolgroup 前缀（追加帧时首块不变，key 稳定）；complete 为组内全 complete。board.ts 的 blockKey 保持不变（只处理 RenderBlock，签名未动）；落地代码在 ConversationSheet 的 List keyExtractor 内联处理 tool_group：(b) => (b.type === "tool_group" ? b.key : blockKey(b))。
 - 渲染接法：BlockView 增加 tool_group 分派 → ui Collapsible（t02 第 6 件）默认关闭，标题形如 N tool calls，summary 为组内最后一个工具名（复用 board.ts 的 lastPendingTool 思路取尾），展开后逐块渲染原 tool_call 卡。单测在 detail.test.ts：空数组、单个 tool 不分组、两个相邻合一组、被 text 断开不合、被 run_finished 断开不合、未完成组 complete 为 false、追加帧后已分组 key 不变。
 - 无 composer（重申）：Sheet 内不画任何输入框；List 保持 initialScrollAtEnd 与贴底跟随现状逻辑不动。
 
-### 3.3 卡片右键菜单（view/navigation-only，硬约束）
+### 3.3 卡片右键菜单（已删除，Jun 2026-12-31 反馈）
 
-- 挂载点：SessionCard 整卡（View onPress 开 Sheet 保持；ContextMenu trigger 包整卡）。base ContextMenu 的次键/长按/Shift+F10 打开语义由原语负责；左键开 Sheet 与右键菜单互不吞噬需在 web 目标实测（unverified，列为布局任务 spike）。
-- 菜单项（全部 view/navigation，label 草案）：Open conversation（打开该 session 的 Sheet，同左键）；View swarm（打开 Sheet 且 jobs 折叠行预展开：需给 ConversationSheet 加可选 prop defaultJobsOpen，jobsOpen 信号初值取它，小改可接受）。Copy session ID 不进首版（NSH 剪贴板 API 未确认，见 §4）。
-- 明确排除项：Stop/Restart/Delete session、打开 daemon 管理、任何需要 POST/写操作的动作。本面板 nsh.json capabilities 只有 loopback GET，不要为菜单项扩 capability。
-- 张力提示（写给 Jun 确认，见 §4）：Linear 式卡片菜单的用户预期多为 issue 操作（改状态/指派），本菜单只有导航动作，可能显得「菜单里没东西可干」。这是只读观察面的必然取舍，文案上用 Open/View 动词明确意图，不假装有操作能力。
+- 已删除：SessionCard 不再挂 ContextMenu，左键点卡直接打开 Sheet；Open conversation / View swarm 两项菜单与 defaultJobsOpen 预展开 wiring 一并删除。ui/ContextMenu.tsx 无其他消费者，已连同 ui/index.ts barrel 导出与 ui.test.ts 的 contextMenuPopupClass/menuItemClass 引用删除。
+- 子代理导航改由 Sheet 内 tab 条承担（见 3.2 节 t10 段）：打开根会话 Sheet 后点子代理 tab 即可切换会话，不再经卡面菜单。
+- 明确排除项不变：Stop/Restart/Delete session 等写操作不进面板；panel 的 nsh.json capabilities 仍只有 loopback GET，不为菜单扩 capability。
 
 ### 3.4 e2e-web.mjs 需同步的选择器（现行脚本为纯文本 selector，逐项对账）
 
@@ -289,8 +293,10 @@ t03 任务单（fresh runner 顺序执行）：
 | live marker 子串 | SSE 到达断言 | marker 为 mock 回声的 assistant 文本，落在 text 块不在 tool 块；ToolGroup 默认折叠只收 tool_call 块（折叠时内容不在树中），不影响 marker 可见性。前提：List 初始贴底保持（现 initialScrollAtEnd=true） | 保贴底；若后续 marker 落入折叠区则改断言策略（处理时再议） |
 | Close（从未被 selector 点击） | 无 | 图标化安全 | 无（点击路径不变的断言：无） |
 | cost 相关文字 | 无 selector 断言 | 删 cost 不破 e2e | 无 |
+| Open conversation / View swarm（旧右键菜单项） | 旧 context-menu 步骤 | 已删除（t10） | 改为左键点卡开 Sheet；断言前先真右键点卡 (+ Shift+F10 fallback）尝试开菜单，再断言两项菜单文字 absent（t12：步骤真开菜单，非仅查 DOM） |
+| 子代理 tab（子会话标题 / 子会话 id） | Sheet 内 tab 条 | 新增（t10，t12 收紧断言） | 先结构断言 tab 条：主/子两 label 为同一 tab 行内的兄弟节点（同行 y + 公共祖先高度 <100px），且基线根视图内容含根 prompt、不含子回复；点 child tab 后 settle 至子视图独有内容落地（页眉 `<childId> · ` 在、内容区根 prompt 缺席、mock 子回复专属字符串在、loading 消失）再断言；点主 tab 后必须先在 CDP Network trace 观测到根 refetch（`/api/sessions/<rootId>` 或 `/api/stream?session_id=<rootId>`）才断言回主（页眉 `<rootId> · ` 在、内容区含根 prompt、子回复缺席），并在此之后才关 Sheet；child 经 jobs API 在 jobs 树中定位，不假设 sessions 顺序 |
 
-补充：脚本的对话打开步骤靠点 seedId 所在卡面中心点；ContextMenu 包裹整卡后左键行为须保持（§3.3 spike 结果决定是否需改点位策略）。
+补充：脚本的对话打开步骤靠点 seedId 所在卡面中心点并左键开 Sheet（右键菜单已删除，t10）；Sheet 开闭判定由旧 swarm 行的 event(s) 文字改为页眉 meta 的 effort 文字；tab 点击用 tabPair/settleTabPair（在 Session conversation 内定位主/子同行 tab 对，待坐标 settle 后再点击，避免页眉同名标题误触与 Sheet 移动中误点）。
 
 ### 3.5 挂载点零改动复核法（供各任务收尾自查）
 
@@ -299,25 +305,31 @@ t03 任务单（fresh runner 顺序执行）：
 
 按重要性排序；第 1-3 项建议在相关任务开工前得到 Jun 回复，其余可由各任务 spike 自行烧掉并回写本节状态。
 
-1. （决定）TextView 路线的体积取舍：采用原生 TextView 后零新依赖、原生排版/流式/高亮，但 web 整包由 6.3 MB 增至 10.5 MB（app.js 零增量，主 wasm 4.6 MB 增至 7.3 MB 并新增 1.5 MB 的 nsh-math wasm，证据 5(f)）。备选 marked 路线只增约 64 KB raw app.js（20 KB gz）但要背一个依赖与自写渲染层。panel 为内嵌静态站点，体积敏感度请 Jun 拍板：接受 TextView 体积换原生能力，还是回退 marked 备选（证据 2 与附录探针可复现）。状态（t08 对账）：已按默认接受 TextView 体积落地（t03 起 +4.2MB 已在构建内），marked 回退仍存档、可逆；待 Jun 终认。
-2. （决定）openUrl capability：TextView 的 links 有两态——report（默认，只上报 onLinkPress，什么都不打开）与 open（经 openUrl 打开外部链接，须 nsh.json 授予 openUrl capability，否则运行时拒绝，证据 5(d) 的控制台原文为证）。现状 nsh.json 无此 capability。两个选项请 Jun 二选一：(A) 授予，仅 https（capabilities 写 openUrl 带 schemes 只含 https，或布尔 true，以 nsh.json schema 实测为准），此时只有 linkActionFor 放行的 https 例（五例之例 1）真打开；这会把 apps/panel/nsh.json 加入 t03 的 files（lead 拥有该 map 变更，本方案只提出、不默认执行），与第 0 节 D6「只读观察面」的关系是仅放行出站打开网页这一个方向，不引入任何写操作。(B) 不授予，链接保持 report-only：样式可辨但点击永远无动作（t03 的 canOpen 恒为 false）。按 D6 保守默认先按 (B) 的行为落地，(A) 待 Jun 批准后一行切换；不得在任何任务里静默认定 (A)。状态（t08 对账）：按 (B) 落地——nsh.json 无 openUrl capability，Markdown 的 canOpen 恒 false，链接 report-only 点击无动作（https 例动作 ignore）；若将来批 (A)，须同步改 nsh.json 并把 canOpen 接为 true。
-3. （决定）卡面信息减负尺度：默认提案是卡面删 cost 与 tokens 两段（只留标题/id/daemon/model/相对时间/后代徽标），Sheet meta 行保留 tokens 只删 cost。若 Jun 认为卡面 tokens 应保留，一行回滚（改回 SessionCard meta 行拼接），不影响其他决定。状态（t08 对账）：已按默认提案落地（t04 删除卡面 meta 行 tokens+cost，顶栏删总 cost；Sheet meta 行保留 tokens 只删 cost）。
-4. （决定）右键菜单只做导航（Open conversation / View swarm）的取舍是否接受（第 3.3 节）。若期望更多动作，需要先有 daemon 侧写 API 与 capability 变更，那是独立后端任务，不在本 ms 组件/布局范围内。状态（t08 对账）：已按默认落地——菜单仅 Open conversation/View swarm 两项导航动作（Board.tsx），t04 e2e 已验。
-5. （决定）icon 化范围的窄口径：本方案把纯文字换 icon 收窄为控件类可图标化元素（关闭钮、折叠箭头、展开状态符、+ Daemon 的加号、后代徽标），Reconnect/Disconnect/Delete/Cancel/Add connect 等动作按钮保留文字标签（第 3.2 节）。这是对 Jun 原话「能用 icon 的地方用 icon」的窄读——若 Jun 期望动作按钮也全部图标化（如删除只剩垃圾桶图标、断开只剩图标），请在本项明示，布局任务按同一批清单改（并同步 e2e 的文字 selector，见第 3.4 节）。状态（t08 对账）：已按窄口径落地——Reconnect/Disconnect/Delete/Cancel/Add connect 保留文字标签，仅关闭钮、折叠箭头、状态符与徽标图标化。
-6. risk/spike（t08 对账后状态）：已烧掉销项——Icon 上色（tint-* class 落地生效，ui.test.ts 覆盖，见 §2.3 落地注记）；ContextMenu 整卡挂载 + 左键开 Sheet 共存（t04 e2e 步骤 12-16 含右键菜单已验，见 §5）；NSH bundling 依赖（证据 0-2）的结论在 TextView 零依赖路线下 moot；Text 嵌套 onPress 在 TextView 路线下 moot（链接由 TextView 自身处理）。仍 open：flex-wrap、List 虚拟化下长会话贴底的极端样本（见第 7 项）、剪贴板 API（见第 9 项）；每项失败都有本文档的退路，但退路落地会产生决策变更需回写。
+1. （决定）TextView 路线的体积取舍：采用原生 TextView 后零新依赖、原生排版/流式/高亮，但 web 整包由 6.3 MB 增至 10.5 MB（app.js 零增量，主 wasm 4.6 MB 增至 7.3 MB 并新增 1.5 MB 的 nsh-math wasm，证据 5(f)）。备选 marked 路线只增约 64 KB raw app.js（20 KB gz）但要背一个依赖与自写渲染层。panel 为内嵌静态站点，体积敏感度请 Jun 拍板：接受 TextView 体积换原生能力，还是回退 marked 备选（证据 2 与附录探针可复现）。状态：Jun 2026-12-31 已确认，按已落地默认执行（t03 起 +4.2MB 已在构建内），marked 回退仍存档、可逆。
+2. （决定）openUrl capability：TextView 的 links 有两态——report（默认，只上报 onLinkPress，什么都不打开）与 open（经 openUrl 打开外部链接，须 nsh.json 授予 openUrl capability，否则运行时拒绝，证据 5(d) 的控制台原文为证）。现状 nsh.json 无此 capability。两个选项请 Jun 二选一：(A) 授予，仅 https（capabilities 写 openUrl 带 schemes 只含 https，或布尔 true，以 nsh.json schema 实测为准），此时只有 linkActionFor 放行的 https 例（五例之例 1）真打开；这会把 apps/panel/nsh.json 加入 t03 的 files（lead 拥有该 map 变更，本方案只提出、不默认执行），与第 0 节 D6「只读观察面」的关系是仅放行出站打开网页这一个方向，不引入任何写操作。(B) 不授予，链接保持 report-only：样式可辨但点击永远无动作（t03 的 canOpen 恒为 false）。按 D6 保守默认先按 (B) 的行为落地，(A) 待 Jun 批准后一行切换；不得在任何任务里静默认定 (A)。状态：Jun 2026-12-31 已确认，按已落地默认执行——nsh.json 无 openUrl capability，Markdown 的 canOpen 恒 false，链接 report-only 点击无动作（https 例动作 ignore）；若将来批 (A)，须同步改 nsh.json 并把 canOpen 接为 true。
+3. （决定）卡面信息减负尺度：默认提案是卡面删 cost 与 tokens 两段（只留标题/id/daemon/model/相对时间/后代徽标），Sheet meta 行保留 tokens 只删 cost。若 Jun 认为卡面 tokens 应保留，一行回滚（改回 SessionCard meta 行拼接），不影响其他决定。状态：Jun 2026-12-31 已确认，按已落地默认执行（t04 删除卡面 meta 行 tokens+cost，顶栏删总 cost；Sheet meta 行保留 tokens 只删 cost）。
+4. （决定，已被 Jun 2026-12-31 新反馈取代）右键菜单已删除，不再提供 Open conversation / View swarm 菜单项（第 3.3 节）。若期望更多动作，需要先有 daemon 侧写 API 与 capability 变更，那是独立后端任务，不在本 ms 组件/布局范围内。状态：已被 Jun 2026-12-31 新反馈取代，按已删除落地执行——无 Open conversation/View swarm 菜单项，左键点卡直接开 Sheet，子代理导航改由 Sheet 内 tab 条承担（t10，见第 3.3 节）。
+5. （决定）icon 化范围的窄口径：本方案把纯文字换 icon 收窄为控件类可图标化元素（关闭钮、折叠箭头、展开状态符、+ Daemon 的加号、后代徽标），Reconnect/Disconnect/Delete/Cancel/Add connect 等动作按钮保留文字标签（第 3.2 节）。这是对 Jun 原话「能用 icon 的地方用 icon」的窄读——若 Jun 期望动作按钮也全部图标化（如删除只剩垃圾桶图标、断开只剩图标），请在本项明示，布局任务按同一批清单改（并同步 e2e 的文字 selector，见第 3.4 节）。状态：Jun 2026-12-31 已确认，按已落地默认执行——Reconnect/Disconnect/Delete/Cancel/Add connect 保留文字标签，仅关闭钮、折叠箭头、状态符与徽标图标化。
+6. risk/spike（t08 对账后状态）：已烧掉销项——Icon 上色（tint-* class 落地生效，ui.test.ts 覆盖，见 §2.3 落地注记）；ContextMenu 整卡挂载（t04 已验，后于 t10 按 Jun 反馈删除，见 §3.3）；NSH bundling 依赖（证据 0-2）的结论在 TextView 零依赖路线下 moot；Text 嵌套 onPress 在 TextView 路线下 moot（链接由 TextView 自身处理）。仍 open：flex-wrap、List 虚拟化下长会话贴底的极端样本（见第 7 项）、剪贴板 API（见第 9 项）；每项失败都有本文档的退路，但退路落地会产生决策变更需回写。
 7. risk（已大幅缓解）：流式长 transcript 的性能。旧 marked 路线需每帧对整段文本重跑 lexer（与现行 buildRenderBlocks 全量重建同为平方级隐患）；TextView 的 streaming 模式按块复用、只重渲染变化块（探针 (e)），该特定风险消除。剩余风险是 List 虚拟化与 TextView 组合在超长会话下的实测表现，由 chat 任务以长会话样本验证，必要时在该任务内做块级 memo，不改本节契约。
 8. risk：原生能力随 nsh 升级的回归面——TextView 的 parse 形态、classes 上色与 links 行为都绑定 NSH 0.11.1 的运行时实现；未来升级 nsh 时需重跑证据 5 的探针 (a)(b)(d) 三项与第 1.4 节单测面。marked 备选存档期间其探针亦在附录可复现（回退成本只在依赖面，不在结论面）。
 9. open/unverified：NSH 剪贴板 API（Copy session ID 的前提，及 codeBlockActions 内置 copy 动作在 web 目标的实际行为）未在类型与本轮探针中确认；图片渲染按第 1.4 节收窄为 alt 文本，若 Jun 期望真渲染图片需翻 options.images 并另议 CSP 与加载失败态；user 气泡内 onPrimary 色阶已探针验色值，实际可读性由 chat 任务截图终验。
 
-## 5. 验证结果（t08 收尾复跑，2026-12-31）
 
-本节数字来自 t08 在 t07 落地头上的本机复跑（`bash scripts/check.sh` 默认 stages + `cd apps/panel && bun run e2e:web`，退出码 0），非抄录各任务报告；与各基线数字的对账：rust 890、nsh 87、e2e 22 steps 三项均与 t07 基线一致，无差异。
+10. （决定）信息密度收紧（Jun 2026-12-31）：Board 卡片压到 2 行（标题行 + id·daemon·model 与后代 Badge 内联），ConversationSheet 页眉压到 2 行（标题·id·daemon·状态 + meta 一行），不删 meta 内容只并行。状态：t10 落地。
+11. （决定）子代理 peers 用 tab（Jun 2026-12-31）：Sheet 内以 tab 条替代 swarm 折叠列表，tab 自根会话 jobs 树构建（App 持 rootSessionId + 当前 sessionId），看子会话时 tab 条仍稳定可见可切回。状态：t10 落地，t12 收紧 e2e 断言——tab 步骤 settle 后以目标视图独有内容（子视图页眉/子回复/根 prompt 缺席、回主页眉/子回复缺席）与主 tab 点击后的根 refetch CDP 观测双重证明切换，见 §3.4。
 
-- 基线 commit：123e8ce1a60f895bf5011c4da7249f800240485fef58e14b1dc0bd210837391754（t07 landed dev head，本任务自此分叉；LayerFS 挂载内无 git 元数据，commit 由 t07 landed 记录核对）
+## 5. 验证结果（t12/t13 收尾复跑，最终 head，2026-12-31）
+
+本节数字来自 t12/t13 在最终 head（124d16424905c06c8f3c857d77466112f888eac6f8ad09f54ff60467fa8188e76c，t13 仅文档/测试收尾）上的本机复跑（`bash scripts/check.sh` 默认 stages + `cd apps/panel && bun run e2e:web`，退出码 0），非抄录各任务报告；与基线对账：rust 890、nsh 87、e2e 29 steps 三项均与预期一致，无差异（t11 时点为 nsh 86、e2e 28，留作历史；nsh 87 为 t12 新增 loadSessionDetail rootSessionId 单测后 86→87，e2e 29 为 t12 新增 root refetch 观测步后 28→29，见下注 t12）。
+
+- 基线 commit：124d16424905c06c8f3c857d77466112f888eac6f8ad09f54ff60467fa8188e76c（t12 landed dev head，t12/t13 最终 head；t13 在其上仅文档/测试收尾；LayerFS 挂载内无 git 元数据，commit 由 t12 landed 记录核对）
 - 全量 gate（默认 stages，逐项）：fmt ok / clippy ok / test ok: 890 passed / lite ok / features ok（features:check、features:drift、feature-gate、typecheck 四子项全 ok）/ guardrail ok / lint ok（turbo lint + site schema:check）/ lines300 ok: 505 files, max 300 / boundary ok / panel ok（nsh check + nsh test + nsh package --target web + nsh build --split）；汇总 gate ok
 - rust 测试：890 passed（cargo test -p oir，11 个 test binary 汇总）
-- nsh 测试：87 passed, 0 failed（panel stage 内 nsh test；含 ui.test.ts 对 ICON_NAMES 恰 7 项的断言）
-- panel e2e：E2E PASS，22 steps 全部 PASS；截图 /tmp/oir196-t07-e2e.png（harness 默认路径，本次复跑已刷新）
+- nsh 测试：87 passed, 0 failed（panel stage 内 nsh test，t12/t13 复跑复核为 87 tests: 87 passed；t10 删除 ContextMenu wrapper 时一并删除其测试，87→86，t12 新增 loadSessionDetail rootSessionId 单测后 86→87；含 ui.test.ts 对 ICON_NAMES 恰 7 项的断言）
+- panel e2e：E2E PASS，29 steps 全部 PASS（STEP 1–29）；截图 /tmp/oir-panel-e2e.png（harness 默认路径，本次复跑已刷新）
+- ui stage 注记：t09 try integration 已跑默认 gate + ui stage 全绿（890 tests），ui stage 的 `Some(222_002)` 字面量分隔符要求见下条 t09 注记。
+- t09 字面量注记（实测）：ui.rs 测试内 `Some(222_002)` 的下划线分隔符不可删——revert 为 `Some(222002)` 后 `bash scripts/check.sh ui` 报 `error: long literal lacking separators --> apps/oir/src/client/cli/ui.rs:263:35 ... help: consider: 222_002 ... -D clippy::unreadable-literal implied by -D warnings; error: could not compile oir (lib test)`。原因：该测试只在 `--features ui` 下编译，默认 clippy stage 看不见它；ui stage 用 `cargo clippy -p oir --all-targets --features ui -- -D warnings`，plain literal 必挂，故保留该一字分隔符，属实测必需。
 
 各任务 landed commit 与最新 evidence log（每任务一行，指向 /tmp/relay/oir-196/evidence/ 下该任务最新一跑的 log）：
 
@@ -330,10 +342,19 @@ t03 任务单（fresh runner 顺序执行）：
 | t05 | 12fa411b757c | t05-1798694900325.log |
 | t06 | 1281b9c6d763 | t06-1798695877900.log |
 | t07 | 123e8ce1a60f | t07-1798696702409.log |
+| t08 | 12b5944e62bc | t08-1798697455955.log |
+| t09 | 12a464657ce4b8 | t09-1798700225085.log |
+| t10 | 125fdd275ca778 | t10-1798701380717.log |
+| t11 | 12a7e0cb3e12 | — |
+| t12 | 124d16424905c0 | t12-1798708194867.log（最新） |
 
-evidence line（汇总）：gate ok（fmt/clippy/test 890/lite/features/guardrail/lint/lines300/boundary/panel）+ e2e E2E PASS 22 steps，commit 123e8ce1a60f895bf5011c4da7249f800240485fef58e14b1dc0bd210837391754，截图 /tmp/oir196-t07-e2e.png；逐任务证据见上表。
+evidence line（汇总）：final head 124d16424905c06c8f3c857d77466112f888eac6f8ad09f54ff60467fa8188e76c（t12/t13 最终 head，t13 仅文档/测试收尾），full default gate green（fmt/clippy/test 890/lite/features/guardrail/lint/lines300/boundary/panel），nsh 87，e2e E2E PASS 29 steps，截图 /tmp/oir-panel-e2e.png，ui stage green（t09 integration，890 tests）；逐任务证据见上表，另有各任务 -done.txt 于同一 evidence 目录。
 
 文档对账注记（t08 按 reviewer 累积 should-fix 逐条落实，不改写历史结论）：(1) Icon 计数——t02 落地 7 个图标含 externalLink，§2.2「6 个不增不减」标注为已接受的被取代不变量，§2.2 延后项「超过 7 个」改为「超过已落地 7 个」，§2.3 补落地可选 tint prop 与恰 7 项断言。(2) linkActionFor 分类——明文 http:// 与裸相对路径 foo/bar 均 reject（fallthrough 默认规则；capability 只授 https），§1.4 例 3 措辞由「非 http(s)」改为「非 https」、例 5 补裸相对路径，单测面同步。(3) 过期句——§2.2 延后 bullet 改为 TextView 原生渲染 + 高亮路线 B（t07 定版）；snarkdown 行限定为 JS 层 HTML 字符串无渲染出口（TextView 原生入口为例外）；D5 的卡面/顶栏去 cost 与控件 icon 化归属更正为布局任务 t04。(4) §4 状态逐项回写：已烧掉的 spike（Icon tint class、ContextMenu 整卡+左键共存、NSH bundling 依赖 moot、Text 嵌套 onPress moot）与仍 open 的 Jun 决定及其已落地默认（TextView +4.2MB 已进入构建、openUrl 未授予 report-only、卡面 meta 行已删、菜单 nav-only、动作钮保留文字）分别标在第 1-6 项。(5) §1.4/§2.4 与最终落地（路线 B、toneClasses、links=report、html/images=false）复核一致，除 (2) 的分类措辞外无其他矛盾。
+注（t11，历史）：t11 时点本节数字为 rust 890、nsh 86、e2e 28 steps（在 t10 landed head 上复跑刷新，取代 t08/t10 的历史数字，t08 的 87/22 与旧截图路径不再现行）；t09 为 Jun 批准的 final-review should-fix 轮（try integration），t10 落地 Jun 2026-12-31 反馈（信息密度紧凑、子代理 tab、右键菜单删除），5 项默认决定均经 Jun 2026-12-31 确认（见 §4 各项状态）。现行数字见正文与 t12/t13 注。
+注（t12）：final-review 修复（tab 步骤改为 settle+独有内容断言+root refetch CDP 观测、菜单-absent 真开右键、eventCount 删除、jobs 单请求、spawn 折叠）后复跑更新计数：nsh 87（新增 loadSessionDetail rootSessionId 单测，86→87）、e2e 29 steps（新增 root refetch 观测步，28→29；STEP 25 ROOT REFETCH、STEP 23 TAB PAIR 结构行见复跑日志）、rust 仍 890；计数已移入正文，t11 的 86/28 留作 t11 时点历史记录。
+注（t13）：final-review @124d1642 的 3 条 should-fix 收尾（菜单-absent 改为右键后立即断言→Escape 清理→Shift+F10 再断言→Escape 清理，不增步数；删除已无调用的 Sheet 内中心点 helper，§3.4 补充同步为 tabPair/settleTabPair；本节标题/计数/landed 表/evidence line 更新到 t12/t13 最终 head），复跑计数不变：rust 890、nsh 87、e2e 29 steps。
+
 ## 附：实测环境与命令（可复现）
 
 - 环境：nsh 0.11.1 (9b9260c)，本机 PATH；实验副本 /tmp/oir196-exp/panel（apps/panel 全量复制）。

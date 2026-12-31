@@ -14,7 +14,6 @@ import {
 } from "./Button.tsx";
 import type { ButtonSize, ButtonVariant } from "./Button.tsx";
 import { collapsibleChevron } from "./Collapsible.tsx";
-import { contextMenuPopupClass, menuItemClass } from "./ContextMenu.tsx";
 import { ICON_ASSETS, ICON_NAMES, ICON_PATH_DATA, iconTintClass } from "./icons.ts";
 import type { IconTint } from "./icons.ts";
 import { surfaceClass, surfaceToneClass } from "./Surface.tsx";
@@ -144,16 +143,6 @@ test("surface tone classes use whitelist tokens only", () => {
 	expect(surfaceToneClass("surface")).toBe("bg-surface");
 	expect(surfaceToneClass("card")).toBe("bg-card");
 	expect(surfaceToneClass("background")).toBe("bg-background");
-});
-
-test("context menu popup and item classes use whitelist tokens only", () => {
-	expectWhitelisted(contextMenuPopupClass());
-	expect(contextMenuPopupClass()).toBe("bg-popover border border-border rounded-md p-1");
-	expect(contextMenuPopupClass("bg-surface")).toBe("bg-surface");
-	expectWhitelisted(menuItemClass());
-	expectWhitelisted(menuItemClass(true));
-	expect(menuItemClass().includes("text-foreground")).toBe(true);
-	expect(menuItemClass(true).includes("text-muted-foreground")).toBe(true);
 });
 
 test("collapsibleChevron flips with open state", () => {

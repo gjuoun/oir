@@ -638,6 +638,26 @@ export function jobTreeRows(payload: SessionJobsResponse | null | undefined): Jo
 	return flattenJobTree(payload?.tree ?? []);
 }
 
+export interface SessionTab {
+	sessionId: string;
+	label: string;
+	status: string;
+}
+
+export function tabsFromJobs(mainId: string, payload: SessionJobsResponse | null | undefined): SessionTab[] {
+	const rows = jobTreeRows(payload);
+	const rootRow = rows.find((r) => r.sessionId === mainId);
+	const mainLabel = rootRow?.title || payload?.root?.title || mainId;
+	const tabs: SessionTab[] = [{ sessionId: mainId, label: mainLabel, status: rootRow?.status ?? "" }];
+	const seen = new Set<string>([mainId]);
+	for (const row of rows) {
+		if (!row.sessionId || seen.has(row.sessionId)) continue;
+		seen.add(row.sessionId);
+		tabs.push({ sessionId: row.sessionId, label: row.title || row.sessionId, status: row.status });
+	}
+	return tabs;
+}
+
 export interface SessionDetailClientLike {
 	getSession(id: string): Promise<SessionSummary>;
 	getSessionEvents(id: string, opts?: { sinceSeq?: number; limit?: number }): Promise<SessionEventsResponse>;
@@ -657,7 +677,7 @@ export interface SessionDetailData {
 export async function loadSessionDetail(
 	client: SessionDetailClientLike,
 	sessionId: string,
-	opts?: { limit?: number },
+	opts?: { limit?: number; rootSessionId?: string },
 ): Promise<SessionDetailData> {
 	const [summary, history, jobsResult] = await Promise.all([
 		client.getSession(sessionId),
@@ -665,7 +685,7 @@ export async function loadSessionDetail(
 			(sinceSeq, limit) => client.getSessionEvents(sessionId, { sinceSeq, limit }),
 			{ limit: opts?.limit },
 		),
-		client.getSessionJobs(sessionId).then(
+		client.getSessionJobs(opts?.rootSessionId ?? sessionId).then(
 			(jobs) => ({ jobs, error: undefined as string | undefined }),
 			(e: unknown) => ({
 				jobs: null,

@@ -14,22 +14,38 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
 const SEED_PROMPT = "hello oir193 e2e seed";
+const SPAWN_PROMPT = "e2e-spawn-agent please delegate";
+const CHILD_TASK = "e2e child job";
+const CHILD_REPLY = "e2e-child-reply-unique";
 const marker = "e2e-live-marker-" + Math.random().toString(16).slice(2, 10);
 const LIVE_PROMPT = "please echo this live marker " + marker + " verbatim";
 const TOOL_ALPHA = "e2e-tool-alpha";
 const TOOL_BETA = "e2e-tool-beta";
 const MD_BOLD = "e2e-md-bold";
 const CODE_TOKEN = "e2eCodeToken";
+const SHOT_PATH = process.env.OIR_E2E_SHOT || "/tmp/oir-panel-e2e.png";
 let stepNo = 0;
 function pass(name) { stepNo += 1; console.log("STEP " + stepNo + " PASS " + name); }
 function fail(m) { throw new Error(m); }
-async function expectAbsent(cdp, needle, name) { const t = await cdp.domText(); if (t.includes(needle)) fail(name + ": unexpected text present: " + needle); pass(name); }
-async function tryContextMenu(cdp, row) { await cdp.rightClickAt(row.x, row.y); await sleep(1000); let t = await cdp.domText(); if (t.includes("Open conversation")) return "right-click"; await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y }); await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "F10", code: "F10", modifiers: 8 }); await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "F10", code: "F10", modifiers: 8 }); await sleep(1000); t = await cdp.domText(); return t.includes("Open conversation") ? "Shift+F10 fallback" : ""; }
+async function expectAbsent(cdp, needle, name, counted = true) { const t = await cdp.domText(); if (t.includes(needle)) fail(name + ": unexpected text present: " + needle); if (counted) pass(name); }
+async function expectAbsentPattern(cdp, re, name) { const t = await cdp.domText(); if (re.test(t)) fail(name + ": unexpected currency amount match " + re); pass(name); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(name, ms, fn) {
   const dl = Date.now() + ms; let last = null;
   while (Date.now() < dl) { try { const v = await fn(); if (v) return v; last = v; } catch (e) { last = e; } await sleep(200); }
   fail("timeout waiting for " + name + "; last=" + (last && last.message ? last.message : JSON.stringify(last)));
+}
+async function findSessionByPrompt(baseUrl, token, sessions, prompt) {
+  for (const sess of sessions || []) {
+    if (sess.root_session && sess.root_session !== sess.id) continue;
+    try {
+      const r = await fetch(baseUrl + "/api/sessions/" + sess.id + "/events?since_seq=0&limit=1000", { headers: { Authorization: "Bearer " + token } });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (JSON.stringify(j.events || []).includes(prompt)) return sess;
+    } catch (e) {}
+  }
+  return null;
 }
 function extractUserText(body) {
   const msgs = body && Array.isArray(body.messages) ? body.messages : [];
@@ -43,12 +59,26 @@ function extractUserText(body) {
 function startMock() {
   return new Promise((res) => {
     let requestCount = 0;
+    let agentSpawned = false;
+    let childServed = false;
     const server = createServer((req, rsp) => {
       let data = ""; req.on("data", (c) => { data += c; });
       req.on("end", () => {
         const fr = (o) => "data: " + JSON.stringify(o) + "\n\n";
         let body = null;
-        if (requestCount === 0) {
+        let userText = "";
+        try { userText = extractUserText(JSON.parse(data || "{}")); } catch (e) {}
+        if (!agentSpawned && userText.includes("e2e-spawn-agent")) {
+          agentSpawned = true;
+          body = fr({ id: "e2e", model: "group/flash", choices: [{ delta: { tool_calls: [{ index: 0, id: "call-agent", type: "function", function: { name: "agent_prompt", arguments: JSON.stringify({ task: CHILD_TASK, preset: "worker" }) } }] }, finish_reason: null }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + "data: [DONE]\n\n";
+        } else if (!childServed && (userText.includes(CHILD_TASK) || data.includes("e2e worker"))) {
+          childServed = true;
+          body = fr({ id: "e2e", model: "group/flash", choices: [{ delta: { role: "assistant", content: CHILD_REPLY }, finish_reason: null }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "stop" }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + "data: [DONE]\n\n";
+        } else if (requestCount === 0) {
           const mk = (index, id, command) => fr({ id: "e2e", model: "group/flash", choices: [{ delta: { tool_calls: [{ index, id, type: "function", function: { name: "bash", arguments: JSON.stringify({ command }) } }] }, finish_reason: null }], usage: null });
           body = mk(0, "call-alpha", "printf e2e-tool-al''pha") + mk(1, "call-beta", "printf e2e-tool-be''ta")
             + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: null })
@@ -56,6 +86,7 @@ function startMock() {
         } else {
           let reply = "e2e-ok";
           try { reply = extractUserText(JSON.parse(data || "{}")).slice(0, 400) || "e2e-ok"; } catch (e) {}
+          reply = reply.split(CHILD_REPLY).join("e2e-child-result-redacted");
           reply += "\n\n**" + MD_BOLD + "**\n\n```ts\nlet " + CODE_TOKEN + " = 1;\n```";
           body = fr({ id: "e2e", model: "group/flash", choices: [{ delta: { role: "assistant", content: reply }, finish_reason: null }], usage: null })
             + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "stop" }], usage: null })
@@ -70,13 +101,19 @@ function startMock() {
 }
 function freePort() { return new Promise((res, rej) => { const s = createServer(); s.on("error", rej); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); }); }
 class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); ws.onmessage = (ev) => this.onMsg(ev); }
-  onMsg(ev) { let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : ""); } catch (e) { return; } if (m.method && (m.method.startsWith("Network.") || m.method.startsWith("Log.") || m.method === "Runtime.consoleAPICalled")) console.log("CDP-EVENT " + m.method + " " + JSON.stringify(m.params).slice(0, 500)); if (m.id && this.pending.has(m.id)) { const p = this.pending.get(m.id); this.pending.delete(m.id); if (m.error) p.reject(new Error(JSON.stringify(m.error))); else p.resolve(m.result || {}); } }
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.requests = []; ws.onmessage = (ev) => this.onMsg(ev); }
+  onMsg(ev) { let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : ""); } catch (e) { return; } if (m.method === "Network.requestWillBeSent" && m.params && m.params.request) this.requests.push(m.params.request.url || ""); if (m.method && (m.method.startsWith("Network.") || m.method.startsWith("Log.") || m.method === "Runtime.consoleAPICalled")) console.log("CDP-EVENT " + m.method + " " + JSON.stringify(m.params).slice(0, 500)); if (m.id && this.pending.has(m.id)) { const p = this.pending.get(m.id); this.pending.delete(m.id); if (m.error) p.reject(new Error(JSON.stringify(m.error))); else p.resolve(m.result || {}); } }
   send(method, params) { const id = ++this.id; params = params || {}; return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error("CDP timeout " + method)); } }, 15000); }); }
   async evalJs(expr) { const r = await this.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) fail("page JS failed: " + JSON.stringify(r.exceptionDetails).slice(0, 600) + " expr=" + expr.slice(0, 120)); return r.result && r.result.value; }
   async clickAt(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
   async rightClickAt(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "right", clickCount: 1 }); }
+  async shiftF10() { await this.send("Input.dispatchKeyEvent", { type: "keyDown", key: "F10", code: "F10", windowsVirtualKeyCode: 121, modifiers: 8 }); await this.send("Input.dispatchKeyEvent", { type: "keyUp", key: "F10", code: "F10", windowsVirtualKeyCode: 121, modifiers: 8 }); }
+  async tabPair(childLabel, spawnId) { const expr = "(() => { const root = document.querySelector('[aria-label=\"Session conversation\"]'); if (!root) return null; const els = [...root.querySelectorAll('*')]; const txt = (el) => (el.textContent || '').trim(); const isMain = (t) => t === " + JSON.stringify(spawnId) + " || (t.startsWith('e2e-spawn-agent') && t.length < 90); const childCands = els.filter((el) => txt(el) === " + JSON.stringify(childLabel) + " && el.getBoundingClientRect().width > 0); const mainCands = els.filter((el) => isMain(txt(el)) && el.getBoundingClientRect().width > 0); const ancestors = (el) => { const a = []; let n = el; while (n && n !== root) { a.push(n); n = n.parentElement; } return a; }; for (const c of childCands) { for (const m of mainCands) { const cr = c.getBoundingClientRect(), mr = m.getBoundingClientRect(); if (Math.abs(cr.y - mr.y) > 4) continue; const ma = ancestors(m); const common = ancestors(c).find((x) => ma.includes(x) && x !== root && x.getBoundingClientRect().height < 100); if (common) return { ok: true, child: { x: cr.x + cr.width / 2, y: cr.y + cr.height / 2 }, main: { x: mr.x + mr.width / 2, y: mr.y + mr.height / 2 }, mainText: txt(m), childText: txt(c), rowH: common.getBoundingClientRect().height }; } } return { ok: false, childCands: childCands.length, mainCands: mainCands.map((el) => txt(el)).slice(0, 5) }; })()"; return this.evalJs(expr); }
+  async settleTabPair(childLabel, spawnId) { let prev = null, last = null; for (let attempt = 0; attempt < 24; attempt++) { last = await this.tabPair(childLabel, spawnId); if (last && last.ok && prev && prev.ok && last.child.x === prev.child.x && last.child.y === prev.child.y && last.main.x === prev.main.x && last.main.y === prev.main.y) return last; prev = last; await sleep(250); } fail("tab rects never settled (sheet still moving?): last=" + JSON.stringify(last)); }
+  async sheetContentText(childLabel, spawnId) { const expr = "(() => { const root = document.querySelector('[aria-label=\"Session conversation\"]'); if (!root) return ''; const els = [...root.querySelectorAll('*')]; const txt = (el) => (el.textContent || '').trim(); const isMain = (t) => t === " + JSON.stringify(spawnId) + " || t.startsWith('e2e-spawn-agent'); let row = null; for (const el of els) { if (txt(el) !== " + JSON.stringify(childLabel) + " || !el.getBoundingClientRect().width) continue; let n = el; while (n && n !== root && !row) { n = n.parentElement; if (!n || n === root) break; if (n.getBoundingClientRect().height >= 100) continue; const sub = [...n.querySelectorAll('*')]; if (sub.some((x) => txt(x) === " + JSON.stringify(childLabel) + ") && sub.some((x) => isMain(txt(x)))) row = n; } if (row) break; } const leaves = els.filter((el) => el.children.length === 0 && (!row || !row.contains(el))); return leaves.map((el) => el.textContent || '').join(' '); })()"; return (await this.evalJs(expr)) || ""; }
   async centerOfText(text) { const expr = "(() => { const needle = " + JSON.stringify(text) + "; let best = null; for (const el of document.querySelectorAll('*')) { const t = el.textContent || ''; if (!t.includes(needle)) continue; const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue; const area = r.width * r.height; if (!best || area < best.area) best = { area, x: r.x + r.width / 2, y: r.y + r.height / 2 }; } return best; })()"; return this.evalJs(expr); }
+  async centerOfCard(id) { const expr = "(() => { let best = null; for (const el of document.querySelectorAll('*')) { const t = el.textContent || ''; if (!t.includes(" + JSON.stringify(id) + ")) continue; const r = el.getBoundingClientRect(); if (!r.width || r.width < 80 || r.height < 30 || r.y < 80) continue; const area = r.width * r.height; if (!best || area < best.area) best = { area, x: r.x + r.width / 2, y: r.y + r.height / 2 }; } return best; })()"; return this.evalJs(expr); }
+  async sheetText() { const expr = "(() => { const el = document.querySelector('[aria-label=\"Session conversation\"]'); return el ? el.innerText : ''; })()"; return (await this.evalJs(expr)) || ""; }
   async domText() { return (await this.evalJs("document.body ? document.body.innerText : ''")) || ""; }
 }
 function chromeCandidates() {
@@ -94,7 +131,7 @@ async function main() {
   if (build.status !== 0) fail("cargo build failed status=" + build.status);
   if (!existsSync(bin)) fail("binary not at " + bin);
   pass("build real binary with ui feature");
-  const root = mkdtempSync(join(tmpdir(), "oir-t07-e2e-"));
+  const root = mkdtempSync(join(tmpdir(), "oir-panel-e2e-"));
   const cfg = join(root, "cfg"), work = join(root, "work");
   mkdirSync(cfg, { recursive: true }); mkdirSync(work, { recursive: true });
   const keep = process.env.OIR_E2E_KEEP === "1";
@@ -117,7 +154,12 @@ async function main() {
     // process, so a blocking spawn would starve its event loop = deadlock.
     const seed = await new Promise((res2) => { const ch = spawn(bin, ["-p", SEED_PROMPT], { cwd: work, env }); let o = "", e2 = ""; ch.stdout.on("data", (d) => { o += d; }); ch.stderr.on("data", (d) => { e2 += d; }); const t = setTimeout(() => { ch.kill("SIGKILL"); res2({ status: -1, stdout: o, stderr: e2 + " TIMEOUT" }); }, 120000); ch.on("exit", (c) => { clearTimeout(t); res2({ status: c, stdout: o, stderr: e2 }); }); });
     if (seed.status !== 0) fail("seed turn failed status=" + seed.status + " stdout=" + seed.stdout + " stderr=" + seed.stderr);
+    mkdirSync(join(work, ".oir", "agents"), { recursive: true });
+    writeFileSync(join(work, ".oir", "agents", "worker.md"), "---\ndescription: e2e worker\n---\nYou are an e2e worker.\n");
     pass("seed turn ok");
+    const spawnSeed = await new Promise((res2) => { const ch = spawn(bin, ["-p", SPAWN_PROMPT], { cwd: work, env }); let o = "", e2 = ""; ch.stdout.on("data", (d) => { o += d; }); ch.stderr.on("data", (d) => { e2 += d; }); const t = setTimeout(() => { ch.kill("SIGKILL"); res2({ status: -1, stdout: o, stderr: e2 + " TIMEOUT" }); }, 120000); ch.on("exit", (c) => { clearTimeout(t); res2({ status: c, stdout: o, stderr: e2 }); }); });
+    if (spawnSeed.status !== 0) fail("spawn-agent seed turn failed status=" + spawnSeed.status + " stdout=" + spawnSeed.stdout + " stderr=" + spawnSeed.stderr);
+    pass("spawn-agent seed turn ok (agent_prompt bootstrap)");
     const ss = spawnSync(bin, ["serve", "start"], { cwd: work, env, encoding: "utf8", timeout: 60000 });
     if (ss.status !== 0) fail("serve start failed status=" + ss.status + " " + ss.stdout + " " + ss.stderr);
     daemonInfo = await waitFor("per-config daemon.json with port/token", 15000, () => { try { const v = JSON.parse(readFileSync(join(cfg, "daemon.json"), "utf8")); return v.port > 0 && v.token ? v : null; } catch (e) { return null; } });
@@ -129,8 +171,9 @@ async function main() {
     if (noTok.status !== 401) fail("GET /api/sessions without token -> " + noTok.status + " want 401");
     const withTok = await fetch(baseUrl + "/api/sessions", { headers: { Authorization: "Bearer " + daemonInfo.token } });
     const sj = await withTok.json();
-    const seedId = sj && sj.sessions && sj.sessions[0] && sj.sessions[0].id;
-    if (!seedId) fail("no seeded session: " + JSON.stringify(sj).slice(0, 300));
+    const seedSess = sj && sj.sessions ? await findSessionByPrompt(baseUrl, daemonInfo.token, sj.sessions, SEED_PROMPT) : null;
+    const seedId = seedSess && seedSess.id;
+    if (!seedId) fail("seeded session not found by title: " + JSON.stringify(sj).slice(0, 500));
     pass("GET / serves panel html; sessions 401 without token / 200 with token; seed=" + seedId);
     const chromeBin = chromeCandidates()[0]; if (!chromeBin) fail("no Chrome/Chromium binary found");
     const cdpPort = await freePort();
@@ -161,26 +204,35 @@ async function main() {
     pass("opened Daemon dialog, hand-filled URL+token via CDP input, clicked Add & connect");
     await waitFor("seeded session in list DOM", 20000, async () => { const t = await cdp.domText(); return t.includes(seedId) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); try { const diag = await cdp.evalJs("fetch(" + JSON.stringify(baseUrl + "/api/sessions") + ", { headers: { Authorization: 'Bearer ' + " + JSON.stringify(daemonInfo.token) + " } }).then(async (r) => 'status=' + r.status + ' body=' + (await r.text()).slice(0, 200)).catch((x) => 'FETCH-ERR ' + x.message)"); console.log("IN-PAGE FETCH DIAG:", diag); } catch (e2) { console.log("diag failed", e2.message); } throw e; });
     pass("board shows seeded session card " + seedId);
-    await expectAbsent(cdp, "$", "no cost amount text on board");
+    await expectAbsentPattern(cdp, /\$\s?\d/, "no currency amount text on board");
     await expectAbsent(cdp, " total", "no cost total text on board");
-    const row = await cdp.centerOfText(seedId); if (!row) fail("session card not clickable");
-    const menuShown = await tryContextMenu(cdp, row);
-    if (!menuShown) fail("context menu did not appear after right-click and Shift+F10 fallback; DOM=" + (await cdp.domText()).slice(0, 1200));
-    pass("context menu appeared via " + menuShown + " on session card");
-    const menuItem = await cdp.centerOfText("Open conversation"); if (!menuItem) fail("Open conversation menu item not found");
-    await cdp.clickAt(menuItem.x, menuItem.y);
-    await waitFor("conversation sheet with seed prompt event via context menu", 20000, async () => { const t = await cdp.domText(); return t.includes(SEED_PROMPT) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
-    pass("conversation sheet opened via context menu Open conversation; history event text present");
+    const row = await cdp.centerOfCard(seedId); if (!row) fail("session card not clickable");
+    await cdp.rightClickAt(row.x, row.y);
+    await sleep(300);
+    await expectAbsent(cdp, "Open conversation", "no card context menu Open conversation item after real right-click");
+    await expectAbsent(cdp, "View swarm", "no card context menu View swarm item after real right-click");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.shiftF10();
+    await sleep(500);
+    await expectAbsent(cdp, "Open conversation", "no card context menu Open conversation item after Shift+F10", false);
+    await expectAbsent(cdp, "View swarm", "no card context menu View swarm item after Shift+F10", false);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.clickAt(row.x, row.y);
+    await sleep(1500);
+    await waitFor("conversation sheet with seed prompt event via card left-click", 20000, async () => { const t = await cdp.domText(); return t.includes(SEED_PROMPT) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    pass("conversation sheet opened via card left-click; history event text present");
     await expectAbsent(cdp, TOOL_ALPHA, "tool call detail absent while group collapsed by default");
     await expectAbsent(cdp, "Cost", "no Cost label in sheet");
-    await expectAbsent(cdp, "$", "no cost amount in sheet");
+    await expectAbsentPattern(cdp, /\$\s?\d/, "no currency amount in sheet");
     const histText = await cdp.domText();
     if (!histText.includes(MD_BOLD)) fail("markdown bold text missing in sheet DOM");
     if (histText.includes("**" + MD_BOLD + "**")) fail("markdown bold rendered literally with ** markers");
     pass("assistant markdown rendered (bold text present without literal ** markers)");
     if (!histText.includes(CODE_TOKEN)) fail("fenced code token missing in sheet DOM");
     pass("fenced code block rendered in sheet");
-    const groupTrigger = await waitFor("collapsed tool group trigger", 10000, async () => { const t = await cdp.domText(); return t.includes("2 tool calls") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    await waitFor("collapsed tool group trigger", 10000, async () => { const t = await cdp.domText(); return t.includes("2 tool calls") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
     const groupBtn = await cdp.centerOfText("2 tool calls"); if (!groupBtn) fail("tool group trigger not clickable");
     await cdp.clickAt(groupBtn.x, groupBtn.y);
     const cardExpr = "(() => { const all = Array.from(document.querySelectorAll('*')); const title = all.find((el) => (el.textContent || '').trim() === '2 tool calls'); if (!title) return null; const tr = title.getBoundingClientRect(); const cands = all.filter((el) => (el.textContent || '').trim() === 'bash').map((el) => { const r = el.getBoundingClientRect(); return { r }; }).filter((c) => c.r.width && c.r.height && c.r.y >= tr.bottom - 1).sort((a, b) => (a.r.width * a.r.height) - (b.r.width * b.r.height)); if (!cands.length) return null; const r = cands[0].r; return { x: r.x + r.width / 2, y: r.y + r.height / 2, count: cands.length }; })()";
@@ -190,7 +242,6 @@ async function main() {
     await cdp.clickAt(cardBtn.x, cardBtn.y);
     await waitFor("tool result after expanding tool card", 10000, async () => { const t = await cdp.evalJs("document.body.textContent || ''"); return t && t.includes(TOOL_ALPHA) ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
     pass("tool group expands on trigger click to reveal tool call details (card result visible)");
-    void groupTrigger;
     const ariaLabels = await cdp.evalJs("Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') + '|' + el.tagName).join('; ')");
     console.log("ARIA LABELS at sheet:", ariaLabels);
     const closeExpr = "(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2, rx: r.x, ry: r.y, rw: r.width, rh: r.height } : null; })()";
@@ -198,12 +249,57 @@ async function main() {
     for (let attempt = 0; attempt < 24 && !settledClose; attempt++) { const cur = await cdp.evalJs(closeExpr); if (cur && prevClose && cur.rx === prevClose.rx && cur.ry === prevClose.ry && cur.rw === prevClose.rw && cur.rh === prevClose.rh) settledClose = cur; prevClose = cur; if (!settledClose) await sleep(250); }
     console.log("CLOSE BTN settled at:", JSON.stringify(settledClose));
     let closePath = "";
-    if (settledClose) { for (let attempt = 0; attempt < 3 && !closePath; attempt++) { await cdp.clickAt(settledClose.x, settledClose.y); await sleep(1000); if (!(await cdp.domText()).includes("event(s)")) closePath = "CDP clickAt at settled rect"; } }
-    if (!closePath) { const clicked = await cdp.evalJs("(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return 'missing'; el.click(); return 'clicked'; })()"); console.log("CLOSE DOM click fallback:", clicked); await sleep(1000); if (!(await cdp.domText()).includes("event(s)")) closePath = "DOM click fallback"; }
+    if (settledClose) { for (let attempt = 0; attempt < 3 && !closePath; attempt++) { await cdp.clickAt(settledClose.x, settledClose.y); await sleep(1000); if (!(await cdp.domText()).includes("effort")) closePath = "CDP clickAt at settled rect"; } }
+    if (!closePath) { const clicked = await cdp.evalJs("(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return 'missing'; el.click(); return 'clicked'; })()"); console.log("CLOSE DOM click fallback:", clicked); await sleep(1000); if (!(await cdp.domText()).includes("effort")) closePath = "DOM click fallback"; }
     if (!closePath) fail("conversation sheet did not close via Close button (settled CDP click and DOM click fallback both missed)");
-    await waitFor("conversation sheet closed", 10000, async () => { const t = await cdp.domText(); return !t.includes("event(s)") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    await waitFor("conversation sheet closed", 10000, async () => { const t = await cdp.domText(); return !t.includes("effort") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
     pass("conversation sheet closed via Close icon button (" + closePath + ")");
-    const row2 = await cdp.centerOfText(seedId); if (!row2) fail("session card not clickable after sheet close");
+    const spawnSessionsRes = await fetch(baseUrl + "/api/sessions", { headers: { Authorization: "Bearer " + daemonInfo.token } });
+    const spawnSessionsJson = await spawnSessionsRes.json();
+    const spawnSess = await findSessionByPrompt(baseUrl, daemonInfo.token, spawnSessionsJson.sessions || [], SPAWN_PROMPT);
+    if (!spawnSess) fail("spawn-agent seed session not found in /api/sessions: " + JSON.stringify(spawnSessionsJson).slice(0, 500));
+    const spawnId = spawnSess.id;
+    const childInfo = await waitFor("subagent child job in spawn session jobs tree", 30000, async () => {
+      const jr = await fetch(baseUrl + "/api/sessions/" + spawnId + "/jobs", { headers: { Authorization: "Bearer " + daemonInfo.token } });
+      if (!jr.ok) return null;
+      const jj = await jr.json();
+      let found = null;
+      const walk = (nodes) => { for (const n of nodes || []) { const sid = n.session && n.session.id ? n.session.id : n.job && n.job.session_id; if (sid && sid !== spawnId && !found) found = { id: sid, title: n.session && n.session.title ? n.session.title : CHILD_TASK }; walk(n.children); } };
+      walk(jj.tree);
+      return found;
+    }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    pass("subagent child job present in jobs tree child=" + childInfo.id + " title=" + childInfo.title);
+    const spawnRow = await cdp.centerOfCard(spawnId); if (!spawnRow) fail("spawn-agent session card not clickable");
+    await cdp.clickAt(spawnRow.x, spawnRow.y);
+    await waitFor("spawn-agent sheet with subagent tabs", 20000, async () => { const t = await cdp.sheetText(); if (!t.includes(spawnId) || !t.includes(childInfo.title)) return null; const pp = await cdp.tabPair(childInfo.title, spawnId); return pp && pp.ok ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    const pair0 = await cdp.settleTabPair(childInfo.title, spawnId);
+    console.log("TAB PAIR root sheet:", JSON.stringify(pair0));
+    if (!pair0 || !pair0.ok) fail("tab bar structure not proven (main+child labels not siblings in one tab row): " + JSON.stringify(pair0));
+    const rootBaseline = ((x) => (x || "").split(/\s+/).join(" "))(await cdp.sheetContentText(childInfo.title, spawnId));
+    if (!rootBaseline.includes(SPAWN_PROMPT)) fail("root baseline content missing root prompt before tab switch; content=" + rootBaseline.slice(0, 500));
+    if (rootBaseline.includes(CHILD_REPLY)) fail("root baseline content unexpectedly contains child reply before tab switch");
+    pass("subagent tabs bar structure proven (main+child labels siblings in one tab row); root baseline content proven (root prompt present, child reply absent)");
+    const childReqMark = cdp.requests.length;
+    await cdp.clickAt(pair0.child.x, pair0.child.y);
+    const childFetch = await waitFor("child session fetch after child tab click", 20000, async () => { const u = cdp.requests.slice(childReqMark).find((x) => x.includes("/api/sessions/" + childInfo.id)); return u || null; });
+    console.log("CHILD FETCH after child tab click:", childFetch);
+    await waitFor("child conversation content after child tab click", 20000, async () => { const t = await cdp.sheetText(); const c = ((x) => (x || "").split(/\s+/).join(" "))(await cdp.sheetContentText(childInfo.title, spawnId)); return t.includes(childInfo.id + " \u00b7 ") && c.includes(CHILD_REPLY) && !c.includes(SPAWN_PROMPT) && !t.includes("loading\u2026") ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    const pair1 = await cdp.settleTabPair(childInfo.title, spawnId);
+    if (!pair1 || !pair1.ok) fail("tabs bar not stable while viewing child session: " + JSON.stringify(pair1));
+    pass("child tab click switched conversation to child session " + childInfo.id + " (settled: child header present, child reply present, root prompt absent from content, tab bar stable)");
+    const rootReqMark = cdp.requests.length;
+    await cdp.clickAt(pair1.main.x, pair1.main.y);
+    const rootFetch = await waitFor("root refetch after main tab click", 20000, async () => { const u = cdp.requests.slice(rootReqMark).find((x) => x.includes("/api/sessions/" + spawnId + "/events") || x.includes("/api/sessions/" + spawnId + "?") || x.endsWith("/api/sessions/" + spawnId) || x.includes("session_id=" + spawnId)); return u || null; });
+    console.log("ROOT REFETCH after main tab click:", rootFetch);
+    pass("root refetch observed in CDP trace after main tab click: " + rootFetch);
+    await waitFor("root conversation content after main tab click", 20000, async () => { const t = await cdp.sheetText(); const c = ((x) => (x || "").split(/\s+/).join(" "))(await cdp.sheetContentText(childInfo.title, spawnId)); return t.includes(spawnId + " \u00b7 ") && c.includes(SPAWN_PROMPT) && !c.includes(CHILD_REPLY) && !t.includes("loading\u2026") ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    pass("main tab click switched conversation back to root session " + spawnId + " (settled: root header present, root prompt present, child reply absent from content)");
+    const tabsCloseRect = await cdp.evalJs("(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()");
+    if (tabsCloseRect) await cdp.clickAt(tabsCloseRect.x, tabsCloseRect.y);
+    await sleep(1000);
+    if ((await cdp.sheetText()).includes("effort")) { const tabsClose = await cdp.evalJs("(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return 'missing'; el.click(); return 'clicked'; })()"); console.log("TAB SHEET CLOSE DOM click fallback:", tabsClose); await sleep(1000); }
+    await waitFor("tabs sheet closed", 10000, async () => { const t = await cdp.sheetText(); return !t.includes("effort") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    const row2 = await cdp.centerOfCard(seedId); if (!row2) fail("session card not clickable after sheet close");
     await cdp.clickAt(row2.x, row2.y);
     await waitFor("conversation sheet with seed prompt event", 20000, async () => { const t = await cdp.domText(); return t.includes(SEED_PROMPT) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
     pass("conversation sheet opened via card click; history event text present");
@@ -217,7 +313,7 @@ async function main() {
     if (!seenText.includes(marker)) fail("live marker missing in final DOM");
     pass("LIVE SSE: marker " + marker + " arrived in open detail DOM while page stayed open (no reload/navigation)");
     const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
-    const shotPath = "/tmp/oir196-t07-e2e.png";
+    const shotPath = SHOT_PATH;
     writeFileSync(shotPath, Buffer.from(shot.data, "base64"));
     console.log("SCREENSHOT " + shotPath);
     pass("screenshot saved to " + shotPath);

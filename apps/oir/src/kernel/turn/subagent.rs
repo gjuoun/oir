@@ -1,21 +1,4 @@
-use std::path::Path;
-
 use super::*;
-
-type SpawnFn = fn(
-    &mut Store,
-    &str,
-    &Path,
-    &str,
-    &Value,
-    &[crate::kernel::store::Event],
-    Subagents,
-    u8,
-    &Limits,
-    &str,
-    &[subagent::Template],
-    Option<&subagent::ModelResolver>,
-) -> std::result::Result<subagent::SpawnPlan, subagent::SubagentError>;
 
 /// A prepared job spawn plus everything needed to run its turn later
 /// (always submitted to the independent executor in the background).
@@ -92,14 +75,15 @@ pub(super) async fn prepare_agent_call(
     let _ = cancel;
     validate_agent_call(call_id, tool_name, input, setup)?;
     spawn_agent(
-        store, parent_sid, call_id, tool_name, input, tool_ctx, params, setup, false,
+        store, parent_sid, call_id, tool_name, input, tool_ctx, params, setup,
     )
     .await
 }
 
-/// Spawn the child (detached codemode calls go through
-/// `prepare_spawn_detached`, which records the parent `agent_spawn`
-/// event like the normal path) and build its contexts and turn params.
+/// Spawn the child and build its contexts and turn params. Direct
+/// and detached (codemode inner) calls share `prepare_spawn`, which
+/// records the parent `agent_spawn` event like a direct spawn;
+/// resuming an existing job appends nothing.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn spawn_agent(
     store: &mut Store,
@@ -110,7 +94,6 @@ pub(super) async fn spawn_agent(
     tool_ctx: &ToolCtx,
     params: &TurnParams,
     setup: &TurnSetup,
-    detached: bool,
 ) -> Result<PreparedAgent, String> {
     let templates = setup.templates.clone();
     let parsed = subagent::parse_agent_request_for(tool_name, input, &templates)
@@ -129,11 +112,6 @@ pub(super) async fn spawn_agent(
     } else {
         Vec::new()
     };
-    let spawn: SpawnFn = if detached {
-        subagent::prepare_spawn_detached
-    } else {
-        subagent::prepare_spawn
-    };
     // prepare_spawn touches SQLite; keep it off the current_thread runtime
     // so other sessions keep running.
     let mut store_handle = store.clone();
@@ -145,7 +123,7 @@ pub(super) async fn spawn_agent(
     let resolver = params.model_resolver.clone();
     let (subagents, depth, limits) = (setup.subagents, setup.depth, setup.limits);
     let plan = tokio::task::spawn_blocking(move || {
-        spawn(
+        subagent::prepare_spawn(
             &mut store_handle,
             &parent_sid,
             &cwd,

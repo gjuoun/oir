@@ -15,6 +15,8 @@ import {
 	normalizeAnyEvent,
 	normalizeRestEvent,
 	normalizeStreamEvent,
+	tabsFromJobs,
+	loadSessionDetail,
 } from "./detail.ts";
 import type { JobTreeNode, SessionEvent, SessionSummary } from "./client.ts";
 import type { RenderBlock } from "./detail.ts";
@@ -380,6 +382,23 @@ test("job tree: flattening preserves API parent/child order and depth", () => {
 	expect(flat.map((r) => r.depth)).toEqual([0, 1, 2, 1]);
 	expect(flat.map((r) => r.status)).toEqual(["running", "running", "completed", "failed"]);
 	expect(flat[2].session?.parent_session).toBe("childA");
+	const tabs = tabsFromJobs("root", { root_session: "root", root: s("root", ""), sessions: [], jobs: [], tree });
+	expect(tabs.map((t) => t.sessionId)).toEqual(["root", "childA", "grandA", "childB"]);
+	expect(tabs[0].status).toBe("running");
+	expect(tabs[1].label).toBe("My session");
+	expect(tabsFromJobs("root", null)).toEqual([{ sessionId: "root", label: "root", status: "" }]);
+	const dupTree: JobTreeNode[] = [
+		{
+			job: { spawn_event_id: 1, session_id: "root", parent_session: "", root_session: "root", kind: "child", agent: "runner", name: "root", status: "running", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 },
+			session: s("root", ""),
+			children: [
+				{ job: { spawn_event_id: 2, session_id: "", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "", status: "running", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: null, children: [] },
+				{ job: { spawn_event_id: 3, session_id: "kid", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "kid", status: "done", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: s("kid", "root"), children: [] },
+				{ job: { spawn_event_id: 4, session_id: "kid", parent_session: "root", root_session: "root", kind: "child", agent: "runner", name: "kid", status: "done", created_ns: 1, updated_ns: 2, ended_ns: null, n_events: 1 }, session: s("kid", "root"), children: [] },
+			],
+		},
+	];
+	expect(tabsFromJobs("root", { root_session: "root", root: null, sessions: [], jobs: [], tree: dupTree }).map((t) => t.sessionId)).toEqual(["root", "kid"]);
 });
 test("real kernel shapes: tool_use id pairs with tool_result tool_use_id + payload name", () => {
 	const start = normalizeRestEvent(ev(1, "tool_use", { id: "t1", name: "read", input: { path: "a.txt" } }));
@@ -413,4 +432,24 @@ test("real kernel shapes: tool_use id pairs with tool_result tool_use_id + paylo
 		expect(lone[0].name).toBe("read");
 		expect(lone[0].unpaired).toBe(true);
 	}
+});
+
+test("loadSessionDetail: rootSessionId routes the single jobs request to the root", async () => {
+	const jobsCalls: string[] = [];
+	const client = {
+		getSession: async (id: string) => summary({ id }),
+		getSessionEvents: async () => ({ session_id: "kid", since_seq: 0, events: [], next_since_seq: 0, has_more: false }),
+		getSessionJobs: async (id: string) => {
+			jobsCalls.push(id);
+			return { root_session: "root", root: null, sessions: [], jobs: [], tree: [] };
+		},
+	};
+	const data = await loadSessionDetail(client, "kid", { rootSessionId: "root" });
+	expect(jobsCalls).toEqual(["root"]);
+	expect(data.summary.id).toBe("kid");
+	expect(data.jobs?.root_session).toBe("root");
+	const jobsCalls2: string[] = jobsCalls;
+	jobsCalls2.length = 0;
+	await loadSessionDetail(client, "kid");
+	expect(jobsCalls2).toEqual(["kid"]);
 });
