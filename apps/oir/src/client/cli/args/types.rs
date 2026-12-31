@@ -55,6 +55,8 @@ pub enum Command {
     Session(SessionCommand),
     /// List configured peer templates (`oir peers`).
     Peers,
+    /// List configured models (`oir models`, optional `--json`).
+    Models { json: bool },
     /// Open the embedded web UI (`oir ui`).
     Ui,
 }
