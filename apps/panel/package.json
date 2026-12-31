@@ -1,12 +1,16 @@
 {
-  "name": "oir-panel",
+  "name": "@oir/panel",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "lint": "biome lint .",
     "typecheck": "nsh check",
     "build": "nsh package --target web -o .nsh --name out && nsh build --split",
     "test": "nsh test",
     "e2e:web": "bun run e2e-web.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.2.0"
   }
 }
