@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::kernel::config::CliOverrides;
 
 mod help;
+mod session_cmd;
 mod types;
 mod validate;
 
@@ -53,6 +54,8 @@ pub struct Cli {
     pub output_format: Option<OutputFormat>,
     pub effort: Option<Effort>,
     pub fast: bool,
+    /// Bare `--json`: only valid together with the `models` subcommand.
+    pub models_json: bool,
 }
 
 impl Cli {
@@ -144,6 +147,13 @@ impl Cli {
                 )?);
             }
             "fast" => self.fast = true,
+            "json" if inline.is_none() => {
+                if argv.iter().any(|arg| arg == "models") {
+                    self.models_json = true;
+                } else {
+                    return Err(unexpected("--json"));
+                }
+            }
             other => return Err(unexpected(&format!("--{other}"))),
         }
         Ok(())
@@ -195,7 +205,14 @@ impl Cli {
 
     fn apply_positionals(&mut self, pos: &[String]) -> PResult<()> {
         if pos.is_empty() {
-            return Ok(());
+            return if self.models_json {
+                Err(unexpected("--json"))
+            } else {
+                Ok(())
+            };
+        }
+        if self.models_json && pos[0] != "models" {
+            return Err(unexpected("--json"));
         }
         match pos[0].as_str() {
             "init" => {
@@ -217,6 +234,15 @@ impl Cli {
                     return Err(unexpected(&pos[1]));
                 }
                 self.command = Some(Command::Peers);
+                Ok(())
+            }
+            "models" => {
+                if pos.len() > 1 {
+                    return Err(unexpected(&pos[1]));
+                }
+                self.command = Some(Command::Models {
+                    json: self.models_json,
+                });
                 Ok(())
             }
             "serve" => {
@@ -243,42 +269,6 @@ impl Cli {
                 Ok(())
             }
         }
-    }
-
-    fn apply_session(&mut self, args: &[String]) -> PResult<()> {
-        let Some(action) = args.first() else {
-            return Err(missing("session command (list|show|steer|queue|stop)"));
-        };
-        let rest = &args[1..];
-        let cmd = match action.as_str() {
-            "list" => {
-                if let Some(extra) = rest.first() {
-                    return Err(unexpected(extra));
-                }
-                SessionCommand::List
-            }
-            "show" => SessionCommand::Show {
-                id: rest.first().cloned().ok_or_else(|| missing("<ID>"))?,
-            },
-            "stop" => SessionCommand::Stop {
-                id: rest.first().cloned().ok_or_else(|| missing("<ID>"))?,
-            },
-            "steer" | "queue" => {
-                if rest.len() < 2 {
-                    return Err(missing("<ID> <TEXT...>"));
-                }
-                let id = rest[0].clone();
-                let text = rest[1..].join(" ");
-                if action == "steer" {
-                    SessionCommand::Steer { id, text }
-                } else {
-                    SessionCommand::Queue { id, text }
-                }
-            }
-            other => return Err(unexpected(other)),
-        };
-        self.command = Some(Command::Session(cmd));
-        Ok(())
     }
 
     pub(super) fn overrides(&self) -> CliOverrides {
