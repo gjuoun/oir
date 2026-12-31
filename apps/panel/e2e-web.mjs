@@ -16,9 +16,15 @@ const repoRoot = resolve(here, "..", "..");
 const SEED_PROMPT = "hello oir193 e2e seed";
 const marker = "e2e-live-marker-" + Math.random().toString(16).slice(2, 10);
 const LIVE_PROMPT = "please echo this live marker " + marker + " verbatim";
+const TOOL_ALPHA = "e2e-tool-alpha";
+const TOOL_BETA = "e2e-tool-beta";
+const MD_BOLD = "e2e-md-bold";
+const CODE_TOKEN = "e2eCodeToken";
 let stepNo = 0;
 function pass(name) { stepNo += 1; console.log("STEP " + stepNo + " PASS " + name); }
 function fail(m) { throw new Error(m); }
+async function expectAbsent(cdp, needle, name) { const t = await cdp.domText(); if (t.includes(needle)) fail(name + ": unexpected text present: " + needle); pass(name); }
+async function tryContextMenu(cdp, row) { await cdp.rightClickAt(row.x, row.y); await sleep(1000); let t = await cdp.domText(); if (t.includes("Open conversation")) return "right-click"; await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y }); await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "F10", code: "F10", modifiers: 8 }); await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "F10", code: "F10", modifiers: 8 }); await sleep(1000); t = await cdp.domText(); return t.includes("Open conversation") ? "Shift+F10 fallback" : ""; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(name, ms, fn) {
   const dl = Date.now() + ms; let last = null;
@@ -36,15 +42,26 @@ function extractUserText(body) {
 }
 function startMock() {
   return new Promise((res) => {
+    let requestCount = 0;
     const server = createServer((req, rsp) => {
       let data = ""; req.on("data", (c) => { data += c; });
       req.on("end", () => {
-        let reply = "e2e-ok";
-        try { reply = extractUserText(JSON.parse(data || "{}")).slice(0, 400) || "e2e-ok"; } catch (e) {}
         const fr = (o) => "data: " + JSON.stringify(o) + "\n\n";
-        const body = fr({ id: "e2e", model: "group/flash", choices: [{ delta: { role: "assistant", content: reply }, finish_reason: null }], usage: null })
-          + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "stop" }], usage: null })
-          + fr({ id: "e2e", model: "group/flash", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + "data: [DONE]\n\n";
+        let body = null;
+        if (requestCount === 0) {
+          const mk = (index, id, command) => fr({ id: "e2e", model: "group/flash", choices: [{ delta: { tool_calls: [{ index, id, type: "function", function: { name: "bash", arguments: JSON.stringify({ command }) } }] }, finish_reason: null }], usage: null });
+          body = mk(0, "call-alpha", "printf e2e-tool-al''pha") + mk(1, "call-beta", "printf e2e-tool-be''ta")
+            + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + "data: [DONE]\n\n";
+        } else {
+          let reply = "e2e-ok";
+          try { reply = extractUserText(JSON.parse(data || "{}")).slice(0, 400) || "e2e-ok"; } catch (e) {}
+          reply += "\n\n**" + MD_BOLD + "**\n\n```ts\nlet " + CODE_TOKEN + " = 1;\n```";
+          body = fr({ id: "e2e", model: "group/flash", choices: [{ delta: { role: "assistant", content: reply }, finish_reason: null }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [{ delta: {}, finish_reason: "stop" }], usage: null })
+            + fr({ id: "e2e", model: "group/flash", choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }) + "data: [DONE]\n\n";
+        }
+        requestCount += 1;
         setTimeout(() => { rsp.writeHead(200, { "content-type": "text/event-stream", "content-length": Buffer.byteLength(body), connection: "close" }); rsp.end(body); }, 700);
       });
     });
@@ -58,6 +75,7 @@ class Cdp {
   send(method, params) { const id = ++this.id; params = params || {}; return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error("CDP timeout " + method)); } }, 15000); }); }
   async evalJs(expr) { const r = await this.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) fail("page JS failed: " + JSON.stringify(r.exceptionDetails).slice(0, 600) + " expr=" + expr.slice(0, 120)); return r.result && r.result.value; }
   async clickAt(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }
+  async rightClickAt(x, y) { for (const type of ["mousePressed", "mouseReleased"]) await this.send("Input.dispatchMouseEvent", { type, x, y, button: "right", clickCount: 1 }); }
   async centerOfText(text) { const expr = "(() => { const needle = " + JSON.stringify(text) + "; let best = null; for (const el of document.querySelectorAll('*')) { const t = el.textContent || ''; if (!t.includes(needle)) continue; const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue; const area = r.width * r.height; if (!best || area < best.area) best = { area, x: r.x + r.width / 2, y: r.y + r.height / 2 }; } return best; })()"; return this.evalJs(expr); }
   async domText() { return (await this.evalJs("document.body ? document.body.innerText : ''")) || ""; }
 }
@@ -125,10 +143,10 @@ async function main() {
     await new Promise((res2, rej2) => { ws.onopen = res2; ws.onerror = rej2; setTimeout(() => rej2(new Error("CDP ws open timeout")), 15000); });
     cdp = new Cdp(ws); await cdp.send("Page.enable"); await cdp.send("Runtime.enable"); await cdp.send("Network.enable"); await cdp.send("Log.enable");
     await cdp.send("Page.navigate", { url: baseUrl + "/" });
-    await waitFor("panel top bar", 20000, async () => { const t = await cdp.domText(); return t.includes("OIR Panel") && t.includes("+ Daemon") ? true : null; }).catch(async (e) => { try { console.log("DOM dump:", (await cdp.evalJs("document.body.innerHTML.slice(0,2000)")) || ""); } catch (e2) {} throw e; });
+    await waitFor("panel top bar", 20000, async () => { const t = await cdp.domText(); return t.includes("OIR Panel") && t.includes("Daemon") ? true : null; }).catch(async (e) => { try { console.log("DOM dump:", (await cdp.evalJs("document.body.innerHTML.slice(0,2000)")) || ""); } catch (e2) {} throw e; });
     pass("headless chrome (" + (version.Browser || chromeBin) + ") opened panel, top bar present");
-    const addBtn = await cdp.centerOfText("+ Daemon");
-    if (!addBtn) fail("+ Daemon button not found");
+    const addBtn = await cdp.centerOfText("Daemon");
+    if (!addBtn) fail("Daemon button not found");
     await cdp.clickAt(addBtn.x, addBtn.y);
     await waitFor("daemon dialog inputs", 10000, async () => { const n = await cdp.evalJs("document.querySelectorAll('input').length"); return n >= 2 ? true : null; });
     const rects = await cdp.evalJs("Array.from(document.querySelectorAll('input')).slice(0,2).map((el) => { el.focus(); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })");
@@ -140,11 +158,53 @@ async function main() {
     const btn = await cdp.centerOfText("Add & connect");
     if (!btn) fail("connect control not found; DOM=" + (await cdp.domText()).slice(0, 500));
     await cdp.clickAt(btn.x, btn.y);
-    pass("opened + Daemon dialog, hand-filled URL+token via CDP input, clicked Add & connect");
+    pass("opened Daemon dialog, hand-filled URL+token via CDP input, clicked Add & connect");
     await waitFor("seeded session in list DOM", 20000, async () => { const t = await cdp.domText(); return t.includes(seedId) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); try { const diag = await cdp.evalJs("fetch(" + JSON.stringify(baseUrl + "/api/sessions") + ", { headers: { Authorization: 'Bearer ' + " + JSON.stringify(daemonInfo.token) + " } }).then(async (r) => 'status=' + r.status + ' body=' + (await r.text()).slice(0, 200)).catch((x) => 'FETCH-ERR ' + x.message)"); console.log("IN-PAGE FETCH DIAG:", diag); } catch (e2) { console.log("diag failed", e2.message); } throw e; });
     pass("board shows seeded session card " + seedId);
+    await expectAbsent(cdp, "$", "no cost amount text on board");
+    await expectAbsent(cdp, " total", "no cost total text on board");
     const row = await cdp.centerOfText(seedId); if (!row) fail("session card not clickable");
-    await cdp.clickAt(row.x, row.y);
+    const menuShown = await tryContextMenu(cdp, row);
+    if (!menuShown) fail("context menu did not appear after right-click and Shift+F10 fallback; DOM=" + (await cdp.domText()).slice(0, 1200));
+    pass("context menu appeared via " + menuShown + " on session card");
+    const menuItem = await cdp.centerOfText("Open conversation"); if (!menuItem) fail("Open conversation menu item not found");
+    await cdp.clickAt(menuItem.x, menuItem.y);
+    await waitFor("conversation sheet with seed prompt event via context menu", 20000, async () => { const t = await cdp.domText(); return t.includes(SEED_PROMPT) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    pass("conversation sheet opened via context menu Open conversation; history event text present");
+    await expectAbsent(cdp, TOOL_ALPHA, "tool call detail absent while group collapsed by default");
+    await expectAbsent(cdp, "Cost", "no Cost label in sheet");
+    await expectAbsent(cdp, "$", "no cost amount in sheet");
+    const histText = await cdp.domText();
+    if (!histText.includes(MD_BOLD)) fail("markdown bold text missing in sheet DOM");
+    if (histText.includes("**" + MD_BOLD + "**")) fail("markdown bold rendered literally with ** markers");
+    pass("assistant markdown rendered (bold text present without literal ** markers)");
+    if (!histText.includes(CODE_TOKEN)) fail("fenced code token missing in sheet DOM");
+    pass("fenced code block rendered in sheet");
+    const groupTrigger = await waitFor("collapsed tool group trigger", 10000, async () => { const t = await cdp.domText(); return t.includes("2 tool calls") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    const groupBtn = await cdp.centerOfText("2 tool calls"); if (!groupBtn) fail("tool group trigger not clickable");
+    await cdp.clickAt(groupBtn.x, groupBtn.y);
+    const cardExpr = "(() => { const all = Array.from(document.querySelectorAll('*')); const title = all.find((el) => (el.textContent || '').trim() === '2 tool calls'); if (!title) return null; const tr = title.getBoundingClientRect(); const cands = all.filter((el) => (el.textContent || '').trim() === 'bash').map((el) => { const r = el.getBoundingClientRect(); return { r }; }).filter((c) => c.r.width && c.r.height && c.r.y >= tr.bottom - 1).sort((a, b) => (a.r.width * a.r.height) - (b.r.width * b.r.height)); if (!cands.length) return null; const r = cands[0].r; return { x: r.x + r.width / 2, y: r.y + r.height / 2, count: cands.length }; })()";
+    const cardBtn = await waitFor("first tool card after expanding group", 10000, async () => { const v = await cdp.evalJs(cardExpr); return v && v.x ? v : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    console.log("FIRST TOOL CARD at:", JSON.stringify(cardBtn));
+    if (!cardBtn) fail("first tool card header not clickable after group expand");
+    await cdp.clickAt(cardBtn.x, cardBtn.y);
+    await waitFor("tool result after expanding tool card", 10000, async () => { const t = await cdp.evalJs("document.body.textContent || ''"); return t && t.includes(TOOL_ALPHA) ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1500)); throw e; });
+    pass("tool group expands on trigger click to reveal tool call details (card result visible)");
+    void groupTrigger;
+    const ariaLabels = await cdp.evalJs("Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') + '|' + el.tagName).join('; ')");
+    console.log("ARIA LABELS at sheet:", ariaLabels);
+    const closeExpr = "(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2, rx: r.x, ry: r.y, rw: r.width, rh: r.height } : null; })()";
+    let settledClose = null, prevClose = null;
+    for (let attempt = 0; attempt < 24 && !settledClose; attempt++) { const cur = await cdp.evalJs(closeExpr); if (cur && prevClose && cur.rx === prevClose.rx && cur.ry === prevClose.ry && cur.rw === prevClose.rw && cur.rh === prevClose.rh) settledClose = cur; prevClose = cur; if (!settledClose) await sleep(250); }
+    console.log("CLOSE BTN settled at:", JSON.stringify(settledClose));
+    let closePath = "";
+    if (settledClose) { for (let attempt = 0; attempt < 3 && !closePath; attempt++) { await cdp.clickAt(settledClose.x, settledClose.y); await sleep(1000); if (!(await cdp.domText()).includes("event(s)")) closePath = "CDP clickAt at settled rect"; } }
+    if (!closePath) { const clicked = await cdp.evalJs("(() => { const el = document.querySelector('[aria-label=\"Close\"]'); if (!el) return 'missing'; el.click(); return 'clicked'; })()"); console.log("CLOSE DOM click fallback:", clicked); await sleep(1000); if (!(await cdp.domText()).includes("event(s)")) closePath = "DOM click fallback"; }
+    if (!closePath) fail("conversation sheet did not close via Close button (settled CDP click and DOM click fallback both missed)");
+    await waitFor("conversation sheet closed", 10000, async () => { const t = await cdp.domText(); return !t.includes("event(s)") ? true : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
+    pass("conversation sheet closed via Close icon button (" + closePath + ")");
+    const row2 = await cdp.centerOfText(seedId); if (!row2) fail("session card not clickable after sheet close");
+    await cdp.clickAt(row2.x, row2.y);
     await waitFor("conversation sheet with seed prompt event", 20000, async () => { const t = await cdp.domText(); return t.includes(SEED_PROMPT) ? t : null; }).catch(async (e) => { console.log("DOM at failure:", (await cdp.domText()).slice(0, 1200)); throw e; });
     pass("conversation sheet opened via card click; history event text present");
     const before = await cdp.domText(); if (before.includes(marker)) fail("marker present before live turn (bug)");
@@ -156,6 +216,11 @@ async function main() {
     if (liveCode !== 0) fail("live turn exit " + liveCode + ": " + liveOut + " " + liveErr);
     if (!seenText.includes(marker)) fail("live marker missing in final DOM");
     pass("LIVE SSE: marker " + marker + " arrived in open detail DOM while page stayed open (no reload/navigation)");
+    const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
+    const shotPath = "/tmp/oir196-t07-e2e.png";
+    writeFileSync(shotPath, Buffer.from(shot.data, "base64"));
+    console.log("SCREENSHOT " + shotPath);
+    pass("screenshot saved to " + shotPath);
   } catch (e) {
     console.log("E2E FAIL: " + e.message);
     try { if (cdp) console.log("final DOM snippet:", (await cdp.domText()).slice(0, 800)); } catch (e2) {}

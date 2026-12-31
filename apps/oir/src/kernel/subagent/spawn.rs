@@ -64,13 +64,15 @@ pub fn prepare_spawn(
         model,
         templates,
         resolver,
-        false,
     )
 }
 
-/// Detached spawn for codemode inner agent calls: the job session is
-/// created (parent_session set, spawn_event empty) and fork seeding still
-/// happens, but no `agent_spawn` event is appended to the parent.
+/// Detached spawn for codemode inner agent calls: identical to
+/// prepare_spawn — the job session is created (parent_session set,
+/// `spawn_event` linked), fork seeding still happens, and the parent
+/// `agent_spawn` event is appended exactly as for a direct spawn, so
+/// the job enters the jobs projection and completion transitions
+/// apply. Resuming an existing job appends no new event.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_spawn_detached(
     store: &mut Store,
@@ -99,7 +101,6 @@ pub fn prepare_spawn_detached(
         model,
         templates,
         resolver,
-        true,
     )
 }
 
@@ -136,7 +137,6 @@ fn prepare_spawn_mode(
     model: &str,
     templates: &[Template],
     resolver: Option<&ModelResolver>,
-    detached: bool,
 ) -> Result<SpawnPlan, SubagentError> {
     let request = parse_agent_request(input, templates)?;
     if request.action != AgentAction::Prompt {
@@ -197,31 +197,25 @@ fn prepare_spawn_mode(
     let effective_model = template.model.as_deref().unwrap_or(model);
     let name = template.name.clone();
     let job_id = store.new_session_id()?;
-    let spawn_id: Option<i64> = if detached {
-        None
-    } else {
-        Some(
-            store
-                .append(
-                    parent_sid,
-                    KIND_SPAWN,
-                    &spawn_payload(
-                        call_id,
-                        &job_id,
-                        &name,
-                        &template.description,
-                        request.context,
-                        effective_model,
-                    ),
-                    AppendOptions {
-                        job_status: Some("running".to_owned()),
-                        job_name: request.name.clone().unwrap_or_else(|| name.clone()),
-                        ..AppendOptions::default()
-                    },
-                )?
-                .id,
-        )
-    };
+    let spawn_id = store
+        .append(
+            parent_sid,
+            KIND_SPAWN,
+            &spawn_payload(
+                call_id,
+                &job_id,
+                &name,
+                &template.description,
+                request.context,
+                effective_model,
+            ),
+            AppendOptions {
+                job_status: Some("running".to_owned()),
+                job_name: request.name.clone().unwrap_or_else(|| name.clone()),
+                ..AppendOptions::default()
+            },
+        )?
+        .id;
     let head = fork_event.as_ref().map(|e| e.id);
     let title: String = request
         .task
@@ -237,7 +231,7 @@ fn prepare_spawn_mode(
         SessionOptions {
             id: Some(job_id.clone()),
             parent_session: parent_sid.to_owned(),
-            spawn_event: spawn_id,
+            spawn_event: Some(spawn_id),
             agent: name.clone(),
             head,
             title,
@@ -292,7 +286,7 @@ fn prepare_spawn_mode(
         template,
         resolved: template_model,
         cwd,
-        spawn_event_id: spawn_id,
+        spawn_event_id: Some(spawn_id),
         resumed: false,
         name: job_name,
     })

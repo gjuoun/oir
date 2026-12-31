@@ -59,14 +59,31 @@ async fn codemode_agent_background_returns_ack_and_reports_later() {
     assert_eq!(report["source"], "harness", "{report}");
     let children = child_sessions(&fx.store, &fx.sid);
     assert_eq!(children.len(), 1, "one child session");
-    assert_eq!(
-        children[0].spawn_event, None,
-        "detached background child has no parent spawn event"
-    );
     assert_eq!(report["job_id"], children[0].id, "{report}");
+    let spawns: Vec<_> = events.iter().filter(|e| e.kind == "agent_spawn").collect();
+    assert_eq!(
+        spawns.len(),
+        1,
+        "exactly one parent agent_spawn event: {events:?}"
+    );
     assert!(
-        events.iter().all(|e| e.kind != "agent_spawn"),
-        "no parent agent_spawn event"
+        events
+            .iter()
+            .position(|e| e.kind == "agent_spawn")
+            .expect("spawn")
+            < events
+                .iter()
+                .position(|e| e.kind == "tool_result")
+                .expect("ack"),
+        "spawn lands before the ack"
+    );
+    let spawn_json: serde_json::Value = serde_json::from_str(&spawns[0].payload).unwrap();
+    assert_eq!(spawn_json["job_id"], children[0].id, "{spawn_json}");
+    assert_eq!(spawn_json["preset"], "worker", "{spawn_json}");
+    assert_eq!(
+        children[0].spawn_event,
+        Some(spawns[0].id),
+        "detached background child links its parent spawn event"
     );
 }
 

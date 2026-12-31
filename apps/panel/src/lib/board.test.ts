@@ -11,7 +11,6 @@ import {
 	relativeTime,
 	rowsForBucket,
 	toolSummary,
-	totalCostMicro,
 } from "./board.ts";
 
 function row(id: string, status: string, costMicro: number): RootSessionRow {
@@ -66,11 +65,10 @@ test("bucketFor maps daemon job statuses to the five board columns", () => {
 	expect(bucketFor("")).toBe("stopped");
 });
 
-test("counts, per-bucket filtering and total cost", () => {
+test("counts and per-bucket filtering", () => {
 	const rows = [row("a", "running", 100), row("b", "error", 250), row("c", "done", 50), row("d", "killed", 0)];
 	expect(countByBucket(rows)).toEqual({ running: 1, queued: 0, done: 1, failed: 1, stopped: 1 });
 	expect(rowsForBucket(rows, "failed").map((r) => r.session.id)).toEqual(["b"]);
-	expect(totalCostMicro(rows)).toBe(400);
 });
 
 test("relativeTime formats recent ages and blank timestamps", () => {

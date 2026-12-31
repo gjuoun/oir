@@ -12,6 +12,7 @@ import { DaemonSwitcher } from "./src/components/DaemonSwitcher.tsx";
 interface SelectedSession {
 	baseUrl: string;
 	sessionId: string;
+	defaultJobsOpen?: boolean;
 }
 
 /**
@@ -58,13 +59,16 @@ function App() {
 			<Board
 				store={store}
 				connections={() => connections()}
-				onOpenSession={(baseUrl, sessionId) => selected.set({ baseUrl, sessionId })}
+				onOpenSession={(baseUrl, sessionId, opts) =>
+					selected.set({ baseUrl, sessionId, defaultJobsOpen: opts?.defaultJobsOpen })
+				}
 			/>
 			{sel() ? (
 				<ConversationSheet
 					client={store.clientFor(sel()!.baseUrl)}
 					sessionId={sel()!.sessionId}
 					daemonLabel={daemonLabelFor(sel()!.baseUrl)}
+					defaultJobsOpen={sel()!.defaultJobsOpen}
 					onClose={() => selected.set(null)}
 					onOpenSession={(sessionId) => {
 						const cur = selected();

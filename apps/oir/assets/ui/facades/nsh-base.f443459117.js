@@ -1,0 +1,10 @@
+const host=globalThis.__nsh_browser_realm.modules;
+let e0=host.get("nsh/base")["Button"];export{e0 as "Button"};
+let e1=host.get("nsh/base")["Collapsible"];export{e1 as "Collapsible"};
+let e2=host.get("nsh/base")["ContextMenu"];export{e2 as "ContextMenu"};
+let e3=host.get("nsh/base")["Dialog"];export{e3 as "Dialog"};
+let e4=host.get("nsh/base")["MenuItem"];export{e4 as "MenuItem"};
+let e5=host.get("nsh/base")["Popover"];export{e5 as "Popover"};
+let e6=host.get("nsh/base")["Sheet"];export{e6 as "Sheet"};
+let e7=host.get("nsh/base")["TextView"];export{e7 as "TextView"};
+globalThis.__nsh_browser_realm.watch(()=>{e0=host.get("nsh/base")["Button"];e1=host.get("nsh/base")["Collapsible"];e2=host.get("nsh/base")["ContextMenu"];e3=host.get("nsh/base")["Dialog"];e4=host.get("nsh/base")["MenuItem"];e5=host.get("nsh/base")["Popover"];e6=host.get("nsh/base")["Sheet"];e7=host.get("nsh/base")["TextView"];});

@@ -2,16 +2,17 @@
 // chat-style event history + live SSE. Read-only: no composer, no writes.
 // Data comes from loadSessionDetail + SessionEventFeed (lib/detail.ts).
 import { effect, List, signal, Text, untracked, View } from "nsh";
-import { Button, Sheet } from "nsh/base";
+import { Sheet } from "nsh/base";
 import type { DaemonClient } from "../lib/client.ts";
 import {
 	SessionEventFeed,
-	formatCostMicroDisplay,
 	formatTokenCount,
+	groupRenderBlocks,
+	isStreamingTail,
 	jobTreeRows,
 	loadSessionDetail,
 } from "../lib/detail.ts";
-import type { RenderBlock, SessionDetailData } from "../lib/detail.ts";
+import type { DisplayBlock, RenderBlock, SessionDetailData, ToolCallBlock } from "../lib/detail.ts";
 import type { SessionJobsResponse, SessionSummary } from "../lib/types.ts";
 import {
 	blockKey,
@@ -23,23 +24,70 @@ import {
 	toolSummary,
 } from "../lib/board.ts";
 import type { Tone } from "../lib/board.ts";
+import { Button } from "../ui/Button.tsx";
+import { Collapsible } from "../ui/Collapsible.tsx";
 import { Dot } from "../ui/Dot.tsx";
+import { Icon } from "../ui/Icon.tsx";
+import { Markdown } from "../ui/Markdown.tsx";
 
 export interface ConversationSheetProps {
 	client: DaemonClient;
 	sessionId: string;
 	daemonLabel?: string;
+	defaultJobsOpen?: boolean;
 	onClose: () => void;
 	onOpenSession?: (sessionId: string) => void;
 }
 
-function BlockView(props: {
-	block: RenderBlock;
+function ToolCallCard(props: {
+	block: ToolCallBlock;
 	expanded: () => Record<string, boolean>;
 	onToggle: (key: string) => void;
 }) {
 	const isOpen = () => !!props.expanded()[blockKey(props.block)];
 	const toggle = () => props.onToggle(blockKey(props.block));
+	return (
+		<View class="gap-1 rounded-md border border-border bg-surface p-2">
+			<View class="flex-row items-center gap-2" onPress={toggle}>
+				{props.block.complete ? (
+					<Icon name="check" tint="success" />
+				) : (
+					<Dot tone="primary" pulse />
+				)}
+				<Text class="text-xs font-medium text-foreground">{props.block.name}</Text>
+				<Text class="flex-1 text-xs text-muted-foreground">
+					{toolSummary(props.block.args)}
+				</Text>
+				<Icon name={isOpen() ? "chevronDown" : "chevronRight"} tint="muted-foreground" />
+			</View>
+			<If when={isOpen()}>
+				<View class="gap-1 pt-1">
+					<Text class="text-xs text-muted-foreground">args</Text>
+					<Text class="font-mono text-xs text-foreground">{props.block.args || "—"}</Text>
+					<Text class="text-xs text-muted-foreground">result</Text>
+					<Text class="font-mono text-xs text-foreground">
+						{props.block.result !== undefined ? String(props.block.result ?? "") : "—"}
+					</Text>
+				</View>
+			</If>
+		</View>
+	);
+}
+
+function BlockView(props: {
+	block: DisplayBlock;
+	expanded: () => Record<string, boolean>;
+	onToggle: (key: string) => void;
+	streamingTailKey: string;
+}) {
+	const isOpen = () => {
+		const b = props.block;
+		return b.type === "tool_group" ? !!props.expanded()[b.key] : !!props.expanded()[blockKey(b)];
+	};
+	const toggle = () => {
+		const b = props.block;
+		props.onToggle(b.type === "tool_group" ? b.key : blockKey(b));
+	};
 	const textRole = () => {
 		const b = props.block;
 		return b.type === "text" ? b.role : "";
@@ -48,21 +96,9 @@ function BlockView(props: {
 		const b = props.block;
 		return b.type === "text" ? readableText(b.text) : "";
 	};
-	const toolName = () => {
+	const isStreamingTail = () => {
 		const b = props.block;
-		return b.type === "tool_call" ? b.name : "";
-	};
-	const toolArgs = () => {
-		const b = props.block;
-		return b.type === "tool_call" ? b.args : "";
-	};
-	const toolResult = () => {
-		const b = props.block;
-		return b.type === "tool_call" ? b.result : undefined;
-	};
-	const toolComplete = () => {
-		const b = props.block;
-		return b.type === "tool_call" ? b.complete : true;
+		return b.type === "text" && props.streamingTailKey !== "" && blockKey(b) === props.streamingTailKey;
 	};
 	const customName = () => {
 		const b = props.block;
@@ -72,45 +108,43 @@ function BlockView(props: {
 		const b = props.block;
 		return b.type === "custom" ? stringifyValue(b.value) : "";
 	};
-
+	const group = () => {
+		const b = props.block;
+		return b.type === "tool_group" ? b : null;
+	};
 	return (
 		<View>
 			{props.block.type === "text" ? (
 				textRole() === "user" ? (
 					<View class="flex-row justify-end">
 						<View class="max-w-[80%] rounded-md bg-primary px-3 py-2">
-							<Text class="text-sm text-primary-foreground">{textBody()}</Text>
+							<Markdown text={textBody()} tone="onPrimary" streaming={false} />
 						</View>
 					</View>
 				) : (
 					<View class="gap-1 rounded-md bg-surface px-3 py-2">
 						<Text class="text-xs text-muted-foreground">{textRole()}</Text>
-						<Text class="text-sm text-foreground">{textBody()}</Text>
+						<Markdown text={textBody()} tone="default" streaming={isStreamingTail()} />
 					</View>
 				)
 			) : null}
 			{props.block.type === "tool_call" ? (
-				<View class="gap-1 rounded-md border border-border bg-surface p-2">
-					<View class="flex-row items-center gap-2" onPress={toggle}>
-						<Text class={toolComplete() ? "text-xs text-success" : "text-xs text-primary"}>
-							{toolComplete() ? "✓" : "●"}
-						</Text>
-						<Text class="text-xs font-medium text-foreground">{toolName()}</Text>
-						<Text class="flex-1 text-xs text-muted-foreground">
-							{toolSummary(toolArgs())}
-						</Text>
-						<Text class="text-xs text-muted-foreground">{isOpen() ? "▾" : "▸"}</Text>
-					</View>
-					<If when={isOpen()}>
-						<View class="gap-1 pt-1">
-							<Text class="text-xs text-muted-foreground">args</Text>
-							<Text class="font-mono text-xs text-foreground">{toolArgs() || "—"}</Text>
-							<Text class="text-xs text-muted-foreground">result</Text>
-							<Text class="font-mono text-xs text-foreground">
-								{toolResult() !== undefined ? String(toolResult() ?? "") : "—"}
-							</Text>
+				<ToolCallCard block={props.block} expanded={props.expanded} onToggle={props.onToggle} />
+			) : null}
+			{group() ? (
+				<View class="rounded-md border border-border bg-surface p-2">
+					<Collapsible
+						open={isOpen()}
+						onToggle={toggle}
+						title={`${group()!.blocks.length} tool calls`}
+						summary={group()!.blocks[group()!.blocks.length - 1]?.name ?? ""}
+					>
+						<View class="gap-2">
+							{group()!.blocks.map((tb) => (
+								<ToolCallCard block={tb} expanded={props.expanded} onToggle={props.onToggle} />
+							))}
 						</View>
-					</If>
+					</Collapsible>
 				</View>
 			) : null}
 			{props.block.type === "custom" ? (
@@ -119,7 +153,7 @@ function BlockView(props: {
 						<Text class="flex-1 text-xs text-muted-foreground">
 							{`custom · ${customName()}`}
 						</Text>
-						<Text class="text-xs text-muted-foreground">{isOpen() ? "▾" : "▸"}</Text>
+						<Icon name={isOpen() ? "chevronDown" : "chevronRight"} tint="muted-foreground" />
 					</View>
 					<If when={isOpen()}>
 						<Text class="font-mono text-xs text-foreground">{customJson()}</Text>
@@ -145,7 +179,8 @@ function Conversation(props: ConversationSheetProps) {
 	const error = signal<string | null>(null);
 	const liveStatus = signal("connecting…");
 	const eventCount = signal(0);
-	const jobsOpen = signal(false);
+	const historyMaxSeq = signal(0);
+	const jobsOpen = signal(props.defaultJobsOpen ?? false);
 	const expanded = signal<Record<string, boolean>>({});
 
 	effect(() => {
@@ -157,8 +192,9 @@ function Conversation(props: ConversationSheetProps) {
 		loading.set(true);
 		error.set(null);
 		liveStatus.set("loading history…");
-		jobsOpen.set(false);
+		jobsOpen.set(props.defaultJobsOpen ?? false);
 		expanded.set({});
+		historyMaxSeq.set(0);
 		void (async () => {
 			try {
 				const data: SessionDetailData = await loadSessionDetail(client, sessionId);
@@ -167,6 +203,7 @@ function Conversation(props: ConversationSheetProps) {
 				summary.set(data.summary);
 				blocks.set(feed.getBlocks());
 				eventCount.set(feed.getEvents().length);
+				historyMaxSeq.set(data.normalized.reduce((max, e) => Math.max(max, e.seq), 0));
 				jobs.set(data.jobs);
 				jobsError.set(data.jobsError ?? null);
 				loading.set(false);
@@ -214,6 +251,12 @@ function Conversation(props: ConversationSheetProps) {
 		const rootJob = list.find((x) => x.parent_session === props.sessionId);
 		return rootJob?.status ?? "";
 	};
+	const tailKey = () => {
+		const raw = blocks();
+		if (!isStreamingTail(raw, historyMaxSeq())) return "";
+		const last = raw[raw.length - 1];
+		return blockKey(last);
+	};
 	const activity = (): { tone: Tone; text: string } => {
 		if (loading()) return { tone: "muted", text: "loading…" };
 		if (error()) return { tone: "error", text: "error" };
@@ -245,16 +288,17 @@ function Conversation(props: ConversationSheetProps) {
 					<Text class="text-xs text-muted-foreground">{activity().text}</Text>
 				</View>
 				<Button
-					class="rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-selection"
+					variant="ghost"
+					size="icon"
+					icon="x"
+					accessibilityLabel="Close"
 					onPress={() => props.onClose()}
-				>
-					Close
-				</Button>
+				/>
 			</View>
 			<View class="border-b border-border px-4 py-2">
 				<Text class="text-xs text-muted-foreground">
 					{currentSummary()
-						? `${currentSummary()!.model || "—"} · effort ${currentSummary()!.effort || "—"} · ${formatTokenCount(currentSummary()!.tokens_in_total ?? 0)}↑ ${formatTokenCount(currentSummary()!.tokens_out_total ?? 0)}↓ · ${formatCostMicroDisplay(currentSummary()!.cost_micro_total ?? 0)} · ${relativeTime(currentSummary()!.updated_ns)}`
+						? `${currentSummary()!.model || "—"} · effort ${currentSummary()!.effort || "—"} · ${formatTokenCount(currentSummary()!.tokens_in_total ?? 0)}↑ ${formatTokenCount(currentSummary()!.tokens_out_total ?? 0)}↓ · ${relativeTime(currentSummary()!.updated_ns)}`
 						: loading()
 							? "loading…"
 							: "—"}
@@ -264,15 +308,16 @@ function Conversation(props: ConversationSheetProps) {
 				) : null}
 			</View>
 			<View class="border-b border-border px-4 py-2">
-				<View class="flex-row items-center gap-2" onPress={() => jobsOpen.set(!jobsOpen())}>
-					<Text class="flex-1 text-xs text-muted-foreground">
-						{jobsError()
-							? `swarm unavailable · ${jobsError()}`
-							: `swarm · ${descendants()} agent(s) · ${eventCount()} event(s)`}
-					</Text>
-					<Text class="text-xs text-muted-foreground">{jobsOpen() ? "▾" : "▸"}</Text>
-				</View>
-				<If when={jobsOpen()}>
+				<Collapsible
+					open={jobsOpen()}
+					onToggle={() => jobsOpen.set(!jobsOpen())}
+					title="swarm"
+					summary={
+						jobsError()
+							? `unavailable · ${jobsError()}`
+							: `${descendants()} agent(s) · ${eventCount()} event(s)`
+					}
+				>
 					<View class="gap-1 pt-2">
 						{jobRows().length === 0 ? (
 							<Text class="text-xs text-muted-foreground">No job data.</Text>
@@ -293,12 +338,12 @@ function Conversation(props: ConversationSheetProps) {
 							</View>
 						))}
 					</View>
-				</If>
+				</Collapsible>
 			</View>
 			<View class="flex-1 min-h-0">
 				<List
-					each={blocks()}
-					keyExtractor={(b) => blockKey(b)}
+					each={groupRenderBlocks(blocks())}
+					keyExtractor={(b) => (b.type === "tool_group" ? b.key : blockKey(b))}
 					estimatedItemSize={64}
 					initialScrollAtEnd={true}
 					maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 80 }}
@@ -306,7 +351,14 @@ function Conversation(props: ConversationSheetProps) {
 					contentClass="gap-2 p-4"
 					empty={<Text class="p-4 text-xs text-muted-foreground">No events yet.</Text>}
 				>
-					{(b) => <BlockView block={b()} expanded={expanded} onToggle={toggle} />}
+					{(b) => (
+						<BlockView
+							block={b()}
+							expanded={expanded}
+							onToggle={toggle}
+							streamingTailKey={tailKey()}
+						/>
+					)}
 				</List>
 			</View>
 		</View>
@@ -330,6 +382,7 @@ export function ConversationSheet(props: ConversationSheetProps) {
 				client={props.client}
 				sessionId={props.sessionId}
 				daemonLabel={props.daemonLabel}
+				defaultJobsOpen={props.defaultJobsOpen}
 				onClose={props.onClose}
 				onOpenSession={props.onOpenSession}
 			/>

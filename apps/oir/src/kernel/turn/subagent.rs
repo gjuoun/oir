@@ -97,8 +97,9 @@ pub(super) async fn prepare_agent_call(
     .await
 }
 
-/// Spawn the child (detached when `detached` is set: no parent
-/// agent_spawn event) and build its contexts and turn params.
+/// Spawn the child (detached codemode calls go through
+/// `prepare_spawn_detached`, which records the parent `agent_spawn`
+/// event like the normal path) and build its contexts and turn params.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn spawn_agent(
     store: &mut Store,

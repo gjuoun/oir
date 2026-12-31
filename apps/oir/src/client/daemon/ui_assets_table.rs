@@ -7,10 +7,37 @@
 
 pub(super) static ENTRIES: &[(&str, &[u8])] = &[
     (
-        "app.1ebbfd0d82.js",
-        include_bytes!("../../../assets/ui/app.1ebbfd0d82.js"),
+        "app.19784a9ee5.js",
+        include_bytes!("../../../assets/ui/app.19784a9ee5.js"),
     ),
-    ("app.json", include_bytes!("../../../assets/ui/app.json")),
+    (
+        "assets/src/ui/icons/check.34d5f35561.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/check.34d5f35561.svg"),
+    ),
+    (
+        "assets/src/ui/icons/chevronDown.7345b09168.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/chevronDown.7345b09168.svg"),
+    ),
+    (
+        "assets/src/ui/icons/chevronRight.8c66c30b7e.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/chevronRight.8c66c30b7e.svg"),
+    ),
+    (
+        "assets/src/ui/icons/externalLink.5a1ffae165.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/externalLink.5a1ffae165.svg"),
+    ),
+    (
+        "assets/src/ui/icons/gitBranch.bbf940ed6c.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/gitBranch.bbf940ed6c.svg"),
+    ),
+    (
+        "assets/src/ui/icons/plus.24fad69418.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/plus.24fad69418.svg"),
+    ),
+    (
+        "assets/src/ui/icons/x.3bfde5660f.svg",
+        include_bytes!("../../../assets/ui/assets/src/ui/icons/x.3bfde5660f.svg"),
+    ),
     (
         "browser.bda84172ce/LICENSES.txt",
         include_bytes!("../../../assets/ui/browser.bda84172ce/LICENSES.txt"),
@@ -139,30 +166,17 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
         "browser.bda84172ce/web-bridge.js",
         include_bytes!("../../../assets/ui/browser.bda84172ce/web-bridge.js"),
     ),
-    ("bundle.js", include_bytes!("../../../assets/ui/bundle.js")),
     (
-        "bundle.js.map",
-        include_bytes!("../../../assets/ui/bundle.js.map"),
-    ),
-    (
-        "bundle.nshc",
-        include_bytes!("../../../assets/ui/bundle.nshc"),
-    ),
-    (
-        "capabilities.json",
-        include_bytes!("../../../assets/ui/capabilities.json"),
-    ),
-    (
-        "facades/nsh-base.966ff79e22.js",
-        include_bytes!("../../../assets/ui/facades/nsh-base.966ff79e22.js"),
+        "facades/nsh-base.f443459117.js",
+        include_bytes!("../../../assets/ui/facades/nsh-base.f443459117.js"),
     ),
     (
         "facades/nsh-rt.15bd902d3a.js",
         include_bytes!("../../../assets/ui/facades/nsh-rt.15bd902d3a.js"),
     ),
     (
-        "facades/nsh.d483b01091.js",
-        include_bytes!("../../../assets/ui/facades/nsh.d483b01091.js"),
+        "facades/nsh.a708016948.js",
+        include_bytes!("../../../assets/ui/facades/nsh.a708016948.js"),
     ),
     (
         "index.html",
@@ -171,6 +185,10 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
     (
         "manifest.webmanifest",
         include_bytes!("../../../assets/ui/manifest.webmanifest"),
+    ),
+    (
+        "nsh-math.82747787d7.wasm",
+        include_bytes!("../../../assets/ui/nsh-math.82747787d7.wasm"),
     ),
     (
         "nsh-math.cc869361ca.bin",
@@ -197,7 +215,7 @@ pub(super) static ENTRIES: &[(&str, &[u8])] = &[
         include_bytes!("../../../assets/ui/nsh.18c164d87a.js"),
     ),
     (
-        "nsh.a399bba1e8.wasm",
-        include_bytes!("../../../assets/ui/nsh.a399bba1e8.wasm"),
+        "nsh.3b4a338232.wasm",
+        include_bytes!("../../../assets/ui/nsh.3b4a338232.wasm"),
     ),
 ];

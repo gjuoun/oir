@@ -92,7 +92,11 @@ async fn run_limit_turn(tag: &str, base: String, max_parallel: u32) -> (Fixture,
 
 fn codemode_content(fx: &Fixture) -> String {
     let events = fx.store.head_path(&fx.sid).unwrap();
-    let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    let ack_ev = events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("codemode ack");
+    let payload: serde_json::Value = serde_json::from_str(&ack_ev.payload).unwrap();
     payload["content"].as_str().unwrap_or_default().to_owned()
 }
 

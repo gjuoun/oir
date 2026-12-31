@@ -2,11 +2,13 @@
 // status dot + label, listing every connection (reconnect / disconnect /
 // delete + error), and a "+ Daemon" Dialog with URL + token fields.
 import { signal, Text, View } from "nsh";
-import { Button, Dialog, Popover } from "nsh/base";
+import { Dialog, Popover } from "nsh/base";
 import type { ConnectionState, ConnectionStore } from "../lib/client.ts";
 import { connectionTone } from "../lib/board.ts";
 import { daemonLabelFor } from "../lib/sessions.ts";
+import { Button } from "../ui/Button.tsx";
 import { Dot } from "../ui/Dot.tsx";
+import { Icon } from "../ui/Icon.tsx";
 import { Field } from "../ui/Field.tsx";
 
 export interface DaemonSwitcherProps {
@@ -47,21 +49,21 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 				popupClass="w-[420px] rounded-md border border-border bg-surface p-3"
 				trigger={
 					<Button
-						class="flex-row items-center gap-2 rounded-md border border-border bg-surface px-3 py-1.5 text-foreground hover:bg-selection"
+						variant="outline"
 						accessibilityLabel="Daemon connections"
 					>
 						<Dot
 							tone={primary() ? connectionTone(primary()!.status) : "muted"}
 						/>
 						<Text class="text-sm text-foreground">{triggerLabel()}</Text>
-						<Text class="text-xs text-muted-foreground">▾</Text>
+						<Icon name="chevronDown" size={14} />
 					</Button>
 				}
 			>
 				<View class="gap-2">
 					{props.connections().length === 0 ? (
 						<Text class="text-sm text-muted-foreground">
-							No daemons yet — use "+ Daemon".
+							No daemons yet — use "Daemon".
 						</Text>
 					) : null}
 					{props.connections().map((conn) => (
@@ -79,19 +81,22 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 							) : null}
 							<View class="flex-row gap-2 pt-1">
 								<Button
-									class="rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-selection"
+									variant="outline"
+									size="sm"
 									onPress={() => props.store.connect(conn.baseUrl)}
 								>
 									Reconnect
 								</Button>
 								<Button
-									class="rounded-md border border-border px-2 py-1 text-xs text-foreground hover:bg-selection"
+									variant="outline"
+									size="sm"
 									onPress={() => props.store.disconnect(conn.baseUrl)}
 								>
 									Disconnect
 								</Button>
 								<Button
-									class="rounded-md border border-border px-2 py-1 text-xs text-destructive hover:bg-selection"
+									variant="danger"
+									size="sm"
 									onPress={() => props.store.removeConnection(conn.baseUrl)}
 								>
 									Delete
@@ -102,10 +107,11 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 				</View>
 			</Popover>
 			<Button
-				class="rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-foreground hover:bg-selection"
+				variant="outline"
+				icon="plus"
 				onPress={() => dialogOpen.set(true)}
 			>
-				+ Daemon
+				Daemon
 			</Button>
 			<Dialog
 				open={dialogOpen()}
@@ -136,13 +142,13 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 				/>
 				<View class="flex-row justify-end gap-2">
 					<Button
-						class="rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-selection"
+						variant="ghost"
 						onPress={() => dialogOpen.set(false)}
 					>
 						Cancel
 					</Button>
 					<Button
-						class="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-selection"
+						variant="primary"
 						onPress={submit}
 					>
 						Add & connect

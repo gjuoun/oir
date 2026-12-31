@@ -30,9 +30,16 @@ async fn codemode_agent_fresh_child_report_isolated() {
     let seq = kinds(&fx.store, &fx.sid);
     let pos = |k: &str| seq.iter().position(|x| x == k).expect(k);
     assert!(pos("tool_result") < pos("context"), "{seq:?}");
-    assert!(!seq.contains(&"agent_spawn".to_owned()));
+    assert!(
+        pos("agent_spawn") < pos("tool_result"),
+        "detached spawn records agent_spawn before the ack: {seq:?}"
+    );
     let events = fx.store.head_path(&fx.sid).unwrap();
-    let payload: serde_json::Value = serde_json::from_str(&events[2].payload).unwrap();
+    let ack_ev = events
+        .iter()
+        .find(|e| e.kind == "tool_result")
+        .expect("codemode ack");
+    let payload: serde_json::Value = serde_json::from_str(&ack_ev.payload).unwrap();
     assert_eq!(payload["name"], "codemode", "{payload}");
     assert_eq!(payload["is_error"], false, "{payload}");
     assert!(
@@ -62,10 +69,20 @@ async fn codemode_agent_fresh_child_report_isolated() {
     assert_eq!(children.len(), 1, "one child session");
     let child = &children[0];
     assert_eq!(child.agent, "worker");
+    let (spawn_job_id, spawn_id) = job_id_from_spawn(&fx.store, &fx.sid);
+    assert_eq!(spawn_job_id, child.id, "spawn payload job_id is the child");
     assert_eq!(
-        child.spawn_event, None,
-        "detached spawn leaves spawn_event empty"
+        child.spawn_event,
+        Some(spawn_id),
+        "detached spawn links the parent agent_spawn event"
     );
+    let spawn_event_found = events
+        .iter()
+        .find(|e| e.kind == "agent_spawn")
+        .expect("agent_spawn");
+    let spawn_json: serde_json::Value = serde_json::from_str(&spawn_event_found.payload).unwrap();
+    assert_eq!(spawn_json["preset"], "worker", "{spawn_json}");
+    assert_eq!(spawn_json["call_id"], "call_cm", "{spawn_json}");
     assert_eq!(kinds(&fx.store, &child.id), ["user", "assistant"]);
 }
 

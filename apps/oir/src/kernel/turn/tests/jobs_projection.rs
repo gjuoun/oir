@@ -62,6 +62,43 @@ async fn jobs_subagent_spawn_to_completion_done() {
     assert_eq!(job.agent, "worker");
 }
 
+/// Detached codemode spawn (`agent_prompt` via codemode): the child
+/// job still enters the jobs projection (kind=agent_spawn) and its
+/// completion lands done via the spawn_event link.
+#[tokio::test]
+async fn jobs_detached_codemode_spawn_to_completion_done() {
+    let (fx, _bodies, _max) = run_routed(
+        "jobs-codemode-agent-bg",
+        "delegate bg via codemode",
+        codemode_sse(
+            "call_cm",
+            "return await tools.agent_prompt({ preset: 'worker', task: 'bg work' });",
+        ),
+        "FINAL",
+        &["BG REPORT"],
+        Limits::default(),
+        0,
+    )
+    .await;
+    let children = child_sessions(&fx.store, &fx.sid);
+    assert_eq!(children.len(), 1, "one detached child session");
+    let jobs = fx.store.jobs_for_root(&fx.sid).expect("jobs");
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let job = &jobs[0];
+    assert_eq!(job.kind, "agent_spawn", "{job:?}");
+    assert_eq!(job.status, "done", "{job:?}");
+    assert!(job.ended_ns.is_some(), "{job:?}");
+    assert_eq!(job.session_id, Some(children[0].id.clone()), "{job:?}");
+    assert_eq!(
+        job.spawn_event_id,
+        children[0].spawn_event.expect("spawn_event linked"),
+        "{job:?}"
+    );
+    assert_eq!(job.parent_session, fx.sid);
+    assert_eq!(job.root_session, fx.sid);
+    assert_eq!(job.agent, "worker");
+}
+
 /// Completed background bash: a sessionless bash_job row in terminal
 /// state appears at completion injection.
 #[tokio::test]
