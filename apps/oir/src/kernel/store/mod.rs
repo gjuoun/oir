@@ -28,10 +28,12 @@
 //!
 //! # Public API
 //!
-//! - [Store::open] — open/create the database at user_version 2
-//!   (fresh DDL includes `sessions.profile`, OIR-191; pre-release, so
-//!   no migration: v2 reopens, version 0 creates, anything else is
-//!   refused).
+//! - [Store::open] / [Store::open_with_profile] — open/create the
+//!   database at user_version 2 (fresh DDL includes `sessions.profile`,
+//!   OIR-191): version 0 creates, 2 reopens, and a legacy v7 (≤0.0.14)
+//!   store auto-migrates to v2 in one atomic temp-file replace
+//!   (OIR-198; `open_with_profile` records the active config profile on
+//!   every migrated session row); any other version is refused.
 //! - Profile lookups without opening a Store: [`session_profile_in_db`],
 //!   [`latest_profile_for_cwd_in_db`] (read-only, existing files only).
 //! - Sessions: [Store::create_session], [Store::get_session],
@@ -73,6 +75,10 @@ mod history;
 mod hub;
 mod jobs;
 mod leases;
+mod migrate;
+mod migrate_jobs;
+mod migrate_map;
+mod migrate_write;
 mod open;
 mod profile_lookup;
 mod resume;

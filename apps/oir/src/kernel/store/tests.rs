@@ -13,6 +13,10 @@ mod suite {
     mod jobs;
     mod jobs_rebuild;
     mod leases;
+    mod migrate;
+    mod migrate_fixture;
+    mod migrate_fixture_rows;
+    mod migrate_jobs;
     mod sessions;
 
     fn temp_db(name: &str) -> PathBuf {
@@ -169,7 +173,7 @@ mod suite {
 
     #[test]
     fn store_open_rejects_legacy_database() {
-        for v in [1_i64, 3, 5, 6, 7, 99] {
+        for v in [1_i64, 3, 5, 6, 8, 99] {
             let path = temp_db(&format!("legacy{v}"));
             {
                 let conn = rusqlite::Connection::open(&path).unwrap();

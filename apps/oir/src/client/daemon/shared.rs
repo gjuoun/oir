@@ -277,7 +277,7 @@ impl Shared {
         if let Some(hit) = state.stores.get(&key) {
             return Ok(hit.clone());
         }
-        let store = Store::open(&key)?;
+        let store = Store::open_with_profile(&key, &cfg.profile)?;
         state.stores.insert(key, store.clone());
         Ok(store)
     }
