@@ -103,7 +103,11 @@ jobs:
             # Windows native MSVC: plain cargo (zigbuild cannot do MSVC),
             # same -Zbuild-std=std,panic_abort + panic-immediate-abort
             # profile as the other legs, via RUSTC_BOOTSTRAP=1 above.
-            cargo build --release -p oir --target "$TARGET" $FEATURE_ARG -Zbuild-std=std,panic_abort
+            # force-unwind-tables=no omitted here: cargo's target-info probe
+            # runs rustc with panic=unwind, and the MSVC target rejects
+            # disabling unwind tables in that mode. Windows keeps its
+            # unwind tables; the size gate baseline covers it.
+            RUSTFLAGS="-Zlocation-detail=none" cargo build --release -p oir --target "$TARGET" $FEATURE_ARG -Zbuild-std=std,panic_abort
             cp "target/$TARGET/release/oir.exe" "dist/$ASSET"
           elif [ -n "$TARGET" ]; then
             cargo zigbuild --release -p oir --target "$TARGET" $FEATURE_ARG -Zbuild-std=std,panic_abort
