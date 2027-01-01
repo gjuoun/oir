@@ -1,7 +1,6 @@
 //! JSON-lines protocol between the oir CLI client and its local daemon.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,11 +71,17 @@ pub struct UsageLine {
 
 impl From<&Usage> for UsageLine {
     fn from(u: &Usage) -> Self {
-        UsageLine {
-            input_tokens: u.input_tokens,
-            output_tokens: u.output_tokens,
-            cache_read_tokens: u.cache_read_tokens,
-            cache_write_tokens: u.cache_write_tokens,
+        let Usage {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+        } = *u;
+        Self {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
         }
     }
 }
@@ -94,12 +99,19 @@ pub struct CostLine {
 
 impl From<&CostBreakdown> for CostLine {
     fn from(c: &CostBreakdown) -> Self {
-        CostLine {
-            input: c.input,
-            output: c.output,
-            cache_read: c.cache_read,
-            cache_write: c.cache_write,
-            total: c.total,
+        let CostBreakdown {
+            input,
+            output,
+            cache_read,
+            cache_write,
+            total,
+        } = *c;
+        Self {
+            input,
+            output,
+            cache_read,
+            cache_write,
+            total,
         }
     }
 }
@@ -163,9 +175,6 @@ pub enum Line {
         stats: SessionStats,
         usage: UsageLine,
         cost: CostLine,
-    },
-    Warning {
-        message: String,
     },
     Error {
         kind: ErrorKind,
@@ -238,16 +247,9 @@ impl Line {
 }
 
 /// Protocol encode/decode failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
 pub struct ProtoError(pub String);
-
-impl fmt::Display for ProtoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ProtoError {}
 
 pub fn encode_request(req: &Request) -> Result<String, ProtoError> {
     serde_json::to_string(req).map_err(|e| ProtoError(e.to_string()))
@@ -266,5 +268,5 @@ pub fn decode_line(line: &str) -> Result<Line, ProtoError> {
 }
 
 #[cfg(test)]
-#[path = "tests/proto.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/proto.rs"]
 mod tests;

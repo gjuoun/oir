@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernel::wire::json::sval_opt;
 
 /// Rough token count for a byte length (oi tokensOf: bytes / 4).
 pub fn tokens_of_bytes(n: usize) -> i64 {
@@ -12,7 +13,7 @@ pub fn event_tokens(ev: &Event) -> i64 {
     let mut n: i64 = 4;
     match ev.kind.as_str() {
         kind::USER | kind::STEER | kind::CONTEXT => {
-            if let Some(t) = v.get("text").and_then(Value::as_str) {
+            if let Some(t) = sval_opt(&v, "text") {
                 n += tokens_of_bytes(t.len());
             }
             if let Some(blocks) = v.get("blocks").and_then(Value::as_array) {
@@ -29,7 +30,7 @@ pub fn event_tokens(ev: &Event) -> i64 {
             }
         }
         kind::TOOL_RESULT => {
-            if let Some(c) = v.get("content").and_then(Value::as_str) {
+            if let Some(c) = sval_opt(&v, "content") {
                 n += tokens_of_bytes(c.len());
             }
         }
@@ -41,20 +42,16 @@ pub fn event_tokens(ev: &Event) -> i64 {
 }
 
 fn block_tokens(b: &Value) -> i64 {
-    match b.get("type").and_then(Value::as_str) {
-        Some("text") => tokens_of_bytes(b.get("text").and_then(Value::as_str).map_or(0, str::len)),
-        Some("thinking") => tokens_of_bytes(
-            b.get("thinking")
-                .and_then(Value::as_str)
-                .map_or(0, str::len),
-        ),
+    match sval_opt(b, "type") {
+        Some("text") => tokens_of_bytes(sval_opt(b, "text").map_or(0, str::len)),
+        Some("thinking") => tokens_of_bytes(sval_opt(b, "thinking").map_or(0, str::len)),
         Some("tool_use") => {
-            let name_len = b.get("name").and_then(Value::as_str).map_or(0, str::len);
+            let name_len = sval_opt(b, "name").map_or(0, str::len);
             let input_len = b.get("input").map_or(0, |v| v.to_string().len());
             8 + tokens_of_bytes(name_len + input_len)
         }
         Some("tool_result") => {
-            let c = b.get("content").and_then(Value::as_str).map_or(0, str::len);
+            let c = sval_opt(b, "content").map_or(0, str::len);
             8 + tokens_of_bytes(c)
         }
         _ => tokens_of_bytes(b.to_string().len()),

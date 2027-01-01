@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::profile::{Context, DEFAULT_CONTEXT};
+use crate::NamedEnum;
 
 /// One sub-agent template: a markdown file (frontmatter + system-prompt
 /// body) in a user agents directory. There is no built-in template:
@@ -56,11 +57,9 @@ fn unquote(value: &str) -> &str {
 }
 
 fn parse_tools(value: &str) -> Vec<String> {
-    let inner = value
-        .trim()
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(value.trim());
+    let __c1 = value.trim().strip_prefix('[');
+    let __c2 = __c1.and_then(|s| s.strip_suffix(']'));
+    let inner = __c2.unwrap_or(value.trim());
     inner
         .split(',')
         .map(|item| unquote(item).trim().to_owned())

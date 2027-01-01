@@ -1,67 +1,22 @@
-use serde_json::json;
-
 use super::mock::{
-    MockServer, TempTree, completions_text, completions_tool_call, last_json_line, message_texts,
-    run_oir, system_text, tool_names,
+    TempTree, assert_any_contains, assert_ok_result, child_request, delegate_run,
+    later_parent_texts, message_texts, parent_requests, system_text, tool_names, write_worker,
 };
-
-fn assert_ok_result(out: &super::mock::RunOutcome) {
-    let result = last_json_line(&out.stdout);
-    assert_eq!(result["is_error"], json!(false), "{result}");
-    assert_ne!(result["stop_reason"], json!("error"), "{result}");
-}
-
+use serde_json::json;
 #[test]
 fn config_bind_subagent_worker_spawn_e2e() {
     let tree = TempTree::new("subagent-spawn");
     tree.write("work/hello.txt", "hi\n");
-    tree.write(
-        "work/.oir/agents/worker.md",
-        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
-    );
-    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let server = MockServer::start({
-        let parent_n = parent_n.clone();
-        move |_, _, body| {
-            if body.contains("<active_agent") {
-                completions_text("CHILD REPORT")
-            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                completions_tool_call(
-                    "call_a",
-                    "agent_prompt",
-                    &json!({"preset": "worker", "task": "find x"}),
-                )
-            } else {
-                completions_text("FINAL")
-            }
-        }
-    });
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "delegate", "--output-format", "json"],
-    );
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
-    let reqs = server.requests();
-    assert!(reqs.len() >= 3, "parent+child+parent requests");
-    let parent1 = &reqs
-        .iter()
-        .find(|r| !r.body.contains("<active_agent"))
-        .expect("parent request")
-        .body;
-    let child = &reqs
-        .iter()
-        .find(|r| r.body.contains("<active_agent"))
-        .expect("child request")
-        .body;
-    let later_parents: Vec<String> = reqs
-        .iter()
-        .filter(|r| !r.body.contains("<active_agent"))
-        .skip(1)
-        .map(|r| message_texts(&r.body))
-        .collect();
-    let parent_system = system_text(parent1);
+    write_worker(&tree);
+    let __a0 = &tree;
+    let __a1 = "CHILD REPORT";
+    let __a2 = "call_a";
+    let __a3 = json!({"preset": "worker", "task": "find x"});
+    let (out, reqs) = delegate_run(__a0, __a1, __a2, __a3, "FINAL", "delegate");
+    let parents = parent_requests(&reqs);
+    let first_parent_body = &parents.first().expect("parent request").body;
+    let child = &child_request(&reqs).body;
+    let parent_system = system_text(first_parent_body);
     let child_system = system_text(child);
     assert!(parent_system.contains("<codemode>"), "{parent_system}");
     assert!(
@@ -76,128 +31,50 @@ fn config_bind_subagent_worker_spawn_e2e() {
             && !child_system.contains("  agent_kill —"),
         "child section omits agent tools: {child_system}"
     );
-    assert_eq!(tool_names(parent1), ["codemode"]);
+    assert_eq!(tool_names(first_parent_body), ["codemode"]);
     assert_eq!(tool_names(child), ["codemode"]);
-    assert!(
-        later_parents.iter().any(|t| t.contains("CHILD REPORT")),
-        "parent sees the child report: {later_parents:?}"
-    );
+    assert_any_contains(&later_parent_texts(&reqs), "CHILD REPORT");
     assert_ok_result(&out);
 }
-
 #[test]
 fn config_bind_subagent_fork_e2e() {
     let tree = TempTree::new("subagent-fork");
-    tree.write(
-        "work/.oir/agents/worker.md",
-        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
-    );
-    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let server = MockServer::start({
-        let parent_n = parent_n.clone();
-        move |_, _, body| {
-            if body.contains("<active_agent") {
-                completions_text("FORK CHILD REPORT")
-            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                completions_tool_call(
-                    "call_f",
-                    "agent_prompt",
-                    &json!({"preset": "worker", "task": "continue", "context": "fork"}),
-                )
-            } else {
-                completions_text("PARENT FINAL")
-            }
-        }
-    });
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "PARENT-FORK-MARKER", "--output-format", "json"],
-    );
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
-    let reqs = server.requests();
-    assert!(reqs.len() >= 3, "parent+child+parent requests");
-    let child_req = reqs
-        .iter()
-        .find(|r| r.body.contains("<active_agent"))
-        .expect("child request");
-    let child_text = message_texts(&child_req.body);
+    write_worker(&tree);
+    let __a0 = &tree;
+    let __a1 = "FORK CHILD REPORT";
+    let __a2 = "call_f";
+    let __a3 = json!({"preset": "worker", "task": "continue", "context": "fork"});
+    let (out, reqs) = delegate_run(__a0, __a1, __a2, __a3, "PARENT FINAL", "PARENT-FORK-MARKER");
+    let child_text = message_texts(&child_request(&reqs).body);
+    let __a = child_text.contains("PARENT-FORK-MARKER");
+    assert!(__a, "fork child inherits parent history: {child_text}");
+    let __a = child_text.contains("forked subagent job (worker)");
+    assert!(__a, "fork seed names worker: {child_text}");
     assert!(
-        child_text.contains("PARENT-FORK-MARKER"),
-        "fork child inherits parent history: {child_text}"
-    );
-    assert!(
-        child_text.contains("forked subagent job (worker)"),
-        "fork seed names worker: {child_text}"
-    );
-    assert!(
-        reqs.iter()
-            .filter(|r| !r.body.contains("<active_agent"))
+        parent_requests(&reqs)
+            .iter()
             .any(|r| message_texts(&r.body).contains("FORK CHILD REPORT")),
         "parent sees fork report"
     );
     assert_ok_result(&out);
 }
-
 #[test]
 fn config_bind_subagent_background_e2e() {
     let tree = TempTree::new("subagent-bg");
-    tree.write(
-        "work/.oir/agents/worker.md",
-        "---\ndescription: test worker\n---\nYou are a worker agent. Complete the task and report concisely.\n",
-    );
-    let parent_n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let server = MockServer::start({
-        let parent_n = parent_n.clone();
-        move |_, _, body| {
-            if body.contains("<active_agent") {
-                completions_text("BG WORKER REPORT")
-            } else if parent_n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                completions_tool_call(
-                    "call_bg",
-                    "agent_prompt",
-                    &json!({"preset": "worker", "task": "bg work"}),
-                )
-            } else {
-                completions_text("PARENT FINAL")
-            }
-        }
-    });
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "delegate bg", "--output-format", "json"],
-    );
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
-    let reqs = server.requests();
-    assert!(reqs.len() >= 3, "parent+child+parent requests");
-    let later_texts: Vec<String> = reqs
-        .iter()
-        .filter(|r| !r.body.contains("<active_agent"))
-        .skip(1)
-        .map(|r| message_texts(&r.body))
-        .collect();
-    assert!(
-        later_texts
-            .iter()
-            .any(|t| t.contains("Started background subagent job")),
-        "ack present: {later_texts:?}"
-    );
-    assert!(
-        later_texts.iter().any(|t| t.contains("(preset worker)")),
-        "ack names the preset: {later_texts:?}"
-    );
-    assert!(
-        later_texts
-            .iter()
-            .any(|t| t.contains("<agent-result job-id=")),
-        "report header: {later_texts:?}"
-    );
-    assert!(
-        later_texts.iter().any(|t| t.contains("BG WORKER REPORT")),
-        "rendered report present: {later_texts:?}"
-    );
+    write_worker(&tree);
+    let __a0 = &tree;
+    let __a1 = "BG WORKER REPORT";
+    let __a2 = "call_bg";
+    let __a3 = json!({"preset": "worker", "task": "bg work"});
+    let (out, reqs) = delegate_run(__a0, __a1, __a2, __a3, "PARENT FINAL", "delegate bg");
+    let later = later_parent_texts(&reqs);
+    for needle in [
+        "Started background subagent job",
+        "(preset worker)",
+        "<agent-result job-id=",
+        "BG WORKER REPORT",
+    ] {
+        assert_any_contains(&later, needle);
+    }
     assert_ok_result(&out);
 }

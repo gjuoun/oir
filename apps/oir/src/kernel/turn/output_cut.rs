@@ -17,12 +17,10 @@ pub(super) async fn handle_output_cut(
 ) -> Result<Option<TurnOutcome>, TurnError> {
     *cutoffs += 1;
     for call in &result.tool_calls {
-        let payload = json!({
-            "tool_use_id": call.id,
-            "name": call.name,
-            "content": "not executed: the response reached the output token limit before this tool call was complete. Re-issue it; split large content across several smaller calls.",
-            "is_error": true,
-        })
+        let payload = json!({"tool_use_id":call.id, "name":call.name,
+        "content":"not executed: the response reached the output token limit before this tool call
+        was complete. Re-issue it; split large content across several smaller calls.",
+        "is_error":true,})
         .to_string();
         store.append(
             sid,
@@ -41,11 +39,7 @@ pub(super) async fn handle_output_cut(
             usage: total,
         };
         if setup.emit_events {
-            on_event(TurnEvent::TurnEnd {
-                stop_reason: outcome.stop_reason.clone(),
-                steps: outcome.steps,
-                usage: outcome.usage,
-            });
+            outcome.emit(on_event);
         }
         notify_turn_end(store, sid, params, hook_ctx, setup, "max_tokens").await?;
         return Ok(Some(outcome));

@@ -191,7 +191,7 @@ function buildFromFlatLinks(payload: SessionJobsResponse, fallbackRoot?: Session
 	const sessions: SessionSummary[] = [];
 	const seen = new Set<string>();
 	const addSession = (s: SessionSummary | null | undefined) => {
-		if (s && s.id && !seen.has(s.id)) {
+		if (s?.id && !seen.has(s.id)) {
 			seen.add(s.id);
 			sessions.push(s);
 		}
@@ -410,20 +410,17 @@ export function mergeDaemonRoots(
 			const jobsError = input.jobsErrorsByRootId?.[session.id];
 			const swarm = payload ? summarizeSwarm(payload, session) : null;
 			const rootMatches = swarm !== null && swarm.rootNode.sessionId === session.id;
-			let derived: DerivedStatus;
-			if (rootMatches && swarm) {
-				derived = {
-					status: swarm.rootNode.status,
-					derived: swarm.rootNode.statusDerived,
-					source: swarm.rootNode.statusSource,
-				};
-			} else if (payload) {
-				const job =
-					(payload.jobs ?? []).find((j) => j.session_id === session.id) ?? null;
-				derived = deriveSessionStatus(job);
-			} else {
-				derived = deriveSessionStatus(null);
-			}
+			const job = payload
+				? ((payload.jobs ?? []).find((j) => j.session_id === session.id) ?? null)
+				: null;
+			const derived: DerivedStatus =
+				rootMatches && swarm
+					? {
+							status: swarm.rootNode.status,
+							derived: swarm.rootNode.statusDerived,
+							source: swarm.rootNode.statusSource,
+						}
+					: deriveSessionStatus(job);
 			rows.push({
 				session,
 				daemonLabel: label,
@@ -509,17 +506,6 @@ export async function loadAggregatedSessions(
 	return { ...merged, errors: [...errors, ...merged.errors] };
 }
 
-export function formatUpdatedNs(ns: number): string {
-	if (!ns || ns <= 0) return "—";
-	const d = new Date(ns / 1_000_000);
-	if (Number.isNaN(d.getTime())) return "—";
-	return d.toISOString().replace("T", " ").slice(0, 19);
-}
-
 export function formatCostMicro(micro: number): string {
 	return `$${((micro ?? 0) / 1_000_000).toFixed(2)}`;
-}
-
-export function formatStatusLabel(status: string, derived: boolean): string {
-	return derived ? `${status} (derived)` : status;
 }

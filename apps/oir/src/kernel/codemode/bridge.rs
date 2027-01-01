@@ -97,9 +97,8 @@ pub(super) fn register_all(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> 
         Ok(())
     })
     .map_err(|e| format!("register __host_log: {e}"))?;
-    ctx.globals()
-        .set("__host_log", host_log)
-        .map_err(|e| format!("set __host_log: {e}"))?;
+    let __c1 = ctx.globals().set("__host_log", host_log);
+    __c1.map_err(|e| format!("set __host_log: {e}"))?;
 
     let text_slot = slot.clone();
     let host_text = Function::new(ctx.clone(), move |text: String| -> rquickjs::Result<()> {
@@ -109,9 +108,8 @@ pub(super) fn register_all(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> 
         Ok(())
     })
     .map_err(|e| format!("register __host_text: {e}"))?;
-    ctx.globals()
-        .set("__host_text", host_text)
-        .map_err(|e| format!("set __host_text: {e}"))?;
+    let __c2 = ctx.globals().set("__host_text", host_text);
+    __c2.map_err(|e| format!("set __host_text: {e}"))?;
 
     register_call(ctx, slot)?;
     register_agent(ctx, slot)
@@ -149,6 +147,31 @@ fn register_call(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
         .map_err(|e| format!("set __host_call: {e}"))
 }
 
+fn expired_envelope(host: &Host) -> Option<String> {
+    let expired = host.cancel.is_cancelled()
+        || host
+            .deadline
+            .get()
+            .is_some_and(|deadline| Instant::now() >= deadline);
+    expired.then(|| {
+        error_envelope(&expired_message(
+            &host.cancel,
+            host.deadline.get(),
+            host.timeout_ms,
+        ))
+    })
+}
+
+/// Parse the call's JSON input and shape it against the tool's schema.
+fn parse_and_shape(host: &Host, name: &str, input_json: &str) -> Result<Json, String> {
+    let input: Json = if input_json.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(input_json).map_err(|e| format!("invalid tool arguments JSON: {e}"))?
+    };
+    input_shape::shape_input(&host.arg_schemas, name, input)
+}
+
 async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
     if name == "codemode" {
         return error_envelope("codemode cannot call itself");
@@ -162,32 +185,16 @@ async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {
     {
         return error_envelope(AGENT_DIRECT_ERROR);
     }
-    if expired(host) {
-        return error_envelope(&expired_message(
-            &host.cancel,
-            host.deadline.get(),
-            host.timeout_ms,
-        ));
+    if let Some(err) = expired_envelope(host) {
+        return err;
     }
-    let input: Json = if input_json.trim().is_empty() {
-        json!({})
-    } else {
-        match serde_json::from_str(input_json) {
-            Ok(v) => v,
-            Err(e) => return error_envelope(&format!("invalid tool arguments JSON: {e}")),
-        }
-    };
-    let input = match input_shape::shape_input(&host.arg_schemas, name, input) {
+    let input = match parse_and_shape(host, name, input_json) {
         Ok(input) => input,
         Err(msg) => return error_envelope(&msg),
     };
     let out = (host.call_tool)(name, &input).await;
-    if expired(host) {
-        return error_envelope(&expired_message(
-            &host.cancel,
-            host.deadline.get(),
-            host.timeout_ms,
-        ));
+    if let Some(err) = expired_envelope(host) {
+        return err;
     }
     if out.is_error {
         error_envelope(&out.content)
@@ -208,7 +215,9 @@ fn register_agent(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
             async move {
                 let out = match host {
                     Some(host) => invoke_agent(&host, &name, &input_json).await,
-                    None => json!({ "error": "codemode sandbox is not active" }).to_string(),
+                    None => json!({"error":
+    "codemode sandbox is not active"})
+                    .to_string(),
                 };
                 Ok::<String, rquickjs::Error>(out)
             }
@@ -220,50 +229,25 @@ fn register_agent(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> {
         .map_err(|e| format!("set __host_agent: {e}"))
 }
 
-fn expired(host: &Host) -> bool {
-    host.cancel.is_cancelled()
-        || host
-            .deadline
-            .get()
-            .is_some_and(|deadline| Instant::now() >= deadline)
-}
-
 async fn invoke_agent(host: &Host, tool_name: &str, input_json: &str) -> String {
-    let error = |msg: String| json!({ "error": msg }).to_string();
-    if expired(host) {
-        return error(expired_message(
-            &host.cancel,
-            host.deadline.get(),
-            host.timeout_ms,
-        ));
+    if let Some(err) = expired_envelope(host) {
+        return err;
     }
-    let input: Json = if input_json.trim().is_empty() {
-        json!({})
-    } else {
-        match serde_json::from_str(input_json) {
-            Ok(v) => v,
-            Err(e) => return error(format!("invalid tool arguments JSON: {e}")),
-        }
+    let input = match parse_and_shape(host, tool_name, input_json) {
+        Ok(input) => input,
+        Err(msg) => return error_envelope(&msg),
     };
     let started = Instant::now();
-    let input = match input_shape::shape_input(&host.arg_schemas, tool_name, input) {
-        Ok(input) => input,
-        Err(msg) => return error(msg),
-    };
     let out = (host.call_agent)(tool_name, &input).await;
     // Waiting on the child does not consume the script's own budget.
     if let Some(deadline) = host.deadline.get() {
         host.deadline.set(Some(deadline + started.elapsed()));
     }
-    if expired(host) {
-        return error(expired_message(
-            &host.cancel,
-            host.deadline.get(),
-            host.timeout_ms,
-        ));
+    if let Some(err) = expired_envelope(host) {
+        return err;
     }
     if out.is_error {
-        error(out.content)
+        error_envelope(&out.content)
     } else {
         success_envelope(&out)
     }

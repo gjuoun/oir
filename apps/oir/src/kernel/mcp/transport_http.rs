@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::protocol::{INIT_TIMEOUT, PROTOCOL_VERSION, RequestError};
-use super::rpc::{http_status_error, rpc_outcome};
+use super::protocol::{INIT_TIMEOUT, RequestError};
+use super::rpc::{check_http_status, init_params, rpc_outcome, rpc_request_body};
 use super::transport::notify_timeout;
 use crate::kernel::transport::{CollectError, Collected, post_buffered};
 
@@ -37,9 +37,7 @@ impl HttpConn {
         let body = json!({"jsonrpc": "2.0", "method": method});
         let resp = self.post(&body, notify_timeout()).await?;
         let text = String::from_utf8_lossy(&resp.body).into_owned();
-        if !(200..300).contains(&resp.status) {
-            return Err(http_status_error(resp.status, &text));
-        }
+        check_http_status(resp.status, &text)?;
         Ok(())
     }
 
@@ -65,11 +63,7 @@ impl HttpConn {
     /// starting a new session), then the initialized notification.
     async fn reinitialize(&mut self) -> Result<(), RequestError> {
         self.session_id = None;
-        let init = json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "oir", "version": env!("CARGO_PKG_VERSION")},
-        });
+        let init = init_params();
         self.request_once("initialize", init, INIT_TIMEOUT).await?;
         self.notify("notifications/initialized").await
     }
@@ -82,17 +76,10 @@ impl HttpConn {
     ) -> Result<Value, RequestError> {
         let id = self.next_id;
         self.next_id += 1;
-        let body = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
+        let body = rpc_request_body(id, method, &params);
         let resp = self.post(&body, timeout).await?;
-        let content_type = resp
-            .header("content-type")
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let __c1 = resp.header("content-type");
+        let content_type = __c1.unwrap_or("").to_ascii_lowercase();
         if method == "initialize"
             && let Some(session) = resp
                 .header("mcp-session-id")
@@ -102,9 +89,7 @@ impl HttpConn {
             self.session_id = Some(session);
         }
         let text = String::from_utf8_lossy(&resp.body).into_owned();
-        if !(200..300).contains(&resp.status) {
-            return Err(http_status_error(resp.status, &text));
-        }
+        check_http_status(resp.status, &text)?;
         let mut messages: Vec<Value> = Vec::new();
         if content_type.starts_with("text/event-stream") {
             let mut parser = crate::kernel::transport::SseParser::new();

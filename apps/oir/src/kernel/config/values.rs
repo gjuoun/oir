@@ -3,26 +3,19 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::types::{ConfigError, Subagents};
+use crate::NamedEnum;
 
 pub(super) fn string_value(path: &Path, key: &str, value: &Value) -> Result<String, ConfigError> {
     match value {
         Value::String(s) => Ok(s.clone()),
-        _ => Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            expected: "a string",
-        }),
+        _ => Err(ConfigError::invalid_type(path, key, "a string")),
     }
 }
 
 pub(super) fn bool_value(path: &Path, key: &str, value: &Value) -> Result<bool, ConfigError> {
     match value {
         Value::Bool(b) => Ok(*b),
-        _ => Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            expected: "a boolean",
-        }),
+        _ => Err(ConfigError::invalid_type(path, key, "a boolean")),
     }
 }
 
@@ -37,37 +30,37 @@ pub(super) fn positive_i64_value(
     {
         return Ok(v);
     }
-    Err(ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message: format!("expected a positive integer, got {value}"),
-    })
+    Err(ConfigError::invalid_value(
+        path,
+        key,
+        format!("expected a positive integer, got {value}"),
+    ))
 }
 
 pub(super) fn subagents_value(path: &Path, value: &Value) -> Result<Subagents, ConfigError> {
     // Disabling subagents in config is an explicit error, never a
     // silent mode (with no templates the agent tools are hidden anyway).
     if matches!(value, Value::Bool(false)) || value.as_str() == Some("off") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "subagents".to_string(),
-            message:
-                "subagents cannot be disabled: remove all agent templates to hide the agent tools"
-                    .to_string(),
-        });
+        return Err(ConfigError::invalid_value(
+            path,
+            "subagents",
+            "subagents cannot be disabled: remove all agent templates to hide the agent tools",
+        ));
     }
     match value {
         Value::Bool(true) => Ok(Subagents::On),
-        Value::String(s) => Subagents::parse(s).ok_or_else(|| ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "subagents".to_string(),
-            message: format!("unknown subagents value {s:?} (expected on or explicit)"),
+        Value::String(s) => Subagents::parse(s).ok_or_else(|| {
+            ConfigError::invalid_value(
+                path,
+                "subagents",
+                format!("unknown subagents value {s:?} (expected on or explicit)"),
+            )
         }),
-        _ => Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: "subagents".to_string(),
-            expected: "a boolean or string",
-        }),
+        _ => Err(ConfigError::invalid_type(
+            path,
+            "subagents",
+            "a boolean or string",
+        )),
     }
 }
 
@@ -77,64 +70,41 @@ pub(super) fn u32_value(
     value: &Value,
     min: u32,
 ) -> Result<u32, ConfigError> {
+    let range_err =
+        || ConfigError::invalid_value(path, key, format!("{key} must be an integer >= {min}"));
     let Some(n) = value.as_u64() else {
         // Distinguish wrong-type from out-of-range so the key is named either way.
         return Err(if value.is_number() {
-            ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                message: format!("{key} must be an integer >= {min}"),
-            }
+            range_err()
         } else {
-            ConfigError::InvalidType {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                expected: "an integer",
-            }
+            ConfigError::invalid_type(path, key, "an integer")
         });
     };
-    let v = u32::try_from(n).map_err(|_| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message: format!("{key} must be an integer >= {min}"),
-    })?;
+    let v = u32::try_from(n).map_err(|_| range_err())?;
     if v < min {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            message: format!("{key} must be an integer >= {min}"),
-        });
+        return Err(range_err());
     }
     Ok(v)
 }
 
 pub(super) fn nonneg_u32(path: &Path, key: &str, value: &Value) -> Result<u32, ConfigError> {
-    let n = value.as_u64().ok_or_else(|| ConfigError::InvalidType {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        expected: "a non-negative integer",
-    })?;
-    u32::try_from(n).map_err(|_| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message: format!("{n} is out of range"),
-    })
+    let n = value
+        .as_u64()
+        .ok_or_else(|| ConfigError::invalid_type(path, key, "a non-negative integer"))?;
+    u32::try_from(n)
+        .map_err(|_| ConfigError::invalid_value(path, key, format!("{n} is out of range")))
 }
 
 pub(super) fn nonneg_f64_value(path: &Path, key: &str, value: &Value) -> Result<f64, ConfigError> {
     let Some(n) = value.as_f64() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            expected: "a number",
-        });
+        return Err(ConfigError::invalid_type(path, key, "a number"));
     };
     if !n.is_finite() || n < 0.0 {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            message: format!("{key} must be a non-negative finite number"),
-        });
+        return Err(ConfigError::invalid_value(
+            path,
+            key,
+            format!("{key} must be a non-negative finite number"),
+        ));
     }
     Ok(n)
 }
@@ -146,17 +116,13 @@ pub(super) fn on_off_value(path: &Path, key: &str, value: &Value) -> Result<bool
         Value::String(s) => match s.as_str() {
             "on" | "true" => Ok(true),
             "off" | "false" => Ok(false),
-            _ => Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                message: format!("expected true/false or on/off/true/false, got {s:?}"),
-            }),
+            _ => Err(ConfigError::invalid_value(
+                path,
+                key,
+                format!("expected true/false or on/off/true/false, got {s:?}"),
+            )),
         },
-        _ => Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: key.to_string(),
-            expected: "a boolean or string",
-        }),
+        _ => Err(ConfigError::invalid_type(path, key, "a boolean or string")),
     }
 }
 
@@ -165,22 +131,14 @@ pub(super) fn string_list(
     key: &str,
     value: &Value,
 ) -> Result<Vec<String>, ConfigError> {
-    let arr = value.as_array().ok_or_else(|| ConfigError::InvalidType {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        expected: "an array of strings",
-    })?;
+    let arr = value
+        .as_array()
+        .ok_or_else(|| ConfigError::invalid_type(path, key, "an array of strings"))?;
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
         match item.as_str() {
             Some(s) => out.push(s.to_owned()),
-            None => {
-                return Err(ConfigError::InvalidType {
-                    path: path.to_path_buf(),
-                    key: key.to_string(),
-                    expected: "an array of strings",
-                });
-            }
+            None => return Err(ConfigError::invalid_type(path, key, "an array of strings")),
         }
     }
     Ok(out)

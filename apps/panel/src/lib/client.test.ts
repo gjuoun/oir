@@ -11,38 +11,9 @@ import {
 	parseFragmentToken,
 	parseSseFrames,
 } from "./client.ts";
-import type { FetchFn, FetchResponseLike } from "./client.ts";
-
-const TOKEN = "secret-token-123";
-
-interface Call { url: string; headers: Record<string, string>; }
-
-function stubResponse(opts: { status?: number; json?: unknown; text?: string; chunks?: unknown[] }): FetchResponseLike {
-	const status = opts.status ?? 200;
-	let i = 0;
-	return {
-		ok: status >= 200 && status < 300,
-		status,
-		statusText: "",
-		text: async () => opts.text ?? (opts.json !== undefined ? JSON.stringify(opts.json) : ""),
-		json: async () => opts.json,
-		body: opts.chunks !== undefined ? {
-			getReader: () => ({
-				read: async () => i >= opts.chunks!.length ? { done: true, value: undefined } : { done: false, value: opts.chunks![i++] },
-				cancel: async () => {},
-			}),
-		} : null,
-	};
-}
-
-function recordingFetch(handler: (call: Call, n: number) => Promise<FetchResponseLike>, calls: Call[]): FetchFn {
-	let n = 0;
-	return async (url, init) => {
-		const call: Call = { url: String(url), headers: init?.headers ?? {} };
-		calls.push(call);
-		return handler(call, n++);
-	};
-}
+import type { FetchFn } from "./client.ts";
+import { TOKEN, recordingFetch, stubResponse } from "./test-support.ts";
+import type { Call } from "./test-support.ts";
 
 async function rejectsWith(p: Promise<unknown>): Promise<DaemonError> {
 	try { await p; } catch (e) { return e as DaemonError; }
@@ -61,7 +32,7 @@ test("REST: Bearer header, sessions list/detail/events/jobs URLs", async () => {
 	const list = await client.listSessions(5);
 	expect(list.count).toBe(1);
 	expect(calls[0].url).toBe("http://127.0.0.1:8787/api/sessions?limit=5");
-	expect(calls[0].headers.Authorization).toBe("Bearer " + TOKEN);
+	expect(calls[0].headers.Authorization).toBe(`Bearer ${TOKEN}`);
 	const one = await client.getSession("s1");
 	expect(one.id).toBe("s1");
 	expect(calls[1].url).toBe("http://127.0.0.1:8787/api/sessions/s1");
@@ -84,7 +55,7 @@ test("401 without token: unauthorized error, no Authorization sent", async () =>
 });
 
 test("401 with token: error text never contains the token", async () => {
-	const fetchFn = recordingFetch(async () => stubResponse({ status: 401, text: "unauthorized: Bearer " + TOKEN }), []);
+	const fetchFn = recordingFetch(async () => stubResponse({ status: 401, text: `unauthorized: Bearer ${TOKEN}` }), []);
 	const client = new DaemonClient({ baseUrl: "http://127.0.0.1:8787", token: TOKEN, fetchFn });
 	const err = await rejectsWith(client.listSessions());
 	expect(err.status).toBe(401);
@@ -92,7 +63,7 @@ test("401 with token: error text never contains the token", async () => {
 });
 
 test("network errors are redacted", async () => {
-	const fetchFn: FetchFn = async () => { throw new Error("dial failed for Bearer " + TOKEN + " (" + TOKEN + ")"); };
+	const fetchFn: FetchFn = async () => { throw new Error(`dial failed for Bearer ${TOKEN} (${TOKEN})`); };
 	const client = new DaemonClient({ baseUrl: "http://127.0.0.1:8787", token: TOKEN, fetchFn });
 	const err = await rejectsWith(client.listSessions());
 	expect(err.message).not.toContain(TOKEN);
@@ -189,7 +160,7 @@ test("DaemonClient: token is #private (not dumped) and baseUrl query/fragment ar
 	const calls: Call[] = [];
 	const fetchFn = recordingFetch(async () => stubResponse({ json: { sessions: [], count: 0 } }), calls);
 	const client = new DaemonClient({
-		baseUrl: "http://127.0.0.1:8787/?token=" + TOKEN + "#frag",
+		baseUrl: `http://127.0.0.1:8787/?token=${TOKEN}#frag`,
 		token: TOKEN,
 		fetchFn,
 	});
@@ -201,5 +172,5 @@ test("DaemonClient: token is #private (not dumped) and baseUrl query/fragment ar
 	expect(calls[0].url).toBe("http://127.0.0.1:8787/api/sessions?limit=1000");
 	expect(calls[0].url).not.toContain(TOKEN);
 	// The credential still reaches the wire as a header, via headers().
-	expect(calls[0].headers.Authorization).toBe("Bearer " + TOKEN);
+	expect(calls[0].headers.Authorization).toBe(`Bearer ${TOKEN}`);
 });

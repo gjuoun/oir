@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::super::types::ConfigError;
 use super::super::values::{bool_value, nonneg_f64_value, string_list, string_value};
+use crate::NamedEnum;
 use crate::kernel::catalog::{
     Compat, Cost, InputModality, MaxTokensField, PromptCacheKeyMode, SessionAffinityFormat,
     ThinkingLevelMap,
@@ -14,37 +15,60 @@ use crate::kernel::catalog::{
 
 const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-pub(super) fn invalid_value(path: &Path, key: String, message: String) -> ConfigError {
-    ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key,
-        message,
+/// `string_value` plus a non-empty check with the given error message.
+pub(crate) fn nonempty_string(
+    path: &Path,
+    key: &str,
+    value: &Value,
+    msg: &str,
+) -> Result<String, ConfigError> {
+    let s = string_value(path, key, value)?;
+    if s.trim().is_empty() {
+        return Err(ConfigError::invalid_value(path, key, msg));
     }
+    Ok(s)
+}
+
+/// An optional string field parsed by `parse`; an unknown value names the
+/// full `parent.field` key and the expected spellings.
+pub(super) fn enum_field<T>(
+    path: &Path,
+    obj: &Map<String, Value>,
+    parent: &str,
+    field: &str,
+    expected: &str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Result<Option<T>, ConfigError> {
+    let Some(v) = obj.get(field) else {
+        return Ok(None);
+    };
+    let key = format!("{parent}.{field}");
+    let s = string_value(path, &key, v)?;
+    parse(&s).map(Some).ok_or_else(|| {
+        ConfigError::invalid_value(path, key, format!("unknown {field} {s:?} ({expected})"))
+    })
 }
 
 pub(super) fn parse_name(
     path: &Path,
-    obj: &serde_json::Map<String, Value>,
+    obj: &Map<String, Value>,
     parent: &str,
 ) -> Result<Option<String>, ConfigError> {
-    let key = format!("{parent}.name");
     let Some(value) = obj.get("name") else {
         return Ok(None);
     };
-    let s = string_value(path, &key, value)?;
-    if s.trim().is_empty() {
-        return Err(invalid_value(
-            path,
-            key,
-            "name must be a non-empty string".to_string(),
-        ));
-    }
-    Ok(Some(s))
+    let key = format!("{parent}.name");
+    Ok(Some(nonempty_string(
+        path,
+        &key,
+        value,
+        "name must be a non-empty string",
+    )?))
 }
 
 pub(super) fn parse_input(
     path: &Path,
-    obj: &serde_json::Map<String, Value>,
+    obj: &Map<String, Value>,
     parent: &str,
 ) -> Result<Vec<InputModality>, ConfigError> {
     let key = format!("{parent}.input");
@@ -53,16 +77,16 @@ pub(super) fn parse_input(
     };
     let items = string_list(path, &key, value)?;
     if items.is_empty() {
-        return Err(invalid_value(
+        return Err(ConfigError::invalid_value(
             path,
             key,
-            "input must be a non-empty array".to_string(),
+            "input must be a non-empty array",
         ));
     }
     let mut out: Vec<InputModality> = Vec::with_capacity(items.len());
     for item in items {
         let modality = InputModality::parse(&item).ok_or_else(|| {
-            invalid_value(
+            ConfigError::invalid_value(
                 path,
                 key.clone(),
                 format!("unknown input modality {item:?} (expected text or image)"),
@@ -77,7 +101,7 @@ pub(super) fn parse_input(
 
 pub(super) fn parse_cost(
     path: &Path,
-    obj: &serde_json::Map<String, Value>,
+    obj: &Map<String, Value>,
     parent: &str,
 ) -> Result<Cost, ConfigError> {
     let key = format!("{parent}.cost");
@@ -85,11 +109,7 @@ pub(super) fn parse_cost(
         return Ok(Cost::default());
     };
     let Some(map) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key,
-            expected: "an object",
-        });
+        return Err(ConfigError::invalid_type(path, key, "an object"));
     };
     let field = |name: &str| -> Result<f64, ConfigError> {
         match map.get(name) {
@@ -107,7 +127,7 @@ pub(super) fn parse_cost(
 
 pub(super) fn parse_thinking_level_map(
     path: &Path,
-    obj: &serde_json::Map<String, Value>,
+    obj: &Map<String, Value>,
     parent: &str,
 ) -> Result<ThinkingLevelMap, ConfigError> {
     let key = format!("{parent}.thinkingLevelMap");
@@ -115,16 +135,12 @@ pub(super) fn parse_thinking_level_map(
         return Ok(ThinkingLevelMap::default());
     };
     let Some(map) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key,
-            expected: "an object",
-        });
+        return Err(ConfigError::invalid_type(path, key, "an object"));
     };
     let mut levels = BTreeMap::new();
     for (level, v) in map {
         if !THINKING_LEVELS.contains(&level.as_str()) {
-            return Err(invalid_value(
+            return Err(ConfigError::invalid_value(
                 path,
                 key.clone(),
                 format!(
@@ -136,18 +152,18 @@ pub(super) fn parse_thinking_level_map(
             Value::Null => None,
             Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
             Value::String(_) => {
-                return Err(invalid_value(
+                return Err(ConfigError::invalid_value(
                     path,
                     format!("{key}.{level}"),
-                    "thinking level value must be a non-empty string or null".to_string(),
+                    "thinking level value must be a non-empty string or null",
                 ));
             }
             _ => {
-                return Err(ConfigError::InvalidType {
-                    path: path.to_path_buf(),
-                    key: format!("{key}.{level}"),
-                    expected: "a string or null",
-                });
+                return Err(ConfigError::invalid_type(
+                    path,
+                    format!("{key}.{level}"),
+                    "a string or null",
+                ));
             }
         };
         levels.insert(level.clone(), entry);
@@ -157,7 +173,7 @@ pub(super) fn parse_thinking_level_map(
 
 pub(super) fn parse_compat(
     path: &Path,
-    obj: &serde_json::Map<String, Value>,
+    obj: &Map<String, Value>,
     parent: &str,
 ) -> Result<Compat, ConfigError> {
     let key = format!("{parent}.compat");
@@ -165,71 +181,66 @@ pub(super) fn parse_compat(
         return Ok(Compat::default());
     };
     let Some(map) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key,
-            expected: "an object",
-        });
+        return Err(ConfigError::invalid_type(path, key, "an object"));
     };
     let mut compat = Compat::default();
-    if let Some(v) = map.get("maxTokensField") {
-        let fkey = format!("{key}.maxTokensField");
-        let s = string_value(path, &fkey, v)?;
-        compat.max_tokens_field = MaxTokensField::parse(&s).ok_or_else(|| {
-            invalid_value(
-                path,
-                fkey,
-                format!(
-                    "unknown maxTokensField {s:?} (expected max_tokens or max_completion_tokens)"
-                ),
-            )
-        })?;
+    let max_tokens_field = enum_field(
+        path,
+        map,
+        &key,
+        "maxTokensField",
+        "expected max_tokens or max_completion_tokens",
+        MaxTokensField::parse,
+    )?;
+    if let Some(f) = max_tokens_field {
+        compat.max_tokens_field = f;
     }
-    let bool_field = |name: &str, slot: &mut bool| -> Result<(), ConfigError> {
+    let bools: [(&str, &mut bool); 6] = [
+        ("supportsDeveloperRole", &mut compat.supports_developer_role),
+        (
+            "supportsReasoningEffort",
+            &mut compat.supports_reasoning_effort,
+        ),
+        (
+            "supportsUsageInStreaming",
+            &mut compat.supports_usage_in_streaming,
+        ),
+        ("supportsStrictMode", &mut compat.supports_strict_mode),
+        (
+            "sendSessionAffinityHeaders",
+            &mut compat.send_session_affinity_headers,
+        ),
+        (
+            "supportsLongCacheRetention",
+            &mut compat.supports_long_cache_retention,
+        ),
+    ];
+    for (name, slot) in bools {
         if let Some(v) = map.get(name) {
             *slot = bool_value(path, &format!("{key}.{name}"), v)?;
         }
-        Ok(())
-    };
-    bool_field("supportsDeveloperRole", &mut compat.supports_developer_role)?;
-    bool_field(
-        "supportsReasoningEffort",
-        &mut compat.supports_reasoning_effort,
-    )?;
-    bool_field(
-        "supportsUsageInStreaming",
-        &mut compat.supports_usage_in_streaming,
-    )?;
-    bool_field("supportsStrictMode", &mut compat.supports_strict_mode)?;
-    bool_field(
-        "sendSessionAffinityHeaders",
-        &mut compat.send_session_affinity_headers,
-    )?;
-    bool_field(
-        "supportsLongCacheRetention",
-        &mut compat.supports_long_cache_retention,
-    )?;
-    if let Some(v) = map.get("sessionAffinityFormat") {
-        let fkey = format!("{key}.sessionAffinityFormat");
-        let s = string_value(path, &fkey, v)?;
-        compat.session_affinity_format = SessionAffinityFormat::parse(&s).ok_or_else(|| {
-            invalid_value(
-                path,
-                fkey,
-                format!("unknown sessionAffinityFormat {s:?} (expected openai, openai-nosession or openrouter)"),
-            )
-        })?;
     }
-    if let Some(v) = map.get("promptCacheKeyMode") {
-        let fkey = format!("{key}.promptCacheKeyMode");
-        let s = string_value(path, &fkey, v)?;
-        compat.prompt_cache_key_mode = PromptCacheKeyMode::parse(&s).ok_or_else(|| {
-            invalid_value(
-                path,
-                fkey,
-                format!("unknown promptCacheKeyMode {s:?} (expected auto, enabled or disabled)"),
-            )
-        })?;
+    let affinity = enum_field(
+        path,
+        map,
+        &key,
+        "sessionAffinityFormat",
+        "expected openai, openai-nosession or openrouter",
+        SessionAffinityFormat::parse,
+    )?;
+    if let Some(f) = affinity {
+        compat.session_affinity_format = f;
+    }
+    let cache_key_mode = enum_field(
+        path,
+        map,
+        &key,
+        "promptCacheKeyMode",
+        "expected auto, enabled or disabled",
+        PromptCacheKeyMode::parse,
+    )?;
+    if let Some(f) = cache_key_mode {
+        compat.prompt_cache_key_mode = f;
     }
     Ok(compat)
 }

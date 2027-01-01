@@ -1,6 +1,6 @@
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::providers::{ModelConfig, ProviderConfig};
@@ -13,7 +13,8 @@ use crate::kernel::subagent::Template;
 /// Runtime prompt-cache retention (pi cacheRetention): env
 /// PI_CACHE_RETENTION=long selects Long; None is only set by an
 /// explicit option (compaction), never by config/env.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum CacheRetention {
     #[default]
     Short,
@@ -27,13 +28,6 @@ impl CacheRetention {
             Self::Long
         } else {
             Self::Short
-        }
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Short => "short",
-            Self::Long => "long",
-            Self::None => "none",
         }
     }
 }
@@ -100,7 +94,8 @@ pub struct Config {
 }
 
 /// Whether the model may start sub-agents (oi `Subagents`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum Subagents {
     /// Spawn freely (bounded by the depth/parallel limits).
     #[default]
@@ -109,26 +104,11 @@ pub enum Subagents {
     Explicit,
 }
 
-impl Subagents {
-    pub fn parse(s: &str) -> Option<Subagents> {
-        match s {
-            "on" => Some(Subagents::On),
-            "explicit" => Some(Subagents::Explicit),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Subagents::On => "on",
-            Subagents::Explicit => "explicit",
-        }
-    }
-}
-
-/// CLI flags that override configuration.
+/// CLI flags that override configuration. Doubles as the daemon wire
+/// shape (`RunOverrides`): same fields, `#[serde(default)]` for absent keys.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CliOverrides {
     /// `--profile` (launch only): config-root profile selection.
     pub profile: Option<String>,
@@ -142,21 +122,23 @@ pub struct CliOverrides {
 }
 
 /// Configuration loading error. File-related errors carry the offending path.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    #[error("failed to read config file {}: {source}", .path.display())]
     Read {
         path: PathBuf,
+        #[source]
         source: std::io::Error,
     },
-    InvalidJson {
-        path: PathBuf,
-        message: String,
-    },
+    #[error("invalid JSON in {}: {message}", .path.display())]
+    InvalidJson { path: PathBuf, message: String },
+    #[error("invalid config value for `{key}` in {}: expected {expected}", .path.display())]
     InvalidType {
         path: PathBuf,
         key: String,
         expected: &'static str,
     },
+    #[error("invalid config value for `{key}` in {}: {message}", .path.display())]
     InvalidValue {
         path: PathBuf,
         key: String,
@@ -164,38 +146,30 @@ pub enum ConfigError {
     },
 }
 
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ConfigError::Read { path, source } => {
-                write!(f, "failed to read config file {}: {source}", path.display())
-            }
-            ConfigError::InvalidJson { path, message } => {
-                write!(f, "invalid JSON in {}: {message}", path.display())
-            }
-            ConfigError::InvalidType {
-                path,
-                key,
-                expected,
-            } => write!(
-                f,
-                "invalid config value for `{key}` in {}: expected {expected}",
-                path.display()
-            ),
-            ConfigError::InvalidValue { path, key, message } => write!(
-                f,
-                "invalid config value for `{key}` in {}: {message}",
-                path.display()
-            ),
+impl ConfigError {
+    /// An `InvalidType` error for `key` in the file at `path`.
+    pub(super) fn invalid_type(
+        path: &Path,
+        key: impl Into<String>,
+        expected: &'static str,
+    ) -> Self {
+        ConfigError::InvalidType {
+            path: path.to_path_buf(),
+            key: key.into(),
+            expected,
         }
     }
-}
 
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            ConfigError::Read { source, .. } => Some(source),
-            _ => None,
+    /// An `InvalidValue` error for `key` in the file at `path`.
+    pub(super) fn invalid_value(
+        path: &Path,
+        key: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        ConfigError::InvalidValue {
+            path: path.to_path_buf(),
+            key: key.into(),
+            message: message.into(),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Control request dispatch for the daemon (list/show/steer/queue/stop).
 
+use crate::kernel::wire::json::{nval, sval_opt};
 use std::sync::Arc;
 
 use crate::kernel::config::Config;
@@ -20,7 +21,7 @@ fn runtime_error(message: String) -> Line {
     }
 }
 
-fn open_store(cfg: &Config, shared: &Shared) -> Result<Store, String> {
+pub(super) fn open_store(cfg: &Config, shared: &Shared) -> Result<Store, String> {
     if let Some(parent) = cfg.db.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -106,21 +107,15 @@ fn session_line(
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&ev.payload) else {
                 continue;
             };
-            if let Some(sr) = v.get("stop_reason").and_then(serde_json::Value::as_str) {
+            if let Some(sr) = sval_opt(&v, "stop_reason") {
                 stop_reason = Some(sr.to_owned());
             }
-            if let Some(m) = v.get("model").and_then(serde_json::Value::as_str) {
+            if let Some(m) = sval_opt(&v, "model") {
                 model = Some(m.to_owned());
             }
             if let Some(u) = v.get("usage") {
-                usage.input_tokens += u
-                    .get("input_tokens")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0);
-                usage.output_tokens += u
-                    .get("output_tokens")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0);
+                usage.input_tokens += nval(u, "input_tokens");
+                usage.output_tokens += nval(u, "output_tokens");
             }
         }
     }
@@ -277,20 +272,20 @@ fn control_message(
 }
 
 #[cfg(test)]
-#[path = "tests/session_control.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control.rs"]
 mod tests;
 #[cfg(test)]
-#[path = "tests/session_control_disconnect.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control_disconnect.rs"]
 mod tests_disconnect;
 #[cfg(test)]
-#[path = "tests/session_control_disconnect_b1.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control_disconnect_b1.rs"]
 mod tests_disconnect_b1;
 #[cfg(test)]
-#[path = "tests/session_control_peer.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control_peer.rs"]
 mod tests_peer;
 #[cfg(test)]
-#[path = "tests/session_control_runner.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control_runner.rs"]
 mod tests_runner;
 #[cfg(test)]
-#[path = "tests/session_control_running.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session_control_running.rs"]
 mod tests_running;

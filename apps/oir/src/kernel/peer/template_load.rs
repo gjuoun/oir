@@ -48,14 +48,13 @@ fn read_dir_into(dir: &Path, entries: &mut BTreeMap<String, LayerEntry>, project
             // Reject both files: the first one was already inserted as a
             // usable template and must be removed too.
             if first_stem != stem {
-                entries.insert(
-                    first_stem.clone(),
-                    Err(PeerLoadError {
-                        name: first_stem.clone(),
-                        path: first_path.clone(),
-                        message: message.clone(),
-                    }),
-                );
+                let __g1 = first_stem.clone();
+                let __g2 = Err(PeerLoadError {
+                    name: first_stem.clone(),
+                    path: first_path.clone(),
+                    message: message.clone(),
+                });
+                entries.insert(__g1, __g2);
             }
             entries.insert(stem.to_owned(), Err(err(message)));
             continue;

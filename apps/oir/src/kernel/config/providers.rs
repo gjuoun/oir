@@ -13,7 +13,6 @@ use serde_json::Value;
 
 use super::resolve_value::resolve_config_string;
 use super::types::ConfigError;
-use super::values::string_value;
 use crate::kernel::catalog::{Credential, ModelCaps, WireApi};
 
 /// One configured provider.
@@ -31,57 +30,32 @@ pub struct ModelConfig {
     pub caps: ModelCaps,
 }
 
-fn invalid_value(path: &Path, key: String, message: String) -> ConfigError {
-    ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key,
-        message,
-    }
-}
-
-fn required_string(
+/// Reads `field` as a non-empty string; `required` makes a missing field an
+/// error instead of `None`.
+fn string_field(
     path: &Path,
     obj: &serde_json::Map<String, Value>,
     parent_key: &str,
     field: &str,
-) -> Result<String, ConfigError> {
-    let key = format!("{parent_key}.{field}");
-    let Some(value) = obj.get(field) else {
-        return Err(invalid_value(
-            path,
-            key,
-            format!("missing required {field}"),
-        ));
-    };
-    let s = string_value(path, &key, value)?;
-    if s.trim().is_empty() {
-        return Err(invalid_value(
-            path,
-            key,
-            format!("{field} must be a non-empty string"),
-        ));
-    }
-    Ok(s)
-}
-
-fn optional_nonempty_string(
-    path: &Path,
-    obj: &serde_json::Map<String, Value>,
-    parent_key: &str,
-    field: &str,
+    required: bool,
 ) -> Result<Option<String>, ConfigError> {
     let key = format!("{parent_key}.{field}");
     let Some(value) = obj.get(field) else {
+        if required {
+            return Err(ConfigError::invalid_value(
+                path,
+                key,
+                format!("missing required {field}"),
+            ));
+        }
         return Ok(None);
     };
-    let s = string_value(path, &key, value)?;
-    if s.trim().is_empty() {
-        return Err(invalid_value(
-            path,
-            key,
-            format!("{field} must be a non-empty string"),
-        ));
-    }
+    let s = crate::kernel::config::models::fields::nonempty_string(
+        path,
+        &key,
+        value,
+        &format!("{field} must be a non-empty string"),
+    )?;
     Ok(Some(s))
 }
 
@@ -92,25 +66,17 @@ pub(super) fn parse_providers(
     env: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, ProviderConfig>, ConfigError> {
     let Some(root) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: "providers".to_string(),
-            expected: "an object",
-        });
+        return Err(ConfigError::invalid_type(path, "providers", "an object"));
     };
     let mut out = BTreeMap::new();
     for (name, entry) in root {
         let parent = format!("providers.{name}");
         let Some(obj) = entry.as_object() else {
-            return Err(ConfigError::InvalidType {
-                path: path.to_path_buf(),
-                key: parent,
-                expected: "an object",
-            });
+            return Err(ConfigError::invalid_type(path, parent, "an object"));
         };
-        let api_raw = required_string(path, obj, &parent, "api")?;
+        let api_raw = string_field(path, obj, &parent, "api", true)?.unwrap_or_default();
         let api = WireApi::parse(&api_raw).ok_or_else(|| {
-            invalid_value(
+            ConfigError::invalid_value(
                 path,
                 format!("{parent}.api"),
                 format!(
@@ -118,16 +84,16 @@ pub(super) fn parse_providers(
                 ),
             )
         })?;
-        let base_url_raw = required_string(path, obj, &parent, "base_url")?;
+        let base_url_raw = string_field(path, obj, &parent, "base_url", true)?.unwrap_or_default();
         let base_url =
             resolve_config_string(path, &format!("{parent}.base_url"), &base_url_raw, env)?;
-        let api_key = optional_nonempty_string(path, obj, &parent, "api_key")?;
-        let api_key_env = optional_nonempty_string(path, obj, &parent, "api_key_env")?;
+        let api_key = string_field(path, obj, &parent, "api_key", false)?;
+        let api_key_env = string_field(path, obj, &parent, "api_key_env", false)?;
         if api_key.is_some() && api_key_env.is_some() {
-            return Err(invalid_value(
+            return Err(ConfigError::invalid_value(
                 path,
                 parent.clone(),
-                "only one of api_key / api_key_env may be set".to_string(),
+                "only one of api_key / api_key_env may be set",
             ));
         }
         let credential = match (api_key, api_key_env) {
@@ -141,7 +107,7 @@ pub(super) fn parse_providers(
                 // Equivalent legacy handling (OIR-191): `api_key_env: "VAR"`
                 // means `api_key: "${VAR}"`; prefer the ${VAR} spelling.
                 let key = env.get(var.as_str()).filter(|v| !v.is_empty()).ok_or_else(|| {
-                    invalid_value(
+                    ConfigError::invalid_value(
                         path,
                         format!("{parent}.api_key_env"),
                         format!(
@@ -152,11 +118,10 @@ pub(super) fn parse_providers(
                 Credential::ApiKey(key.clone())
             }
             (None, None) => {
-                return Err(invalid_value(
+                return Err(ConfigError::invalid_value(
                     path,
                     parent,
-                    "missing credential: set api_key (a literal, a ${VAR} interpolation, or a !command)"
-                        .to_string(),
+                    "missing credential: set api_key (a literal, a ${VAR} interpolation, or a !command)",
                 ));
             }
             (Some(_), Some(_)) => unreachable!("both-present handled above"),
@@ -164,10 +129,10 @@ pub(super) fn parse_providers(
         if let Credential::ApiKey(key) = &credential
             && key.trim().is_empty()
         {
-            return Err(invalid_value(
+            return Err(ConfigError::invalid_value(
                 path,
                 format!("{parent}.api_key"),
-                "api_key must resolve to a non-empty string".to_string(),
+                "api_key must resolve to a non-empty string",
             ));
         }
         out.insert(

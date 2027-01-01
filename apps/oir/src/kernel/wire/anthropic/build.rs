@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::{serialize, sval};
 use serde_json::json;
 
 use super::API_VERSION;
@@ -5,7 +6,7 @@ use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{
-    WireError, WireKind, WireOptions, WireRequest, resolve_effort, session_headers,
+    WireError, WireKind, WireOptions, WireRequest, resolve_effort, wire_headers, wire_request,
 };
 
 /// Move a tool_result's `images` into its content array: the text becomes
@@ -40,22 +41,18 @@ fn embed_tool_result_images(messages: &serde_json::Value) -> serde_json::Value {
             if images.is_empty() {
                 continue;
             }
-            let text = obj
-                .get("content")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let __c1 = obj.get("content").and_then(serde_json::Value::as_str);
+            let text = __c1.unwrap_or_default().to_owned();
             let mut parts: Vec<serde_json::Value> = Vec::new();
             if !text.is_empty() {
                 parts.push(json!({ "type": "text", "text": text }));
             }
             for img in images {
                 parts.push(json!({
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": img["media_type"].clone(),
-                        "data": img["data"].clone(),
+                    "type":"image",
+                    "source":{
+                        "type":"base64", "media_type":img["media_type"].clone(),
+                        "data":img["data"].clone(),
                     },
                 }));
             }
@@ -78,10 +75,7 @@ fn mark_last_message(messages: &mut serde_json::Value, marker: &serde_json::Valu
     let Some(last) = messages.as_array_mut().and_then(|blocks| blocks.last_mut()) else {
         return;
     };
-    let role = last
-        .get("role")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+    let role = sval(last, "role");
     if role != "user" && role != "system" {
         return;
     }
@@ -95,10 +89,7 @@ fn mark_last_message(messages: &mut serde_json::Value, marker: &serde_json::Valu
         }
         serde_json::Value::Array(mut blocks) => {
             if let Some(block) = blocks.last_mut() {
-                let ty = block
-                    .get("type")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
+                let ty = sval(block, "type");
                 if ["text", "image", "tool_result"].contains(&ty) {
                     block["cache_control"] = marker.clone();
                 }
@@ -125,21 +116,14 @@ pub fn build_request(
     if let Some(marker) = &marker {
         mark_last_message(&mut messages, marker);
     }
-    let mut body = json!({
-        "model": model.id,
-        "max_tokens": req.max_tokens,
-        "stream": true,
-        "messages": messages,
-    });
+    let mut body =
+        json!({"model":model.id,"max_tokens":req.max_tokens,"stream":true,"messages":messages,});
     if let Some(system) = req.system.as_deref().filter(|s| !s.is_empty()) {
         match &marker {
             None => body["system"] = json!(system),
             Some(marker) => {
-                body["system"] = json!([{
-                    "type": "text",
-                    "text": system,
-                    "cache_control": marker.clone(),
-                }]);
+                body["system"] =
+                    json!([{"type":"text","text":system,"cache_control":marker.clone(),}]);
             }
         }
     }
@@ -157,11 +141,8 @@ pub fn build_request(
             .tools
             .iter()
             .map(|t| {
-                json!({
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": t.input_schema,
-                })
+                json!({"name":t
+        .name,"description":t.description,"input_schema":t.input_schema,})
             })
             .collect();
         if let (Some(marker), Some(last)) = (&marker, tools.last_mut()) {
@@ -169,23 +150,12 @@ pub fn build_request(
         }
         body["tools"] = json!(tools);
     }
-    let bytes = serde_json::to_vec(&body)
-        .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
-    let mut headers = vec![
-        ("content-type".to_owned(), "application/json".to_owned()),
-        ("accept".to_owned(), "text/event-stream".to_owned()),
-        ("anthropic-version".to_owned(), API_VERSION.to_owned()),
-        ("x-api-key".to_owned(), key.to_owned()),
-    ];
-    headers.extend(session_headers(
+    let bytes = serialize(&body)?;
+    let headers = wire_headers(
+        &[("anthropic-version", API_VERSION), ("x-api-key", key)],
         &model.caps.compat,
         WireKind::Anthropic,
-        &opts.cache_key,
-        opts.cache_retention,
-    ));
-    Ok(WireRequest {
-        url: format!("{}/messages", model.base_url.trim_end_matches('/')),
-        headers,
-        body: bytes,
-    })
+        opts,
+    );
+    Ok(wire_request(model, "messages", headers, bytes))
 }

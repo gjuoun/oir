@@ -10,6 +10,19 @@ pub fn valid_timeout_ms(ms: u64) -> bool {
     ms > 0 && ms <= MAX_TIMEOUT_MS
 }
 
+/// Shared timeout_ms argument parse: absent/null is None, a usable
+/// value is Some, anything else is Err(the raw value's Display) for
+/// the caller to wrap in its own error wording.
+pub fn timeout_value(input: &serde_json::Value) -> Result<Option<u64>, String> {
+    match input.get("timeout_ms") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(ms) if valid_timeout_ms(ms) => Ok(Some(ms)),
+            _ => Err(v.to_string()),
+        },
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum JobKind {
     Bash,

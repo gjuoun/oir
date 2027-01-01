@@ -1,7 +1,5 @@
-use std::process::Stdio;
+use crate::kernel::wire::json::{sval, sval_opt};
 use std::sync::atomic::Ordering;
-
-use tokio::process::Command as ProcessCommand;
 
 use serde_json::Value;
 
@@ -17,15 +15,6 @@ const RUNNING_HINT: &str = "[job still running — DO NOT POLL; end your turn an
 fn poll_rejected(ctx: &ToolCtx) -> Option<ToolOutput> {
     let sid = ctx.session.as_deref()?;
     poll_gate(sid).then(|| ToolOutput::err(POLL_LIMIT_TEXT))
-}
-
-fn tail_lines_of(text: &str, tail_lines: usize) -> String {
-    if tail_lines == 0 {
-        return String::new();
-    }
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(tail_lines);
-    lines[start..].join("\n")
 }
 
 /// Raw output tail for an owner-checked bash job (job_status body).
@@ -44,7 +33,10 @@ pub fn bash_tail_for_owner(owner: &str, id: &str, tail_lines: usize) -> Option<S
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .text();
-    Some(tail_lines_of(&String::from_utf8_lossy(&bytes), tail_lines))
+    Some(super::tail::tail_lines(
+        &String::from_utf8_lossy(&bytes),
+        tail_lines,
+    ))
 }
 
 /// Owner-checked bash kill for job_kill: rechecks job.owner, then the
@@ -113,7 +105,7 @@ fn status_text(id: &str, tail_lines: usize, owner: Option<&str>) -> Result<Strin
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .text();
     let text = String::from_utf8_lossy(&text_bytes).into_owned();
-    let tail = tail_lines_of(&text, tail_lines);
+    let tail = super::tail::tail_lines(&text, tail_lines);
     let mut out = format!("[job {id} {label} pid {pid}] {command_first}");
     if !tail.is_empty() {
         out.push('\n');
@@ -130,11 +122,8 @@ fn list_text(owner: Option<&str>) -> String {
     let reg = registry()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let visible: Vec<_> = reg
-        .jobs
-        .iter()
-        .filter(|j| j.owner.as_deref() == owner)
-        .collect();
+    let __c1 = reg.jobs.iter().filter(|j| j.owner.as_deref() == owner);
+    let visible: Vec<_> = __c1.collect();
     if visible.is_empty() {
         return "[no background jobs]".to_string();
     }
@@ -200,41 +189,7 @@ async fn kill_job_checked(id: &str, owner: Option<&str>) -> Result<String, Strin
             ));
         }
     };
-    #[cfg(unix)]
-    {
-        let group_target = format!("-{pid}");
-        let killed = ProcessCommand::new("kill")
-            .args(["-s", "KILL", "--", &group_target])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await
-            .is_ok_and(|status| status.success());
-        if !killed {
-            return Err(format!("failed to kill process group for job {id}"));
-        }
-    }
-    #[cfg(windows)]
-    {
-        // No process-group signal on Windows: taskkill /T terminates the
-        // whole tree rooted at the job pid (jobs spawn in a new process
-        // group, see jobs::shell_command).
-        let killed = ProcessCommand::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await
-            .is_ok_and(|status| status.success());
-        if !killed {
-            return Err(format!("failed to kill process group for job {id}"));
-        }
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = pid;
+    if !super::kill_process_group(pid).await {
         return Err(format!("failed to kill process group for job {id}"));
     }
     #[allow(unreachable_code)]
@@ -242,7 +197,7 @@ async fn kill_job_checked(id: &str, owner: Option<&str>) -> Result<String, Strin
 }
 
 pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
-    let action = input.get("action").and_then(Value::as_str).unwrap_or("");
+    let action = sval(input, "action");
     match action {
         "list" => {
             if let Some(out) = poll_rejected(ctx) {
@@ -254,7 +209,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             if let Some(out) = poll_rejected(ctx) {
                 return out;
             }
-            let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
+            let Some(job_id) = sval_opt(input, "job_id") else {
                 return ToolOutput::err("job_id is required for process status");
             };
             let tail_lines = usize::try_from(
@@ -272,7 +227,7 @@ pub async fn process(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         }
         "kill" => {
             record_non_poll(ctx);
-            let Some(job_id) = input.get("job_id").and_then(Value::as_str) else {
+            let Some(job_id) = sval_opt(input, "job_id") else {
                 return ToolOutput::err("job_id is required for process kill");
             };
             match kill_job_checked(job_id, ctx.session.as_deref()).await {

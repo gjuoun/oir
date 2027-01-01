@@ -1,102 +1,67 @@
 //! Real-binary integration tests for daemon concurrency, crash recovery,
 //! version mismatch restart, and mid-stream daemon death (OIR-71).
-
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![cfg_attr(test, allow(clippy::todo, clippy::unimplemented, clippy::dbg_macro))]
 #![cfg_attr(test, allow(clippy::mem_forget))]
-
 mod curl_e2e;
+#[path = "../e2e_support/mod.rs"]
+mod e2e;
 mod http_e2e;
 mod support;
-
+use oir::client::daemon::proto::{ErrorKind, Line, encode_line};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
-
-use oir::client::daemon::proto::{ErrorKind, Line, encode_line};
-
-use support::{MockMode, MockSse, TempTree, run_oir, spawn_oir};
-
+use support::{
+    MockMode, MockSse, TempTree, run_oir, run_ok, setup, spawn_oir, stderr_of, stdout_of,
+};
 fn pid_alive(pid: i32) -> bool {
     Command::new("kill")
         .args(["-0", &pid.to_string()])
         .status()
         .is_ok_and(|s| s.success())
 }
-
 fn kill9(pid: i32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
 }
-
-fn stdout_of(output: &std::process::Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr_of(output: &std::process::Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
 #[test]
 fn daemon_concurrent_first_calls_produce_single_daemon() {
-    let tree = TempTree::new("concurrent");
-    let mock = MockSse::start(MockMode::Normal(Duration::from_millis(500)));
-    tree.write_config(mock.port);
+    let (tree, _mock) = setup("concurrent", MockMode::Normal(Duration::from_millis(500)));
     let child_a = spawn_oir(&tree, &["-p", "one"]);
     let child_b = spawn_oir(&tree, &["-p", "two"]);
     let out_a = child_a.wait_with_output().expect("wait a");
     let out_b = child_b.wait_with_output().expect("wait b");
+    let __h1 = out_a.status.success() && out_b.status.success();
     assert!(
-        out_a.status.success() && out_b.status.success(),
+        __h1,
         "a={:?}/{} b={:?}/{}",
         out_a.status,
         stderr_of(&out_a),
         out_b.status,
         stderr_of(&out_b)
     );
-    assert!(
-        stdout_of(&out_a).contains("e2e-ok"),
-        "{}",
-        stdout_of(&out_a)
-    );
-    assert!(
-        stdout_of(&out_b).contains("e2e-ok"),
-        "{}",
-        stdout_of(&out_b)
-    );
+    for out in [&out_a, &out_b] {
+        assert!(stdout_of(out).contains("e2e-ok"), "{}", stdout_of(out));
+    }
     let pid = tree.daemon_pid().expect("daemon pid file");
     assert!(pid_alive(pid), "daemon pid {pid} must be alive");
     let log = tree.log_text();
     let starts = log.matches("daemon starting").count();
     assert_eq!(starts, 1, "expected exactly one daemon spawn; log:\n{log}");
 }
-
 #[test]
 fn daemon_kill_9_stale_socket_is_replaced() {
-    let tree = TempTree::new("crash");
-    let mock = MockSse::start(MockMode::Normal(Duration::from_millis(0)));
-    tree.write_config(mock.port);
-    let first = run_oir(&tree, &["-p", "hi"]);
-    assert!(
-        first.status.success(),
-        "first failed: {}",
-        stderr_of(&first)
-    );
+    let (tree, _mock) = setup("crash", MockMode::Normal(Duration::from_millis(0)));
+    run_ok(&tree, &["-p", "hi"]);
     let pid1 = tree.daemon_pid().expect("pid1");
     kill9(pid1);
     thread::sleep(Duration::from_millis(200));
-    assert!(
-        tree.cfg().join("daemon.sock").exists(),
-        "kill -9 should leave a stale socket"
-    );
-    let second = run_oir(&tree, &["-p", "hi"]);
-    assert!(
-        second.status.success(),
-        "second failed: {}",
-        stderr_of(&second)
-    );
+    let __a = tree.cfg().join("daemon.sock").exists();
+    assert!(__a, "kill -9 should leave a stale socket");
+    let second = run_ok(&tree, &["-p", "hi"]);
     assert!(stdout_of(&second).contains("e2e-ok"));
     let pid2 = tree.daemon_pid().expect("pid2");
     assert_ne!(pid1, pid2, "stale daemon must be replaced");
@@ -104,10 +69,9 @@ fn daemon_kill_9_stale_socket_is_replaced() {
     let starts = tree.log_text().matches("daemon starting").count();
     assert_eq!(starts, 2, "log: {}", tree.log_text());
 }
-
 #[test]
 fn daemon_version_mismatch_restarts_and_retries_once() {
-    let tree = TempTree::new("mismatch");
+    let tree = TempTree::new("oir-daemon-e2e", "mismatch");
     let mock = MockSse::start(MockMode::Normal(Duration::from_millis(0)));
     tree.write_config(mock.port);
     let sock = tree.cfg().join("daemon.sock");
@@ -134,27 +98,22 @@ fn daemon_version_mismatch_restarts_and_retries_once() {
     });
     let output = run_oir(&tree, &["-p", "hi"]);
     fake.join().expect("fake daemon thread");
+    let __h4 = output.status.success();
     assert!(
-        output.status.success(),
+        __h4,
         "retry after mismatch failed: {} / {}",
         stdout_of(&output),
         stderr_of(&output)
     );
-    assert!(
-        stdout_of(&output).contains("e2e-ok"),
-        "{}",
-        stdout_of(&output)
-    );
+    let __a = stdout_of(&output).contains("e2e-ok");
+    assert!(__a, "{}", stdout_of(&output));
     let pid = tree.daemon_pid().expect("real daemon respawned");
     assert!(pid_alive(pid));
     assert!(mock.requests.load(Ordering::SeqCst) >= 1);
 }
-
 #[test]
 fn daemon_killed_mid_stream_reports_connection_lost() {
-    let tree = TempTree::new("midstream");
-    let mock = MockSse::start(MockMode::HoldAfterDelta);
-    tree.write_config(mock.port);
+    let (tree, mock) = setup("midstream", MockMode::HoldAfterDelta);
     let child = spawn_oir(&tree, &["-p", "hi"]);
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut killed_pid = None;
@@ -168,15 +127,11 @@ fn daemon_killed_mid_stream_reports_connection_lost() {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    assert!(
-        killed_pid.is_some(),
-        "daemon never started / request never arrived"
-    );
+    let __a = killed_pid.is_some();
+    assert!(__a, "daemon never started / request never arrived");
     let output = child.wait_with_output().expect("wait client");
     assert_eq!(output.status.code(), Some(1), "client must exit 1");
     let stderr = stderr_of(&output);
-    assert!(
-        stderr.contains("daemon connection lost"),
-        "stderr missing connection lost: {stderr}"
-    );
+    let __a = stderr.contains("daemon connection lost");
+    assert!(__a, "stderr missing connection lost: {stderr}");
 }

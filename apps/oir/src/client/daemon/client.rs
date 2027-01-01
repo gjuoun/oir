@@ -25,11 +25,12 @@ pub(crate) async fn run_request(
     overrides: &CliOverrides,
     prompt: &crate::client::cli::PromptParts,
     env: &BTreeMap<String, String>,
+    prespawned: bool,
     on_line: &mut dyn FnMut(Line),
 ) -> Result<(), String> {
     let mut mismatch_seen = false;
     loop {
-        match attempt_request(paths, cwd, overrides, prompt, env, on_line).await? {
+        match attempt_request(paths, cwd, overrides, prompt, env, prespawned, on_line).await? {
             Attempt::Done => return Ok(()),
             Attempt::VersionMismatch => {
                 if mismatch_seen {
@@ -40,6 +41,36 @@ pub(crate) async fn run_request(
                 spawn::spawn_daemon(paths)?;
                 let _ = spawn::wait_ready(&paths.socket).await?;
             }
+        }
+    }
+}
+
+async fn send_request<W: AsyncWriteExt + Unpin>(
+    stream: &mut W,
+    req: &Request,
+) -> Result<(), String> {
+    let encoded =
+        proto::encode_request(req).map_err(|e| format!("failed to encode request: {e}"))?;
+    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
+    stream.write_all(b"\n").await.map_err(lost)?;
+    stream.flush().await.map_err(lost)
+}
+
+/// Read the next non-empty response line.
+async fn next_line<R: AsyncBufReadExt + Unpin>(
+    reader: &mut R,
+    buf: &mut String,
+    closed: &str,
+) -> Result<Line, String> {
+    loop {
+        buf.clear();
+        let n = reader.read_line(buf).await.map_err(lost)?;
+        if n == 0 {
+            return Err(closed.to_owned());
+        }
+        let raw = buf.trim_end_matches(['\r', '\n']);
+        if !raw.is_empty() {
+            return proto::decode_line(raw).map_err(|e| format!("daemon sent invalid line: {e}"));
         }
     }
 }
@@ -55,18 +86,15 @@ pub(crate) async fn shutdown(paths: &DaemonPaths) -> Result<Option<u32>, String>
         return Ok(None);
     };
     let pid = spawn::read_pid(paths);
-    let encoded = proto::encode_request(&Request::Shutdown)
-        .map_err(|e| format!("failed to encode request: {e}"))?;
-    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
-    stream.write_all(b"\n").await.map_err(lost)?;
-    stream.flush().await.map_err(lost)?;
+    send_request(&mut stream, &Request::Shutdown).await?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    if reader.read_line(&mut line).await.map_err(lost)? == 0 {
-        return Err("daemon closed the connection before the shutdown ack".to_owned());
-    }
-    let response = proto::decode_line(line.trim_end())
-        .map_err(|e| format!("daemon sent invalid line: {e}"))?;
+    let response = next_line(
+        &mut reader,
+        &mut line,
+        "daemon closed the connection before the shutdown ack",
+    )
+    .await?;
     if !matches!(response, Line::Shutdown) {
         return Err(format!(
             "unexpected daemon response to shutdown: {response:?}"
@@ -82,9 +110,14 @@ async fn attempt_request(
     overrides: &CliOverrides,
     prompt: &crate::client::cli::PromptParts,
     env: &BTreeMap<String, String>,
+    prespawned: bool,
     on_line: &mut dyn FnMut(Line),
 ) -> Result<Attempt, String> {
-    let mut stream = spawn::connect_or_spawn(paths).await?;
+    let mut stream = if prespawned {
+        spawn::wait_ready(&paths.socket).await?
+    } else {
+        spawn::connect_or_spawn(paths).await?
+    };
     let request = Request::Run {
         version: VERSION.to_owned(),
         cwd: cwd.to_string_lossy().into_owned(),
@@ -96,28 +129,22 @@ async fn attempt_request(
         },
         env: env.clone(),
     };
-    let encoded =
-        proto::encode_request(&request).map_err(|e| format!("failed to encode request: {e}"))?;
-    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
-    stream.write_all(b"\n").await.map_err(lost)?;
-    stream.flush().await.map_err(lost)?;
+    send_request(&mut stream, &request).await?;
     let mut reader = BufReader::new(stream);
     let mut buffer = String::new();
     let mut terminal = false;
     loop {
-        buffer.clear();
-        let n = reader.read_line(&mut buffer).await.map_err(lost)?;
-        if n == 0 {
-            if terminal {
-                return Ok(Attempt::Done);
-            }
-            return Err("daemon connection lost: stream closed before result".to_owned());
-        }
-        let raw = buffer.trim_end_matches(['\r', '\n']);
-        if raw.is_empty() {
-            continue;
-        }
-        let line = proto::decode_line(raw).map_err(|e| format!("daemon sent invalid line: {e}"))?;
+        let line = match next_line(
+            &mut reader,
+            &mut buffer,
+            "daemon connection lost: stream closed before result",
+        )
+        .await
+        {
+            Ok(line) => line,
+            Err(_) if terminal => return Ok(Attempt::Done),
+            Err(e) => return Err(e),
+        };
         if let Line::Error {
             kind: ErrorKind::VersionMismatch,
             ..
@@ -139,24 +166,15 @@ pub(crate) async fn control_request(
     request: &Request,
 ) -> Result<Line, String> {
     let mut stream = spawn::connect_or_spawn(paths).await?;
-    let encoded =
-        proto::encode_request(request).map_err(|e| format!("failed to encode request: {e}"))?;
-    stream.write_all(encoded.as_bytes()).await.map_err(lost)?;
-    stream.write_all(b"\n").await.map_err(lost)?;
-    stream.flush().await.map_err(lost)?;
+    send_request(&mut stream, request).await?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    loop {
-        let n = reader.read_line(&mut line).await.map_err(lost)?;
-        if n == 0 {
-            return Err("daemon closed the connection before responding".to_owned());
-        }
-        let raw = line.trim_end_matches(['\r', '\n']);
-        if !raw.is_empty() {
-            return proto::decode_line(raw).map_err(|e| format!("daemon sent invalid line: {e}"));
-        }
-        line.clear();
-    }
+    next_line(
+        &mut reader,
+        &mut line,
+        "daemon closed the connection before responding",
+    )
+    .await
 }
 
 /// Waits for the old daemon to exit, polling adaptively (200µs–5ms, 5 s cap).

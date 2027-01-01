@@ -180,47 +180,30 @@ impl Markdown {
     fn inline(&self, text: &str) -> String {
         let mut out = String::new();
         let mut rest = text;
-        while !rest.is_empty() {
-            if let Some(after) = rest.strip_prefix("**") {
-                match after.find("**") {
-                    Some(end) if end > 0 => {
-                        let inner = self.inline(&after[..end]);
-                        out.push_str(&self.style(1, &inner));
-                        rest = &after[end + 2..];
+        'outer: while !rest.is_empty() {
+            for (open, close, code, nest) in [
+                ("**", "**", 1u8, true),
+                ("*", "*", 3, true),
+                ("`", "`", 36, false),
+            ] {
+                if let Some(after) = rest.strip_prefix(open) {
+                    match after.find(close) {
+                        Some(end) if end > 0 => {
+                            let inner = if nest {
+                                self.inline(&after[..end])
+                            } else {
+                                after[..end].to_owned()
+                            };
+                            out.push_str(&self.style(code, &inner));
+                            rest = &after[end + close.len()..];
+                        }
+                        _ => {
+                            out.push_str(open);
+                            rest = after;
+                        }
                     }
-                    _ => {
-                        out.push_str("**");
-                        rest = after;
-                    }
+                    continue 'outer;
                 }
-                continue;
-            }
-            if let Some(after) = rest.strip_prefix('*') {
-                match after.find('*') {
-                    Some(end) if end > 0 => {
-                        let inner = self.inline(&after[..end]);
-                        out.push_str(&self.style(3, &inner));
-                        rest = &after[end + 1..];
-                    }
-                    _ => {
-                        out.push('*');
-                        rest = after;
-                    }
-                }
-                continue;
-            }
-            if let Some(after) = rest.strip_prefix('`') {
-                match after.find('`') {
-                    Some(end) if end > 0 => {
-                        out.push_str(&self.style(36, &after[..end]));
-                        rest = &after[end + 1..];
-                    }
-                    _ => {
-                        out.push('`');
-                        rest = after;
-                    }
-                }
-                continue;
             }
             if rest.starts_with('[')
                 && let Some((rendered, consumed)) = parse_link(rest, self.ansi)

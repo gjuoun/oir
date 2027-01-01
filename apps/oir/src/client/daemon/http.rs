@@ -1,4 +1,4 @@
-//! Loopback-only, read-only HTTP observation API (axum 0.8, OIR-190).
+//! Loopback-only, read-only HTTP observation API (hand-rolled HTTP/1.1).
 //!
 //! Routes (all GET, bearer-token auth, no writes, no TLS):
 //! - `GET /api/sessions` — session summaries
@@ -20,17 +20,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
-use serde::Deserialize;
 use serde_json::json;
+use tokio::net::TcpStream;
 
 use super::http_shapes::{event_json, job_json, summary_json, tree_node_json};
-use super::http_stream::stream_handler;
+use super::http_wire::{Request, Response, cors_headers, loopback_origin};
 use crate::kernel::store::{SessionSummary, Store};
 
 /// Resolves the store for one request (daemon: shared store over the
@@ -75,212 +69,230 @@ impl HttpState {
     }
 
     pub(crate) fn store(&self) -> Result<Store, Response> {
-        (self.source)().map_err(|e| {
-            err_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("store unavailable: {e}"),
-            )
-        })
+        (self.source)().map_err(|e| err_response(500, format!("store unavailable: {e}")))
     }
 
-    fn authorized(&self, headers: &HeaderMap) -> bool {
+    fn authorized(&self, req: &Request) -> bool {
         let expected = format!("Bearer {}", self.token);
-        headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v == expected)
+        req.header("authorization") == Some(expected.as_str())
     }
 }
 
-pub(crate) fn err_response(status: StatusCode, message: impl Into<String>) -> Response {
-    (status, Json(json!({ "error": message.into() }))).into_response()
+pub(crate) fn err_response(status: u16, message: impl Into<String>) -> Response {
+    Response::json(status, &json!({ "error": message.into() }))
 }
 
-fn store_err(e: impl std::fmt::Display) -> Response {
-    err_response(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        format!("store error: {e}"),
-    )
+pub(crate) fn store_err(e: impl std::fmt::Display) -> Response {
+    err_response(500, format!("store error: {e}"))
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct ListQuery {
-    pub limit: Option<usize>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct EventsQuery {
-    pub since_seq: Option<i64>,
-    pub limit: Option<usize>,
+pub(crate) fn query_int<T: std::str::FromStr>(
+    req: &Request,
+    key: &str,
+) -> Result<Option<T>, Response> {
+    match req.query(key) {
+        Some(raw) => raw
+            .parse::<T>()
+            .map(Some)
+            .map_err(|_| err_response(400, "invalid query")),
+        None => Ok(None),
+    }
 }
 
 fn clamp_limit(limit: Option<usize>, default: usize) -> usize {
     limit.unwrap_or(default).clamp(1, 1000)
 }
 
-async fn list_sessions(State(state): State<HttpState>, Query(query): Query<ListQuery>) -> Response {
+fn list_sessions(state: &HttpState, req: &Request) -> Response {
     let store = match state.store() {
         Ok(s) => s,
         Err(r) => return r,
     };
-    match store.list_sessions(clamp_limit(query.limit, 100)) {
+    let limit = match query_int::<usize>(req, "limit") {
+        Ok(v) => clamp_limit(v, 100),
+        Err(r) => return r,
+    };
+    match store.list_sessions(limit) {
         Ok(rows) => {
             let sessions: Vec<_> = rows
                 .iter()
                 .map(|s| summary_json(&SessionSummary::from(s.clone())))
                 .collect();
-            Json(json!({ "sessions": sessions, "count": rows.len() })).into_response()
+            Response::json(200, &json!({ "sessions": sessions, "count": rows.len() }))
         }
         Err(e) => store_err(e),
     }
 }
 
-async fn get_session(State(state): State<HttpState>, Path(id): Path<String>) -> Response {
+fn get_session(state: &HttpState, id: &str) -> Response {
     let store = match state.store() {
         Ok(s) => s,
         Err(r) => return r,
     };
-    match store.session_summary(&id) {
-        Ok(Some(s)) => Json(summary_json(&s)).into_response(),
-        Ok(None) => err_response(StatusCode::NOT_FOUND, format!("unknown session: {id}")),
+    match store.session_summary(id) {
+        Ok(Some(s)) => Response::json(200, &summary_json(&s)),
+        Ok(None) => err_response(404, format!("unknown session: {id}")),
         Err(e) => store_err(e),
     }
 }
 
-async fn get_events(
-    State(state): State<HttpState>,
-    Path(id): Path<String>,
-    Query(query): Query<EventsQuery>,
-) -> Response {
+fn get_events(state: &HttpState, id: &str, req: &Request) -> Response {
     let store = match state.store() {
         Ok(s) => s,
         Err(r) => return r,
     };
     // Unknown session is a 404, not an empty page.
-    match store.session_summary(&id) {
+    match store.session_summary(id) {
         Ok(Some(_)) => {}
-        Ok(None) => return err_response(StatusCode::NOT_FOUND, format!("unknown session: {id}")),
+        Ok(None) => return err_response(404, format!("unknown session: {id}")),
         Err(e) => return store_err(e),
     }
-    let since_seq = query.since_seq.unwrap_or(0);
-    match store.history_events(&id, since_seq, clamp_limit(query.limit, 100)) {
-        Ok(page) => Json(json!({
-            "session_id": page.next_cursor.session_id,
-            "since_seq": since_seq,
-            "events": page.events.iter().map(event_json).collect::<Vec<_>>(),
-            "next_since_seq": page.next_cursor.seq,
-            "has_more": page.has_more,
-        }))
-        .into_response(),
+    let (since_seq, limit) = match (
+        query_int::<i64>(req, "since_seq"),
+        query_int::<usize>(req, "limit"),
+    ) {
+        (Ok(since), Ok(limit)) => (since.unwrap_or(0), clamp_limit(limit, 100)),
+        (Err(r), _) | (_, Err(r)) => return r,
+    };
+    match store.history_events(id, since_seq, limit) {
+        Ok(page) => Response::json(
+            200,
+            &json!({
+                "session_id":page.next_cursor.session_id, "since_seq":since_seq,
+                "events":page.events.iter().map(event_json).collect::<Vec<_>>(),
+                "next_since_seq":page.next_cursor.seq, "has_more":page.has_more,
+            }),
+        ),
         Err(e) => store_err(e),
     }
 }
 
-async fn get_jobs(State(state): State<HttpState>, Path(id): Path<String>) -> Response {
+fn get_jobs(state: &HttpState, id: &str) -> Response {
     let store = match state.store() {
         Ok(s) => s,
         Err(r) => return r,
     };
-    match store.job_tree(&id) {
-        Ok(tree) if tree.root.is_some() => Json(json!({
-            "root_session": tree.root_session,
-            "root": tree.root.as_ref().map(summary_json),
-            "sessions": tree.sessions.iter().map(summary_json).collect::<Vec<_>>(),
-            "jobs": tree.jobs.iter().map(job_json).collect::<Vec<_>>(),
-            "tree": tree.tree.iter().map(tree_node_json).collect::<Vec<_>>(),
-        }))
-        .into_response(),
-        Ok(_) => err_response(StatusCode::NOT_FOUND, format!("unknown session: {id}")),
+    match store.job_tree(id) {
+        Ok(tree) if tree.root.is_some() => Response::json(
+            200,
+            &json!({
+                "root_session":tree.root_session,
+                "root":tree.root.as_ref().map(summary_json),
+                "sessions":tree.sessions.iter().map(summary_json).collect::<Vec<_>>(),
+                "jobs":tree.jobs.iter().map(job_json).collect::<Vec<_>>(),
+                "tree":tree.tree.iter().map(tree_node_json).collect::<Vec<_>>(),
+            }),
+        ),
+        Ok(_) => err_response(404, format!("unknown session: {id}")),
         Err(e) => store_err(e),
     }
 }
 
-async fn require_auth(State(state): State<HttpState>, req: Request, next: Next) -> Response {
-    if state.authorized(req.headers()) {
-        return next.run(req).await;
-    }
-    let mut resp = err_response(StatusCode::UNAUTHORIZED, "unauthorized");
-    resp.headers_mut().insert(
-        header::WWW_AUTHENTICATE,
-        axum::http::HeaderValue::from_static("Bearer"),
-    );
-    resp
-}
-
-/// Dev CORS: reflect loopback origins only (localhost / 127.0.0.1 / ::1);
-/// preflight `OPTIONS` is answered here so browsers can ask before auth.
-fn loopback_origin(headers: &HeaderMap) -> Option<String> {
-    let origin = headers.get(header::ORIGIN)?.to_str().ok()?;
-    let host = origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))?;
-    let host = host.split(['/', ':']).next().unwrap_or("");
-    // IPv6 literal [::1]:port — the split above yields "[::1]" before ':'.
-    if matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1") {
-        Some(origin.to_owned())
-    } else {
-        None
-    }
-}
-
-fn cors_headers(resp: &mut Response, origin: &str) {
-    if let Ok(v) = axum::http::HeaderValue::from_str(origin) {
-        resp.headers_mut()
-            .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
-    }
-    resp.headers_mut().insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        axum::http::HeaderValue::from_static("GET, OPTIONS"),
-    );
-    resp.headers_mut().insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        axum::http::HeaderValue::from_static("authorization, content-type, last-event-id"),
-    );
-    resp.headers_mut()
-        .insert(header::VARY, axum::http::HeaderValue::from_static("Origin"));
-}
-
-async fn cors(req: Request, next: Next) -> Response {
-    let origin = loopback_origin(req.headers());
-    if req.method() == axum::http::Method::OPTIONS {
-        let mut resp = StatusCode::NO_CONTENT.into_response();
-        if let Some(origin) = origin.as_deref() {
-            cors_headers(&mut resp, origin);
+fn apply_cors(resp: &mut Response, origin: Option<&str>) {
+    if let Some(origin) = origin {
+        for (name, value) in cors_headers(origin) {
+            resp.set(name, value);
         }
-        return resp;
     }
-    let mut resp = next.run(req).await;
-    if let Some(origin) = origin.as_deref() {
-        cors_headers(&mut resp, origin);
-    }
-    resp
 }
 
-/// Builds the router: read-only API behind Bearer auth (inner),
-/// unauthenticated static fallback (`ui_assets`, outside auth), and
-/// CORS outermost so preflight is answered without a token.
-pub(crate) fn router(state: HttpState) -> Router<()> {
-    let api = Router::new()
-        .route("/api/sessions", get(list_sessions))
-        .route("/api/sessions/{id}", get(get_session))
-        .route("/api/sessions/{id}/events", get(get_events))
-        .route("/api/sessions/{id}/jobs", get(get_jobs))
-        .route("/api/stream", get(stream_handler))
-        .layer(middleware::from_fn_with_state(state.clone(), require_auth));
-    Router::new()
-        .merge(api)
-        .fallback(super::ui_assets::serve_fallback)
-        .layer(middleware::from_fn(cors))
-        .with_state(state)
+enum ApiRoute {
+    Sessions,
+    Session,
+    Events,
+    Jobs,
+    Stream,
+}
+
+fn dispatch(state: &HttpState, req: &Request) -> Reply {
+    let segs: Vec<&str> = req
+        .path
+        .strip_prefix('/')
+        .map_or_else(Vec::new, |p| p.split('/').collect());
+    let route = match segs.as_slice() {
+        ["api", "sessions"] => Some(ApiRoute::Sessions),
+        ["api", "stream"] => Some(ApiRoute::Stream),
+        ["api", "sessions", sid, ..] if !sid.is_empty() => match segs.get(3).copied() {
+            None => Some(ApiRoute::Session),
+            Some("events") => Some(ApiRoute::Events),
+            Some("jobs") => Some(ApiRoute::Jobs),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(route) = route else {
+        return Reply::Response(super::ui_assets::serve_fallback(&req.method, &req.path));
+    };
+    if !state.authorized(req) {
+        let mut resp = err_response(401, "unauthorized");
+        resp.set("www-authenticate", "Bearer");
+        return Reply::Response(resp);
+    }
+    if req.method != "GET" && req.method != "HEAD" {
+        return Reply::Response(err_response(405, "method not allowed"));
+    }
+    let id = super::http_wire::decode(segs.get(2).copied().unwrap_or(""), false);
+    Reply::Response(match route {
+        ApiRoute::Sessions => list_sessions(state, req),
+        ApiRoute::Session => get_session(state, &id),
+        ApiRoute::Events => get_events(state, &id, req),
+        ApiRoute::Jobs => get_jobs(state, &id),
+        ApiRoute::Stream => return Reply::Stream,
+    })
+}
+
+enum Reply {
+    Response(Response),
+    Stream,
+}
+
+/// Applies CORS (loopback origin only) and writes a buffered response.
+pub(crate) async fn send(
+    stream: &mut TcpStream,
+    mut resp: Response,
+    origin: Option<&str>,
+    head_only: bool,
+) {
+    apply_cors(&mut resp, origin);
+    let _ = super::http_wire::write_response(stream, &resp, head_only).await;
+}
+
+/// Serves one accepted loopback connection; always closes it afterwards.
+pub(crate) async fn serve_conn(mut stream: TcpStream, state: HttpState) {
+    let Some(req) = super::http_wire::read_request(&mut stream).await else {
+        return;
+    };
+    let origin = loopback_origin(&req);
+    if req.method == "OPTIONS" {
+        let resp = Response::new(204, Vec::new());
+        send(&mut stream, resp, origin.as_deref(), false).await;
+        return;
+    }
+    match dispatch(&state, &req) {
+        Reply::Response(resp) => {
+            send(&mut stream, resp, origin.as_deref(), req.method == "HEAD").await;
+        }
+        Reply::Stream => {
+            let head_only = req.method == "HEAD";
+            super::http_stream::stream_handler(
+                &mut stream,
+                &state,
+                &req,
+                origin.as_deref(),
+                head_only,
+            )
+            .await;
+        }
+    }
 }
 
 #[cfg(test)]
-#[path = "tests/http.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/http.rs"]
 mod tests;
 #[cfg(test)]
-#[path = "tests/http_sse.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/http_sse.rs"]
 mod tests_sse;
 
 #[cfg(all(test, feature = "ui"))]
-#[path = "tests/http_ui.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/http_ui.rs"]
 mod tests_ui;

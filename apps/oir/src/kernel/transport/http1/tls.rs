@@ -35,9 +35,7 @@ pub(super) async fn connect(sock: TcpStream, host: &str) -> Result<Box<dyn Strea
     let connector = connector()?;
     let name = rustls::pki_types::ServerName::try_from(host.to_owned())
         .map_err(|e| format!("invalid dns name: {e}"))?;
-    let stream = connector
-        .connect(name, sock)
-        .await
-        .map_err(|e| e.to_string())?;
+    let __c1 = connector.connect(name, sock);
+    let stream = __c1.await.map_err(|e| e.to_string())?;
     Ok(Box::new(stream))
 }

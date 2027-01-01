@@ -20,7 +20,7 @@ export const session = area("session", {
 		entry: "apps/oir/src/kernel/store/hub.rs",
 		ui: ["apps/oir/src/kernel/store/hub.rs", "apps/oir/src/kernel/store/resume.rs", "apps/oir/src/kernel/store/history.rs", "apps/oir/src/kernel/store/batch.rs"],
 		api: "subscribe_since",
-		verify: "apps/oir/src/kernel/store/tests/suite/hub_history.rs",
+		verify: "apps/oir/tests/unit/kernel/store/tests/suite/hub_history.rs",
 		expect: "cargo test -p oir --lib hub → hub 广播 Run+detached/多订阅者/丢弃不 abort/lag 补读绿；cargo test -p oir --lib since_seq → 跨 flush 续传去重 + cursor 仅在投递后推进/refill 不重不漏绿；cargo test -p oir --lib history → 摘要/events 游标分页/job 树绿",
 	}),
 	store: feature({
@@ -29,11 +29,11 @@ export const session = area("session", {
 		entry: "apps/oir/src/kernel/store/mod.rs",
 		ui: ["apps/oir/src/kernel/store/mod.rs", "apps/oir/src/kernel/store/schema.rs", "apps/oir/src/kernel/store/events.rs", "apps/oir/src/kernel/store/jobs.rs", "apps/oir/src/kernel/store/leases.rs"],
 		api: "CREATE TABLE events",
-		verify: "apps/oir/src/kernel/store/tests.rs",
+		verify: "apps/oir/tests/unit/kernel/store/tests/mod.rs",
 		expect: "cargo test -p oir store → schema/open/events/sessions/blobs 测试绿；regression：prefix set_head resolve+未知 session 报错、lease 内存高水位==DB、rebuild bash_job name 从 command 首行、NULL job_status 保留 ended_ns 绿",
 		gaps: [
 			"L1：Event.id 为 i64、SessionInfo.id/session_id 为 String，无 branded SessionId/Seq（apps/oir/src/kernel/store/types.rs:3-6,23-24）；pilot（owner：后续 leg）：先给 SessionId 做 newtype 并在 store 入口 parse",
-			"L5：leases.rs 8 个用例只枚举并发场景（cursor_global_id_two_interleaved_sessions 等），无自动 interleaving 搜索；pilot（owner：后续 leg / store 维护者）：给 apps/oir/src/kernel/store/tests/suite/leases.rs 写 2 线程 2 操作的最小 interleaving 枚举器，每步断言不变量（与 docs/guardrails.md §5 pilot 对齐）",
+			"L5：leases.rs 8 个用例只枚举并发场景（cursor_global_id_two_interleaved_sessions 等），无自动 interleaving 搜索；pilot（owner：后续 leg / store 维护者）：给 apps/oir/tests/unit/kernel/store/tests/suite/leases.rs 写 2 线程 2 操作的最小 interleaving 枚举器，每步断言不变量（与 docs/guardrails.md §5 pilot 对齐）",
 		],
 	}),
 	views: feature({

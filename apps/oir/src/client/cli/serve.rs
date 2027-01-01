@@ -9,13 +9,10 @@ use super::args::ServeAction;
 
 /// Runs a top-level subcommand (`oir serve ...`); no config is loaded.
 pub(super) fn run_serve(action: ServeAction, profile: Option<&str>) -> ExitCode {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
+    let rt = match super::cli_runtime() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("oir: failed to start runtime: {e}");
+            eprintln!("oir: {e}");
             return ExitCode::from(1);
         }
     };

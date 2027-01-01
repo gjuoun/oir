@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::{sval, sval_opt};
 use std::path::Path;
 
 use serde_json::Value;
@@ -8,11 +9,11 @@ use crate::tools::{FileChange, ToolCtx, ToolOutput};
 const MAX_SNAPSHOT: u64 = 16 << 20;
 
 pub(crate) fn write(input: &Value, ctx: &ToolCtx) -> ToolOutput {
-    let p = input.get("path").and_then(Value::as_str).unwrap_or("");
+    let p = sval(input, "path");
     if p.is_empty() {
         return ToolOutput::err("path is required");
     }
-    let Some(content) = input.get("content").and_then(Value::as_str) else {
+    let Some(content) = sval_opt(input, "content") else {
         return ToolOutput::err("content (string) is required");
     };
     let abs = resolve_path(&ctx.cwd, p);

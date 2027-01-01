@@ -29,7 +29,6 @@ use crate::client::daemon::spawn;
 pub(super) struct UiDaemonInfo {
     pub(super) port: u16,
     pub(super) token: String,
-    #[allow(dead_code)]
     pub(super) pid: Option<u32>,
 }
 
@@ -156,13 +155,10 @@ pub(super) fn run_ui(profile: Option<&str>) -> ExitCode {
     }
     #[cfg(feature = "ui")]
     {
-        let rt = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
+        let rt = match super::cli_runtime() {
             Ok(rt) => rt,
             Err(e) => {
-                eprintln!("oir: failed to start runtime: {e}");
+                eprintln!("oir: {e}");
                 return ExitCode::from(1);
             }
         };
@@ -184,85 +180,5 @@ pub(super) fn run_ui(profile: Option<&str>) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{parse_ui_daemon, ui_url, usable, usable_for_pid};
-
-    #[test]
-    fn cli_ui_parses_as_command() {
-        let cli = super::super::args::Cli::try_parse_from(["oir", "ui"]).unwrap();
-        assert_eq!(cli.command, Some(super::super::args::Command::Ui));
-        assert!(cli.prompt.is_none());
-        assert!(super::super::args::validate_cli_conflicts(&cli).is_ok());
-        assert!(super::super::args::Cli::try_parse_from(["oir", "ui", "extra"]).is_err());
-    }
-
-    #[test]
-    fn url_carries_token_fragment() {
-        assert_eq!(
-            ui_url(8787, "tok123"),
-            "http://127.0.0.1:8787/#token=tok123"
-        );
-    }
-
-    #[test]
-    fn parses_per_config_daemon_json() {
-        let info =
-            parse_ui_daemon(r#"{"addr":"127.0.0.1:9123","port":9123,"token":"abc","pid":42}"#)
-                .unwrap();
-        assert_eq!(info.port, 9123);
-        assert_eq!(info.token, "abc");
-        assert!(usable(&info));
-        assert!(parse_ui_daemon("not json").is_none());
-        let empty = parse_ui_daemon(r#"{"port":0,"token":"","pid":1}"#).unwrap();
-        assert!(!usable(&empty));
-    }
-
-    #[test]
-    fn usable_for_pid_rejects_stale_and_pidless_records() {
-        let fresh = parse_ui_daemon(r#"{"port":9123,"token":"abc","pid":42}"#).unwrap();
-        assert!(usable_for_pid(&fresh, Some(42)));
-        // Stale record from a dead daemon: pid no longer matches the pid file.
-        assert!(!usable_for_pid(&fresh, Some(43)));
-        let pidless = parse_ui_daemon(r#"{"port":9123,"token":"abc"}"#).unwrap();
-        assert!(usable(&pidless));
-        assert!(!usable_for_pid(&pidless, Some(42)));
-        assert!(!usable_for_pid(&pidless, None));
-    }
-
-    #[cfg(feature = "ui")]
-    #[test]
-    fn wait_usable_rejects_stale_daemon_json_until_rewritten() {
-        use std::time::Duration;
-
-        use super::{per_config_daemon_json, wait_usable};
-        use crate::client::daemon::paths::DaemonPaths;
-
-        let dir = std::env::temp_dir().join(format!("oir-ui-stale-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let paths = DaemonPaths::for_dir(&dir);
-        // New daemon already rewrote the pid file; daemon.json is stale.
-        std::fs::write(&paths.pid, "222002").unwrap();
-        let json = per_config_daemon_json(&paths);
-        std::fs::write(
-            &json,
-            r#"{"addr":"127.0.0.1:11111","port":11111,"token":"stale","pid":111001}"#,
-        )
-        .unwrap();
-        let json2 = json.clone();
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            std::fs::write(
-                &json2,
-                r#"{"addr":"127.0.0.1:22222","port":22222,"token":"fresh","pid":222002}"#,
-            )
-            .unwrap();
-        });
-        let info = wait_usable(&paths, &json).expect("fresh record after rewrite");
-        writer.join().unwrap();
-        assert_eq!(info.pid, Some(222002), "stale pid must never be returned");
-        assert_eq!(info.port, 22222);
-        assert_eq!(info.token, "fresh");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "../../../tests/unit/client/cli/ui_inline_tests.rs"]
+mod tests;

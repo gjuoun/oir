@@ -61,11 +61,11 @@ impl Drop for RunLease {
 }
 
 pub(super) fn pop_locked(slot: &mut Slot, id: u64) -> Option<String> {
-    if slot
+    let __i1 = slot
         .run
         .as_ref()
-        .is_none_or(|run| run.id != id || run.token.is_cancelled())
-    {
+        .is_none_or(|run| run.id != id || run.token.is_cancelled());
+    if __i1 {
         return None;
     }
     slot.queue.pop_front().or_else(|| slot.steer.pop_front())
@@ -178,7 +178,6 @@ impl Sessions {
         self.lock().get(sid).map_or(0, |slot| slot.steer.len())
     }
 
-    #[allow(dead_code)]
     pub(crate) fn queue_len(&self, sid: &str) -> usize {
         self.lock().get(sid).map_or(0, |slot| slot.queue.len())
     }
@@ -253,5 +252,5 @@ impl Sessions {
 }
 
 #[cfg(test)]
-#[path = "tests/session.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/session.rs"]
 mod tests;

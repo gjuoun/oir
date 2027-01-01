@@ -39,14 +39,19 @@ mod sandbox;
 mod support;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/api_tests.rs"]
 mod api_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/async_tests.rs"]
 mod async_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/blocks_tests.rs"]
 mod blocks_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/log_tests.rs"]
 mod log_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/tests.rs"]
 mod tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
@@ -75,6 +80,26 @@ pub(crate) fn no_tool_calls() -> ToolHook {
     std::rc::Rc::new(|name: &str, _input: &serde_json::Value| {
         panic!("no inner tool call expected, got {name}")
     })
+}
+
+/// Run a script with default limits/cancel (codemode test helper).
+#[cfg(test)]
+pub(crate) async fn run_script(
+    script: &str,
+    tools_json: &str,
+    call_tool: ToolHook,
+    call_agent: AgentHook,
+) -> crate::tools::ToolOutput {
+    execute(
+        script,
+        "default",
+        tools_json,
+        &Limits::default(),
+        &tokio_util::sync::CancellationToken::new(),
+        call_tool,
+        call_agent,
+    )
+    .await
 }
 
 /// Rejection hook used before real inner agent spawning is wired in:

@@ -128,10 +128,9 @@ impl State {
         };
         let (canonical, head, head_seq, seq_leased_until) = row;
         let head_depth = self.head_depth_for(head)?;
-        self.sessions.insert(
-            canonical.clone(),
-            SessCache::reopened(head, head_seq, head_depth, seq_leased_until),
-        );
+        let __g1 = canonical.clone();
+        let __g2 = SessCache::reopened(head, head_seq, head_depth, seq_leased_until);
+        self.sessions.insert(__g1, __g2);
         self.aliases.insert(sid.to_string(), canonical.clone());
         Ok(Some(canonical))
     }

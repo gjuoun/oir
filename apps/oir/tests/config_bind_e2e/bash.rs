@@ -1,18 +1,21 @@
-use std::time::{Duration, Instant};
-
-use serde_json::json;
-
 use super::mock::{
-    MockServer, TempTree, completions_text, completions_tool_call, json_lines, last_tool_content,
-    run_oir,
+    MockServer, TempTree, assert_contains_all, assert_ok, completions_text, completions_tool_call,
+    job_id_of, json_lines, last_tool_content, run_here, tool_result_line,
 };
-
-fn job_id_of(content: &str) -> String {
-    let start = content.find("[job ").expect("job handle") + 5;
-    let rest = &content[start..];
-    rest[..rest.find(' ').expect("job id terminator")].to_string()
+use serde_json::json;
+use std::time::{Duration, Instant};
+fn run_stream(tree: &TempTree, server: &MockServer) -> (super::mock::RunOutcome, Duration) {
+    let started = Instant::now();
+    let __a0 = &["-p", "run it", "--output-format", "stream-json"];
+    let out = run_here(tree, server, __a0);
+    let elapsed = started.elapsed();
+    assert_ok(&out);
+    (out, elapsed)
 }
-
+fn assert_job_started(content: &str) {
+    assert!(content.starts_with("[job "), "{content}");
+    assert!(content.contains(" pid "), "{content}");
+}
 #[test]
 fn config_bind_bash_timeout_e2e() {
     let tree = TempTree::new("bash-timeout");
@@ -28,29 +31,18 @@ fn config_bind_bash_timeout_e2e() {
             completions_text("done")
         }
     });
-    let started = Instant::now();
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "run it", "--output-format", "stream-json"],
-    );
-    let elapsed = started.elapsed();
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
-    let lines = json_lines(&out.stdout);
-    let tool_result = lines
-        .iter()
-        .find(|line| line["type"] == "tool_result" && line["name"] == "bash")
-        .expect("bash tool_result event");
+    let (out, elapsed) = run_stream(&tree, &server);
+    let tool_result = tool_result_line(&json_lines(&out.stdout), "bash", false);
     assert_eq!(tool_result["is_error"], json!(false), "{tool_result}");
     let content = tool_result["content"].as_str().unwrap_or("");
-    assert!(content.starts_with("[job "), "{tool_result}");
-    assert!(content.contains(" pid "), "{tool_result}");
-    assert!(
-        content.contains("Still running after 30000 ms — moved to background"),
-        "{tool_result}"
+    assert_job_started(content);
+    assert_contains_all(
+        content,
+        &[
+            "Still running after 30000 ms — moved to background",
+            "DO NOT POLL",
+        ],
     );
-    assert!(content.contains("DO NOT POLL"), "{tool_result}");
     let requests = server.requests();
     assert!(
         requests
@@ -59,12 +51,9 @@ fn config_bind_bash_timeout_e2e() {
         "bash-result after the job finished: {} requests",
         requests.len()
     );
-    assert!(
-        elapsed >= Duration::from_secs(29) && elapsed < Duration::from_secs(45),
-        "bash did not really wait the fixed 30 s: {elapsed:?}"
-    );
+    let __a = elapsed >= Duration::from_secs(29) && elapsed < Duration::from_secs(45);
+    assert!(__a, "bash did not really wait the fixed 30 s: {elapsed:?}");
 }
-
 #[test]
 fn config_bind_bash_background_wake_e2e() {
     let tree = TempTree::new("bash-bg-wake");
@@ -77,26 +66,14 @@ fn config_bind_bash_background_wake_e2e() {
         2 => completions_text("waiting"),
         _ => completions_text("all done"),
     });
-    let started = Instant::now();
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "run it", "--output-format", "stream-json"],
-    );
-    let elapsed = started.elapsed();
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
+    let (out, elapsed) = run_stream(&tree, &server);
     let requests = server.requests();
     assert_eq!(requests.len(), 3, "3 model requests: {}", requests.len());
     let third = &requests[2].body;
-    assert!(
-        third.contains(r#"<bash-result job-id=\"j"#) && third.contains("completed (exit 0)"),
-        "third request carries the bash-result: {third}"
-    );
-    assert!(
-        elapsed < Duration::from_secs(10),
-        "background wake took too long: {elapsed:?}"
-    );
+    let __a = third.contains(r#"<bash-result job-id=\"j"#) && third.contains("completed (exit 0)");
+    assert!(__a, "third request carries the bash-result: {third}");
+    let __a = elapsed < Duration::from_secs(10);
+    assert!(__a, "background wake took too long: {elapsed:?}");
     let lines = json_lines(&out.stdout);
     assert!(
         !lines
@@ -105,10 +82,7 @@ fn config_bind_bash_background_wake_e2e() {
         "model never called process: {}",
         out.stdout
     );
-}
-
-#[test]
-fn config_bind_bash_background_long_task_e2e() {
+    // Long background task scenario:
     let tree = TempTree::new("bash-bg-long");
     let server = MockServer::start(|n, _, body| match n {
         1 => completions_tool_call(
@@ -134,43 +108,23 @@ fn config_bind_bash_background_long_task_e2e() {
         }
         _ => completions_text("done"),
     });
-    let started = Instant::now();
-    let out = run_oir(
-        &tree,
-        &tree.work(),
-        &server,
-        &["-p", "run it", "--output-format", "stream-json"],
-    );
-    let elapsed = started.elapsed();
-    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
-    // The background command sleeps 31 s: finishing well under that proves the
-    // long task did not block the turn. 15 s leaves room for a loaded machine.
-    assert!(
-        elapsed < Duration::from_secs(15),
-        "background long task blocked run_oir: {elapsed:?}"
-    );
+    let (out, elapsed) = run_stream(&tree, &server);
+    // The background command sleeps 31 s: finishing well under that proves
+    // the long task did not block the turn (15 s leaves room under load).
+    let __a = elapsed < Duration::from_secs(15);
+    assert!(__a, "background long task blocked run_oir: {elapsed:?}");
     let lines = json_lines(&out.stdout);
-    let bash_result = lines
-        .iter()
-        .find(|line| line["type"] == "tool_result" && line["name"] == "bash")
-        .expect("bash tool_result event");
+    let bash_result = tool_result_line(&lines, "bash", false);
     assert_eq!(bash_result["is_error"], json!(false), "{bash_result}");
     let bash_content = bash_result["content"].as_str().unwrap_or("");
-    assert!(bash_content.starts_with("[job "), "{bash_result}");
-    assert!(bash_content.contains(" pid "), "{bash_result}");
+    assert_job_started(bash_content);
     let id = job_id_of(bash_content);
-    let status_result = lines
-        .iter()
-        .find(|line| line["type"] == "tool_result" && line["name"] == "process")
-        .expect("process status tool_result event");
-    let status_content = status_result["content"].as_str().unwrap_or("");
-    assert!(status_content.contains("running"), "{status_result}");
-    assert!(status_content.contains("started"), "{status_result}");
-    let kill_result = lines
-        .iter()
-        .rev()
-        .find(|line| line["type"] == "tool_result" && line["name"] == "process")
-        .expect("process kill tool_result event");
+    let status_content = tool_result_line(&lines, "process", false)["content"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    assert_contains_all(&status_content, &["running", "started"]);
+    let kill_result = tool_result_line(&lines, "process", true);
     assert_eq!(
         kill_result["content"].as_str().unwrap_or(""),
         format!("[job {id} killed]"),

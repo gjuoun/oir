@@ -31,14 +31,17 @@ pub(super) async fn run_prepared_child(
     if let Some(resolved) = &prep.plan.resolved {
         child_opts.spec = Some(resolved.spec.clone());
     }
-    let result = run_child_boxed(
-        store,
+    let run = TurnRun::new(
         &prep.plan.job_id,
         prompt,
         &prep.params,
         &prep.tool_ctx,
         &child_opts,
         &child_cancel,
+    );
+    let result = run_child_boxed(
+        store,
+        &run,
         &mut |_t: &str| {},
         on_event,
         prep.setup.clone(),
@@ -48,9 +51,8 @@ pub(super) async fn run_prepared_child(
         && let Err(e) = &result
     {
         let _ = e;
-        let report = store
-            .head_path(&prep.plan.job_id)
-            .map_or_default(|evs| subagent::last_report(&evs, &prep.plan.job_id));
+        let __c1 = store.head_path(&prep.plan.job_id);
+        let report = __c1.map_or_default(|evs| subagent::last_report(&evs, &prep.plan.job_id));
         let report_path = subagent::write_report(&report).unwrap_or_default();
         let timed_out = timed_out.load(std::sync::atomic::Ordering::SeqCst);
         let content = if !report.is_empty() {

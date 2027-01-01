@@ -34,10 +34,8 @@ pub(super) async fn run_tool_calls(
         }
         let payload = if cancel.is_cancelled() {
             json!({
-                "tool_use_id": call.id,
-                "name": call.name,
-                "content": "tool call skipped: turn cancelled",
-                "is_error": true,
+                "tool_use_id":call.id, "name":call.name,
+                "content":"tool call skipped: turn cancelled", "is_error":true,
             })
             .to_string()
         } else {
@@ -170,10 +168,9 @@ pub(super) async fn run_tool_calls(
                     }
                 }
                 None => json!({
-                    "tool_use_id": call.id,
-                    "name": call.name,
-                    "content": format!("invalid tool arguments JSON: {}", call.arguments),
-                    "is_error": true,
+                    "tool_use_id":call.id, "name":call.name,
+                    "content":format!("invalid tool arguments JSON: {}",call.arguments),
+                    "is_error":true,
                 })
                 .to_string(),
             }

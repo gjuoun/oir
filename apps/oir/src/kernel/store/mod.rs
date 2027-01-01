@@ -75,6 +75,7 @@ mod history;
 mod hub;
 mod jobs;
 mod leases;
+mod mark;
 mod migrate;
 mod migrate_jobs;
 mod migrate_map;
@@ -85,7 +86,9 @@ mod resume;
 mod rows;
 mod schema;
 mod sessions;
+mod template;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/store/tests/mod.rs"]
 mod tests;
 mod types;
 mod writer;
@@ -93,11 +96,12 @@ mod writer;
 pub use error::StoreError;
 pub use history::{EventsPage, HistoryCursor, JobTree, JobTreeNode, SessionSummary};
 pub use hub::{EventHub, HUB_CAPACITY, HubReceiver, HubRecvError};
+pub(crate) use open::warmup;
 pub use profile_lookup::{
     latest_profile_created_in_db, latest_profile_for_cwd_in_db, session_profile_in_db,
 };
 pub use resume::{ResumeError, SinceSeqStream};
-pub use types::{AppendOptions, Event, JobInfo, SessionInfo, SessionOptions};
+pub use types::{AppendOptions, Event, HeadMark, JobInfo, SessionInfo, SessionOptions};
 
 /// Session tree store over one shared SQLite connection. Cloning shares
 /// the connection, pending queue and flusher thread; a fresh connection
@@ -130,6 +134,12 @@ impl Drop for Store {
 }
 
 impl Store {
+    /// Identity of the shared connection (equal across clones; tests).
+    #[cfg(test)]
+    pub(crate) fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
+    }
+
     /// Locks the shared state, flushing pending appends first so a raw
     /// connection reader (tests) sees every buffered write.
     #[cfg(test)]

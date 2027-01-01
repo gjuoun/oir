@@ -12,7 +12,7 @@ use super::types::{Event, JobInfo, SessionInfo};
 /// Session summary row: the history-facing shape of a session (exact
 /// id lookup and prefix lookup behave like `get_session`, pending
 /// overlay applied).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SessionSummary {
     pub id: String,
     pub created_ns: i64,
@@ -131,9 +131,8 @@ impl Store {
         since_seq: i64,
         limit: usize,
     ) -> Result<EventsPage, StoreError> {
-        let canonical = self
-            .get_session(sid)?
-            .map_or_else(|| sid.to_string(), |s| s.id);
+        let __c1 = self.get_session(sid)?;
+        let canonical = __c1.map_or_else(|| sid.to_string(), |s| s.id);
         let probe = limit.saturating_add(1);
         let mut fetched = self.events_after_seq(&canonical, since_seq, probe)?;
         let has_more = fetched.len() > limit;

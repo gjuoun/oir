@@ -41,11 +41,11 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
                     id: Some(id.clone()),
                     model: cfg.model.clone().unwrap_or_default(),
                     effort: cfg.effort.clone(),
+                    profile: cfg.profile.clone(),
                     ..Default::default()
                 },
             )
             .map_err(|e| format!("{e:?}"))?;
-        stamp_profile(store, &sid, cfg);
         return Ok(sid);
     }
     if cfg.continue_last
@@ -61,16 +61,10 @@ pub(crate) fn ensure_session(store: &mut Store, cfg: &Config) -> Result<String, 
             SessionOptions {
                 model: cfg.model.clone().unwrap_or_default(),
                 effort: cfg.effort.clone(),
+                profile: cfg.profile.clone(),
                 ..Default::default()
             },
         )
         .map_err(|e| format!("{e:?}"))?;
-    stamp_profile(store, &sid, cfg);
     Ok(sid)
-}
-
-/// Records the launch profile on a freshly created root session
-/// (OIR-191): resumed sessions keep the profile already on their row.
-fn stamp_profile(store: &mut Store, sid: &str, cfg: &Config) {
-    let _ = store.set_profile(sid, &cfg.profile);
 }

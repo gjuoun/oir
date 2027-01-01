@@ -163,15 +163,9 @@ pub(super) fn record_started(
     name: &str,
 ) -> Result<(), String> {
     let parent = ctx.parent_sid.clone();
-    let payload = json!({
-        "job_id": job_id,
-        "peer": template.name,
-        "type": template.kind.as_str(),
-        "command": template.command,
-        "model": template.model,
-        "effort": template.effort,
-        "description": template.description,
-    });
+    let payload = json!({"job_id":job_id, "peer":template.name, "type":template.kind.as_str(),
+    "command":template.command, "model":template.model, "effort":template.effort,
+    "description":template.description,});
     let mut store = ctx.store.clone();
     store
         .create_session(
@@ -250,5 +244,4 @@ pub(super) fn fail_start(job_id: &str, reason: &str) {
     }
     drop(reg);
     crate::kernel::jobs::notify_completion();
-    super::job_report::notify_completion();
 }

@@ -3,7 +3,7 @@ use rusqlite::{OptionalExtension, params};
 use super::Store;
 use super::StoreError;
 use super::leases::SessCache;
-use super::rows::{SESSION_COLS, new_session_id, non_empty, now_ns, read_session};
+use super::rows::{SESSION_COLS, new_session_id, non_empty, now_ns, query_col, read_session};
 use super::types::{SessionInfo, SessionOptions};
 
 /// PK-checks a fresh short id against the store, re-rolling on collision.
@@ -21,27 +21,24 @@ fn fresh_session_id(conn: &rusqlite::Connection) -> Result<String, StoreError> {
     }
 }
 
-/// The profile a new session records (OIR-191): the parent session's
-/// profile when a parent is named and found (children always inherit),
-/// else `default`. Callers starting a root session under a non-default
-/// profile stamp it afterwards with [`Store::set_profile`].
+/// The profile a new session records (OIR-191): parent's when named/found (children inherit),
+/// else the caller's requested profile at INSERT via `SessionOptions` (empty = `default`).
 fn session_profile(
     conn: &rusqlite::Connection,
     parent_session: &str,
+    requested: &str,
 ) -> Result<String, StoreError> {
     if !parent_session.is_empty() {
-        let parent: Option<String> = conn
-            .query_row(
-                "SELECT profile FROM sessions WHERE id = ?1",
-                params![parent_session],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let parent: Option<String> = query_col(
+            conn,
+            "SELECT profile FROM sessions WHERE id = ?1",
+            params![parent_session],
+        )?;
         if let Some(profile) = parent.filter(|p| !p.is_empty()) {
             return Ok(profile);
         }
     }
-    Ok("default".to_owned())
+    Ok(normalize_recorded_profile(requested))
 }
 
 /// Normalizes a profile name for recording (strips an `oir-` preset
@@ -81,18 +78,15 @@ impl Store {
         // Profile (OIR-191): a child session inherits its parent's
         // recorded profile; a root session records the caller's
         // profile (empty = `default`).
-        let profile = session_profile(&state.conn, &opts.parent_session)?;
+        let profile = session_profile(&state.conn, &opts.parent_session, &opts.profile)?;
         let root_session = if opts.parent_session.is_empty() {
             sid.clone()
         } else {
-            let root: Option<String> = state
-                .conn
-                .query_row(
-                    "SELECT root_session FROM sessions WHERE id = ?1",
-                    params![opts.parent_session],
-                    |r| r.get(0),
-                )
-                .optional()?;
+            let root: Option<String> = query_col(
+                &state.conn,
+                "SELECT root_session FROM sessions WHERE id = ?1",
+                params![opts.parent_session],
+            )?;
             root.unwrap_or_else(|| sid.clone())
         };
         let head_depth = state.head_depth_for(opts.head)?;
@@ -168,8 +162,9 @@ impl Store {
             .query_row(
                 &format!(
                     "{SESSION_COLS} WHERE parent_session IS NULL AND cwd = ?1 \
-                     AND COALESCE(agent, '') NOT LIKE 'peer:%' \
-                     ORDER BY created_ns DESC, id DESC LIMIT 1"
+        AND COALESCE(agent, '') NOT LIKE 'peer:%' \
+                     ORDER BY created_ns DESC,
+        id DESC LIMIT 1"
                 ),
                 params![cwd],
                 read_session,
@@ -204,6 +199,16 @@ impl Store {
     pub fn set_profile(&mut self, sid: &str, profile: &str) -> Result<(), StoreError> {
         let profile = normalize_recorded_profile(profile);
         let state = self.lock_state();
+        // Skip the write transaction (a WAL commit fsync) when the
+        // row already records this profile (e.g. stamped at INSERT).
+        let current: Option<String> = query_col(
+            &state.conn,
+            "SELECT profile FROM sessions WHERE id = ?1",
+            params![sid],
+        )?;
+        if current.as_deref() == Some(profile.as_str()) {
+            return Ok(());
+        }
         state.conn.execute(
             "UPDATE sessions SET profile = ?1 WHERE id = ?2",
             params![profile, sid],
@@ -220,6 +225,24 @@ impl Store {
         effort: &str,
     ) -> Result<(), StoreError> {
         let state = self.lock_state();
+        // Skip the write transaction (a WAL commit fsync) when the
+        // row already records these values (e.g. stamped at INSERT);
+        // a missing row keeps the old no-op UPDATE behavior.
+        let current: Option<(Option<String>, Option<String>)> = state
+            .conn
+            .query_row(
+                "SELECT model, effort FROM sessions WHERE id = ?1",
+                params![sid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((cur_model, cur_effort)) = &current {
+            let model_same = model.is_empty() || cur_model.as_deref() == Some(model);
+            let effort_same = effort.is_empty() || cur_effort.as_deref() == Some(effort);
+            if model_same && effort_same {
+                return Ok(());
+            }
+        }
         state.conn.execute(
             "UPDATE sessions SET model = CASE WHEN ?1 <> '' THEN ?1 ELSE model END, effort = CASE WHEN ?2 <> '' THEN ?2 ELSE effort END WHERE id = ?3",
             params![model, effort, sid],

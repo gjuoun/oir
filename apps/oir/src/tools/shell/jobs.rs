@@ -88,10 +88,8 @@ pub(super) fn registry() -> &'static Mutex<Registry> {
 }
 
 pub(super) fn shell_command(command: &str, cwd: &Path) -> ProcessCommand {
-    let shell = std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/sh".to_string());
+    let __c1 = std::env::var("SHELL").ok().filter(|s| !s.is_empty());
+    let shell = __c1.unwrap_or_else(|| "/bin/sh".to_string());
     // No /bin/sh on Windows: `sh` resolves via PATH (Git Bash / MSYS2).
     let mut cmd = ProcessCommand::new(if cfg!(unix) { "/bin/sh" } else { "sh" });
     cmd.arg("-c")
@@ -202,9 +200,8 @@ pub fn spawn_background_with_timeout(
 ) -> Result<JobHandle, String> {
     let timeout_ms = timeout_ms.filter(|ms| crate::kernel::jobs::valid_timeout_ms(*ms));
     let started = Instant::now();
-    let mut child = shell_command(command, cwd)
-        .spawn()
-        .map_err(|err| format!("failed to start shell: {err}"))?;
+    let __c2 = shell_command(command, cwd).spawn();
+    let mut child = __c2.map_err(|err| format!("failed to start shell: {err}"))?;
     let pid = child.id();
     let stdout = child.stdout.take();
     let output = Arc::new(Mutex::new(Capture::default()));

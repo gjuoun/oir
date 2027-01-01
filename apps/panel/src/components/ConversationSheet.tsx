@@ -205,6 +205,11 @@ function Conversation(props: ConversationSheetProps) {
 	});
 
 	const currentSummary = () => summary();
+	const summaryLine = () => {
+		const s = currentSummary();
+		if (!s) return "";
+		return `${s.model || "—"} · effort ${s.effort || "—"} · ${formatTokenCount(s.tokens_in_total ?? 0)}↑ ${formatTokenCount(s.tokens_out_total ?? 0)}↓ · ${formatCostMicroDisplay(s.cost_micro_total ?? 0)} · ${relativeTime(s.updated_ns)}`;
+	};
 	const jobRows = () => jobTreeRows(jobs());
 	const descendants = () => jobRows().filter((r) => r.depth > 0).length;
 	const jobStatus = () => {
@@ -254,7 +259,7 @@ function Conversation(props: ConversationSheetProps) {
 			<View class="border-b border-border px-4 py-2">
 				<Text class="text-xs text-muted-foreground">
 					{currentSummary()
-						? `${currentSummary()!.model || "—"} · effort ${currentSummary()!.effort || "—"} · ${formatTokenCount(currentSummary()!.tokens_in_total ?? 0)}↑ ${formatTokenCount(currentSummary()!.tokens_out_total ?? 0)}↓ · ${formatCostMicroDisplay(currentSummary()!.cost_micro_total ?? 0)} · ${relativeTime(currentSummary()!.updated_ns)}`
+						? summaryLine()
 						: loading()
 							? "loading…"
 							: "—"}

@@ -17,19 +17,35 @@ tls = ["dep:rustls", "dep:tokio-rustls", "dep:webpki-roots"]
 libc = "0.2"
 miniz_oxide = "0.8"
 rquickjs = { version = "0.15.0", features = ["futures", "disable-assertions"] }
-rusqlite = { version = "0.44", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
 webpki-roots = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-util", "process", "net", "signal"] }
-axum = "0.8"
-futures-util = "0.3"
+thiserror = "1"
+strum = { version = "0.28", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "io-util", "process", "net", "signal"] }
 tokio-util = "0.7"
 sha2 = "0.10"
 
+# SIZE: on macOS link the system libsqlite3 (/usr/lib/libsqlite3.dylib,
+# in the dyld shared cache) instead of compiling the bundled amalgamation
+# (~600KB of __text/__const/__cstring). Floor: macOS 13.0 Ventura
+# (SQLite 3.39.4) — the binary imports sqlite3_error_offset (3.38) and
+# sqlite3_changes64 (3.37), so macOS < 13.0 (12.4 ships SQLite 3.37.0)
+# fails at dyld load; deployment target 13.0 is set in
+# .cargo/config.toml and the release workflow. Other platforms keep the
+# bundled, pinned SQLite (portable release binaries); the OMIT flags in
+# .cargo/config.toml trim that bundled build there.
+[target.'cfg(target_os = "macos")'.dependencies]
+rusqlite = { version = "0.44", default-features = false, features = ["cache"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
+
 [dev-dependencies]
+# Test oracle/harness encoders need every format; the release binary uses
+# the hand-rolled codecs in tools/files/image_codecs.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 tokio = { version = "1", features = ["test-util"] }
 

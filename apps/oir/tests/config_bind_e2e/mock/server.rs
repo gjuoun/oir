@@ -1,18 +1,15 @@
 //! Mock HTTP/SSE server for the config-bind e2e fixtures.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
 #[derive(Debug, Clone)]
 pub struct Captured {
     pub path: String,
     pub body: String,
     pub headers: Vec<(String, String)>,
 }
-
 impl Captured {
     pub fn header(&self, name: &str) -> Option<String> {
         self.headers
@@ -21,16 +18,13 @@ impl Captured {
             .map(|(_, v)| v.clone())
     }
 }
-
 type Handler = Box<dyn Fn(usize, &str, &str) -> String + Send + Sync>;
-
 pub struct MockServer {
     port: u16,
     captured: Arc<Mutex<Vec<Captured>>>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
-
 impl MockServer {
     pub fn start(handler: impl Fn(usize, &str, &str) -> String + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
@@ -63,23 +57,21 @@ impl MockServer {
             handle: Some(handle),
         }
     }
-
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}/v1", self.port)
     }
-
     pub fn requests(&self) -> Vec<Captured> {
         self.captured.lock().expect("captured").clone()
     }
-
     pub fn request_count(&self) -> usize {
         self.captured.lock().expect("captured").len()
     }
-
     pub fn last_header(&self, name: &str) -> Option<String> {
         self.requests().last().and_then(|c| c.header(name))
     }
-
+    pub fn last_request(&self) -> Captured {
+        self.requests().last().cloned().expect("a request")
+    }
     pub fn last_body(&self) -> Option<String> {
         self.captured
             .lock()
@@ -88,7 +80,6 @@ impl MockServer {
             .map(|c| c.body.clone())
     }
 }
-
 impl Drop for MockServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -97,7 +88,6 @@ impl Drop for MockServer {
         }
     }
 }
-
 fn handle_conn(
     mut stream: TcpStream,
     n: usize,
@@ -149,7 +139,8 @@ fn handle_conn(
     });
     let payload = handler(n, &path, &body_s);
     let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection:
+    close\r\n\r\n{}",
         payload.len(),
         payload
     );

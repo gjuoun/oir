@@ -1,8 +1,6 @@
 //! Peer completion bookkeeping: finished-turn queue, step-boundary
 //! peer_report injection, and the completion wake-up notify.
 
-use std::sync::OnceLock;
-
 use serde_json::json;
 
 use super::job::{CompletedPeer, lock_registry};
@@ -54,77 +52,53 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
         return Ok(false);
     }
     let mut store = store.clone();
-    let mut iter = done.into_iter();
-    while let Some(peer) = iter.next() {
+    for (idx, peer) in done.iter().enumerate() {
         let CompletedPeer {
             parent_sid,
             job_id,
-            peer: peer_name,
             status,
             name,
             outcome,
             report,
             transcript_path,
             usage,
-            wake,
+            ..
         } = peer;
         let text = crate::kernel::jobs::result_text(
             crate::kernel::jobs::JobKind::Peer,
-            &job_id,
-            &name,
-            outcome,
-            &report,
+            job_id,
+            name,
+            *outcome,
+            report,
         );
-        let payload = json!({
-            "text": text,
-            "source": "harness",
-            "job_id": job_id,
-            "name": name,
-            "outcome": crate::kernel::jobs::outcome_str(outcome),
-            "path": transcript_path,
-            "usage": usage,
-        });
-        let job_ref = store
-            .get_session(&job_id)
-            .ok()
-            .flatten()
-            .and_then(|s| s.spawn_event);
+        let payload = json!({"text":text, "source":"harness", "job_id":job_id, "name":name,
+        "outcome":crate::kernel::jobs::outcome_str(*outcome), "path":transcript_path,
+        "usage":usage,});
+        let __c1 = store.get_session(job_id);
+        let job_ref = __c1.ok().flatten().and_then(|s| s.spawn_event);
         let result = store.append(
-            &parent_sid,
+            parent_sid,
             crate::kernel::types::kind::CONTEXT,
             &payload.to_string(),
             AppendOptions {
                 tainted: true,
                 job_ref,
-                job_status: Some(peer_job_status(&status).to_owned()),
+                job_status: Some(peer_job_status(status).to_owned()),
                 ..AppendOptions::default()
             },
         );
         if let Err(e) = result {
-            let mut rest = vec![CompletedPeer {
-                parent_sid: parent_sid.clone(),
-                job_id: job_id.clone(),
-                peer: peer_name,
-                status,
-                name,
-                outcome,
-                report,
-                transcript_path,
-                usage,
-                wake,
-            }];
-            rest.extend(iter);
             // B2: re-note every wake item (including repeated
             // job_ids from earlier steered rounds) while holding
             // the peer lock, before the queue is visible again.
             let mut reg = lock_registry();
-            for done in &rest {
+            for done in &done[idx..] {
                 if done.wake {
                     crate::kernel::jobs::note_pending_wake(&done.job_id, &done.parent_sid, true);
                 }
             }
-            for done in rest.into_iter().rev() {
-                reg.completed.insert(0, done);
+            for done in done[idx..].iter().rev() {
+                reg.completed.insert(0, done.clone());
             }
             return Err(e);
         }
@@ -135,7 +109,7 @@ pub fn inject_completed_peer(store: &Store, parent_sid: &str) -> Result<bool, St
 /// Normalizes a peer completion status into the jobs-projection
 /// terminal vocabulary: raw peer statuses (completed, end_turn)
 /// would never be terminal, so they map to done here.
-fn peer_job_status(status: &str) -> &'static str {
+pub(crate) fn peer_job_status(status: &str) -> &'static str {
     match status {
         "completed" | "end_turn" | "" => "done",
         "cancelled" => "cancelled",
@@ -143,21 +117,6 @@ fn peer_job_status(status: &str) -> &'static str {
         "killed" => "killed",
         _ => "error",
     }
-}
-
-fn completion_notify() -> &'static tokio::sync::Notify {
-    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    NOTIFY.get_or_init(tokio::sync::Notify::new)
-}
-
-/// Wake every waiter of `completion_notified` after a peer turn settled.
-pub(super) fn notify_completion() {
-    completion_notify().notify_waiters();
-}
-
-/// Notified when any peer turn settles; call `enable` before awaiting.
-pub fn completion_notified() -> tokio::sync::futures::Notified<'static> {
-    completion_notify().notified()
 }
 
 /// Sample both "has a completed report" and "has a running job" under

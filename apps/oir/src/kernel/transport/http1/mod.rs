@@ -116,11 +116,11 @@ fn build_head(
         head.push_str("Connection: close\r\n");
     }
     for (name, value) in headers {
-        if name.eq_ignore_ascii_case("host")
+        let __i1 = name.eq_ignore_ascii_case("host")
             || name.eq_ignore_ascii_case("content-length")
             || name.eq_ignore_ascii_case("connection")
-            || name.eq_ignore_ascii_case("user-agent")
-        {
+            || name.eq_ignore_ascii_case("user-agent");
+        if __i1 {
             continue;
         }
         head.push_str(name);

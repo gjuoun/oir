@@ -1,21 +1,19 @@
 use super::block::Block;
-use crate::kernel::llm::{StreamDelta, StreamResult, ToolCallAccum, Usage};
+use crate::kernel::llm::{StreamDelta, StreamResult, ToolCallAccum};
 use crate::kernel::transport::SseEvent;
 use crate::kernel::wire::WireError;
+use crate::kernel::wire::accum::Accum;
+use crate::kernel::wire::json::{
+    nval, parse_sse, provider_error, sown, sval, sval_opt, tool_delta,
+};
 
 /// Stateful Anthropic Messages SSE parser. Feed SseEvents, collect the
 /// returned deltas, then call finish for the StreamResult.
 #[derive(Debug, Default)]
 pub struct AnthropicParser {
-    text: String,
-    thinking: String,
+    acc: Accum,
     blocks: Vec<(u64, Block)>,
     stop_reason: Option<String>,
-    usage: Usage,
-    message_id: Option<String>,
-    model: Option<String>,
-    done: bool,
-    overflow: bool,
 }
 
 impl AnthropicParser {
@@ -33,87 +31,50 @@ impl AnthropicParser {
     }
 
     pub fn handle(&mut self, ev: &SseEvent) -> Result<Vec<StreamDelta>, WireError> {
-        if ev.data.trim() == "[DONE]" {
-            self.done = true;
+        if self.acc.is_done_marker(&ev.data) {
             return Ok(Vec::new());
         }
         // Anthropic names events via the SSE event: field; fall back to the
         // JSON type field when the name is absent.
         let mut deltas = Vec::new();
-        let value: serde_json::Value = match serde_json::from_str(&ev.data) {
-            Ok(v) => v,
-            Err(_) => return Ok(deltas),
+        let Some(value) = parse_sse(&ev.data) else {
+            return Ok(deltas);
         };
-        let event_type = ev
-            .name
-            .clone()
-            .or_else(|| {
-                value
-                    .get("type")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
+        let __c1 = ev.name.clone();
+        let __c2 = __c1.or_else(|| sval_opt(&value, "type").map(str::to_owned));
+        let event_type = __c2.unwrap_or_default();
         match event_type.as_str() {
             "message_start" => {
                 if let Some(msg) = value.get("message") {
-                    self.message_id = msg
-                        .get("id")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned);
-                    self.model = msg
-                        .get("model")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::to_owned);
-                    self.merge_usage(msg.get("usage"));
+                    self.acc
+                        .meta_overwrite(sval_opt(msg, "id"), sval_opt(msg, "model"));
+                    self.acc.usage_with(
+                        msg.get("usage"),
+                        crate::kernel::wire::usage::apply_anthropic,
+                    );
                 }
             }
             "content_block_start" => {
-                let index = value
-                    .get("index")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0);
+                let index = nval(&value, "index");
                 let Some(block) = value.get("content_block") else {
                     return Ok(deltas);
                 };
-                match block.get("type").and_then(serde_json::Value::as_str) {
+                match sval_opt(block, "type") {
                     Some("text") => {
-                        let text = block
-                            .get("text")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("");
+                        let text = sval(block, "text");
                         self.block_mut(index, || Block::Text);
-                        if !text.is_empty() {
-                            self.text.push_str(text);
-                            deltas.push(StreamDelta::Text(text.to_owned()));
-                        }
+                        self.acc.text(text, &mut deltas);
                     }
                     Some("thinking") => {
-                        let text = block
-                            .get("thinking")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("");
+                        let text = sval(block, "thinking");
                         self.block_mut(index, || Block::Thinking);
-                        if !text.is_empty() {
-                            self.thinking.push_str(text);
-                            deltas.push(StreamDelta::Thinking(text.to_owned()));
-                        }
+                        self.acc.thinking(text, &mut deltas);
                     }
                     Some("tool_use") => {
-                        let id = block
-                            .get("id")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let name = block
-                            .get("name")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let input = block
-                            .get("input")
-                            .cloned()
-                            .unwrap_or(serde_json::Value::Null);
+                        let id = sown(block, "id");
+                        let name = sown(block, "name");
+                        let __c4 = block.get("input").cloned();
+                        let input = __c4.unwrap_or(serde_json::Value::Null);
                         let args_delta = if input.is_null() || input == serde_json::json!({}) {
                             String::new()
                         } else {
@@ -125,52 +86,33 @@ impl AnthropicParser {
                             args_json: args_delta.clone(),
                             input: input.clone(),
                         });
-                        deltas.push(StreamDelta::ToolCall {
-                            index,
-                            id,
-                            name,
-                            args_delta,
-                        });
+                        deltas.push(tool_delta(index, id, name, args_delta));
                     }
                     _ => {}
                 }
             }
             "content_block_delta" => {
-                let index = value
-                    .get("index")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0);
+                let index = nval(&value, "index");
                 let Some(delta) = value.get("delta") else {
                     return Ok(deltas);
                 };
-                match delta.get("type").and_then(serde_json::Value::as_str) {
+                match sval_opt(delta, "type") {
                     Some("text_delta") => {
-                        let text = delta
-                            .get("text")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("");
+                        let text = sval(delta, "text");
                         if !text.is_empty() {
                             self.block_mut(index, || Block::Text);
-                            self.text.push_str(text);
-                            deltas.push(StreamDelta::Text(text.to_owned()));
                         }
+                        self.acc.text(text, &mut deltas);
                     }
                     Some("thinking_delta") => {
-                        let text = delta
-                            .get("thinking")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("");
+                        let text = sval(delta, "thinking");
                         if !text.is_empty() {
                             self.block_mut(index, || Block::Thinking);
-                            self.thinking.push_str(text);
-                            deltas.push(StreamDelta::Thinking(text.to_owned()));
                         }
+                        self.acc.thinking(text, &mut deltas);
                     }
                     Some("input_json_delta") => {
-                        let frag = delta
-                            .get("partial_json")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("");
+                        let frag = sval(delta, "partial_json");
                         let block = self.block_mut(index, || Block::ToolUse {
                             id: String::new(),
                             name: String::new(),
@@ -185,12 +127,12 @@ impl AnthropicParser {
                         } = block
                         {
                             args_json.push_str(frag);
-                            deltas.push(StreamDelta::ToolCall {
+                            deltas.push(tool_delta(
                                 index,
-                                id: id.clone(),
-                                name: name.clone(),
-                                args_delta: frag.to_owned(),
-                            });
+                                id.clone(),
+                                name.clone(),
+                                frag.to_owned(),
+                            ));
                         }
                     }
                     _ => {}
@@ -198,37 +140,32 @@ impl AnthropicParser {
             }
             "message_delta" => {
                 if let Some(delta) = value.get("delta")
-                    && let Some(stop) = delta.get("stop_reason").and_then(serde_json::Value::as_str)
+                    && let Some(stop) = sval_opt(delta, "stop_reason")
                 {
                     self.stop_reason = Some(stop.to_owned());
                 }
-                self.merge_usage(value.get("usage"));
+                self.acc.usage_with(
+                    value.get("usage"),
+                    crate::kernel::wire::usage::apply_anthropic,
+                );
             }
             "message_stop" => {
-                self.done = true;
+                self.acc.done = true;
             }
             "error" => {
                 let err = value.get("error");
-                let etype = err
-                    .and_then(|e| e.get("type"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                let message = err
-                    .and_then(|e| e.get("message"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("anthropic stream error")
-                    .to_owned();
+                let etype = err.map_or("", |e| sval(e, "type"));
+                let __c1 = err.and_then(|e| sval_opt(e, "message"));
+                let message = __c1.unwrap_or("anthropic stream error").to_owned();
                 if message.to_ascii_lowercase().contains("context")
                     && message.to_ascii_lowercase().contains("token")
                 {
-                    self.overflow = true;
+                    self.acc.overflow = true;
                 }
                 let retryable = etype == "overloaded_error"
                     || etype == "rate_limit_error"
                     || etype == "api_error";
-                let mut wire = WireError::provider(message, retryable);
-                wire.status = if retryable { Some(503) } else { None };
-                return Err(wire);
+                return Err(provider_error(message, retryable));
             }
             // "content_block_stop" and anything else: tool JSON is finalized
             // by accumulation; assembled arguments are taken from args_json at finish.
@@ -237,12 +174,7 @@ impl AnthropicParser {
         Ok(deltas)
     }
 
-    fn merge_usage(&mut self, usage: Option<&serde_json::Value>) {
-        let Some(usage) = usage else { return };
-        crate::kernel::wire::usage::apply_anthropic(&mut self.usage, usage);
-    }
-
-    pub fn finish(self) -> Result<StreamResult, WireError> {
+    pub fn finish(mut self) -> Result<StreamResult, WireError> {
         let mut tool_calls = Vec::new();
         for (index, block) in &self.blocks {
             if let Block::ToolUse {
@@ -268,19 +200,10 @@ impl AnthropicParser {
             }
         }
         tool_calls.sort_by_key(|c| c.index);
-        Ok(StreamResult {
-            text: self.text,
-            thinking: self.thinking,
-            tool_calls,
-            stop_reason: self.stop_reason,
-            usage: self.usage,
-            overflow: self.overflow,
-            cutoff: !self.done,
-            retries: 0,
-            message_id: self.message_id,
-            model: self.model,
-            ttft_ms: None,
-            decode_ms: None,
-        })
+        let text = std::mem::take(&mut self.acc.text);
+        let thinking = std::mem::take(&mut self.acc.thinking);
+        Ok(self
+            .acc
+            .finish_all(text, thinking, tool_calls, self.stop_reason))
     }
 }

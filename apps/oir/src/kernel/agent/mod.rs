@@ -56,12 +56,7 @@ pub fn assistant_payload(result: &StreamResult) -> String {
             .args()
             .filter(serde_json::Value::is_object)
             .unwrap_or_else(|| json!({}));
-        content.push(json!({
-            "type": "tool_use",
-            "id": call.id,
-            "name": call.name,
-            "input": input,
-        }));
+        content.push(json!({"type":"tool_use","id":call.id,"name":call.name,"input":input,}));
     }
     let mut obj = serde_json::Map::new();
     obj.insert("content".to_owned(), Value::Array(content));
@@ -83,8 +78,8 @@ pub fn assistant_payload(result: &StreamResult) -> String {
     obj.insert(
         "usage".to_owned(),
         json!({
-            "input_tokens": result.usage.input_tokens,
-            "output_tokens": result.usage.output_tokens,
+            "input_tokens":result.usage.input_tokens,
+            "output_tokens":result.usage.output_tokens,
         }),
     );
     Value::Object(obj).to_string()
@@ -95,6 +90,8 @@ mod cache;
 pub use cache::{MessageCache, build_messages};
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/agent/cache_tests.rs"]
 mod cache_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/agent/tests.rs"]
 mod tests;

@@ -1,37 +1,8 @@
 import { test, expect } from "nsh/test";
 import { ConnectionStore, StreamConnection, loadConnections } from "./client.ts";
-import type { FetchFn, FetchResponseLike, StreamEvent } from "./client.ts";
-
-const TOKEN = "secret-token-123";
-
-interface Call { url: string; headers: Record<string, string>; }
-
-function stubResponse(opts: { status?: number; json?: unknown; text?: string; chunks?: unknown[] }): FetchResponseLike {
-	const status = opts.status ?? 200;
-	let i = 0;
-	return {
-		ok: status >= 200 && status < 300,
-		status,
-		statusText: "",
-		text: async () => opts.text ?? (opts.json !== undefined ? JSON.stringify(opts.json) : ""),
-		json: async () => opts.json,
-		body: opts.chunks !== undefined ? {
-			getReader: () => ({
-				read: async () => i >= opts.chunks!.length ? { done: true, value: undefined } : { done: false, value: opts.chunks![i++] },
-				cancel: async () => {},
-			}),
-		} : null,
-	};
-}
-
-function recordingFetch(handler: (call: Call, n: number) => Promise<FetchResponseLike>, calls: Call[]): FetchFn {
-	let n = 0;
-	return async (url, init) => {
-		const call: Call = { url: String(url), headers: init?.headers ?? {} };
-		calls.push(call);
-		return handler(call, n++);
-	};
-}
+import type { FetchFn, StreamEvent } from "./client.ts";
+import { TOKEN, recordingFetch, stubResponse } from "./test-support.ts";
+import type { Call } from "./test-support.ts";
 
 async function rejectsWith(p: Promise<unknown>): Promise<unknown> {
 	try { await p; } catch (e) { return e; }
@@ -60,7 +31,7 @@ test("stream: reconnect resumes from last global id (query + header), no bare si
 	});
 	await conn.start().catch(() => {});
 	expect(events.map((e) => e.id)).toEqual(["41", "42"]);
-	expect(calls[0].headers.Authorization).toBe("Bearer " + TOKEN);
+	expect(calls[0].headers.Authorization).toBe(`Bearer ${TOKEN}`);
 	expect(calls.length).toBeGreaterThanOrEqual(2);
 	const resumed = new URL(calls[1].url).searchParams;
 	expect(resumed.get("since_id")).toBe("41");
@@ -97,7 +68,7 @@ test("reconnect backoff: exponential delays capped at max, errors redacted", asy
 	const delays: number[] = [];
 	const statuses: string[] = [];
 	let conn: StreamConnection;
-	const fetchFn: FetchFn = async () => { throw new Error("boom Bearer " + TOKEN); };
+	const fetchFn: FetchFn = async () => { throw new Error(`boom Bearer ${TOKEN}`); };
 	conn = new StreamConnection({
 		baseUrl: "http://127.0.0.1:8787",
 		token: TOKEN,
@@ -114,7 +85,7 @@ test("reconnect backoff: exponential delays capped at max, errors redacted", asy
 
 test("stream 401 is terminal (no retry) and redacted", async () => {
 	const delays: number[] = [];
-	const fetchFn = recordingFetch(async () => stubResponse({ status: 401, text: "unauthorized " + TOKEN }), []);
+	const fetchFn = recordingFetch(async () => stubResponse({ status: 401, text: `unauthorized ${TOKEN}` }), []);
 	const conn = new StreamConnection({
 		baseUrl: "http://127.0.0.1:8787",
 		token: TOKEN,
@@ -134,7 +105,7 @@ test("store: persisted multi-daemon connections, status transitions, dispatch, d
 	const fetchFn = recordingFetch(async () => stubResponse({ chunks: ["id: 1\nevent: X\ndata: {\"session_id\":\"s1\",\"seq\":1}\n\n"] }), calls);
 	const store = new ConnectionStore({ storage, fetchFn, sleep: async () => {} });
 	const seen: string[] = [];
-	store.subscribe((states) => { for (const s of states) seen.push(s.baseUrl + ":" + s.status); });
+	store.subscribe((states) => { for (const s of states) seen.push(`${s.baseUrl}:${s.status}`); });
 	const received: StreamEvent[] = [];
 	store.addConnection("http://127.0.0.1:8787", TOKEN);
 	store.addConnection("http://127.0.0.1:9999", "other-token");
@@ -187,7 +158,7 @@ test("stream: unterminated tail at EOF is discarded (cursor not advanced); baseU
 		return stubResponse({ chunks: ["id: 43\nevent: X\ndata: {}\n\n"] });
 	}, calls);
 	conn = new StreamConnection({
-		baseUrl: "http://127.0.0.1:8787/?token=" + TOKEN + "#frag",
+		baseUrl: `http://127.0.0.1:8787/?token=${TOKEN}#frag`,
 		token: TOKEN,
 		fetchFn,
 		sleep: async (ms) => { delays.push(ms); if (delays.length >= 2) conn.stop(); },

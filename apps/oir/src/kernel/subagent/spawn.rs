@@ -2,6 +2,7 @@ use crate::kernel::catalog::{ModelResolver, ResolvedModel};
 use crate::kernel::config::Subagents;
 use crate::kernel::store::{AppendOptions, Event, SessionInfo, SessionOptions, Store};
 use crate::kernel::types::kind;
+use crate::kernel::wire::json::{sval, sval_opt};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -35,95 +36,10 @@ pub struct SpawnPlan {
 
 /// Validate limits/preset, record the parent agent_spawn event, create
 /// the job session, and seed a fork job. With `job_id`, continues that
-/// existing job instead. Blocking; async callers offload to a thread.
-#[allow(clippy::too_many_arguments)]
-pub fn prepare_spawn(
-    store: &mut Store,
-    parent_sid: &str,
-    parent_cwd: &Path,
-    call_id: &str,
-    input: &Value,
-    parent_head: &[Event],
-    mode: Subagents,
-    depth: u8,
-    limits: &Limits,
-    model: &str,
-    templates: &[Template],
-    resolver: Option<&ModelResolver>,
-) -> Result<SpawnPlan, SubagentError> {
-    prepare_spawn_mode(
-        store,
-        parent_sid,
-        parent_cwd,
-        call_id,
-        input,
-        parent_head,
-        mode,
-        depth,
-        limits,
-        model,
-        templates,
-        resolver,
-        false,
-    )
-}
-
-/// Detached spawn for codemode inner agent calls: the job session is
-/// created (parent_session set, spawn_event empty) and fork seeding still
-/// happens, but no `agent_spawn` event is appended to the parent.
-#[allow(clippy::too_many_arguments)]
-pub fn prepare_spawn_detached(
-    store: &mut Store,
-    parent_sid: &str,
-    parent_cwd: &Path,
-    call_id: &str,
-    input: &Value,
-    parent_head: &[Event],
-    mode: Subagents,
-    depth: u8,
-    limits: &Limits,
-    model: &str,
-    templates: &[Template],
-    resolver: Option<&ModelResolver>,
-) -> Result<SpawnPlan, SubagentError> {
-    prepare_spawn_mode(
-        store,
-        parent_sid,
-        parent_cwd,
-        call_id,
-        input,
-        parent_head,
-        mode,
-        depth,
-        limits,
-        model,
-        templates,
-        resolver,
-        true,
-    )
-}
-
-/// Resolve the template's `model:` before any store write (OIR-174):
-/// no model -> `None` (child keeps the parent spec); a model the
-/// resolver cannot resolve -> explicit error, never a silent fallback.
-fn resolve_template_model(
-    template: &Template,
-    resolver: Option<&ModelResolver>,
-) -> Result<Option<ResolvedModel>, SubagentError> {
-    let Some(id) = template.model.as_deref() else {
-        return Ok(None);
-    };
-    let fail = |reason: String| SubagentError::UnresolvableModel {
-        template: template.name.clone(),
-        model: id.to_owned(),
-        reason,
-    };
-    let resolver = resolver.ok_or_else(|| fail("no model resolver configured".to_owned()))?;
-    resolver(id).map(Some).map_err(fail)
-}
-
+/// existing job instead. A `detached` spawn (codemode inner agent call)
+/// skips the parent agent_spawn event. Blocking; async callers offload.
 #[allow(clippy::too_many_arguments, clippy::trivially_copy_pass_by_ref)]
-fn prepare_spawn_mode(
+pub fn prepare_spawn(
     store: &mut Store,
     parent_sid: &str,
     parent_cwd: &Path,
@@ -148,9 +64,8 @@ fn prepare_spawn_mode(
     // Resume: the session must exist and belong to this parent.
     let resumed_info: Option<SessionInfo> = match &request.job_id {
         Some(id) => {
-            let info = store
-                .get_session(id)?
-                .ok_or_else(|| SubagentError::UnknownJob { found: id.clone() })?;
+            let __c1 = store.get_session(id)?;
+            let info = __c1.ok_or_else(|| SubagentError::UnknownJob { found: id.clone() })?;
             if info.parent_session != parent_sid {
                 return Err(SubagentError::NotAJob { found: id.clone() });
             }
@@ -223,15 +138,8 @@ fn prepare_spawn_mode(
         )
     };
     let head = fork_event.as_ref().map(|e| e.id);
-    let title: String = request
-        .task
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim()
-        .chars()
-        .take(60)
-        .collect();
+    let __c2 = request.task.lines().next().unwrap_or("");
+    let title: String = __c2.trim().chars().take(60).collect();
     store.create_session(
         &cwd.to_string_lossy(),
         SessionOptions {
@@ -247,6 +155,7 @@ fn prepare_spawn_mode(
                 .clone()
                 .unwrap_or_else(|| effective_model.to_owned()),
             effort: template.effort.clone().unwrap_or_default(),
+            profile: String::new(),
         },
     )?;
     let job_name = request.name.clone().unwrap_or_default();
@@ -266,20 +175,19 @@ fn prepare_spawn_mode(
             && let Some(content) = v.get("content").and_then(Value::as_array)
         {
             for blk in content {
-                if blk.get("type").and_then(Value::as_str) != Some("tool_use") {
+                if sval_opt(blk, "type") != Some("tool_use") {
                     continue;
                 }
-                let Some(id) = blk.get("id").and_then(Value::as_str) else {
+                let Some(id) = sval_opt(blk, "id") else {
                     continue;
                 };
                 if id == call_id {
                     continue;
                 }
-                let name_attr = blk.get("name").and_then(Value::as_str).unwrap_or("");
                 store.append(
                     &job_id,
                     kind::TOOL_RESULT,
-                    &json!({"tool_use_id": id, "name": name_attr, "content": "(handled by the parent; not visible to you)", "is_error": false})
+                    &json!({"tool_use_id": id, "name": sval(blk, "name"), "content": "(handled by the parent; not visible to you)", "is_error": false})
                         .to_string(),
                     AppendOptions::default(),
                 )?;
@@ -296,4 +204,23 @@ fn prepare_spawn_mode(
         resumed: false,
         name: job_name,
     })
+}
+
+/// Resolve the template's `model:` before any store write (OIR-174):
+/// no model -> `None` (child keeps the parent spec); a model the
+/// resolver cannot resolve -> explicit error, never a silent fallback.
+fn resolve_template_model(
+    template: &Template,
+    resolver: Option<&ModelResolver>,
+) -> Result<Option<ResolvedModel>, SubagentError> {
+    let Some(id) = template.model.as_deref() else {
+        return Ok(None);
+    };
+    let fail = |reason: String| SubagentError::UnresolvableModel {
+        template: template.name.clone(),
+        model: id.to_owned(),
+        reason,
+    };
+    let resolver = resolver.ok_or_else(|| fail("no model resolver configured".to_owned()))?;
+    resolver(id).map(Some).map_err(fail)
 }

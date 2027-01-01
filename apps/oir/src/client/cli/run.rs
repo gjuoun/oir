@@ -54,6 +54,7 @@ pub fn run() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
     let cwd = match &cli.work_dir {
         Some(raw) => match resolve_work_dir(&base, raw) {
             Ok(dir) => dir,
@@ -67,12 +68,13 @@ pub fn run() -> ExitCode {
         return run_init_with(&cwd, &env, cli.profile.as_deref());
     }
 
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    // Cold one-shot overlap: spawn the daemon before the config load/runtime.
+    let prespawned = session::prespawn_daemon(&cli, &env);
     let mut overrides = cli.overrides();
-    // Session-targeted runs carry no `--profile` (OIR-191): resolve
-    // the profile recorded on the session (or the latest session for
-    // `-c`) so config + daemon come from that profile's root.
+    // Session-targeted runs carry no `--profile` (OIR-191): resolve the
+    // profile recorded on the session (or latest for `-c`) for config+daemon.
     if overrides.profile.is_none() {
-        let env: BTreeMap<String, String> = std::env::vars().collect();
         let (session_id, cont_cwd): (Option<String>, Option<std::path::PathBuf>) =
             match &cli.command {
                 Some(Command::Session(cmd)) => {
@@ -99,7 +101,7 @@ pub fn run() -> ExitCode {
             ));
         }
     }
-    let cfg = match config::load(&cwd, &overrides) {
+    let cfg = match config::load_with(&cwd, &overrides, &env) {
         Ok(cfg) => cfg,
         Err(err) => {
             eprintln!("oir: {err}");
@@ -119,36 +121,32 @@ pub fn run() -> ExitCode {
         Some(Command::Serve { .. } | Command::Init | Command::Peers | Command::Ui) => {
             ExitCode::from(2)
         }
-        None => session::run_top(&cli, &cfg),
+        None => session::run_top(&cli, &cfg, &env, prespawned),
     }
 }
 
 /// Replace control/bidi separators so a template field cannot forge lines.
+const FORBIDDEN_RANGES: &[(u32, u32)] = &[
+    (0x061c, 0x061c),
+    (0x200e, 0x200f),
+    (0x2028, 0x2029),
+    (0x202a, 0x202e),
+    (0x2066, 0x2069),
+];
+
 fn single_line(text: &str) -> String {
     text.chars()
         .map(|c| {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{061c}'
-                        | '\u{200e}'
-                        | '\u{200f}'
-                        | '\u{2028}'
-                        | '\u{2029}'
-                        | '\u{202a}'..='\u{202e}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-            {
-                ' '
-            } else {
-                c
-            }
+            let cp = c as u32;
+            let forbidden = FORBIDDEN_RANGES
+                .iter()
+                .any(|(lo, hi)| cp >= *lo && cp <= *hi);
+            if c.is_control() || forbidden { ' ' } else { c }
         })
         .collect()
 }
 
-/// Render peers: one row per valid template, then one ERROR row per
-/// failed template; segments with no value are omitted; never fails.
+/// Render peers: a row per valid template, an ERROR row per failed one.
 pub(super) fn render_peers(cfg: &Config) -> String {
     let mut out = String::new();
     let mut templates: Vec<&crate::kernel::peer::PeerTemplate> =
@@ -160,11 +158,13 @@ pub(super) fn render_peers(cfg: &Config) -> String {
             row.push_str(&format!(" | cmd: {}", single_line(&t.command.join(" "))));
         }
         row.push_str(&format!(" | desc: {}", single_line(&t.description)));
-        if let Some(model) = t.model.as_deref() {
-            row.push_str(&format!(" | model: {}", single_line(model)));
-        }
-        if let Some(effort) = t.effort.as_deref() {
-            row.push_str(&format!(" | effort: {}", single_line(effort)));
+        for (label, value) in [
+            ("model", t.model.as_deref()),
+            ("effort", t.effort.as_deref()),
+        ] {
+            if let Some(value) = value {
+                row.push_str(&format!(" | {label}: {}", single_line(value)));
+            }
         }
         out.push_str(&row);
         out.push('\n');

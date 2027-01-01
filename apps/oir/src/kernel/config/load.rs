@@ -5,7 +5,10 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use super::apply::apply_json;
-use super::profile::{DEFAULT_PROFILE, home_of, legacy_config_dir, profile_from_env, profile_root};
+use super::profile::{
+    DEFAULT_PROFILE, home_of, legacy_config_dir, migrate_legacy_if_needed, profile_from_env,
+    profile_root,
+};
 use super::types::{CacheRetention, CliOverrides, Config, ConfigError, Subagents};
 
 /// Loads configuration from the current process environment.
@@ -20,8 +23,14 @@ pub fn load_with(
     cli: &CliOverrides,
     env: &BTreeMap<String, String>,
 ) -> Result<Config, ConfigError> {
-    let effective = effective_env(env, cli.profile.as_deref())?;
-    let mut cfg = load_base(cwd, &effective)?;
+    let effective;
+    let effective_ref = if cli.profile.is_some() {
+        effective = effective_env(env, cli.profile.as_deref())?;
+        &effective
+    } else {
+        env
+    };
+    let mut cfg = load_base(cwd, effective_ref, true)?;
     apply_cli(&mut cfg, cli);
     Ok(cfg)
 }
@@ -42,18 +51,17 @@ pub fn effective_env(
 }
 
 fn profile_error(message: String) -> ConfigError {
-    ConfigError::InvalidValue {
-        path: PathBuf::from("environment"),
-        key: "profile".to_string(),
-        message,
-    }
+    ConfigError::invalid_value(&PathBuf::from("environment"), "profile", message)
 }
 
-/// Loads only the file layers (defaults → user config → project config)
-/// without CLI flag overrides. Cached by the daemon per config fingerprint.
-pub fn load_base(cwd: &Path, env: &BTreeMap<String, String>) -> Result<Config, ConfigError> {
+/// File layers only (no CLI overrides); `migrate` runs legacy migration.
+pub fn load_base(
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    migrate: bool,
+) -> Result<Config, ConfigError> {
     let profile = profile_from_env(env, None).map_err(profile_error)?;
-    let user_config_dir = config_dir(env, &profile)?;
+    let user_config_dir = config_dir(env, &profile, migrate)?;
     let db = user_config_dir.as_deref().map_or_else(
         || PathBuf::from("oir").join("oir.db"),
         |dir| dir.join("oir.db"),
@@ -182,14 +190,14 @@ fn validate_model_providers(
     );
     for (id, model) in &cfg.models {
         if !cfg.providers.contains_key(&model.provider) {
-            return Err(ConfigError::InvalidValue {
-                path: path.clone(),
-                key: format!("models.{id}.provider"),
-                message: format!(
+            return Err(ConfigError::invalid_value(
+                &path,
+                format!("models.{id}.provider"),
+                format!(
                     "model {id} references unknown provider {:?} (not defined in providers)",
                     model.provider
                 ),
-            });
+            ));
         }
     }
     Ok(())
@@ -215,7 +223,7 @@ pub fn config_dir_for_profile(env: &BTreeMap<String, String>, profile: &str) -> 
     resolve_config_dir(env, &profile)
 }
 
-fn resolve_config_dir(env: &BTreeMap<String, String>, profile: &str) -> Option<PathBuf> {
+pub(super) fn resolve_config_dir(env: &BTreeMap<String, String>, profile: &str) -> Option<PathBuf> {
     if let Some(v) = env_non_empty(env, "OIR_CONFIG_DIR") {
         return Some(PathBuf::from(v));
     }
@@ -228,20 +236,26 @@ fn resolve_config_dir(env: &BTreeMap<String, String>, profile: &str) -> Option<P
 fn config_dir(
     env: &BTreeMap<String, String>,
     profile: &str,
+    migrate: bool,
 ) -> Result<Option<PathBuf>, ConfigError> {
     if let Some(v) = env_non_empty(env, "OIR_CONFIG_DIR") {
         let dir = PathBuf::from(v);
         if !dir.is_dir() {
-            return Err(ConfigError::InvalidValue {
-                path: PathBuf::from("environment"),
-                key: "OIR_CONFIG_DIR".to_string(),
-                message: format!("config directory {} does not exist", dir.display()),
-            });
+            return Err(ConfigError::invalid_value(
+                &PathBuf::from("environment"),
+                "OIR_CONFIG_DIR",
+                format!("config directory {} does not exist", dir.display()),
+            ));
         }
         return Ok(Some(dir));
     }
-    Ok(resolve_config_dir(env, profile)
-        .map(|dir| super::profile::migrate_legacy_if_needed(env, profile, &dir)))
+    Ok(resolve_config_dir(env, profile).map(|dir| {
+        if migrate {
+            migrate_legacy_if_needed(env, profile, &dir)
+        } else {
+            dir
+        }
+    }))
 }
 fn env_non_empty<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
     env.get(key).map(String::as_str).filter(|v| !v.is_empty())

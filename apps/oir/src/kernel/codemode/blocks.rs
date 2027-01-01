@@ -128,11 +128,7 @@ pub(crate) fn materialize(blocks: &[Block]) -> String {
         let _ = std::fs::write(&block.path, &block.text);
         obj.insert(
             block.name.clone(),
-            json!({
-                "name": block.name,
-                "text": block.text,
-                "path": block.path,
-            }),
+            json!({"name":block.name,"text":block.text,"path":block.path,}),
         );
     }
     let value = Value::Object(obj);
@@ -140,92 +136,5 @@ pub(crate) fn materialize(blocks: &[Block]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tmp_dir(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("oir-blocks-{tag}-{}", std::process::id()))
-    }
-
-    #[test]
-    fn strip_lifts_single_block_and_materialize_writes_it() {
-        let dir = tmp_dir("single");
-        let _ = std::fs::remove_dir_all(&dir);
-        let code = "const x = 1;\n// __block.body\nraw `ticks` $VAR\n// __end__\nlog(x);";
-        let (out, blocks, warnings) = strip(code, &dir);
-        assert_eq!(warnings, Vec::<String>::new());
-        assert_eq!(blocks.len(), 1);
-        let block = &blocks[0];
-        assert_eq!(block.name, "body");
-        assert_eq!(block.text, "raw `ticks` $VAR");
-        assert_eq!(block.path, dir.join("body").to_string_lossy());
-        assert!(!out.contains("__block"));
-        assert_eq!(out, "const x = 1;\nlog(x);");
-        let globals = materialize(&blocks);
-        assert_eq!(
-            std::fs::read_to_string(dir.join("body")).unwrap(),
-            "raw `ticks` $VAR"
-        );
-        assert!(globals.starts_with("const blocks = {"), "{globals}");
-        assert!(globals.contains("\"path\""), "{globals}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn strip_duplicate_name_later_wins_with_warning() {
-        let dir = tmp_dir("dup");
-        let code = "// __block.a\nfirst\n// __end__\n// __block.a\nsecond\n// __end__";
-        let (out, blocks, warnings) = strip(code, &dir);
-        assert_eq!(out, "");
-        assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].text, "second");
-        assert_eq!(
-            warnings,
-            vec!["block \"a\" declared twice — later wins".to_owned()]
-        );
-    }
-
-    #[test]
-    fn strip_open_without_close_keeps_lines_verbatim() {
-        let dir = tmp_dir("open");
-        let code = "// __block.x\ncontent\nlog(1);";
-        let (out, blocks, warnings) = strip(code, &dir);
-        assert_eq!(out, code);
-        assert_eq!(blocks, Vec::<Block>::new());
-        assert_eq!(warnings, Vec::<String>::new());
-    }
-
-    #[test]
-    fn strip_rejects_non_own_line_markers() {
-        let dir = tmp_dir("inline");
-        let code = "const s = '// __block.x';\n// __block.y trailing\nlog(s);";
-        let (out, blocks, warnings) = strip(code, &dir);
-        assert_eq!(out, code);
-        assert_eq!(blocks, Vec::<Block>::new());
-        assert_eq!(warnings, Vec::<String>::new());
-    }
-
-    #[test]
-    fn strip_no_blocks_passes_code_through_and_globals_is_empty() {
-        let dir = tmp_dir("none");
-        let code = "const x = 1;";
-        let (out, blocks, warnings) = strip(code, &dir);
-        assert_eq!(out, code);
-        assert_eq!(blocks, Vec::<Block>::new());
-        assert_eq!(warnings, Vec::<String>::new());
-        assert_eq!(materialize(&blocks), "");
-    }
-
-    #[test]
-    fn dir_for_keeps_session_inside_temp_dir() {
-        let dir = std::env::temp_dir();
-        assert_eq!(dir_for("abc-1.2"), dir.join("oir-blocks-abc-1.2"));
-        assert_eq!(dir_for(""), dir.join("oir-blocks-default"));
-        let escaped = dir_for("../a/b");
-        assert_eq!(escaped.parent(), Some(dir.as_path()));
-        assert_eq!(
-            escaped.file_name().and_then(|n| n.to_str()),
-            Some("oir-blocks-.._a_b")
-        );
-    }
-}
+#[path = "../../../tests/unit/kernel/codemode/blocks_inline_tests.rs"]
+mod tests;

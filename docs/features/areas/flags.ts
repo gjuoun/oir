@@ -131,7 +131,7 @@ export const flags = area("flags", {
 	db: feature({
 		status: "gap",
 		does: "flag --db（覆盖 SQLite 数据库路径）——OIR-30 删除：DB 由 OIR_CONFIG_DIR 决定（<config dir>/oir.db），传该 flag 直接报错",
-		entry: "apps/oir/src/client/cli/tests/parse.rs",
+		entry: "apps/oir/tests/unit/client/cli/tests/parse.rs",
 		api: "db must no longer parse",
 		expect: "cargo test -p oir cli::tests::parse → 「--db 不再解析」断言绿",
 	}),

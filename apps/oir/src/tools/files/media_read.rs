@@ -3,15 +3,12 @@
 //! the turn loop (kernel/turn/media_read.rs); tools::execute here only
 //! loads the image (plus non-image errors) and never calls a model.
 
-use std::fs::File;
+use crate::kernel::wire::json::sval;
 use std::io::Read;
 
 use serde_json::Value;
 
-use super::path::resolve_path;
 use crate::tools::{ToolCtx, ToolOutput};
-
-const BINARY_PROBE: usize = 8192;
 
 fn unsupported(p: &str) -> ToolOutput {
     ToolOutput::err(format!(
@@ -32,39 +29,28 @@ fn omitted_err(
 /// pipeline, and return the summary plus the image block. Non-images and
 /// unprocessable images come back as error outputs.
 pub(crate) fn media_read(input: &Value, ctx: &ToolCtx) -> ToolOutput {
-    let p = input.get("path").and_then(Value::as_str).unwrap_or("");
+    let p = sval(input, "path");
     if p.is_empty() {
         return ToolOutput::err("path is required");
     }
-    let abs = resolve_path(&ctx.cwd, p);
-    let meta = match std::fs::metadata(&abs) {
-        Ok(meta) => meta,
-        Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
+    let (abs, meta) = match super::path::stat_path(&ctx.cwd, p) {
+        Ok(found) => found,
+        Err(msg) => return ToolOutput::err(msg),
     };
     if meta.is_dir() {
         return unsupported(p);
     }
     let size = meta.len();
-    let mut file = match File::open(&abs) {
-        Ok(file) => file,
-        Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
+    let (mut file, mut data) = match super::path::open_probe(&abs, p) {
+        Ok(found) => found,
+        Err(msg) => return ToolOutput::err(msg),
     };
-    let mut probe = [0u8; BINARY_PROBE];
-    let mut probe_len = 0usize;
-    while probe_len < probe.len() {
-        match file.read(&mut probe[probe_len..]) {
-            Ok(0) => break,
-            Ok(n) => probe_len += n,
-            Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
-        }
-    }
-    let Some(format) = super::image::sniff(&probe[..probe_len]) else {
+    let Some(format) = super::image::sniff(&data) else {
         return unsupported(p);
     };
     if size > super::image::MAX_RAW_BYTES {
         return omitted_err(p, format, super::image_resize::OmitReason::Resize);
     }
-    let mut data = probe[..probe_len].to_vec();
     if file.read_to_end(&mut data).is_err() {
         return ToolOutput::err(format!("cannot read {p}"));
     }

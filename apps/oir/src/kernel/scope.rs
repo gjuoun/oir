@@ -21,11 +21,6 @@ impl Scope {
         }
     }
 
-    /// Wrap an existing token as a scope.
-    pub fn from_token(token: CancellationToken) -> Self {
-        Self { token }
-    }
-
     /// The scope token (hand to llm::stream_with / cancellation checks).
     pub fn token(&self) -> &CancellationToken {
         &self.token
@@ -61,34 +56,5 @@ impl Default for Scope {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scope_parent_cancel_reaches_child() {
-        let root = Scope::root();
-        let child = root.child();
-        let grandchild_token = child.child_token();
-        assert!(!child.is_cancelled());
-        root.cancel();
-        assert!(child.is_cancelled(), "child sees parent cancel");
-        assert!(
-            grandchild_token.is_cancelled(),
-            "grandchild sees parent cancel"
-        );
-    }
-
-    #[test]
-    fn scope_child_cancel_leaves_parent() {
-        let root = Scope::root();
-        let child = root.child();
-        child.cancel();
-        assert!(child.is_cancelled());
-        assert!(!root.is_cancelled(), "parent unaffected by child cancel");
-        let sibling = root.child();
-        assert!(
-            !sibling.is_cancelled(),
-            "sibling unaffected by child cancel"
-        );
-    }
-}
+#[path = "../../tests/unit/kernel/scope_inline_tests.rs"]
+mod tests;

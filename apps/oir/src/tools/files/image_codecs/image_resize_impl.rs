@@ -1,0 +1,235 @@
+//! The compact codec half of the read-tool image pipeline (OIR-72): own
+//! PNG/GIF/BMP/JPEG codecs and RGBA ops, plus image-webp for WebP.
+
+use super::image::{Format, MAX_BASE64_BYTES, MAX_H, MAX_PIXELS, MAX_W};
+use super::image_meta;
+use super::image_resize::{OmitReason, Outcome};
+use super::image_rgba::Rgba;
+
+fn b64_len(n: usize) -> usize {
+    n.div_ceil(3) * 4
+}
+
+fn fits(encoded_len: usize) -> bool {
+    b64_len(encoded_len) < MAX_BASE64_BYTES
+}
+
+fn omit(reason: OmitReason) -> Outcome {
+    Outcome::Omit { reason }
+}
+
+fn send(
+    media_type: &'static str,
+    data: Vec<u8>,
+    displayed: (u32, u32),
+    hints: Vec<String>,
+) -> Outcome {
+    Outcome::Send {
+        media_type,
+        data,
+        displayed,
+        hints,
+    }
+}
+
+/// Process sniffed image bytes the pi way (see module doc). The pixel
+/// guard runs on header dimensions before any decode allocation.
+pub(super) fn process(format: Format, data: &[u8]) -> Outcome {
+    let dims = image_meta::dimensions(format, data);
+    if let Some((w, h)) = dims
+        && u64::from(w) * u64::from(h) > MAX_PIXELS
+    {
+        return omit(OmitReason::Resize);
+    }
+    let orient = image_meta::orientation(format, data);
+    // Codec subsets: progressive JPEG and lossy WebP cannot be decoded here,
+    // so an in-limits upright image still passes through untouched.
+    let shortcut = match format {
+        Format::Jpeg => image_meta::progressive_jpeg(data),
+        Format::Webp => super::image_webp_dec::is_lossy(data),
+        _ => false,
+    };
+    if shortcut
+        && orient == 1
+        && let Some((w, h)) = dims
+        && w <= MAX_W
+        && h <= MAX_H
+        && fits(data.len())
+    {
+        return send(format.media_type(), data.to_vec(), (w, h), Vec::new());
+    }
+    let Some(decoded) = decode(format, data) else {
+        return omit(if format == Format::Bmp {
+            OmitReason::Convert
+        } else {
+            OmitReason::Resize
+        });
+    };
+    let oriented = decoded.apply_orientation(orient);
+    let (ow, oh) = oriented.dimensions();
+    let converted_from = if format == Format::Bmp {
+        Some(format.media_type())
+    } else {
+        None
+    };
+    // Passthrough: untouched bytes iff not converted, upright, within
+    // the dimension limits and the base64 limit (pi in-process path).
+    if converted_from.is_none() && orient == 1 && ow <= MAX_W && oh <= MAX_H && fits(data.len()) {
+        return send(format.media_type(), data.to_vec(), (ow, oh), Vec::new());
+    }
+    // EXIF-only fix within limits: re-encode lossless so the model sees
+    // the oriented pixels (OIR-72 deviation from pi passthrough).
+    if converted_from.is_none() && orient != 1 && ow <= MAX_W && oh <= MAX_H {
+        let bytes = encode_png(&oriented);
+        if fits(bytes.len()) {
+            return send(Format::Png.media_type(), bytes, (ow, oh), Vec::new());
+        }
+    }
+    // bmp always converts; within limits the PNG encoding is the send.
+    if format == Format::Bmp && ow <= MAX_W && oh <= MAX_H {
+        let bytes = encode_png(&oriented);
+        if fits(bytes.len()) {
+            return send(
+                Format::Png.media_type(),
+                bytes,
+                (ow, oh),
+                vec![conversion_hint("image/bmp", "image/png")],
+            );
+        }
+    }
+    match resize_loop(&oriented, (ow, oh), converted_from) {
+        Some(send) => send,
+        None => omit(OmitReason::Resize),
+    }
+}
+
+fn conversion_hint(from: &str, to: &str) -> String {
+    format!("[Image converted from {from} to {to}.]")
+}
+
+fn decode(format: Format, data: &[u8]) -> Option<Rgba> {
+    match format {
+        Format::Png => super::image_png_dec::decode(data),
+        Format::Jpeg => super::image_jpeg_dec::decode(data),
+        Format::Gif => super::image_gif_dec::decode(data),
+        Format::Bmp => super::image_bmp_dec::decode(data),
+        Format::Webp => super::image_webp_dec::decode(data),
+    }
+}
+
+fn encode_png(img: &Rgba) -> Vec<u8> {
+    super::image_png::encode(img)
+}
+
+fn encode_jpeg(img: &Rgba, quality: u8) -> Option<Vec<u8>> {
+    super::image_jpeg_enc::encode(img, quality)
+}
+
+fn scaled_round(dim: u32, limit: u32, orig_dim: u32) -> u32 {
+    // Math.round(dim * limit / orig_dim) in integers, minimum 1.
+    let num = 2 * u64::from(dim) * u64::from(limit) + u64::from(orig_dim);
+    let den = 2 * u64::from(orig_dim);
+    u32::try_from((num / den).max(1)).unwrap_or(1)
+}
+
+fn clamp_target(w: u32, h: u32) -> (u32, u32) {
+    let (mut tw, mut th) = (w, h);
+    if tw > MAX_W {
+        th = scaled_round(th, MAX_W, tw);
+        tw = MAX_W;
+    }
+    if th > MAX_H {
+        tw = scaled_round(tw, MAX_H, th);
+        th = MAX_H;
+    }
+    (tw.max(1), th.max(1))
+}
+
+fn dimension_hint(original: (u32, u32), displayed: (u32, u32)) -> String {
+    let scale = f64::from(original.0) / f64::from(displayed.0);
+    format!(
+        "[Image: original {}x{}, displayed at {}x{}. Multiply coordinates by {scale:.2} to map to original image.]",
+        original.0, original.1, displayed.0, displayed.1
+    )
+}
+
+/// pi candidate loop: per round try PNG and JPEG qualities deduped in
+/// pi order [80, 85, 70, 55, 40], preferring the smaller of PNG and the
+/// q80 JPEG, then the remaining qualities; shrink x0.75 until 1x1.
+fn resize_loop(
+    img: &Rgba,
+    original: (u32, u32),
+    converted_from: Option<&'static str>,
+) -> Option<Outcome> {
+    let mut qualities: Vec<u8> = Vec::new();
+    for q in [super::image::JPEG_QUALITY, 85, 70, 55, 40] {
+        if !qualities.contains(&q) {
+            qualities.push(q);
+        }
+    }
+    let (mut tw, mut th) = clamp_target(original.0, original.1);
+    loop {
+        let resized = if (tw, th) == original {
+            img.clone()
+        } else {
+            img.resize_exact(tw, th)
+        };
+        let png = Some(encode_png(&resized));
+        let mut jpegs: Vec<Vec<u8>> = Vec::new();
+        for q in &qualities {
+            match encode_jpeg(&resized, *q) {
+                Some(bytes) => jpegs.push(bytes),
+                None => jpegs.push(Vec::new()),
+            }
+        }
+        // Preferred order: smaller of PNG vs first JPEG, then the rest.
+        let mut order: Vec<(&'static str, Vec<u8>)> = Vec::new();
+        let mut rest: Vec<&Vec<u8>> = jpegs.iter().skip(1).collect();
+        if let Some(png_bytes) = &png {
+            if let Some(first) = jpegs.first() {
+                if !first.is_empty() && first.len() < png_bytes.len() {
+                    order.push(("image/jpeg", first.clone()));
+                    order.push(("image/png", png_bytes.clone()));
+                } else {
+                    order.push(("image/png", png_bytes.clone()));
+                    if !first.is_empty() {
+                        order.push(("image/jpeg", first.clone()));
+                    }
+                }
+            } else {
+                order.push(("image/png", png_bytes.clone()));
+            }
+        } else if let Some(first) = jpegs.first()
+            && !first.is_empty()
+        {
+            order.push(("image/jpeg", first.clone()));
+        }
+        for bytes in rest.drain(..) {
+            if !bytes.is_empty() {
+                order.push(("image/jpeg", bytes.clone()));
+            }
+        }
+        for (media_type, bytes) in order {
+            if fits(bytes.len()) {
+                let mut hints = Vec::new();
+                if let Some(from) = converted_from
+                    && from != media_type
+                {
+                    hints.push(conversion_hint(from, media_type));
+                }
+                hints.push(dimension_hint(original, (tw, th)));
+                return Some(send(media_type, bytes, (tw, th), hints));
+            }
+        }
+        if tw == 1 && th == 1 {
+            return None;
+        }
+        let nw = if tw == 1 { 1 } else { ((tw * 3) / 4).max(1) };
+        let nh = if th == 1 { 1 } else { ((th * 3) / 4).max(1) };
+        if (nw, nh) == (tw, th) {
+            return None;
+        }
+        tw = nw;
+        th = nh;
+    }
+}

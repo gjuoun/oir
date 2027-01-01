@@ -101,5 +101,5 @@ pub fn hash_socket_path(dir: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-#[path = "tests/paths.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/paths.rs"]
 mod tests;

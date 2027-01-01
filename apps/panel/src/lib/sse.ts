@@ -19,7 +19,7 @@ export const DEFAULT_BACKOFF: Required<BackoffOptions> = {
 /** Delay for the `attempt`-th consecutive failure (0-based), capped. */
 export function backoffDelay(attempt: number, opts?: BackoffOptions): number {
 	const o = { ...DEFAULT_BACKOFF, ...opts };
-	const delay = o.initialMs * Math.pow(o.factor, Math.max(0, attempt));
+	const delay = o.initialMs * o.factor ** Math.max(0, attempt);
 	return Math.min(o.maxMs, delay);
 }
 

@@ -115,5 +115,5 @@ pub(crate) fn section(defs: &[ToolDef]) -> String {
 }
 
 #[cfg(test)]
-#[path = "codemode_prompt_tests.rs"]
+#[path = "../../../tests/unit/kernel/turn/codemode_prompt_tests.rs"]
 mod tests;

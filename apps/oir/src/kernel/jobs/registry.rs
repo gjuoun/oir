@@ -162,8 +162,7 @@ pub fn transition(id: &str, next: JobState) -> bool {
     }
     entry.state = next;
     if matches!(next, JobState::Done | JobState::Cancelled) {
-        entry.finished_elapsed_ms =
-            Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        entry.finished_elapsed_ms = Some(super::view::elapsed(entry));
     }
     true
 }
@@ -196,11 +195,8 @@ pub fn clear_steer(id: &str) -> bool {
 
 pub fn list_for_owner(owner_sid: &str) -> Vec<JobRow> {
     let reg = lock();
-    let mut entries: Vec<(&String, &Entry)> = reg
-        .jobs
-        .iter()
-        .filter(|(_, e)| e.owner_sid == owner_sid)
-        .collect();
+    let __c1 = reg.jobs.iter().filter(|(_, e)| e.owner_sid == owner_sid);
+    let mut entries: Vec<(&String, &Entry)> = __c1.collect();
     entries.sort_by_key(|(_, e)| e.seq);
     entries.iter().map(|(id, e)| row_of(id, e)).collect()
 }

@@ -36,6 +36,7 @@ pub(crate) struct TurnSetup {
 }
 
 impl TurnSetup {
+    #[cfg(test)]
     pub(super) fn root(
         limits: Limits,
         subagents: Subagents,
@@ -44,6 +45,28 @@ impl TurnSetup {
         cwd: &Path,
     ) -> TurnSetup {
         Self::root_with(limits, subagents, system_prompt, append, cwd, None)
+    }
+
+    /// A TurnSetup with the shared empty defaults both constructors start from.
+    fn blank(limits: Limits, subagents: Subagents) -> TurnSetup {
+        TurnSetup {
+            system: Arc::from(""),
+            base_system: Arc::from(""),
+            cwd: None,
+            append: None,
+            project_context: None,
+            can_spawn: false,
+            depth: 0,
+            subagents,
+            limits,
+            emit_events: true,
+            mcp: None,
+            allowed_tools: None,
+            templates: Arc::new(Vec::new()),
+            peer_templates: Arc::new(Vec::new()),
+            peer_errors: Arc::new(Vec::new()),
+            peer_max_parallel: 10,
+        }
     }
 
     /// Like [TurnSetup::root], but reuses a prebuilt full root system
@@ -56,37 +79,26 @@ impl TurnSetup {
         cwd: &Path,
         prebuilt_system: Option<&Arc<str>>,
     ) -> TurnSetup {
-        let can_spawn = limits.can_spawn(subagents, 0);
         let base_system = match system_prompt {
             Some(p) => p.clone(),
             None => Arc::from(agent::system_prompt()),
         };
         let prebuilt = prebuilt_system.is_some();
-        let mut setup = TurnSetup {
-            system: match prebuilt_system {
-                Some(p) => p.clone(),
-                None => base_system.clone(),
-            },
-            base_system,
-            cwd: Some(Arc::from(cwd.to_string_lossy().as_ref())),
-            append: append.cloned(),
-            project_context: if prebuilt {
-                None
-            } else {
-                project_context::section(cwd).map(Arc::from)
-            },
-            can_spawn,
-            depth: 0,
-            subagents,
-            limits,
-            emit_events: true,
-            mcp: None,
-            allowed_tools: None,
-            templates: Arc::new(subagent::default_templates()),
-            peer_templates: Arc::new(Vec::new()),
-            peer_errors: Arc::new(Vec::new()),
-            peer_max_parallel: 10,
+        let mut setup = Self::blank(limits, subagents);
+        setup.system = match prebuilt_system {
+            Some(p) => p.clone(),
+            None => base_system.clone(),
         };
+        setup.base_system = base_system;
+        setup.cwd = Some(Arc::from(cwd.to_string_lossy().as_ref()));
+        setup.append = append.cloned();
+        setup.project_context = if prebuilt {
+            None
+        } else {
+            project_context::section(cwd).map(Arc::from)
+        };
+        setup.can_spawn = limits.can_spawn(subagents, 0);
+        setup.templates = Arc::new(subagent::default_templates());
         if !prebuilt {
             setup.apply_codemode_section();
         }
@@ -104,24 +116,15 @@ impl TurnSetup {
         mcp: Option<Arc<Supervisor>>,
         allowed_tools: Option<Arc<[String]>>,
     ) -> TurnSetup {
-        let mut setup = TurnSetup {
-            system: base_system.clone(),
-            base_system: base_system.clone(),
-            cwd,
-            append: None,
-            project_context,
-            can_spawn: false,
-            depth,
-            subagents,
-            limits,
-            emit_events: false,
-            mcp,
-            allowed_tools,
-            templates: Arc::new(Vec::new()),
-            peer_templates: Arc::new(Vec::new()),
-            peer_errors: Arc::new(Vec::new()),
-            peer_max_parallel: 10,
-        };
+        let mut setup = Self::blank(limits, subagents);
+        setup.system = base_system.clone();
+        setup.base_system = base_system.clone();
+        setup.cwd = cwd;
+        setup.project_context = project_context;
+        setup.depth = depth;
+        setup.emit_events = false;
+        setup.mcp = mcp;
+        setup.allowed_tools = allowed_tools;
         setup.apply_codemode_section();
         setup
     }
@@ -255,15 +258,10 @@ pub(crate) fn tool_defs_for(_setup: &TurnSetup) -> Vec<ToolDef> {
     codemode_only_defs()
 }
 
-/// Static codemode-only tool-def set shared across sessions (OIR-73).
-fn cached_tool_defs() -> Arc<Vec<ToolDef>> {
+/// Tool defs for a step: the shared static codemode-only Arc (OIR-73).
+pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
     static CACHE: std::sync::OnceLock<Arc<Vec<ToolDef>>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| Arc::new(codemode_only_defs())).clone()
-}
-
-/// Tool defs for a step: the shared static codemode-only Arc.
-pub(crate) fn tool_defs_arc(_setup: &TurnSetup) -> Arc<Vec<ToolDef>> {
-    cached_tool_defs()
 }
 
 /// Payload for a user event: {"text": ...}.

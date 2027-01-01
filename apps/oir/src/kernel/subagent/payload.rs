@@ -1,3 +1,5 @@
+use crate::NamedEnum;
+use crate::kernel::wire::json::sval_opt;
 use serde_json::{Value, json};
 
 use crate::kernel::config::Subagents;
@@ -133,8 +135,8 @@ pub fn last_report(events: &[Event], job_sid: &str) -> String {
         };
         let mut out = String::new();
         for blk in content {
-            if blk.get("type").and_then(Value::as_str) == Some("text")
-                && let Some(t) = blk.get("text").and_then(Value::as_str)
+            if sval_opt(blk, "type") == Some("text")
+                && let Some(t) = sval_opt(blk, "text")
             {
                 if !out.is_empty() {
                     out.push('\n');

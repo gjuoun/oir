@@ -175,14 +175,10 @@ async fn run(ctx: &Ctx<'_>, script: &str) -> Result<(), String> {
     let wrapped = format!(
         "(async () => {{\nconst r = await (async () => {{\n{script}\n}})();\nif (r !== undefined) log(r);\n}})();"
     );
-    let value: Value = ctx
-        .eval(wrapped.as_str())
-        .catch(ctx)
-        .map_err(caught_message)?;
-    let promise = value
-        .as_promise()
-        .cloned()
-        .ok_or_else(|| "script did not evaluate to a promise".to_owned())?;
+    let __c1 = ctx.eval(wrapped.as_str());
+    let value: Value = __c1.catch(ctx).map_err(caught_message)?;
+    let __c1 = value.as_promise().cloned();
+    let promise = __c1.ok_or_else(|| "script did not evaluate to a promise".to_owned())?;
     promise
         .into_future::<()>()
         .await

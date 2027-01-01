@@ -20,6 +20,7 @@
 mod run;
 mod shell;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/hooks/tests/mod.rs"]
 mod tests;
 mod types;
 

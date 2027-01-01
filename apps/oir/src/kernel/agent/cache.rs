@@ -13,6 +13,7 @@
 //! later tool_result can still resolve them; the synthetic-error flush for
 //! still-pending ids happens only on the snapshot handed to the caller.
 
+use crate::kernel::wire::json::{bval, sval, sval_opt};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -20,6 +21,11 @@ use serde_json::{Value, json};
 
 use crate::kernel::store::Event;
 use crate::kernel::types::kind;
+
+/// First non-empty string field among `keys` (alias spellings), or "".
+fn first_str<'a>(v: &'a Value, keys: &[&str]) -> &'a str {
+    keys.iter().find_map(|k| sval_opt(v, k)).unwrap_or("")
+}
 
 fn parse(payload: &str) -> Option<Value> {
     serde_json::from_str(payload).ok()
@@ -30,7 +36,7 @@ fn push_msg(msgs: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
         return;
     }
     if let Some(last) = msgs.last_mut()
-        && last.get("role").and_then(Value::as_str) == Some(role)
+        && sval_opt(last, "role") == Some(role)
         && let Some(existing) = last.get_mut("content").and_then(Value::as_array_mut)
     {
         existing.append(&mut blocks);
@@ -40,11 +46,7 @@ fn push_msg(msgs: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
 }
 
 fn tool_result_block(id: &str, content: &str, is_error: bool, images: &[Value]) -> Value {
-    let mut blk = json!({
-        "type": "tool_result",
-        "tool_use_id": id,
-        "content": content,
-    });
+    let mut blk = json!({"type":"tool_result","tool_use_id":id,"content":content,});
     if !images.is_empty() {
         blk["images"] = json!(images);
     }
@@ -56,7 +58,7 @@ fn tool_result_block(id: &str, content: &str, is_error: bool, images: &[Value]) 
 
 fn user_blocks(v: &Value) -> Vec<Value> {
     let mut blocks = Vec::new();
-    if let Some(text) = v.get("text").and_then(Value::as_str)
+    if let Some(text) = sval_opt(v, "text")
         && !text.is_empty()
     {
         blocks.push(json!({ "type": "text", "text": text }));
@@ -87,7 +89,7 @@ impl Builder {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
-                if v.get("stop_reason").and_then(Value::as_str) == Some("refusal") {
+                if sval_opt(&v, "stop_reason") == Some("refusal") {
                     return;
                 }
                 let Some(content) = v.get("content").and_then(Value::as_array) else {
@@ -97,8 +99,8 @@ impl Builder {
                     return;
                 }
                 for blk in content {
-                    if blk.get("type").and_then(Value::as_str) == Some("tool_use")
-                        && let Some(id) = blk.get("id").and_then(Value::as_str)
+                    if sval_opt(blk, "type") == Some("tool_use")
+                        && let Some(id) = sval_opt(blk, "id")
                     {
                         self.pending.push(id.to_owned());
                     }
@@ -109,23 +111,19 @@ impl Builder {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
-                let job_id = v.get("job_id").and_then(Value::as_str).unwrap_or("");
-                let body = json!({
-                    "status": v.get("status").cloned().unwrap_or(Value::Null),
-                    "report": v.get("report").cloned().unwrap_or(Value::Null),
-                    "transcript_path": v.get("transcript_path").cloned().unwrap_or(Value::Null),
-                    "usage": v.get("usage").cloned().unwrap_or(Value::Null),
-                });
+                let job_id = sval(&v, "job_id");
+                let body = json!({"status":v.get("status").cloned().unwrap_or(Value::Null),
+                "report":v.get("report").cloned().unwrap_or(Value::Null), "transcript_path":v
+                .get("transcript_path").cloned().unwrap_or(Value::Null), "usage":v.get("usage")
+                .cloned().unwrap_or(Value::Null),});
                 // Escape angle brackets so peer output cannot close the
                 // <peer-result> tag early.
                 let body = body
                     .to_string()
                     .replace('<', "\\u003c")
                     .replace('>', "\\u003e");
-                let job_id = job_id
-                    .replace('<', "\\u003c")
-                    .replace('>', "\\u003e")
-                    .replace('"', "\\u0022");
+                let __c1 = job_id.replace('<', "\\u003c");
+                let job_id = __c1.replace('>', "\\u003e").replace('"', "\\u0022");
                 let text = format!("<peer-result job-id=\"{job_id}\">\n{body}\n</peer-result>");
                 push_msg(
                     &mut self.msgs,
@@ -137,21 +135,12 @@ impl Builder {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
-                let preset = v
-                    .get("preset")
-                    .or_else(|| v.get("agent"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let status = v.get("status").and_then(Value::as_str).unwrap_or("");
-                let job_id = v
-                    .get("job_id")
-                    .or_else(|| v.get("agent_id"))
-                    .or_else(|| v.get("child"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let report = v.get("report").and_then(Value::as_str).unwrap_or("");
-                let footer = v.get("footer").and_then(Value::as_str).unwrap_or("");
-                let path = v.get("path").and_then(Value::as_str).unwrap_or("");
+                let preset = first_str(&v, &["preset", "agent"]);
+                let status = sval(&v, "status");
+                let job_id = first_str(&v, &["job_id", "agent_id", "child"]);
+                let report = sval(&v, "report");
+                let footer = sval(&v, "footer");
+                let path = sval(&v, "path");
                 let mut text =
                     format!("[subagent job {preset} \u{00b7} {status} \u{00b7} job_id {job_id}]");
                 if !path.is_empty() {
@@ -173,20 +162,17 @@ impl Builder {
                 let Some(v) = parse(&ev.payload) else {
                     return;
                 };
-                let Some(id) = v.get("tool_use_id").and_then(Value::as_str) else {
+                let Some(id) = sval_opt(&v, "tool_use_id") else {
                     return;
                 };
                 let Some(pos) = self.pending.iter().position(|p| p == id) else {
                     return; // orphaned result (rewound past its tool_use)
                 };
                 self.pending.remove(pos);
-                let content = v.get("content").and_then(Value::as_str).unwrap_or("");
-                let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-                let images = v
-                    .get("images")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
+                let content = sval(&v, "content");
+                let is_error = bval(&v, "is_error");
+                let __c1 = v.get("images").and_then(Value::as_array);
+                let images = __c1.cloned().unwrap_or_default();
                 push_msg(
                     &mut self.msgs,
                     "user",

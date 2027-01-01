@@ -1,6 +1,7 @@
 //! High-level ACP session lifecycle calls (split from acp.rs for the
 //! 300-line gate): initialize, session/new, session/load, session/cancel.
 
+use crate::kernel::wire::json::sval_opt;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -31,12 +32,11 @@ impl AcpConn {
         let result = self
             .request(
                 "session/new",
-                json!({ "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
+                json!({"cwd": cwd.to_string_lossy(),
+        "mcpServers": mcp_servers}),
             )
             .await?;
-        let session_id = result
-            .get("sessionId")
-            .and_then(Value::as_str)
+        let session_id = sval_opt(&result, "sessionId")
             .ok_or_else(|| format!("session/new result missing sessionId: {result}"))?
             .to_owned();
         let config_options = result
@@ -57,7 +57,8 @@ impl AcpConn {
         let result = self
             .request(
                 "session/load",
-                json!({ "sessionId": session_id, "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers }),
+                json!({"sessionId": session_id, "cwd": cwd
+        .to_string_lossy(), "mcpServers": mcp_servers}),
             )
             .await?;
         // session/load replays history as notifications; drop them so

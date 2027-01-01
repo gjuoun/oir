@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::NamedEnum;
 use crate::kernel::config::CliOverrides;
 
 mod help;
@@ -11,24 +12,15 @@ pub use types::{Command, Effort, OutputFormat, ServeAction, SessionCommand};
 use types::{enum_value, missing, take_inline, take_optional_value, take_value, unexpected};
 pub(super) use validate::validate_cli_conflicts;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
+    #[error("{}", help_text())]
     Help,
+    #[error("{}", version_text())]
     Version,
+    #[error("{0}")]
     Message(String),
 }
-
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ParseError::Help => f.write_str(&help_text()),
-            ParseError::Version => f.write_str(&version_text()),
-            ParseError::Message(msg) => f.write_str(msg),
-        }
-    }
-}
-
-impl std::error::Error for ParseError {}
 
 type PResult<T> = Result<T, ParseError>;
 
@@ -57,10 +49,8 @@ pub struct Cli {
 
 impl Cli {
     pub fn try_parse_from(items: impl IntoIterator<Item = impl AsRef<str>>) -> PResult<Cli> {
-        let argv: Vec<String> = items
-            .into_iter()
-            .map(|arg| arg.as_ref().to_owned())
-            .collect();
+        let __c1 = items.into_iter();
+        let argv: Vec<String> = __c1.map(|arg| arg.as_ref().to_owned()).collect();
         let mut cli = Cli::default();
         let mut pos: Vec<String> = Vec::new();
         let mut literal = false;
@@ -104,9 +94,9 @@ impl Cli {
             "model" => self.model = Some(take_inline(inline, argv, i, "--model")?),
             "profile" => {
                 let raw = take_inline(inline, argv, i, "--profile")?;
-                self.profile = Some(
-                    crate::kernel::config::normalize_profile(&raw).map_err(ParseError::Message)?,
-                );
+                let __g1 =
+                    crate::kernel::config::normalize_profile(&raw).map_err(ParseError::Message)?;
+                self.profile = Some(__g1);
             }
             "session" => {
                 self.session_flag = true;
@@ -198,25 +188,15 @@ impl Cli {
             return Ok(());
         }
         match pos[0].as_str() {
-            "init" => {
+            cmd @ ("init" | "ui" | "peers") => {
                 if pos.len() > 1 {
                     return Err(unexpected(&pos[1]));
                 }
-                self.command = Some(Command::Init);
-                Ok(())
-            }
-            "ui" => {
-                if pos.len() > 1 {
-                    return Err(unexpected(&pos[1]));
-                }
-                self.command = Some(Command::Ui);
-                Ok(())
-            }
-            "peers" => {
-                if pos.len() > 1 {
-                    return Err(unexpected(&pos[1]));
-                }
-                self.command = Some(Command::Peers);
+                self.command = Some(match cmd {
+                    "init" => Command::Init,
+                    "ui" => Command::Ui,
+                    _ => Command::Peers,
+                });
                 Ok(())
             }
             "serve" => {

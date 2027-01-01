@@ -1,48 +1,21 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum OutputFormat {
     #[default]
     Text,
     Json,
+    #[strum(serialize = "stream-json")]
     StreamJson,
 }
 
-impl OutputFormat {
-    const NAMES: [&'static str; 3] = ["text", "json", "stream-json"];
-
-    pub fn as_str(self) -> &'static str {
-        Self::NAMES[self as usize]
-    }
-
-    pub fn parse(s: &str) -> Option<OutputFormat> {
-        Self::NAMES
-            .iter()
-            .position(|name| *name == s)
-            .map(|i| [Self::Text, Self::Json, Self::StreamJson][i])
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum Effort {
     Low,
     Medium,
     High,
     XHigh,
     Max,
-}
-
-impl Effort {
-    const NAMES: [&'static str; 5] = ["low", "medium", "high", "xhigh", "max"];
-
-    pub fn as_str(self) -> &'static str {
-        Self::NAMES[self as usize]
-    }
-
-    pub fn parse(s: &str) -> Option<Effort> {
-        Self::NAMES
-            .iter()
-            .position(|name| *name == s)
-            .map(|i| [Self::Low, Self::Medium, Self::High, Self::XHigh, Self::Max][i])
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

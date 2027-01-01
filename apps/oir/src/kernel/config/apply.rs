@@ -14,6 +14,29 @@ use super::values::{
 };
 use crate::kernel::mcp;
 
+const REMOVED_BASE_URL: &str = "the `base_url` key was removed: base_url now belongs to a provider; set providers.<name>.base_url instead";
+const REMOVED_PROMPT_CACHE: &str = "the `prompt_cache` key was removed: delete the key; long retention is the runtime env PI_CACHE_RETENTION=long, and prompt_cache_key is controlled per model by compat.promptCacheKeyMode";
+const REMOVED_MAX_DEPTH: &str =
+    "the `subagent_max_depth` key was removed (OIR-175): subagents cannot nest";
+
+/// A removed-key error naming `key` in the file at `path`.
+fn removed(path: &Path, key: &str, message: impl Into<String>) -> ConfigError {
+    ConfigError::invalid_value(path, key, message)
+}
+
+/// Fails when `obj` still carries the removed key `key`.
+fn reject_removed(
+    path: &Path,
+    obj: &Map<String, Value>,
+    key: &str,
+    message: &str,
+) -> Result<(), ConfigError> {
+    if obj.contains_key(key) {
+        return Err(removed(path, key, message));
+    }
+    Ok(())
+}
+
 /// Applies known keys from one config object; unknown keys are ignored.
 pub(super) fn apply_json(
     cfg: &mut Config,
@@ -25,58 +48,41 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("model") {
         cfg.model = Some(resolved_string_value(path, "model", value, env)?);
     }
-    if obj.contains_key("base_url") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "base_url".to_string(),
-            message: "the `base_url` key was removed: base_url now belongs to a provider; set providers.<name>.base_url instead".to_string(),
-        });
-    }
+    reject_removed(path, obj, "base_url", REMOVED_BASE_URL)?;
     if obj.contains_key("db") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "db".to_string(),
-            message: "the `db` key was removed (OIR-30): the database path now follows the \
-                      config dir (<config dir>/oir.db); set OIR_CONFIG_DIR to move it"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "db",
+            "the `db` key was removed (OIR-30): the database path now follows the config dir (<config dir>/oir.db); set OIR_CONFIG_DIR to move it",
+        ));
     }
     if obj.contains_key("budget_usd") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "budget_usd".to_string(),
-            message: "the `budget_usd` key was removed (OIR-46): billing/budget enforcement is \
-                      out of scope; token usage stays recorded in event payloads"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "budget_usd",
+            "the `budget_usd` key was removed (OIR-46): billing/budget enforcement is out of scope; token usage stays recorded in event payloads",
+        ));
     }
     if obj.contains_key("auto_mode") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "auto_mode".to_string(),
-            message: "the `auto_mode` key was removed (OIR-46): the auto reviewer and approvals \
-                      are not implemented; approvals are removed entirely (OIR-90)"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "auto_mode",
+            "the `auto_mode` key was removed (OIR-46): the auto reviewer and approvals are not implemented; approvals are removed entirely (OIR-90)",
+        ));
     }
     if obj.contains_key("compact_threshold") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "compact_threshold".to_string(),
-            message: "the `compact_threshold` key was removed (OIR-79): the compaction \
-                      threshold now derives from the model's contextWindow and maxTokens"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "compact_threshold",
+            "the `compact_threshold` key was removed (OIR-79): the compaction threshold now derives from the model's contextWindow and maxTokens",
+        ));
     }
     if obj.contains_key("bash_timeout_ms") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "bash_timeout_ms".to_string(),
-            message: "the `bash_timeout_ms` key was removed (OIR-119): the blocking bash \
-                      timeout is fixed at 30 s; use bash({command, background: true}) for \
-                      long-running commands"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "bash_timeout_ms",
+            "the `bash_timeout_ms` key was removed (OIR-119): the blocking bash timeout is fixed at 30 s; use bash({command, background: true}) for long-running commands",
+        ));
     }
     if let Some(value) = obj.get("session") {
         cfg.session = Some(resolved_string_value(path, "session", value, env)?);
@@ -95,23 +101,21 @@ pub(super) fn apply_json(
         "skills",
     ] {
         if obj.contains_key(key) {
-            return Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: key.to_string(),
-                message: format!(
+            return Err(removed(
+                path,
+                key,
+                format!(
                     "the `{key}` key was removed (OIR-90): tool calls are no longer gated; delete the key"
                 ),
-            });
+            ));
         }
     }
     if obj.contains_key("max_steps") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "max_steps".to_string(),
-            message: "the `max_steps` key was removed (OIR-141): turns have no step limit; \
-                      delete the key"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "max_steps",
+            "the `max_steps` key was removed (OIR-141): turns have no step limit; delete the key",
+        ));
     }
     if let Some(value) = obj.get("max_tokens") {
         cfg.max_tokens = nonneg_u32(path, "max_tokens", value)?;
@@ -119,11 +123,7 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("effort") {
         let s = resolved_string_value(path, "effort", value, env)?;
         if s.is_empty() {
-            return Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: "effort".to_string(),
-                message: "must be a non-empty string".to_string(),
-            });
+            return Err(removed(path, "effort", "must be a non-empty string"));
         }
         cfg.effort = s;
     }
@@ -133,16 +133,7 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("media_read") {
         cfg.media_read.extend(parse_media_read(path, value)?);
     }
-    if obj.contains_key("prompt_cache") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "prompt_cache".to_string(),
-            message: "the `prompt_cache` key was removed: delete the key; long retention is the \
-                      runtime env PI_CACHE_RETENTION=long, and prompt_cache_key is controlled \
-                      per model by compat.promptCacheKeyMode"
-                .to_string(),
-        });
-    }
+    reject_removed(path, obj, "prompt_cache", REMOVED_PROMPT_CACHE)?;
     if let Some(value) = obj.get("providers") {
         cfg.providers.extend(parse_providers(path, value, env)?);
     }
@@ -150,12 +141,8 @@ pub(super) fn apply_json(
         cfg.models.extend(parse_models(path, value)?);
     }
     if let Some(value) = obj.get("mcp") {
-        let servers =
-            mcp::parse_mcp_value(value, env).map_err(|message| ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: "mcp".to_string(),
-                message,
-            })?;
+        let servers = mcp::parse_mcp_value(value, env)
+            .map_err(|message| ConfigError::invalid_value(path, "mcp", message))?;
         cfg.mcp_servers.extend(servers);
     }
     if let Some(value) = obj.get("subagents") {
@@ -167,14 +154,7 @@ pub(super) fn apply_json(
     if let Some(value) = obj.get("peer_max_parallel") {
         cfg.peer_max_parallel = u32_value(path, "peer_max_parallel", value, 1)?;
     }
-    if obj.contains_key("subagent_max_depth") {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "subagent_max_depth".to_string(),
-            message: "the `subagent_max_depth` key was removed (OIR-175): subagents cannot nest"
-                .to_string(),
-        });
-    }
+    reject_removed(path, obj, "subagent_max_depth", REMOVED_MAX_DEPTH)?;
     if let Some(value) = obj.get("hooks") {
         cfg.hooks.extend(hooks_value(path, value)?);
     }
@@ -182,13 +162,11 @@ pub(super) fn apply_json(
         && (obj.contains_key("append_system_prompt")
             || obj.contains_key("append_system_prompt_file"))
     {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "append_system_prompt".to_string(),
-            message: "only allowed in the user config layer (an untrusted project config \
-                      cannot inject system prompt text)"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "append_system_prompt",
+            "only allowed in the user config layer (an untrusted project config cannot inject system prompt text)",
+        ));
     }
     if let Some(text) = append_system_prompt_value(path, obj)? {
         cfg.append_system_prompt = Some(text);
@@ -200,30 +178,28 @@ pub(super) fn apply_json(
 /// Today only the `image` kind exists; unknown kinds are a config error.
 fn parse_media_read(path: &Path, value: &Value) -> Result<BTreeMap<String, String>, ConfigError> {
     let Some(obj) = value.as_object() else {
-        return Err(ConfigError::InvalidType {
-            path: path.to_path_buf(),
-            key: "media_read".to_string(),
-            expected: "an object of kind -> model id",
-        });
+        return Err(ConfigError::invalid_type(
+            path,
+            "media_read",
+            "an object of kind -> model id",
+        ));
     };
     let mut out = BTreeMap::new();
     for (kind, value) in obj {
         if kind != "image" {
-            return Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: format!("media_read.{kind}"),
-                message: format!(
-                    "unsupported media kind {kind:?}: media_read supports images only"
-                ),
-            });
+            return Err(removed(
+                path,
+                &format!("media_read.{kind}"),
+                format!("unsupported media kind {kind:?}: media_read supports images only"),
+            ));
         }
         let id = string_value(path, "media_read.image", value)?;
         if id.trim().is_empty() {
-            return Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: "media_read.image".to_string(),
-                message: "must be a non-empty model id".to_string(),
-            });
+            return Err(removed(
+                path,
+                "media_read.image",
+                "must be a non-empty model id",
+            ));
         }
         out.insert(kind.clone(), id);
     }
@@ -241,23 +217,22 @@ fn append_system_prompt_value(
     let inline = obj.get("append_system_prompt");
     let file = obj.get("append_system_prompt_file");
     if inline.is_some() && file.is_some() {
-        return Err(ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "append_system_prompt".to_string(),
-            message: "set either `append_system_prompt` or `append_system_prompt_file`, not both"
-                .to_string(),
-        });
+        return Err(removed(
+            path,
+            "append_system_prompt",
+            "set either `append_system_prompt` or `append_system_prompt_file`, not both",
+        ));
     }
     let text = if let Some(value) = inline {
         string_value(path, "append_system_prompt", value)?
     } else if let Some(value) = file {
         let raw = string_value(path, "append_system_prompt_file", value)?;
         if raw.is_empty() {
-            return Err(ConfigError::InvalidValue {
-                path: path.to_path_buf(),
-                key: "append_system_prompt_file".to_string(),
-                message: "must be a non-empty path".to_string(),
-            });
+            return Err(removed(
+                path,
+                "append_system_prompt_file",
+                "must be a non-empty path",
+            ));
         }
         let raw_path = Path::new(&raw);
         let file_path = if raw_path.is_absolute() {
@@ -265,10 +240,12 @@ fn append_system_prompt_value(
         } else {
             path.parent().unwrap_or(Path::new(".")).join(raw_path)
         };
-        std::fs::read_to_string(&file_path).map_err(|source| ConfigError::InvalidValue {
-            path: path.to_path_buf(),
-            key: "append_system_prompt_file".to_string(),
-            message: format!("failed to read {}: {source}", file_path.display()),
+        std::fs::read_to_string(&file_path).map_err(|source| {
+            removed(
+                path,
+                "append_system_prompt_file",
+                format!("failed to read {}: {source}", file_path.display()),
+            )
         })?
     } else {
         return Ok(None);

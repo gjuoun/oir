@@ -1,11 +1,12 @@
 //! Session and turn statistics derived from the event tree.
 
+use crate::kernel::wire::json::{sval, sval_opt};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::kernel::store::{Event, Store};
+use crate::kernel::store::{Event, HeadMark, Store};
 use crate::kernel::types::kind;
 use crate::tools::shell::is_job_query;
 
@@ -91,6 +92,15 @@ impl SessionStats {
             .map_or_default(|events| Self::from_events(&events))
     }
 
+    /// Delta since a [`Store::head_mark`] snapshot: incremental when the
+    /// head path only grew, else a full snapshot diff against `before`.
+    pub fn delta_since(store: &Store, sid: &str, mark: HeadMark, before: &Self) -> Self {
+        match store.events_since_mark(sid, mark) {
+            Ok(Some(events)) => Self::from_events(&events),
+            _ => Self::of_session(store, sid).since(before),
+        }
+    }
+
     /// Counters for events appended after an earlier snapshot (one turn).
     #[must_use]
     pub fn since(&self, before: &Self) -> Self {
@@ -122,21 +132,18 @@ impl SessionStats {
         let Ok(value) = serde_json::from_str::<Value>(payload) else {
             return;
         };
-        if let Some(reason) = value.get("stop_reason").and_then(Value::as_str) {
+        if let Some(reason) = sval_opt(&value, "stop_reason") {
             *self.stop_reasons.entry(reason.to_owned()).or_default() += 1;
         }
         let Some(content) = value.get("content").and_then(Value::as_array) else {
             return;
         };
         for block in content {
-            if block.get("type").and_then(Value::as_str) != Some("tool_use") {
+            if sval_opt(block, "type") != Some("tool_use") {
                 continue;
             }
             self.tool_calls += 1;
-            let name = block
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let name = sval(block, "name");
             let input = block.get("input").cloned().unwrap_or(Value::Null);
             if is_job_query(name, &input) {
                 self.poll_calls += 1;
@@ -170,74 +177,5 @@ impl SessionStats {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ev(kind: &str, payload: &str) -> Event {
-        Event {
-            id: 0,
-            parent_id: None,
-            seq: 0,
-            depth: 0,
-            session_id: String::new(),
-            ts_ns: 0,
-            kind: kind.to_owned(),
-            tokens_in: 0,
-            tokens_out: 0,
-            job_status: None,
-            job_ref: None,
-            cost_micro: 0,
-            tainted: false,
-            payload: payload.to_owned(),
-        }
-    }
-
-    #[test]
-    fn stats_derive_from_events() {
-        let assistant = r#"{"content":[{"type":"tool_use","id":"c1","name":"codemode","input":{}},{"type":"tool_use","id":"c2","name":"process","input":{"action":"status"}}],"stop_reason":"tool_use"}"#;
-        let result = r#"{"tool_use_id":"c1","content":"ok","is_error":false,"stats":{"tool_calls":3,"tool_errors":1,"poll_calls":2}}"#;
-        let err = r#"{"tool_use_id":"c2","content":"bad","is_error":true}"#;
-        let events = vec![
-            ev(kind::ASSISTANT, assistant),
-            ev(kind::TOOL_RESULT, result),
-            ev(kind::TOOL_RESULT, err),
-            ev(kind::RETRY, r#"{"retries":2}"#),
-            ev(
-                kind::ASSISTANT,
-                r#"{"content":[],"stop_reason":"end_turn"}"#,
-            ),
-        ];
-        let stats = SessionStats::from_events(&events);
-        assert_eq!(stats.steps, 2);
-        assert_eq!(stats.tool_calls, 2);
-        assert_eq!(stats.tool_errors, 1);
-        assert_eq!(stats.inner_tool_calls, 3);
-        assert_eq!(stats.inner_tool_errors, 1);
-        assert_eq!(stats.poll_calls, 3);
-        assert_eq!(stats.retries, 2);
-        assert_eq!(stats.stop_reasons.get("tool_use"), Some(&1));
-        assert_eq!(stats.stop_reasons.get("end_turn"), Some(&1));
-
-        let before = SessionStats::from_events(&events[..2]);
-        let delta = stats.since(&before);
-        assert_eq!(delta.steps, 1);
-        assert_eq!(delta.tool_errors, 1);
-        assert_eq!(delta.retries, 2);
-        assert_eq!(delta.stop_reasons.get("end_turn"), Some(&1));
-        assert!(!delta.stop_reasons.contains_key("tool_use"));
-    }
-
-    #[test]
-    fn inner_stats_record_call_marks_polls() {
-        let mut inner = InnerStats::default();
-        inner.record_call("process", &serde_json::json!({"action":"status"}));
-        inner.record_call("process", &serde_json::json!({"action":"list"}));
-        inner.record_call("process", &serde_json::json!({"action":"kill"}));
-        inner.record_call("read", &serde_json::json!({"path":"a"}));
-        inner.record_error();
-        assert_eq!(inner.tool_calls, 4);
-        assert_eq!(inner.poll_calls, 2);
-        assert_eq!(inner.tool_errors, 1);
-        assert!(!inner.is_zero());
-    }
-}
+#[path = "../../tests/unit/kernel/stats_inline_tests.rs"]
+mod tests;

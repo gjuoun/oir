@@ -28,6 +28,10 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 		const p = primary();
 		return p ? daemonLabelFor(p.baseUrl) : "No daemon";
 	};
+	const primaryTone = () => {
+		const p = primary();
+		return p ? connectionTone(p.status) : "muted";
+	};
 	const urlError = () =>
 		tried() && !url().trim() ? "Enter a daemon URL, e.g. http://127.0.0.1:8787." : null;
 	const submit = () => {
@@ -51,7 +55,7 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 						accessibilityLabel="Daemon connections"
 					>
 						<Dot
-							tone={primary() ? connectionTone(primary()!.status) : "muted"}
+							tone={primaryTone()}
 						/>
 						<Text class="text-sm text-foreground">{triggerLabel()}</Text>
 						<Text class="text-xs text-muted-foreground">▾</Text>
@@ -115,6 +119,7 @@ export function DaemonSwitcher(props: DaemonSwitcherProps) {
 				backdropClass="bg-black/40"
 				class="m-auto w-[420px] max-w-full gap-4 rounded-md border border-border bg-surface p-5"
 			>
+				{/* biome-ignore lint/a11y/useValidAriaRole: nsh Text takes a React Native AccessibilityRole ("header" is valid there); the Biome web ARIA role list does not include it */}
 				<Text role="header" class="text-base font-semibold text-foreground">
 					Add daemon
 				</Text>

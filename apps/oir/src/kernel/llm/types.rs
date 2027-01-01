@@ -44,9 +44,7 @@ impl Request {
         Self {
             model: model.into(),
             system: None,
-            messages: serde_json::json!([
-                {"role": "user", "content": [{"type": "text", "text": prompt}]}
-            ]),
+            messages: serde_json::json!([{"role":"user","content":[{"type":"text","text":prompt}]}]),
             tools: Arc::default(),
             max_tokens: 1024,
         }

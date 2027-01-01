@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::sval_opt;
 use serde_json::Value;
 
 use std::collections::{HashMap, VecDeque};
@@ -22,10 +23,7 @@ pub fn poll_gate(sid: &str) -> bool {
 pub fn is_job_query(name: &str, input: &Value) -> bool {
     match name {
         "job_list" | "job_status" => true,
-        "process" => matches!(
-            input.get("action").and_then(Value::as_str),
-            Some("list" | "status")
-        ),
+        "process" => matches!(sval_opt(input, "action"), Some("list" | "status")),
         _ => false,
     }
 }

@@ -6,33 +6,30 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+#[path = "../e2e_support/sync.rs"]
+mod sync;
 
 mod server;
+
+mod helpers;
+
+pub use helpers::*;
 
 #[allow(unused_imports)]
 pub use server::{Captured, MockServer};
 
-pub struct TempTree {
-    root: PathBuf,
-}
+/// Temp config/work tree with daemon cleanup on drop (the shared
+/// `e2e_support::sync::SyncTree`).
+pub struct TempTree(sync::SyncTree);
 
 impl TempTree {
     pub fn new(test: &str) -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let root =
-            std::env::temp_dir().join(format!("oir-config-bind-{}-{test}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("cfg")).expect("cfg dir");
-        fs::create_dir_all(root.join("work")).expect("work dir");
-        Self { root }
+        Self(sync::SyncTree::new("oir-config-bind", test))
     }
 
     pub fn write(&self, rel: &str, content: &str) {
-        let path = self.root.join(rel);
+        let path = self.0.root.join(rel);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("parent");
         }
@@ -40,28 +37,15 @@ impl TempTree {
     }
 
     pub fn root(&self) -> &Path {
-        &self.root
+        &self.0.root
     }
 
     pub fn cfg(&self) -> PathBuf {
-        self.root.join("cfg")
+        self.0.cfg()
     }
 
     pub fn work(&self) -> PathBuf {
-        self.root.join("work")
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        if let Ok(pid) = fs::read_to_string(self.cfg().join("daemon.pid")) {
-            let pid = pid.trim();
-            if !pid.is_empty() {
-                let _ = Command::new("kill").args(["-9", pid]).status();
-            }
-        }
-        let _ = fs::remove_file(oir::client::daemon::paths::socket_path(&self.cfg()));
-        let _ = fs::remove_dir_all(&self.root);
+        self.0.work()
     }
 }
 
@@ -86,12 +70,19 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
     obj.entry("model".to_string())
         .or_insert_with(|| serde_json::json!("group/flash"));
     obj.entry("providers".to_string()).or_insert_with(|| {
-        serde_json::json!({
-            "acme": {"api": "openai-compatible", "base_url": base_url, "api_key": "test-key"},
-            "openai": {"api": "responses", "base_url": base_url, "api_key": "test-key"},
-            "anthropic": {"api": "anthropic", "base_url": base_url, "api_key": "test-key"},
-            "gemini": {"api": "gemini", "base_url": base_url, "api_key": "test-key"}
-        })
+        let mut map = serde_json::Map::new();
+        for (name, api) in [
+            ("acme", "openai-compatible"),
+            ("openai", "responses"),
+            ("anthropic", "anthropic"),
+            ("gemini", "gemini"),
+        ] {
+            map.insert(
+                name.to_owned(),
+                serde_json::json!({"api": api, "base_url": base_url, "api_key": "test-key"}),
+            );
+        }
+        serde_json::Value::Object(map)
     });
     // Default providers always point at the server for this run (a test
     // may reuse one tree across two mock servers).
@@ -104,15 +95,12 @@ pub fn write_default_config(tree: &TempTree, base_url: &str) {
     }
     obj.entry("models".to_string()).or_insert_with(|| {
         serde_json::json!({
-            // group/flash accepts image input so media_read can answer
-            // through the session model in the e2e fixtures.
-            "group/flash": {"provider": "acme", "input": ["text", "image"]},
-            "textonly": {"provider": "acme"},
-            "group/pinned": {"provider": "acme"},
-            "gpt-5": {"provider": "openai", "fast": "service_tier"},
-            "claude-sonnet-4-5": {"provider": "anthropic", "fast": "speed"},
-            "gemini-2.5-pro": {"provider": "gemini"},
-            "gemini-3.1-pro": {"provider": "gemini", "efforts": ["low", "medium", "high"]}
+            "group/flash":{"provider":"acme","input":["text","image"]},
+            "textonly":{"provider":"acme"}, "group/pinned":{"provider":"acme"},
+            "gpt-5":{"provider":"openai","fast":"service_tier"},
+            "claude-sonnet-4-5":{"provider":"anthropic","fast":"speed"},
+            "gemini-2.5-pro":{"provider":"gemini"},
+            "gemini-3.1-pro":{"provider":"gemini","efforts":["low","medium","high"]},
         })
     });
     let text = serde_json::Value::Object(obj).to_string();
@@ -132,14 +120,8 @@ pub fn run_oir_with(
     remove_env: &[&str],
 ) -> RunOutcome {
     write_default_config(tree, &server.base_url());
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_oir"));
-    cmd.args(args)
-        .current_dir(work)
-        .env("OIR_CONFIG_DIR", tree.cfg())
-        .env("HOME", tree.root())
-        .env("XDG_CONFIG_HOME", tree.root().join("xdg"))
-        .env("XDG_DATA_HOME", tree.root().join("data"))
-        .stdin(Stdio::null());
+    let mut cmd = sync::base_command(&tree.0, args);
+    cmd.current_dir(work);
     for (k, v) in set_env {
         cmd.env(k, v);
     }
@@ -152,6 +134,28 @@ pub fn run_oir_with(
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
+}
+
+pub fn assert_ok(out: &RunOutcome) {
+    assert!(out.success, "stdout: {} stderr: {}", out.stdout, out.stderr);
+}
+
+pub fn sent_body(server: &MockServer) -> serde_json::Value {
+    let body = server.last_body().expect("request body");
+    serde_json::from_str(&body).expect("request JSON")
+}
+
+pub fn run_body(
+    server: MockServer,
+    tree: &TempTree,
+    args: &[&str],
+    set_env: &[(&str, &str)],
+    remove_env: &[&str],
+) -> (MockServer, serde_json::Value) {
+    let out = run_env(tree, &server, args, set_env, remove_env);
+    assert_ok(&out);
+    let body = sent_body(&server);
+    (server, body)
 }
 
 pub fn json_lines(stdout: &str) -> Vec<serde_json::Value> {
@@ -176,27 +180,29 @@ pub fn request_json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).expect("request json")
 }
 
-/// System prompt text from a captured completions request.
-pub fn system_text(body: &str) -> String {
+fn messages(body: &str) -> Vec<serde_json::Value> {
     request_json(body)["messages"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|m| m["role"] == "system")
-        .filter_map(|m| m["content"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn contents(body: &str, role: Option<&str>) -> Vec<String> {
+    messages(body)
+        .iter()
+        .filter(|m| role.is_none_or(|r| m["role"] == r))
+        .filter_map(|m| m["content"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// System prompt text from a captured completions request.
+pub fn system_text(body: &str) -> String {
+    contents(body, Some("system")).join("\n")
 }
 
 /// Joined string content of every message in a captured request.
 pub fn message_texts(body: &str) -> String {
-    request_json(body)["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m["content"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+    contents(body, None).join("\n")
 }
 
 /// Tool names advertised in a captured request.
@@ -211,15 +217,7 @@ pub fn tool_names(body: &str) -> Vec<String> {
 
 /// Content of the last tool-result message in a captured request.
 pub fn last_tool_content(body: &str) -> String {
-    request_json(body)["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|m| m["role"] == "tool")
-        .filter_map(|m| m["content"].as_str())
-        .next_back()
-        .unwrap_or_default()
-        .to_owned()
+    contents(body, Some("tool")).pop().unwrap_or_default()
 }
 
 fn sse_data(chunks: &[serde_json::Value]) -> String {

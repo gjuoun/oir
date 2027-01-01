@@ -2,6 +2,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rusqlite::OptionalExtension;
+
+use super::StoreError;
 use super::types::{Event, SessionInfo};
 
 pub(super) const EVENT_COLS: &str = "id, session_id, seq, parent_id, depth, ts_ns, kind,     job_status, job_ref, tokens_in, tokens_out, cost_micro, tainted, payload";
@@ -52,6 +55,18 @@ pub(super) fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionI
             .get::<_, Option<String>>(18)?
             .unwrap_or_else(|| "default".to_owned()),
     })
+}
+
+/// One optional single-column query result.
+pub(super) fn query_col<T>(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<Option<T>, StoreError>
+where
+    T: rusqlite::types::FromSql,
+{
+    Ok(conn.query_row(sql, params, |r| r.get(0)).optional()?)
 }
 
 pub(super) fn non_empty(s: &str) -> Option<&str> {

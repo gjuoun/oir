@@ -20,17 +20,13 @@ impl ToolResultPayload {
     /// {"tool_use_id","name","content","is_error"} plus
     /// "images":[{"media_type","data"}] when the tool returned images.
     pub fn to_payload_json(&self) -> String {
-        let mut payload = json!({
-            "tool_use_id": self.tool_use_id,
-            "name": self.name,
-            "content": self.content,
-            "is_error": self.is_error,
-        });
+        let mut payload = json!({"tool_use_id":self.tool_use_id, "name":self.name, "content":self
+        .content, "is_error":self.is_error,});
         if !self.images.is_empty() {
             payload["images"] = json!(
                 self.images
                     .iter()
-                    .map(|b| json!({ "media_type": b.media_type, "data": b.data }))
+                    .map(|b| json!({"media_type":b.media_type,"data":b.data}))
                     .collect::<Vec<_>>()
             );
         }
@@ -88,12 +84,7 @@ pub async fn execute_tool_use(
     };
     let mut effective_input = input.clone();
     if hooks::any(hook_specs, HookEvent::BeforeTool) {
-        let payload = json!({
-            "event": "before_tool",
-            "name": name,
-            "input": effective_input,
-            "session_id": session_id,
-        });
+        let payload = json!({"event":"before_tool","name":name,"input":effective_input,"session_id":session_id,});
         let out =
             hooks::run_hooks(hook_specs, HookEvent::BeforeTool, &payload, name, &hook_ctx).await;
         if let Some(why) = out.get_str("deny") {
@@ -119,14 +110,9 @@ pub async fn execute_tool_use(
     let mut content = out.content;
     let is_error = out.is_error;
     if hooks::any(hook_specs, HookEvent::AfterTool) {
-        let payload = json!({
-            "event": "after_tool",
-            "name": name,
-            "input": effective_input,
-            "content": hooks::truncate_middle(&content, 64 << 10),
-            "is_error": is_error,
-            "session_id": session_id,
-        });
+        let payload = json!({"event":"after_tool", "name":name, "input":effective_input,
+        "content":hooks::truncate_middle(&content,64 << 10), "is_error":is_error,
+        "session_id":session_id,});
         let out =
             hooks::run_hooks(hook_specs, HookEvent::AfterTool, &payload, name, &hook_ctx).await;
         if let Some(replacement) = out.get_str("content") {

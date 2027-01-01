@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use super::Store;
 use super::StoreError;
 use super::hub::EventHub;
-use super::leases::SessCache;
+use super::leases::{GLOBAL_BLOCK, SessCache};
 use super::types::{Event, SessionInfo};
 use rusqlite::Connection;
 
@@ -19,7 +19,6 @@ pub(super) const CAP: usize = 64;
 /// Buffered append; job_name rides along for the Step-3 jobs projection (not a column).
 pub(super) struct PendingEvent {
     pub(super) ev: Event,
-    #[allow(dead_code)]
     pub(super) job_name: String,
 }
 
@@ -43,10 +42,17 @@ pub(super) struct State {
     pub(super) deadline: Option<Instant>,
     pub(super) ev_next: i64,
     pub(super) ev_leased_until: i64,
+    pub(super) ev_durable_until: i64,
+    pub(super) schema_pending: bool,
+    /// Bumped by every rewind ([Store::set_head]) for delta fallbacks.
+    pub(super) rewinds: u64,
+    /// True when the jobs projection may have rows (fresh stores have none
+    /// until a spawn/job_ref event flushes).
+    pub(super) has_jobs: bool,
 }
 
 impl Inner {
-    pub(super) fn new(conn: Connection, ev_next: i64) -> Arc<Self> {
+    pub(super) fn new(conn: Connection, ev_next: i64, schema_pending: bool) -> Arc<Self> {
         let hub = EventHub::new();
         Arc::new(Inner {
             hub: hub.clone(),
@@ -60,7 +66,15 @@ impl Inner {
                 stop: false,
                 deadline: None,
                 ev_next,
-                ev_leased_until: ev_next - 1,
+                // Pre-grant the in-memory id window; the durable counter
+                // block is reserved inside the first flush transaction
+                // that persists ids from it (see flush_locked), so the
+                // first append needs no dedicated renewal commit.
+                ev_leased_until: ev_next - 1 + GLOBAL_BLOCK,
+                ev_durable_until: ev_next - 1,
+                schema_pending,
+                rewinds: 0,
+                has_jobs: !schema_pending,
             }),
             cv: Condvar::new(),
             thread: Mutex::new(None),
@@ -87,7 +101,7 @@ impl Inner {
 }
 
 impl Store {
-    pub(super) fn from_conn(conn: Connection) -> Store {
+    pub(super) fn from_conn(conn: Connection, schema_pending: bool) -> Store {
         let ev_next: i64 = conn
             .query_row(
                 "SELECT next_value FROM counters WHERE name = 'event_id'",
@@ -96,7 +110,7 @@ impl Store {
             )
             .unwrap_or(1);
         Store {
-            inner: Inner::new(conn, ev_next),
+            inner: Inner::new(conn, ev_next, schema_pending),
         }
     }
 
@@ -157,22 +171,5 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{CAP, MAX_MS, MIN_MS, delay_ms};
-
-    #[test]
-    fn policy_delay_within_bounds_and_shrinks_with_depth() {
-        assert_eq!(delay_ms(0), 0);
-        assert_eq!(delay_ms(1), MAX_MS);
-        let mut prev = MAX_MS;
-        for depth in 1..CAP {
-            let d = delay_ms(depth);
-            assert!((MIN_MS..=MAX_MS).contains(&d), "depth={depth} delay={d}");
-            assert!(d <= prev, "depth={depth} delay={d} prev={prev}");
-            prev = d;
-        }
-        assert_eq!(delay_ms(CAP - 1), MIN_MS);
-        assert_eq!(delay_ms(CAP), MIN_MS);
-        assert_eq!(delay_ms(CAP + 10), MIN_MS);
-    }
-}
+#[path = "../../../tests/unit/kernel/store/batch_inline_tests.rs"]
+mod tests;

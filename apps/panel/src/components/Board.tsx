@@ -15,7 +15,6 @@ import {
 import type { BucketDef } from "../lib/board.ts";
 import {
 	formatCostMicro,
-	formatUpdatedNs,
 	loadAggregatedSessions,
 } from "../lib/sessions.ts";
 import type { AggregatedSessions, RootSessionRow } from "../lib/sessions.ts";

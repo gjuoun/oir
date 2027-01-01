@@ -239,6 +239,7 @@
     text-transform: uppercase;
   }
 
+  /* biome-ignore lint/style/noDescendingSpecificity: topic-grouped prose rules; this selector sets font-variant-numeric on first-column cells, no property overlap with the preceding tbody tr:last-child td rule */
   .prose td:first-child {
     font-variant-numeric: tabular-nums;
   }
@@ -301,6 +302,7 @@
 }
 
 .astro-code {
+  /* biome-ignore lint/complexity/noImportantStyles: must override the Shiki inline background */
   background-color: var(--surface-panel) !important;
 }
 
@@ -310,6 +312,7 @@
 }
 
 .dark .astro-code {
+  /* biome-ignore lint/complexity/noImportantStyles: must override the Shiki inline background */
   background-color: var(--surface-panel) !important;
 }
 

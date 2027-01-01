@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::{ival, sown, sval, sval_opt};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -29,6 +30,27 @@ pub(super) fn http_status_error(code: u16, text: &str) -> RequestError {
     RequestError::Transport(format!("HTTP {code}: {}", first_line(text)))
 }
 
+/// The shared JSON-RPC request envelope for every transport.
+pub(super) fn rpc_request_body(id: u64, method: &str, params: &Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+}
+
+/// The `initialize` params every HTTP-family transport sends.
+pub(super) fn init_params() -> Value {
+    json!({
+        "protocolVersion":PROTOCOL_VERSION, "capabilities":{},
+        "clientInfo":{"name":"oir","version":env!("CARGO_PKG_VERSION")},
+    })
+}
+
+#[cfg(feature = "tls")]
+pub(super) fn check_http_status(status: u16, text: &str) -> Result<(), RequestError> {
+    if !(200..300).contains(&status) {
+        return Err(http_status_error(status, text));
+    }
+    Ok(())
+}
+
 pub(super) fn first_line(text: &str) -> String {
     let line = text.trim().lines().next().unwrap_or("");
     line.chars().take(300).collect()
@@ -36,12 +58,8 @@ pub(super) fn first_line(text: &str) -> String {
 
 pub(super) fn rpc_outcome(msg: &Value) -> Result<Value, RequestError> {
     if let Some(err) = msg.get("error").filter(|v| !v.is_null()) {
-        let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
-        let message = err
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let code = ival(err, "code");
+        let message = sown(err, "message");
         return Err(RequestError::Rpc { code, message });
     }
     Ok(msg.get("result").cloned().unwrap_or(Value::Null))
@@ -107,19 +125,12 @@ async fn connect_handshake(
             }
         }
     };
-    let init = json!({
-        "protocolVersion": PROTOCOL_VERSION,
-        "capabilities": {},
-        "clientInfo": {"name": "oir", "version": env!("CARGO_PKG_VERSION")},
-    });
+    let init = init_params();
     let init_result = conn
         .request("initialize", init, INIT_TIMEOUT)
         .await
         .map_err(|err| format!("MCP server {} failed to initialize: {err}", cfg.name))?;
-    let version = init_result
-        .get("protocolVersion")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let version = sval(&init_result, "protocolVersion");
     if !version.is_empty() && !LEGACY_VERSIONS.contains(&version) {
         return Err(format!(
             "MCP server {} speaks protocol version \"{version}\"; oir supports 2025-11-25, 2025-06-18 and 2025-03-26",
@@ -127,9 +138,8 @@ async fn connect_handshake(
         ));
     }
     let caps = parse_caps(&init_result);
-    conn.notify("notifications/initialized")
-        .await
-        .map_err(|err| format!("MCP server {}: {err}", cfg.name))?;
+    let __c1 = conn.notify("notifications/initialized").await;
+    __c1.map_err(|err| format!("MCP server {}: {err}", cfg.name))?;
     let mut tools = Vec::new();
     if caps.tools {
         let listed = conn
@@ -142,23 +152,12 @@ async fn connect_handshake(
             .into_iter()
             .flatten()
         {
-            let Some(name) = item
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            else {
+            let Some(name) = sval_opt(item, "name").filter(|s| !s.is_empty()) else {
                 continue;
             };
-            let description = item
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let input_schema = item
-                .get("inputSchema")
-                .filter(|v| v.is_object())
-                .cloned()
-                .unwrap_or_else(|| json!({"type": "object"}));
+            let description = sown(item, "description");
+            let __c2 = item.get("inputSchema").filter(|v| v.is_object());
+            let input_schema = __c2.cloned().unwrap_or_else(|| json!({"type": "object"}));
             tools.push(McpToolDef {
                 server: cfg.name.clone(),
                 name: name.to_owned(),

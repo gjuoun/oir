@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use crate::kernel::config::Config;
-
 use super::args::Cli;
 
 const MAX_PROMPT_FILE_BYTES: usize = 16 << 20;
@@ -58,12 +56,6 @@ impl PromptParts {
             format!("{}\n\n{}", self.prefix, self.base)
         }
     }
-}
-
-/// Pick this turn's model: the configured model, if any. `None`
-/// means no model is configured (caller reports it).
-pub(crate) fn select_turn_model(cfg: &Config) -> (Option<String>, Option<String>) {
-    (cfg.model.clone(), None)
 }
 
 pub(super) fn assemble_prompt_parts(cli: &Cli) -> Result<PromptParts, String> {

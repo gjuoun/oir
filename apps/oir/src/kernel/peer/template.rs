@@ -169,11 +169,8 @@ pub fn parse_peer_template(name: &str, text: &str) -> Result<PeerTemplate, Strin
             .get("command")
             .ok_or_else(|| format!("peer template {name:?} is missing the required command"))?;
         let mode = opt_field(name, "mode", &fields)?;
-        let env = fields
-            .get("env")
-            .map(|v| parse_env(name, v))
-            .transpose()?
-            .unwrap_or_default();
+        let __c1 = fields.get("env").map(|v| parse_env(name, v));
+        let env = __c1.transpose()?.unwrap_or_default();
         (parse_command(name, command)?, mode, env)
     } else {
         (Vec::new(), None, BTreeMap::new())

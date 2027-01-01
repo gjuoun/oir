@@ -52,8 +52,7 @@ pub fn release_claim(id: &str, prior: JobState) {
     {
         entry.state = prior;
         entry.claimed = false;
-        entry.finished_elapsed_ms =
-            Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        entry.finished_elapsed_ms = Some(super::view::elapsed(entry));
     }
 }
 
@@ -90,8 +89,7 @@ pub fn settle_agent(
         Some(entry) if is_live(entry.state) => {
             entry.state = state;
             entry.claimed = false;
-            entry.finished_elapsed_ms =
-                Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+            entry.finished_elapsed_ms = Some(super::view::elapsed(entry));
             entry.outcome = Some(outcome);
             entry.transcript = Some(transcript);
             entry.cancel = None;
@@ -133,8 +131,7 @@ pub fn settle_bash(
         Some(entry) if is_live(entry.state) => {
             entry.state = state;
             entry.claimed = false;
-            entry.finished_elapsed_ms =
-                Some(u64::try_from(entry.started.elapsed().as_millis()).unwrap_or(u64::MAX));
+            entry.finished_elapsed_ms = Some(super::view::elapsed(entry));
             entry.outcome = Some(outcome);
             entry.exit_code = Some(code);
             entry.cancel = None;
@@ -208,12 +205,8 @@ pub fn discard_completed_if_live(job_id: &str) -> bool {
 /// pending wake accounting (covers terminal child rows too, B3).
 pub fn discard_for_parent(parent_sid: &str) -> usize {
     let mut reg = lock();
-    let removed: Vec<String> = reg
-        .completed
-        .iter()
-        .filter(|c| c.parent_sid == parent_sid)
-        .map(|c| c.job_id.clone())
-        .collect();
+    let __c1 = reg.completed.iter().filter(|c| c.parent_sid == parent_sid);
+    let removed: Vec<String> = __c1.map(|c| c.job_id.clone()).collect();
     let count = removed.len();
     reg.completed.retain(|c| c.parent_sid != parent_sid);
     for id in &removed {
@@ -264,7 +257,8 @@ pub fn wait_state(owner_sid: &str, kind: JobKind) -> WaitState {
     }
 }
 
-fn completion_notify() -> &'static tokio::sync::Notify {
+/// The process-wide completion notify (agent, peer and shell waiters).
+pub fn completion_notify() -> &'static tokio::sync::Notify {
     static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
     NOTIFY.get_or_init(tokio::sync::Notify::new)
 }

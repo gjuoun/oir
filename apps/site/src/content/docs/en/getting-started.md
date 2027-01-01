@@ -18,7 +18,7 @@ No Rust toolchain needed — install with one curl line:
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.16` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH. Windows runtime requirements are in the [CLI reference](/docs/cli/).
+Installs to `~/.local/bin/oir` by default; use `OIR_VERSION=0.0.16` to pick a version, `OIR_INSTALL_DIR=...` to override the install directory. Supports macOS arm64 and Linux x64; Intel Mac and Linux arm64 have no build. macOS 13.0 (Ventura) or newer is required for the macOS binary (it links the system libsqlite3, SQLite >= 3.38); other platforms use the bundled SQLite. On Windows x64, skip this POSIX script: download `oir-windows-x64.exe` from [GitHub Releases](https://github.com/gjuoun/oir/releases) and put it on your PATH. Windows runtime requirements are in the [CLI reference](/docs/cli/).
 
 | Platform    | v0.0.16 size (approx.) |
 | ----------- | ---------------------- |

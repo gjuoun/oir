@@ -18,7 +18,8 @@ pub const MAX_STOP_CONTINUES: u32 = 8;
 pub(super) const MAX_HOOK_OUTPUT: usize = 1 << 20;
 
 /// The six lifecycle hook events (oi config.zig HookEvent).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum HookEvent {
     SessionStart,
     UserPrompt,
@@ -26,31 +27,6 @@ pub enum HookEvent {
     AfterTool,
     Stop,
     Notification,
-}
-
-impl HookEvent {
-    pub fn parse(s: &str) -> Option<HookEvent> {
-        match s {
-            "session_start" => Some(HookEvent::SessionStart),
-            "user_prompt" => Some(HookEvent::UserPrompt),
-            "before_tool" => Some(HookEvent::BeforeTool),
-            "after_tool" => Some(HookEvent::AfterTool),
-            "stop" => Some(HookEvent::Stop),
-            "notification" => Some(HookEvent::Notification),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HookEvent::SessionStart => "session_start",
-            HookEvent::UserPrompt => "user_prompt",
-            HookEvent::BeforeTool => "before_tool",
-            HookEvent::AfterTool => "after_tool",
-            HookEvent::Stop => "stop",
-            HookEvent::Notification => "notification",
-        }
-    }
 }
 
 /// One configured shell hook (oi config.zig HookSpec).

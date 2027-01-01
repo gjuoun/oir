@@ -23,7 +23,7 @@ export const tools = area("工具", {
 		status: "done",
 		does: "工具 media_read(path, query?)（OIR-108）：数据半（tools/files/media_read.rs）嗅探 magic bytes 并走 pi 管线（bmp→png、EXIF 转正、≤2000×2000 且 base64 <4.5 MiB 原样、否则 PNG/JPEG 候选缩放；超限/守卫报错）得 image block（OIR-130b：去掉 image umbrella，用自研精简 PNG/GIF/BMP/JPEG-baseline 编解码 + 自研 VP8L 无损 WebP 解码 + miniz_oxide，缩放为双线性；渐进/算术 JPEG 与有损 WebP 在限内直立时原样透传，需解码（超限/EXIF 等）时报省略）；turn 循环特判拦截（kernel/turn/media_read.rs）：选模型（config media_read.image 专用，否则会话模型；input 不含 image 报错 string）→ stream_with 一次新模型请求（user = 图片 block + query，缺省 Describe this image.）→ 文本回答作为工具结果（恒 string，不带图）；四家 wire 承载 user 图片 block",
 		entry: FILES,
-		ui: [FILES, REGISTRY, "apps/oir/src/tools/files/media_read.rs", "apps/oir/src/tools/files/image.rs", "apps/oir/src/tools/files/image_resize.rs", "apps/oir/src/kernel/turn/media_read.rs", "apps/oir/src/kernel/turn/compact.rs", "apps/oir/src/tools/specs.rs"],
+		ui: [FILES, REGISTRY, "apps/oir/src/tools/files/media_read.rs", "apps/oir/src/tools/files/image_codecs/image.rs", "apps/oir/src/tools/files/image_codecs/image_resize.rs", "apps/oir/src/kernel/turn/media_read.rs", "apps/oir/src/kernel/turn/compact.rs", "apps/oir/src/tools/specs.rs"],
 		api: 'name: "media_read"',
 		expect: "cargo test -p oir tools::tests::media_read → png/jpeg/gif/webp/bmp、缩放/转换/omit/EXIF 与非图片报错用例绿；cargo test -p oir turn::tests::media_read → mock 请求含图片 block + query、文本回答为 tool result、text-only 模型报错、专用模型生效用例绿；cargo test -p oir --test config_bind_e2e read_image → 真二进制 e2e 绿",
 	}),

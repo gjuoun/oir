@@ -97,16 +97,9 @@ pub(super) fn append_turn_record(
     task: &str,
 ) {
     let mut store = store.clone();
-    let payload = json!({
-        "job_id": job_id,
-        "peer": peer,
-        "task": task,
-        "status": status,
-        "report": report,
-        "transcript_path": transcript_path_for(job_id).to_string_lossy(),
-        "usage": usage,
-        "external": true,
-    });
+    let payload = json!({"job_id":job_id, "peer":peer, "task":task, "status":status,
+    "report":report, "transcript_path":transcript_path_for(job_id).to_string_lossy(),
+    "usage":usage, "external":true,});
     let _ = store.append(
         job_id,
         KIND_TURN,
@@ -115,15 +108,24 @@ pub(super) fn append_turn_record(
     );
 }
 
-pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
-    let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_steer requires job_id".to_owned())?;
-    let task = text_arg(input, "task", "peer_steer requires a non-empty string task")?;
-    let mut reg = lock_registry();
-    let generation = reg.generation;
-    let entry = reg.jobs.get_mut(&job_id).ok_or_else(|| {
-        format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
+/// Re-checks that `job_id` is a live, steerable job of this session;
+/// `recheck` selects the messages used after the registry lock was released
+/// across a steer call.
+fn steerable<'a>(
+    reg: &'a mut super::job::Registry,
+    parent_sid: &str,
+    job_id: &str,
+    generation: u64,
+    recheck: bool,
+) -> Result<&'a mut super::job::JobEntry, String> {
+    let entry = reg.jobs.get_mut(job_id).ok_or_else(|| {
+        if recheck {
+            format!("peer job {job_id} ended; start a new job with peer_prompt and a peer name")
+        } else {
+            format!("unknown peer job {job_id:?}; start a new job with peer_prompt and a peer name")
+        }
     })?;
-    if entry.parent_sid != ctx.parent_sid {
+    if entry.parent_sid != parent_sid {
         return Err(format!("peer job {job_id:?} belongs to another session"));
     }
     if entry.generation != generation {
@@ -133,7 +135,8 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
     }
     if !entry.running {
         return Err(format!(
-            "peer job {job_id} is not running; use peer_prompt with job_id {job_id} to continue it"
+            "peer job {job_id} {} running; use peer_prompt with job_id {job_id} to continue it",
+            if recheck { "is no longer" } else { "is not" }
         ));
     }
     if entry.settling || entry.timed_out {
@@ -141,6 +144,15 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
             "peer job {job_id} is finishing; wait for its report, then continue with peer_prompt"
         ));
     }
+    Ok(entry)
+}
+
+pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
+    let job_id = id_arg(input, "job_id")?.ok_or_else(|| "peer_steer requires job_id".to_owned())?;
+    let task = text_arg(input, "task", "peer_steer requires a non-empty string task")?;
+    let mut reg = lock_registry();
+    let generation = reg.generation;
+    let entry = steerable(&mut reg, &ctx.parent_sid, &job_id, generation, false)?;
     let peer = entry.peer.clone();
     // A turn already being cancelled cannot take a native steer (its
     // run is over and finish_run clears slot state), so queue the text
@@ -168,29 +180,7 @@ pub(super) fn steer(ctx: &PeerCtx, input: &Value) -> Result<String, String> {
         // shutdown may have bumped the generation meanwhile).
         reg = lock_registry();
         let generation_now = reg.generation;
-        let Some(entry) = reg.jobs.get_mut(&job_id) else {
-            return Err(format!(
-                "peer job {job_id} ended; start a new job with peer_prompt and a peer name"
-            ));
-        };
-        if entry.parent_sid != ctx.parent_sid {
-            return Err(format!("peer job {job_id:?} belongs to another session"));
-        }
-        if entry.generation != generation_now {
-            return Err(format!(
-                "peer job {job_id} was stopped by shutdown; start a new job with peer_prompt and a peer name"
-            ));
-        }
-        if !entry.running {
-            return Err(format!(
-                "peer job {job_id} is no longer running; use peer_prompt with job_id {job_id} to continue it"
-            ));
-        }
-        if entry.settling || entry.timed_out {
-            return Err(format!(
-                "peer job {job_id} is finishing; wait for its report, then continue with peer_prompt"
-            ));
-        }
+        let entry = steerable(&mut reg, &ctx.parent_sid, &job_id, generation_now, true)?;
         push_steer(entry, &job_id, task)?;
         return Ok(ack(&job_id, &peer, "running", json!({ "fallback": true })));
     }
@@ -289,5 +279,4 @@ pub fn kill_all_children() {
     drop(idle_sessions);
     super::acp_live::kill_all_live_children();
     crate::kernel::jobs::notify_completion();
-    super::job_report::notify_completion();
 }

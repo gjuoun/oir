@@ -26,46 +26,24 @@ fn payload_field<'a>(payload: &'a Value, keys: &[&str]) -> Option<&'a str> {
 
 /// Session summary row (history.rs shape, snake_case JSON).
 pub(crate) fn summary_json(s: &SessionSummary) -> Value {
-    json!({
-        "id": s.id, "created_ns": s.created_ns, "updated_ns": s.updated_ns,
-        "head": s.head, "head_seq": s.head_seq, "cwd": s.cwd, "title": s.title,
-        "n_events": s.n_events, "parent_session": s.parent_session,
-        "root_session": s.root_session, "spawn_event": s.spawn_event,
-        "agent": s.agent, "name": s.name, "model": s.model, "effort": s.effort,
-        "tokens_in_total": s.tokens_in_total, "tokens_out_total": s.tokens_out_total,
-        "cost_micro_total": s.cost_micro_total,
-    })
+    serde_json::to_value(s).unwrap_or_default()
 }
 
 /// One store event as REST JSON (payload parsed when JSON).
 pub(crate) fn event_json(e: &Event) -> Value {
-    json!({
-        "id": e.id, "parent_id": e.parent_id, "session_id": e.session_id,
-        "seq": e.seq, "depth": e.depth, "ts_ns": e.ts_ns, "kind": e.kind,
-        "job_status": e.job_status, "job_ref": e.job_ref,
-        "tokens_in": e.tokens_in, "tokens_out": e.tokens_out,
-        "cost_micro": e.cost_micro, "tainted": e.tainted,
-        "payload": payload_value(&e.payload),
-    })
+    serde_json::to_value(e).unwrap_or_default()
 }
 
 /// One jobs-projection row as JSON.
 pub(crate) fn job_json(j: &JobInfo) -> Value {
-    json!({
-        "spawn_event_id": j.spawn_event_id, "session_id": j.session_id,
-        "parent_session": j.parent_session, "root_session": j.root_session,
-        "kind": j.kind, "agent": j.agent, "name": j.name, "status": j.status,
-        "created_ns": j.created_ns, "updated_ns": j.updated_ns,
-        "ended_ns": j.ended_ns, "n_events": j.n_events,
-    })
+    serde_json::to_value(j).unwrap_or_default()
 }
 
 /// Recursive job-tree node: `{job, session, children}`.
 pub(crate) fn tree_node_json(n: &JobTreeNode) -> Value {
     json!({
-        "job": job_json(&n.job),
-        "session": n.session.as_ref().map(summary_json),
-        "children": n.children.iter().map(tree_node_json).collect::<Vec<_>>(),
+        "job":job_json(&n.job), "session":n.session.as_ref().map(summary_json),
+        "children":n.children.iter().map(tree_node_json).collect::<Vec<_>>(),
     })
 }
 
@@ -78,15 +56,11 @@ pub(crate) fn tree_node_json(n: &JobTreeNode) -> Value {
 pub(crate) fn agui_event(e: &Event) -> Value {
     let payload = payload_value(&e.payload);
     let text = payload_text(&payload, &e.payload);
-    let mut out = json!({
-        "id": e.id, "event_id": e.id, "session_id": e.session_id,
-        "threadId": e.session_id, "seq": e.seq, "ts_ns": e.ts_ns,
-        "kind": e.kind, "parent_id": e.parent_id, "depth": e.depth,
-        "job_status": e.job_status, "job_ref": e.job_ref,
-        "tokens_in": e.tokens_in, "tokens_out": e.tokens_out,
-        "cost_micro": e.cost_micro, "tainted": e.tainted,
-        "payload": payload,
-    });
+    let mut out = json!({"id":e.id, "event_id":e.id, "session_id":e.session_id, "threadId":e
+    .session_id, "seq":e.seq, "ts_ns":e.ts_ns, "kind":e.kind, "parent_id":e.parent_id, "depth":e
+    .depth, "job_status":e.job_status, "job_ref":e.job_ref, "tokens_in":e.tokens_in,
+    "tokens_out":e.tokens_out, "cost_micro":e.cost_micro, "tainted":e.tainted,
+    "payload":payload,});
     let Some(obj) = out.as_object_mut() else {
         return out;
     };

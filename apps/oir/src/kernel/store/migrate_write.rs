@@ -7,23 +7,27 @@ use std::path::Path;
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use super::jobs::{REBUILD_INSERT, REBUILD_REPLAY};
-use super::migrate_map::{LegacyData, Mapped, MappedEvent, MappedSession};
+use super::migrate_map::{Mapped, MappedEvent, MappedSession};
 use super::schema::SCHEMA;
 
-/// Writes the complete migrated v2 database at `tmp`.
-pub(super) fn write_temp(tmp: &Path, data: &LegacyData, mapped: &Mapped) -> Result<(), String> {
+/// Writes the complete migrated v2 database at `tmp`, copying the
+/// blobs/projects/mcp_catalog tables verbatim from `legacy`.
+pub(super) fn write_temp(tmp: &Path, legacy: &Path, mapped: &Mapped) -> Result<(), String> {
     let mut dst = Connection::open(tmp).map_err(|e| format!("create temp store: {e}"))?;
     dst.execute_batch(SCHEMA)
         .map_err(|e| format!("temp schema: {e}"))?;
     dst.execute_batch("PRAGMA foreign_keys = OFF;")
         .map_err(|e| format!("temp pragma: {e}"))?;
+    let legacy_path = legacy.to_string_lossy().replace('\'', "''");
+    dst.execute_batch(&format!("ATTACH DATABASE '{legacy_path}' AS legacy"))
+        .map_err(|e| format!("attach legacy database: {e}"))?;
     {
         let tx = dst
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("temp transaction: {e}"))?;
         insert_sessions(&tx, &mapped.sessions)?;
         insert_events(&tx, &mapped.events)?;
-        copy_tables(&tx, data)?;
+        copy_tables(&tx)?;
         tx.execute(
             "UPDATE counters SET next_value = ?1 WHERE name = 'event_id'",
             params![mapped.next_event_id],
@@ -111,37 +115,14 @@ fn insert_events(tx: &Transaction<'_>, events: &[MappedEvent]) -> Result<(), Str
     Ok(())
 }
 
-fn copy_tables(tx: &Transaction<'_>, data: &LegacyData) -> Result<(), String> {
-    for (hash, size, blob) in &data.blobs {
-        tx.execute(
-            "INSERT INTO blobs(hash, size, data) VALUES (?1, ?2, ?3)",
-            params![hash, size, blob],
-        )
-        .map_err(|e| format!("copy blob {hash}: {e}"))?;
-    }
-    for (path, added_ns, removed) in &data.projects {
-        tx.execute(
-            "INSERT INTO projects(path, added_ns, removed) VALUES (?1, ?2, ?3)",
-            params![path, added_ns, removed],
-        )
-        .map_err(|e| format!("copy project {path}: {e}"))?;
-    }
-    for m in &data.mcp {
-        tx.execute(
-            "INSERT INTO mcp_catalog(server, name, description, schema, fetched_ns, \
-             expires_ns, cache_scope, auth_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                m.server,
-                m.name,
-                m.description,
-                m.schema,
-                m.fetched_ns,
-                m.expires_ns,
-                m.cache_scope,
-                m.auth_hash,
-            ],
-        )
-        .map_err(|e| format!("copy mcp {}: {e}", m.server))?;
-    }
-    Ok(())
+fn copy_tables(tx: &Transaction<'_>) -> Result<(), String> {
+    tx.execute_batch(
+        "INSERT INTO blobs(hash, size, data) SELECT hash, size, data FROM legacy.blobs; \
+         INSERT INTO projects(path, added_ns, removed) SELECT path, added_ns, removed \
+         FROM legacy.projects; \
+         INSERT INTO mcp_catalog(server, name, description, schema, fetched_ns, expires_ns, \
+         cache_scope, auth_hash) SELECT server, name, description, schema, fetched_ns, \
+         expires_ns, cache_scope, auth_hash FROM legacy.mcp_catalog;",
+    )
+    .map_err(|e| format!("copy legacy tables: {e}"))
 }

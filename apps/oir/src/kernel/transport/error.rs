@@ -1,5 +1,3 @@
-use std::fmt;
-
 /// One streaming POST request.
 #[derive(Debug, Clone)]
 pub struct StreamRequest {
@@ -8,7 +6,8 @@ pub struct StreamRequest {
     pub body: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", transport_message(.status.as_ref(), message))]
 pub struct TransportError {
     pub status: Option<u16>,
     pub message: String,
@@ -36,16 +35,12 @@ impl TransportError {
     }
 }
 
-impl fmt::Display for TransportError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.status {
-            Some(status) => write!(f, "http {status}: {}", self.message),
-            None => f.write_str(&self.message),
-        }
+fn transport_message(status: Option<&u16>, message: &str) -> String {
+    match status {
+        Some(status) => format!("http {status}: {message}"),
+        None => message.to_owned(),
     }
 }
-
-impl std::error::Error for TransportError {}
 
 pub(super) fn retryable_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..=599).contains(&status)

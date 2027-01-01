@@ -57,5 +57,24 @@ fn open_readonly(db: &std::path::Path) -> Option<rusqlite::Connection> {
     if !db.is_file() {
         return None;
     }
-    rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+    let ro = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .ok()?;
+    // macOS rusqlite links the system SQLite (3.51): a read-only open
+    // of a WAL db fails with SQLITE_CANTOPEN whenever the -wal/-shm
+    // sidecars are absent, i.e. after every clean shutdown (bundled
+    // 3.55 on other platforms RO-opens the same file fine). So this
+    // RW fallback is the common post-shutdown path, not a merged-
+    // commit workaround — a deliberate, safe choice for a read-only
+    // lookup: it may create/delete sidecars or roll back a hot
+    // journal, but writes no application data.
+    if ro
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .is_ok()
+    {
+        Some(ro)
+    } else {
+        rusqlite::Connection::open(db).ok()
+    }
 }

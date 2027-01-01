@@ -20,32 +20,21 @@ pub(super) async fn run_stop_hooks(
         && *stop_continues < hooks::MAX_STOP_CONTINUES
         && !cancel.is_cancelled()
     {
-        let payload = json!({
-            "event": "stop",
-            "session_id": sid,
-            "stop_reason": result.stop_reason.clone().unwrap_or_default(),
-            "last_message": result.text.clone(),
-            "stop_hook_active": *stop_continues > 0,
-        });
+        let payload = json!({"event":"stop", "session_id":sid, "stop_reason":result.stop_reason
+        .clone().unwrap_or_default(), "last_message":result.text.clone(),
+        "stop_hook_active":*stop_continues > 0,});
         let out = hooks::run_hooks(&params.hooks, HookEvent::Stop, &payload, "", hook_ctx).await;
+        append_hook_notices(store, sid, &out.notices)?;
         if let Some(more) = out.get_str("continue").map(str::to_owned)
             && !cancel.is_cancelled()
         {
             *stop_continues += 1;
-            append_hook_notices(store, sid, &out.notices)?;
             let text = format!(
                 "<stop-hook-feedback>\n{more}\n</stop-hook-feedback>\nAddress this, then finish."
             );
             let payload = json!({ "text": text, "source": "stop" });
-            store.append(
-                sid,
-                kind::CONTEXT,
-                &payload.to_string(),
-                AppendOptions::default(),
-            )?;
+            store.append_json(sid, kind::CONTEXT, &payload)?;
             stop_continue = true;
-        } else {
-            append_hook_notices(store, sid, &out.notices)?;
         }
     }
     Ok(stop_continue)
