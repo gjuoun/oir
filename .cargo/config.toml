@@ -79,8 +79,9 @@ LIBSQLITE3_FLAGS = { value = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHE
 linker = "scripts/ld-ehframe.sh"
 
 # The release profile is panic = "immediate-abort" (no unwinding), so Rust
-# .eh_frame tables are dead weight too; the wrapper appends
-# -C force-unwind-tables=no only when rustc is told to abort on panic.
-# rustc-wrapper.cmd is a POSIX-sh / cmd.exe polyglot so Windows builds work.
-[build]
-rustc-wrapper = ".cargo/rustc-wrapper.cmd"
+# .eh_frame tables are dead weight too. -C force-unwind-tables=no is passed
+# via RUSTFLAGS by the release workflow (non-Windows legs; the MSVC
+# target rejects it during cargo's unwind-mode probing) and by
+# scripts/score.sh — the only panic=abort builds. A rustc-wrapper
+# polyglot was tried here first but broke cargo target probing on
+# Windows and shebang exec on Unix.
