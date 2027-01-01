@@ -1,9 +1,86 @@
-# SZ-2: trim unused bundled-SQLite extensions.
-# libsqlite3-sys (bundled) hardcodes -DSQLITE_ENABLE_FTS3/FTS5/RTREE/
-# DBSTAT_VTAB/LOAD_EXTENSION/STAT4 and -DSQLITE_SOUNDEX; rusqlite has no
-# Cargo feature to turn them off. LIBSQLITE3_FLAGS is appended after those
-# flags by libsqlite3-sys build.rs, so -U undefines them. Code in
-# apps/oir/src/kernel/store uses none of them (plain tables + PRAGMAs).
-# JSON1 intentionally untouched: no-op in bundled SQLite 3.55 (JSON is core).
+# SZ-2 / SZ-size: trim unused bundled-SQLite extensions and omit
+# SQLite APIs/features the store never uses. libsqlite3-sys (bundled)
+# hardcodes -DSQLITE_ENABLE_FTS3/FTS5/RTREE/DBSTAT_VTAB/LOAD_EXTENSION/
+# STAT4 and -DSQLITE_SOUNDEX; rusqlite has no Cargo feature to turn them
+# off. LIBSQLITE3_FLAGS is appended after those flags by libsqlite3-sys
+# build.rs, so -U undefines them, and the -DSQLITE_OMIT_* set below
+# (no parser constructs such as TRIGGER/WINDOWFUNC/VIEW/ALTER/
+# VIRTUALTABLE, which the pre-generated lemon parser still references)
+# removes only APIs/features the store never uses: plain tables/indexes,
+# FK, CHECK, partial indexes, RETURNING, WITH RECURSIVE, PRAGMA
+# table_info, EXPLAIN QUERY PLAN (tests), json_* functions, LIKE, WAL.
+# JSON1 intentionally untouched: no-op in bundled SQLite 3.55 (JSON is
+# core). Verified: bundled build compiles and links.
+# On macOS rusqlite links the system libsqlite3 instead (cfg-gated
+# dependency in apps/oir/Cargo.toml), so LIBSQLITE3_FLAGS is inert there.
+# SQLITE3_LIB_DIR pins that macOS link deterministically: libsqlite3-sys
+# build_linked sets PKG_CONFIG_PATH=$dir/pkgconfig, probes sqlite3
+# >= 3.45.3 there, and on failure emits link-lib=dylib=sqlite3 +
+# link-search=/usr/lib; no sqlite3.pc under /usr/lib/pkgconfig, so it
+# links /usr/lib/libsqlite3.dylib (dyld shared cache) instead of
+# whatever sqlite3.pc a host pkg-config might find. Without the pin,
+# the default min_sqlite_version_3_45_3 pkg-config probe could pick a
+# non-portable Homebrew/MacPorts sqlite. On non-macOS the bundled
+# build ignores SQLITE3_LIB_DIR (build_bundled never reads it).
+# SIZE (leg-01): C/C++ static objects (bundled SQLite, QuickJS, ring)
+# never unwind — the release profile uses panic="immediate-abort" and no C
+# frame is ever unwound through — so their DWARF CFI tables in .eh_frame
+# (~175 KB) are dead weight. cc-rs reads the target-suffixed
+# CFLAGS_x86_64_unknown_linux_gnu / CXXFLAGS_x86_64_unknown_linux_gnu
+# (dashes/periods -> underscores; target-specific wins over plain CFLAGS),
+# so the flag only hits linux-gnu builds and never the macOS/Windows release
+# targets; force=true overrides any ambient value.
+# SIZE (leg-09): -Oz shrinks the bundled SQLite/QuickJS/ring objects; the
+# per-function/per-data sections let rustc's --gc-sections drop C symbols
+# the binary never reaches (all C objects are otherwise one section each).
+# Both are semantics-preserving compiler flags (GCC 14).
+# LIBSQLITE3_FLAGS additions: -DSQLITE_OMIT_AUTOMATIC_INDEX (every query the
+# store runs has an explicit index or table scan; results unchanged),
+# -DSQLITE_OMIT_UPSERT (no ON CONFLICT DO UPDATE), -DSQLITE_DQS=0 (no
+# double-quoted string literals in store SQL). WINDOWFUNC/VACUUM/ANALYZE/CTE
+# are NOT omitted: the pre-generated lemon parser references their symbols
+# (compile/link failure) and events.rs uses WITH RECURSIVE; EXPLAIN QUERY
+# PLAN is asserted by a store test.
+# SIZE (leg-09): audited OMIT set for APIs the store/tests never touch:
+# INTEGRITY_CHECK, AUTOINCREMENT, DATETIME_FUNCS, INTROSPECTION_PRAGMAS
+# (only pragma_list/function_list/module_list; pragma_table_info stays),
+# AUTOVACUUM, CASE_SENSITIVE_LIKE_PRAGMA, INCRBLOB (rusqlite's blob feature
+# is off), BLOB_LITERAL (no x'..' literals), TRUNCATE_OPTIMIZATION,
+# GENERATED_COLUMNS, HEX_INTEGER, and the pure query-planner switches
+# LIKE_OPTIMIZATION/BETWEEN_OPTIMIZATION/OR_OPTIMIZATION (results identical)
+# plus RANDOMNESS (random() unused) and -USQLITE_ENABLE_API_ARMOR (extra
+# argument-validation code for invalid API use the store never does).
+# ALTERTABLE/ATTACH/REINDEX/VACUUM are
+# dead ends: the lemon parser references their symbols and ATTACH also
+# guards vacuum.c. JSON/CONFLICT_CLAUSE/CHECK/MEMORYDB/FOREIGN_KEY are used,
+# and COMPOUND_SELECT (events.rs UNION ALL) / CAST (migrate fixture SQL) too.
+#
+# [target.x86_64-unknown-linux-gnu] linker: wrapper around cc that runs
+# objcopy to drop .eh_frame/.eh_frame_hdr from the linked release binary
+# (rustc emits ~350 KB of unwind tables the release binary never reads).
+# The wrapper passes every flag through and only strips when the output is
+# the release executable, so probes, build scripts and test links are
+# untouched.
 [env]
-LIBSQLITE3_FLAGS = { value = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX", force = true }
+CFLAGS_x86_64_unknown_linux_gnu = { value = "-Oz -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables", force = true }
+CXXFLAGS_x86_64_unknown_linux_gnu = { value = "-Oz -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables", force = true }
+CFLAGS_x86_64_unknown_linux_musl = { value = "-fno-asynchronous-unwind-tables -fno-unwind-tables", force = true }
+CFLAGS_aarch64_apple_darwin = { value = "-fno-asynchronous-unwind-tables -fno-unwind-tables", force = true }
+CFLAGS_x86_64_apple_darwin = { value = "-fno-asynchronous-unwind-tables -fno-unwind-tables", force = true }
+# macOS floor: system libsqlite3 (see apps/oir/Cargo.toml) — macOS 13.0
+# Ventura ships SQLite 3.39.4; macOS 12.4 ships 3.37.0, which lacks
+# sqlite3_error_offset (3.38) and sqlite3_changes64 (3.37) support the
+# release binary imports, so it would fail at dyld load below 13.0.
+MACOSX_DEPLOYMENT_TARGET = { value = "13.0", force = true }
+SQLITE3_LIB_DIR = { value = "/usr/lib", force = true }
+LIBSQLITE3_FLAGS = { value = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_ENABLE_STAT4 -USQLITE_SOUNDEX -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_LOOKASIDE -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_COMPILEOPTION_DIAGS -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_AUTHORIZATION -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_LOCALTIME -USQLITE_ENABLE_COLUMN_METADATA -DSQLITE_OMIT_DECLTYPE -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_XFER_OPT -DSQLITE_OMIT_SORTER_REFERENCE -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_BUILTIN_TEST -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_QUICKBALANCE -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_AUTOMATIC_INDEX -DSQLITE_OMIT_UPSERT -DSQLITE_DQS=0 -DSQLITE_OMIT_INTEGRITY_CHECK -DSQLITE_OMIT_AUTOINCREMENT -DSQLITE_OMIT_DATETIME_FUNCS -DSQLITE_OMIT_INTROSPECTION_PRAGMAS -DSQLITE_OMIT_AUTOVACUUM -DSQLITE_OMIT_CASE_SENSITIVE_LIKE_PRAGMA -DSQLITE_OMIT_INCRBLOB -DSQLITE_OMIT_BLOB_LITERAL -DSQLITE_OMIT_TRUNCATE_OPTIMIZATION -DSQLITE_OMIT_GENERATED_COLUMNS -DSQLITE_OMIT_HEX_INTEGER -DSQLITE_OMIT_LIKE_OPTIMIZATION -DSQLITE_OMIT_BETWEEN_OPTIMIZATION -DSQLITE_OMIT_OR_OPTIMIZATION -DSQLITE_OMIT_RANDOMNESS -USQLITE_ENABLE_API_ARMOR", force = true }
+
+[target.x86_64-unknown-linux-gnu]
+linker = "scripts/ld-ehframe.sh"
+
+# The release profile is panic = "immediate-abort" (no unwinding), so Rust
+# .eh_frame tables are dead weight too; the wrapper appends
+# -C force-unwind-tables=no only when rustc is told to abort on panic.
+# rustc-wrapper.cmd is a POSIX-sh / cmd.exe polyglot so Windows builds work.
+[build]
+rustc-wrapper = ".cargo/rustc-wrapper.cmd"

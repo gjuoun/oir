@@ -1,21 +1,11 @@
+use crate::kernel::wire::json::{bval, joined_text, serialize, sown, sval, sval_opt};
 use serde_json::{Map, Value, json};
 
 use crate::kernel::catalog::ModelSpec;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{
-    WireError, WireKind, WireOptions, WireRequest, resolve_effort, session_headers,
+    WireError, WireKind, WireOptions, WireRequest, resolve_effort, wire_headers, wire_request,
 };
-
-fn tool_result_text(block: &Value) -> String {
-    match block.get("content") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(parts)) => parts
-            .iter()
-            .filter_map(|p| p.get("text").and_then(Value::as_str))
-            .collect(),
-        _ => String::new(),
-    }
-}
 
 /// Gemini rejects JSON Schema meta keywords and required entries naming
 /// undeclared properties; drop both, recursively.
@@ -60,7 +50,7 @@ pub fn convert_contents(messages: &Value) -> Value {
     let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut out = Vec::new();
     for msg in arr {
-        let role = msg.get("role").and_then(Value::as_str).unwrap_or("user");
+        let role = sval_opt(msg, "role").unwrap_or("user");
         let blocks: Vec<Value> = match msg.get("content") {
             Some(Value::String(s)) => vec![json!({"type": "text", "text": s})],
             Some(Value::Array(bs)) => bs.clone(),
@@ -68,9 +58,9 @@ pub fn convert_contents(messages: &Value) -> Value {
         };
         let mut parts = Vec::new();
         for block in &blocks {
-            match block.get("type").and_then(Value::as_str) {
+            match sval_opt(block, "type") {
                 Some("text") => {
-                    if let Some(t) = block.get("text").and_then(Value::as_str)
+                    if let Some(t) = sval_opt(block, "text")
                         && !t.is_empty()
                     {
                         parts.push(json!({"text": t}));
@@ -81,39 +71,21 @@ pub fn convert_contents(messages: &Value) -> Value {
                 Some("image") => {
                     let source = block.get("source").cloned().unwrap_or(json!({}));
                     parts.push(json!({
-                        "inlineData": {
-                            "mimeType": source.get("media_type").and_then(Value::as_str).unwrap_or(""),
-                            "data": source.get("data").and_then(Value::as_str).unwrap_or(""),
-                        }
+                        "inlineData":{"mimeType":sval(&source,"media_type"),"data":sval(&source,"data"),}
                     }));
                 }
                 Some("tool_use") => {
-                    let id = block
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    let name = block
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                    let id = sown(block, "id");
+                    let name = sown(block, "name");
                     names.insert(id, name.clone());
                     let args = block.get("input").cloned().unwrap_or_else(|| json!({}));
                     parts.push(json!({"functionCall": {"name": name, "args": args}}));
                 }
                 Some("tool_result") => {
-                    let id = block
-                        .get("tool_use_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let id = sval(block, "tool_use_id");
                     let name = names.get(id).map_or("tool", String::as_str);
-                    let text = tool_result_text(block);
-                    let resp = if block
-                        .get("is_error")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                    {
+                    let text = joined_text(block);
+                    let resp = if bval(block, "is_error") {
                         json!({"error": text})
                     } else {
                         json!({"output": text})
@@ -125,10 +97,7 @@ pub fn convert_contents(messages: &Value) -> Value {
                     if let Some(images) = block.get("images").and_then(Value::as_array) {
                         for img in images {
                             parts.push(json!({
-                                "inlineData": {
-                                    "mimeType": img.get("media_type").and_then(Value::as_str).unwrap_or(""),
-                                    "data": img.get("data").and_then(Value::as_str).unwrap_or(""),
-                                }
+                                "inlineData":{"mimeType":sval(img,"media_type"),"data":sval(img,"data"),}
                             }));
                         }
                     }
@@ -152,10 +121,8 @@ pub fn build_request(
     req: &Request,
     opts: &WireOptions,
 ) -> Result<WireRequest, WireError> {
-    let mut body = json!({
-        "contents": convert_contents(&req.messages),
-        "generationConfig": {"maxOutputTokens": req.max_tokens},
-    });
+    let mut body = json!({"contents":convert_contents(&req.messages),
+    "generationConfig":{"maxOutputTokens":req.max_tokens},});
     if let Some(system) = req.system.as_deref().filter(|s| !s.is_empty()) {
         body["systemInstruction"] = json!({"parts": [{"text": system}]});
     }
@@ -164,11 +131,8 @@ pub fn build_request(
             .tools
             .iter()
             .map(|t| {
-                json!({
-                    "name": t.name,
-                    "description": t.description,
-                    "parametersJsonSchema": clean_schema(&t.input_schema),
-                })
+                json!({"name":t.name, "description":t
+        .description, "parametersJsonSchema":clean_schema(&t.input_schema),})
             })
             .collect();
         body["tools"] = json!([{"functionDeclarations": decls}]);
@@ -187,26 +151,13 @@ pub fn build_request(
         }
         body["generationConfig"]["thinkingConfig"] = thinking;
     }
-    let bytes = serde_json::to_vec(&body)
-        .map_err(|e| WireError::new(format!("serialize request: {e}"), false))?;
-    let mut headers = vec![
-        ("content-type".to_owned(), "application/json".to_owned()),
-        ("accept".to_owned(), "text/event-stream".to_owned()),
-        ("x-goog-api-key".to_owned(), key.to_owned()),
-    ];
-    headers.extend(session_headers(
+    let bytes = serialize(&body)?;
+    let headers = wire_headers(
+        &[("x-goog-api-key", key)],
         &model.caps.compat,
         WireKind::Gemini,
-        &opts.cache_key,
-        opts.cache_retention,
-    ));
-    Ok(WireRequest {
-        url: format!(
-            "{}/models/{}:streamGenerateContent?alt=sse",
-            model.base_url.trim_end_matches('/'),
-            model.id
-        ),
-        headers,
-        body: bytes,
-    })
+        opts,
+    );
+    let path = format!("models/{}:streamGenerateContent?alt=sse", model.id);
+    Ok(wire_request(model, &path, headers, bytes))
 }

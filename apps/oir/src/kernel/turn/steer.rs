@@ -47,17 +47,6 @@ impl SteerQueue {
         }
     }
 
-    pub fn new_with_peek(
-        f: impl Fn() -> Vec<String> + Send + Sync + 'static,
-        peek: impl Fn() -> usize + Send + Sync + 'static,
-    ) -> Self {
-        SteerQueue {
-            take: Some(Arc::new(f)),
-            peek: Some(Arc::new(peek)),
-            changed: None,
-        }
-    }
-
     pub fn new_with_peek_changed(
         f: impl Fn() -> Vec<String> + Send + Sync + 'static,
         peek: impl Fn() -> usize + Send + Sync + 'static,

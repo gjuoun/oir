@@ -1,6 +1,5 @@
 pub(super) const SCHEMA: &str = r"
 PRAGMA page_size = 16384;
-PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA foreign_keys = ON;
 PRAGMA temp_store = MEMORY;
@@ -9,6 +8,7 @@ PRAGMA mmap_size = 268435456;
 PRAGMA journal_size_limit = 16777216;
 PRAGMA wal_autocheckpoint = 1000;
 PRAGMA busy_timeout = 5000;
+BEGIN;
 PRAGMA application_id = 18630;
 PRAGMA user_version = 2;
 CREATE TABLE counters (
@@ -98,4 +98,6 @@ CREATE TABLE jobs (
 );
 CREATE INDEX idx_jobs_root ON jobs(root_session);
 CREATE INDEX idx_jobs_session ON jobs(session_id);
+COMMIT;
+PRAGMA journal_mode = WAL;
 ";

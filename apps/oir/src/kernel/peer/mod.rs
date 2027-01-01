@@ -22,6 +22,7 @@ mod template;
 mod template_load;
 mod template_parse;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/peer/tests.rs"]
 mod tests;
 #[cfg(test)]
 pub(crate) use tests::job_gate;
@@ -51,9 +52,9 @@ pub use acp::AcpConn;
 pub use job::running_count;
 pub use job::{CompletedPeer, KIND_MESSAGE, KIND_REPORT, KIND_SPAWN, KIND_TOOL, KIND_TURN};
 pub use job_ops::{PeerCtx, kill_all_children};
+pub(crate) use job_report::peer_job_status;
 pub use job_report::{
-    PeerWait, completion_notified, has_completed_for, has_running_for, inject_completed_peer,
-    peer_wait_state,
+    PeerWait, has_completed_for, has_running_for, inject_completed_peer, peer_wait_state,
 };
 pub use job_tool::call as call_tool;
 pub use payload::{

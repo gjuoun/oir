@@ -1,34 +1,19 @@
-use serde_json::{Value, json};
-
-use crate::kernel::llm::{StreamDelta, StreamResult, ToolCallAccum, Usage};
+use crate::kernel::llm::{StreamDelta, StreamResult, ToolCallAccum};
 use crate::kernel::transport::SseEvent;
 use crate::kernel::wire::WireError;
-
-#[derive(Debug, Clone, PartialEq)]
-enum Block {
-    Text(String),
-    Thinking(String),
-    ToolUse(ToolCallAccum),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum BlockKind {
-    Text,
-    Thinking,
-}
+use crate::kernel::wire::accum::Accum;
+use crate::kernel::wire::json::{
+    bval, parse_sse, provider_error, sown, sval, sval_opt, tool_delta,
+};
+use serde_json::{Value, json};
 
 /// Stateful Gemini SSE parser.
 #[derive(Debug, Default)]
 pub struct GeminiParser {
-    blocks: Vec<Block>,
-    open: Option<(BlockKind, String, String)>,
+    acc: Accum,
     n_calls: u64,
     finish_reason: Option<String>,
     blocked: bool,
-    usage: Usage,
-    done: bool,
-    message_id: Option<String>,
-    model: Option<String>,
 }
 
 impl GeminiParser {
@@ -36,62 +21,34 @@ impl GeminiParser {
         Self::default()
     }
 
-    fn close_block(&mut self) {
-        if let Some((kind, text, _sig)) = self.open.take() {
-            self.blocks.push(match kind {
-                BlockKind::Text => Block::Text(text),
-                BlockKind::Thinking => Block::Thinking(text),
-            });
-        }
-    }
-
     pub fn handle(&mut self, ev: &SseEvent) -> Result<Vec<StreamDelta>, WireError> {
         let mut deltas = Vec::new();
-        if ev.data.trim() == "[DONE]" {
-            self.done = true;
+        if self.acc.is_done_marker(&ev.data) {
             return Ok(deltas);
         }
-        let value: Value = match serde_json::from_str(&ev.data) {
-            Ok(v) => v,
-            Err(_) => return Ok(deltas),
+        let Some(value) = parse_sse(&ev.data) else {
+            return Ok(deltas);
         };
         if let Some(err) = value.get("error").filter(|e| !e.is_null()) {
-            let status = err.get("status").and_then(Value::as_str).unwrap_or("error");
-            let message = err
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("gemini stream error");
+            let status = sval_opt(err, "status").unwrap_or("error");
+            let message = sval_opt(err, "message").unwrap_or("gemini stream error");
             let retryable = status == "UNAVAILABLE" || status == "INTERNAL";
-            let mut wire = WireError::provider(format!("{status}: {message}"), retryable);
-            wire.status = if retryable { Some(503) } else { None };
-            return Err(wire);
+            return Err(provider_error(format!("{status}: {message}"), retryable));
         }
-        if self.message_id.is_none() {
-            self.message_id = value
-                .get("responseId")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-        }
-        if self.model.is_none() {
-            self.model = value
-                .get("modelVersion")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-        }
+        let __g1 = sval_opt(&value, "responseId");
+        let __g2 = sval_opt(&value, "modelVersion");
+        self.acc.meta_first_nonempty(__g1, __g2);
         if value
             .get("promptFeedback")
-            .and_then(|pf| pf.get("blockReason"))
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty())
+            .is_some_and(|pf| !sval(pf, "blockReason").is_empty())
         {
             self.blocked = true;
-            self.done = true;
+            self.acc.done = true;
         }
-        if let Some(u) = value.get("usageMetadata") {
-            crate::kernel::wire::usage::apply_gemini(&mut self.usage, u);
-        }
+        self.acc.usage_with(
+            value.get("usageMetadata"),
+            crate::kernel::wire::usage::apply_gemini,
+        );
         let Some(candidates) = value.get("candidates").and_then(Value::as_array) else {
             return Ok(deltas);
         };
@@ -103,105 +60,49 @@ impl GeminiParser {
             {
                 for part in parts {
                     if let Some(fc) = part.get("functionCall") {
-                        self.close_block();
                         self.n_calls += 1;
-                        let name = fc
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let gid = fc
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
+                        let name = sown(fc, "name");
+                        let gid = sown(fc, "id");
                         let id = if gid.is_empty() {
                             format!("call_{name}_{}", self.n_calls)
                         } else {
                             gid
                         };
                         let args_val = fc.get("args").cloned().unwrap_or_else(|| json!({}));
-                        let arguments = if args_val.is_object() || args_val.is_array() {
-                            args_val.to_string()
-                        } else if args_val.is_null() {
+                        let arguments = if args_val.is_null() {
                             "{}".to_owned()
                         } else {
                             args_val.to_string()
                         };
                         let index = self.n_calls - 1;
-                        self.blocks.push(Block::ToolUse(ToolCallAccum {
+                        self.acc.tool_calls.push(ToolCallAccum {
                             index,
                             id: id.clone(),
                             name: name.clone(),
                             arguments: arguments.clone(),
-                        }));
-                        deltas.push(StreamDelta::ToolCall {
-                            index,
-                            id,
-                            name,
-                            args_delta: arguments,
                         });
+                        deltas.push(tool_delta(index, id, name, arguments));
                         continue;
                     }
                     if let Some(text_val) = part.get("text") {
                         let s = text_val.as_str().unwrap_or("");
-                        let kind = if part
-                            .get("thought")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
-                        {
-                            BlockKind::Thinking
+                        if bval(part, "thought") {
+                            self.acc.thinking(s, &mut deltas);
                         } else {
-                            BlockKind::Text
-                        };
-                        if self.open.as_ref().is_none_or(|(k, _, _)| *k != kind) {
-                            self.close_block();
-                            self.open = Some((kind, String::new(), String::new()));
-                        }
-                        if let Some((_, cur, cur_sig)) = &mut self.open {
-                            cur.push_str(s);
-                            if let Some(sig) = part
-                                .get("thoughtSignature")
-                                .and_then(Value::as_str)
-                                .filter(|x| !x.is_empty())
-                            {
-                                *cur_sig = sig.to_owned();
-                            }
-                        }
-                        if !s.is_empty() {
-                            deltas.push(match kind {
-                                BlockKind::Thinking => StreamDelta::Thinking(s.to_owned()),
-                                BlockKind::Text => StreamDelta::Text(s.to_owned()),
-                            });
+                            self.acc.text(s, &mut deltas);
                         }
                     }
                 }
             }
-            if let Some(fr) = cand
-                .get("finishReason")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(fr) = sval_opt(cand, "finishReason").filter(|s| !s.is_empty()) {
                 self.finish_reason = Some(fr.to_owned());
-                self.done = true;
+                self.acc.done = true;
             }
         }
         Ok(deltas)
     }
 
     pub fn finish(mut self) -> Result<StreamResult, WireError> {
-        self.close_block();
-        let mut text = String::new();
-        let mut thinking = String::new();
-        let mut tool_calls = Vec::new();
-        for block in &self.blocks {
-            match block {
-                Block::Text(t) if !t.is_empty() => text.push_str(t),
-                Block::Thinking(t) if !t.is_empty() => thinking.push_str(t),
-                Block::ToolUse(c) => tool_calls.push(c.clone()),
-                _ => {}
-            }
-        }
         let fr = self.finish_reason.as_deref().unwrap_or("");
         let refused = matches!(
             fr,
@@ -218,24 +119,14 @@ impl GeminiParser {
                 "the model produced a malformed function call",
                 false,
             ));
-        } else if !tool_calls.is_empty() {
+        } else if !self.acc.tool_calls.is_empty() {
             Some("tool_use".to_owned())
         } else {
             Some("end_turn".to_owned())
         };
-        Ok(StreamResult {
-            text,
-            thinking,
-            tool_calls,
-            stop_reason,
-            usage: self.usage,
-            overflow: false,
-            cutoff: !self.done,
-            retries: 0,
-            message_id: self.message_id,
-            model: self.model,
-            ttft_ms: None,
-            decode_ms: None,
-        })
+        let text = std::mem::take(&mut self.acc.text);
+        let thinking = std::mem::take(&mut self.acc.thinking);
+        let tool_calls = std::mem::take(&mut self.acc.tool_calls);
+        Ok(self.acc.finish_all(text, thinking, tool_calls, stop_reason))
     }
 }

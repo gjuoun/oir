@@ -21,37 +21,15 @@ use super::hub::{HubReceiver, HubRecvError};
 use super::types::Event;
 
 /// Failure of a [`SinceSeqStream`] read.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ResumeError {
     /// Every hub sender is gone (all `Store` clones dropped) and no
     /// backfill/live event remains.
+    #[error("resume stream closed")]
     Closed,
     /// Store read failed while (re)building the backfill.
-    Store(StoreError),
-}
-
-impl std::fmt::Display for ResumeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ResumeError::Closed => write!(f, "resume stream closed"),
-            ResumeError::Store(e) => write!(f, "resume stream store error: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for ResumeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            ResumeError::Closed => None,
-            ResumeError::Store(e) => Some(e),
-        }
-    }
-}
-
-impl From<StoreError> for ResumeError {
-    fn from(e: StoreError) -> Self {
-        ResumeError::Store(e)
-    }
+    #[error("resume stream store error: {0}")]
+    Store(#[from] StoreError),
 }
 
 impl Store {
@@ -171,10 +149,8 @@ impl SinceSeqStream {
     /// Re-reads the gap past the newest buffered event (or `seen`) after a
     /// lag from the store, so pending backfill is never duplicated.
     fn refill(&mut self) -> Result<(), ResumeError> {
-        let floor = self
-            .buffered
-            .back()
-            .map_or(self.seen_seq, |e| e.seq.max(self.seen_seq));
+        let __c1 = self.buffered.back();
+        let floor = __c1.map_or(self.seen_seq, |e| e.seq.max(self.seen_seq));
         let history = self
             .store
             .events_after_seq(&self.session_id, floor, usize::MAX)?;

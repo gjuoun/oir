@@ -2,6 +2,7 @@
 //! acp_reader.rs for the 300-line gate): surface kiro's `error.data`
 //! details with bounded messages and detail serialization.
 
+use crate::kernel::wire::json::sval_opt;
 use serde_json::Value;
 
 const MAX_ERROR_CHARS: usize = 1000;
@@ -74,13 +75,9 @@ fn data_has_other(d: &Value) -> bool {
 /// dropping it. Blank details are skipped; message and detail are
 /// bounded to [MAX_ERROR_CHARS] characters.
 pub(super) fn response_error(err: &Value) -> String {
-    let msg = err
-        .get("message")
-        .and_then(Value::as_str)
-        .map(clean_bounded)
-        .map(|m| m.trim().to_owned())
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| "peer request failed".to_owned());
+    let __c1 = sval_opt(err, "message").map(clean_bounded);
+    let __c2 = __c1.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty());
+    let msg = __c2.unwrap_or_else(|| "peer request failed".to_owned());
     let data = err.get("data").filter(|v| !v.is_null());
     let detail = match data {
         None => None,

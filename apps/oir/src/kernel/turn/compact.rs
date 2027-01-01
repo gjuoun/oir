@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::sval_opt;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -29,12 +30,7 @@ pub(super) fn append_retries(store: &mut Store, sid: &str, retries: u32) -> Resu
     if retries == 0 {
         return Ok(());
     }
-    store.append(
-        sid,
-        kind::RETRY,
-        &json!({ "retries": retries }).to_string(),
-        AppendOptions::default(),
-    )?;
+    store.append_json(sid, kind::RETRY, &json!({ "retries": retries }))?;
     Ok(())
 }
 
@@ -58,20 +54,20 @@ pub(super) async fn compact(
         let req =
             context::compaction_request(&events, model, mode, estimate, cap, system, tools.clone());
         let compact_opts = opts.for_compact_mode(mode == context::CompactMode::Condensed);
-        let result = match stream_with(&req, |_delta| {}, cancel, &compact_opts).await {
-            Ok(result) if result.overflow && mode == context::CompactMode::Cached => {
-                mode = context::CompactMode::Condensed;
-                cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
-                continue;
-            }
+        let outcome = stream_with(&req, |_delta| {}, cancel, &compact_opts).await;
+        let overflowed = match &outcome {
+            Ok(result) => result.overflow,
+            Err(err) => err.overflow(),
+        };
+        if overflowed && mode == context::CompactMode::Cached {
+            mode = context::CompactMode::Condensed;
+            cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
+            continue;
+        }
+        let result = match outcome {
             Ok(result) => {
                 append_retries(store, sid, result.retries)?;
                 result
-            }
-            Err(err) if err.overflow() && mode == context::CompactMode::Cached => {
-                mode = context::CompactMode::Condensed;
-                cap = context::tokens_of_bytes(request_bytes(&req)) / 2;
-                continue;
             }
             Err(_) => return Ok(None),
         };
@@ -123,11 +119,7 @@ pub(super) async fn codemode_result(
         images: Vec::new(),
         stats: InnerStats::default(),
     };
-    let Some(code) = input
-        .get("code")
-        .and_then(Value::as_str)
-        .filter(|code| !code.trim().is_empty())
-    else {
+    let Some(code) = sval_opt(input, "code").filter(|code| !code.trim().is_empty()) else {
         return error("codemode input requires a non-empty string `code`".to_owned());
     };
     let inner_stats = Rc::new(RefCell::new(InnerStats::default()));

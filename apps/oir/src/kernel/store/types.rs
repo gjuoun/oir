@@ -1,5 +1,15 @@
+use serde::Serialize as _;
+
+fn serialize_payload<S: serde::Serializer>(raw: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).unwrap_or_else(|_| serde_json::Value::String(raw.to_owned()));
+    value.serialize(serializer)
+}
+
 /// One immutable event row. Ids are leased integers (see leases.rs).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Serializes with `payload` as parsed JSON (raw string when not JSON),
+/// matching the HTTP API's event shape.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Event {
     pub id: i64,
     pub parent_id: Option<i64>,
@@ -15,6 +25,7 @@ pub struct Event {
     pub cost_micro: i64,
     pub tainted: bool,
     /// JSON document.
+    #[serde(serialize_with = "serialize_payload")]
     pub payload: String,
 }
 
@@ -54,7 +65,7 @@ pub struct SessionInfo {
 
 /// One row of the jobs projection: a spawn/job event plus the latest
 /// status reported for it, maintained by the flusher (see jobs.rs).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct JobInfo {
     pub spawn_event_id: i64,
     pub session_id: Option<String>,
@@ -88,6 +99,26 @@ pub struct SessionOptions {
     pub model: String,
     /// Effort to record on the row (empty = none).
     pub effort: String,
+    /// Config profile to record on a root session's row (empty =
+    /// `default`); a child session inherits its parent's profile.
+    pub profile: String,
+}
+
+/// Snapshot of a session's append tip for incremental stats deltas (see
+/// [`Store::head_mark`] / [`Store::events_since_mark`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadMark {
+    pub(super) seq: i64,
+    pub(super) epoch: u64,
+    pub(super) tip: bool,
+}
+
+impl HeadMark {
+    /// True when the mark was taken at the session's append tip.
+    #[cfg(test)]
+    pub(crate) fn tip(&self) -> bool {
+        self.tip
+    }
 }
 
 /// Options for [`Store::append`].

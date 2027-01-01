@@ -20,11 +20,7 @@ pub(super) fn resolve_config_string(
     raw: &str,
     env: &BTreeMap<String, String>,
 ) -> Result<String, ConfigError> {
-    resolve_config_value(raw, env).map_err(|message| ConfigError::InvalidValue {
-        path: path.to_path_buf(),
-        key: key.to_string(),
-        message,
-    })
+    resolve_config_value(raw, env).map_err(|message| ConfigError::invalid_value(path, key, message))
 }
 
 /// `resolve_config_string` plus the type check (string JSON value in,

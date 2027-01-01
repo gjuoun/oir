@@ -11,6 +11,7 @@ mod render;
 mod rpc;
 mod supervisor;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/mcp/tests/mod.rs"]
 pub(crate) mod tests;
 mod transport;
 #[cfg(feature = "tls")]

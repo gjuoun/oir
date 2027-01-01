@@ -44,42 +44,44 @@ pub fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
-/// Atomically writes the registry (temp file in the same directory +
-/// rename, mode 0600 on Unix).
-pub fn write_registry(path: &Path, info: &DaemonRegistry) -> io::Result<()> {
+/// Atomically writes `body` to `path` (temp file in the same directory +
+/// rename, mode 0600 on Unix). Shared by the registry and daemon.json.
+pub(crate) fn write_atomic_private(path: &Path, body: &str) -> io::Result<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent)?;
     }
-    let body =
-        serde_json::to_string(info).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let tmp = path.with_extension(format!("json.tmp-{}", info.pid));
+    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
+    #[allow(unused_mut)]
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
     {
-        #[allow(unused_mut)]
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp)?;
-        file.write_all(body.as_bytes())?;
-        file.sync_all()?;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
     }
+    let mut file = options.open(&tmp)?;
+    file.write_all(body.as_bytes())?;
+    // No sync_all: the registry is volatile discovery state and
+    // stale entries are tolerated by readers (pid/socket liveness
+    // is re-probed); an fsync here cost ~2ms of cold-start latency.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(&tmp, path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
+    // No post-rename chmod: the temp file was already forced to
+    // 0600 above, and rename preserves its permissions.
+    std::fs::rename(&tmp, path)
+}
+
+/// Atomically writes the registry (temp file in the same directory +
+/// rename, mode 0600 on Unix).
+pub fn write_registry(path: &Path, info: &DaemonRegistry) -> io::Result<()> {
+    let body =
+        serde_json::to_string(info).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    write_atomic_private(path, &body)
 }
 
 /// Reads and parses the registry, when present and well-formed.
@@ -99,5 +101,5 @@ pub fn remove_registry_if_pid(path: &Path, pid: u32) {
 }
 
 #[cfg(test)]
-#[path = "tests/registry.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/registry.rs"]
 mod tests;

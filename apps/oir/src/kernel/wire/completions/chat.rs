@@ -4,10 +4,12 @@
 //! instead of building a Value tree: every text fragment is borrowed,
 //! and tool input schemas go through serde_json::to_writer.
 
+use crate::kernel::wire::json::{sval, sval_opt};
 use std::borrow::Cow;
 
 use serde_json::Value;
 
+use super::convert::Canon;
 use super::jsonout::{push_joined, push_str};
 
 fn sep(out: &mut Vec<u8>, first: &mut bool) {
@@ -42,7 +44,7 @@ pub(super) fn push_messages(out: &mut Vec<u8>, messages: &Value, system: Option<
             .is_some_and(|c| !c.is_string() && !c.is_array())
     });
     if let Some(msg) = fallback.and_then(|idx| arr.get(idx)) {
-        let role = msg.get("role").and_then(Value::as_str).unwrap_or("user");
+        let role = sval_opt(msg, "role").unwrap_or("user");
         let content = msg.get("content").map_or_default(Value::to_string);
         sep(out, &mut first);
         out.extend_from_slice(b"{\"content\":");
@@ -78,7 +80,7 @@ struct ToolResult<'a> {
 /// One canonical message: its tool results first, then the media follow-up
 /// user message, then the assistant/user message itself.
 fn push_message(out: &mut Vec<u8>, first: &mut bool, msg: &Value) {
-    let role = msg.get("role").and_then(Value::as_str).unwrap_or("user");
+    let role = sval_opt(msg, "role").unwrap_or("user");
     let mut text_parts: Vec<&str> = Vec::new();
     let mut content_parts: Vec<Part<'_>> = Vec::new();
     let mut tool_calls: Vec<ToolUse<'_>> = Vec::new();
@@ -89,40 +91,29 @@ fn push_message(out: &mut Vec<u8>, first: &mut bool, msg: &Value) {
         Some(Value::String(s)) => text_parts.push(s.as_str()),
         Some(Value::Array(blocks)) => {
             for block in blocks {
-                match block.get("type").and_then(Value::as_str) {
-                    Some("thinking") => {
-                        if let Some(t) = block.get("thinking").and_then(Value::as_str) {
+                match super::convert::classify(block) {
+                    Canon::Thinking(t) => {
+                        if let Some(t) = t {
                             reasoning.push(t);
                         }
                     }
-                    Some("tool_use") => {
-                        let id = block.get("id").and_then(Value::as_str).unwrap_or("");
-                        let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-                        let arguments = block
-                            .get("input")
-                            .map_or_else(|| "{}".to_owned(), Value::to_string);
+                    Canon::ToolUse { id, name, input } => {
+                        let arguments = input.map_or_else(|| "{}".to_owned(), Value::to_string);
                         tool_calls.push(ToolUse {
                             id,
                             name,
                             arguments,
                         });
                     }
-                    Some("tool_result") => push_tool_result(&mut tool_results, block),
-                    Some("image") => {
+                    Canon::ToolResult(block) => push_tool_result(&mut tool_results, block),
+                    Canon::Image(source) => {
                         has_image = true;
-                        let source = block.get("source");
-                        let media_type = source
-                            .and_then(|s| s.get("media_type"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        let data = source
-                            .and_then(|s| s.get("data"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
+                        let media_type = source.map_or("", |s| sval(s, "media_type"));
+                        let data = source.map_or("", |s| sval(s, "data"));
                         content_parts.push(Part::Image { media_type, data });
                     }
-                    _ => {
-                        if let Some(t) = block.get("text").and_then(Value::as_str) {
+                    Canon::Text(t) => {
+                        if let Some(t) = t {
                             text_parts.push(t);
                             content_parts.push(Part::Text(t));
                         }
@@ -215,16 +206,13 @@ fn push_message(out: &mut Vec<u8>, first: &mut bool, msg: &Value) {
 }
 
 fn push_tool_result<'a>(results: &mut Vec<ToolResult<'a>>, block: &'a Value) {
-    let tool_use_id = block
-        .get("tool_use_id")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let tool_use_id = sval(block, "tool_use_id");
     let base: Cow<'a, str> = match block.get("content") {
         Some(Value::String(s)) => Cow::Borrowed(s.as_str()),
         Some(Value::Array(parts)) => Cow::Owned(
             parts
                 .iter()
-                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .filter_map(|p| sval_opt(p, "text"))
                 .collect::<String>(),
         ),
         _ => Cow::Borrowed(""),
@@ -234,12 +222,7 @@ fn push_tool_result<'a>(results: &mut Vec<ToolResult<'a>>, block: &'a Value) {
         .and_then(Value::as_array)
         .map_or_default(|list| {
             list.iter()
-                .map(|img| {
-                    (
-                        img.get("media_type").and_then(Value::as_str).unwrap_or(""),
-                        img.get("data").and_then(Value::as_str).unwrap_or(""),
-                    )
-                })
+                .map(|img| (sval(img, "media_type"), sval(img, "data")))
                 .collect()
         });
     let text = if images.is_empty() {

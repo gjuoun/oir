@@ -10,9 +10,12 @@
   //   (measured: every indented line in App.tsx + src/** starts with a tab, 0 with
   //   2 spaces), so the config aligns to stock style instead of reformatting it.
   // - lineWidth 100 matches apps/site.
-  // - linter preset "none" matches apps/site: this leg adds no new linter rules;
-  //   guardrail owns only what the linter cannot express (scripts/guardrail.ts),
-  //   and lint + guardrail run together in scripts/check.sh with no rule twice.
+  // - linter preset "recommended" (Biome 2.6.12): recommended rules on for
+  //   panel TS/TSX/MJS; guardrail (scripts/guardrail.ts) still owns only what
+  //   the linter cannot express, and lint + guardrail run together in
+  //   scripts/check.sh with no rule twice. Single documented deviation:
+  //   *.test.ts turns style/noNonNullAssertion off (tests assert with
+  //   expect(...).not.toBeNull() then use !; production sources must not).
   // - assist disabled: the organize-imports assist would rewrite stock imports
   //   (e.g. src/ui/Field.tsx); source changes this leg are limited to real lint hits.
   // - lint script runs biome lint (not site's biome check): the formatter
@@ -28,6 +31,7 @@
   //   the mjs override below instead of reformatting it.
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
+    // biome-ignore lint/suspicious/useBiomeIgnoreFolder: .biomeignore is not honored by Biome 2.6.12 with explicit files.includes (verified empirically); negated includes are the working exclusion
     "includes": ["**/*.ts", "**/*.tsx", "**/*.mjs", "!.nsh/**", "!node_modules/**"]
   },
   "formatter": {
@@ -38,13 +42,23 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "none"
+      "preset": "recommended"
     }
   },
   "assist": {
     "enabled": false
   },
   "overrides": [
+    {
+      "includes": ["**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["**/*.mjs"],
       "formatter": {

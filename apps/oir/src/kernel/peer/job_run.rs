@@ -9,7 +9,6 @@ use super::job::{
 };
 use super::job_guard::{Frozen, SettleGuard, zero_usage};
 use super::job_ops::{append_peer_events, append_turn_record};
-use super::job_report::notify_completion;
 use super::session::PeerSession;
 use crate::kernel::store::Store;
 
@@ -109,7 +108,6 @@ async fn run_turns(
             drop(session);
             mirror_cancelled(&job_id, crate::kernel::jobs::JobOutcome::Killed);
             crate::kernel::jobs::notify_completion();
-            notify_completion();
             break;
         }
         let outcome = session.prompt_task(&task, &cancel).await;
@@ -211,7 +209,6 @@ async fn run_turns(
             drop(reg);
             drop(session_slot);
             crate::kernel::jobs::notify_completion();
-            notify_completion();
             break;
         }
         let wake = !crate::kernel::jobs::owner_stopped(&parent_sid);
@@ -234,7 +231,6 @@ async fn run_turns(
             Frozen::Next(next_task) => {
                 drop(reg);
                 crate::kernel::jobs::notify_completion();
-                notify_completion();
                 session_opt = session_slot.take();
                 task = next_task;
             }
@@ -249,7 +245,6 @@ async fn run_turns(
                 mirror_settled(&job_id, &mirror_status);
                 drop(reg);
                 crate::kernel::jobs::notify_completion();
-                notify_completion();
                 break;
             }
         }

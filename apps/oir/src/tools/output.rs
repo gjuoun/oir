@@ -101,7 +101,8 @@ pub(crate) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
     }
     let (preview, total_lines) = preview(&content, policy.head, policy.tail);
     let note = format!(
-        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only its beginning and end are shown. The full output is saved at {}; {}.",
+        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only
+    its beginning and end are shown. The full output is saved at {}; {}.",
         content.len(),
         path.display(),
         policy.hint

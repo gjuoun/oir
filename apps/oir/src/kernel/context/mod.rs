@@ -26,4 +26,5 @@ pub use summary::*;
 pub use tokens::*;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/context/tests/mod.rs"]
 mod tests;

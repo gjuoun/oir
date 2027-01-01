@@ -22,53 +22,44 @@ export const BUCKETS: readonly BucketDef[] = [
 	{ id: "stopped", label: "Stopped · Unknown", tone: "muted" },
 ];
 
+const BUCKET_BY_STATUS: Readonly<Record<string, BucketId>> = {
+	running: "running",
+	queued: "queued",
+	done: "done",
+	error: "failed",
+	timeout: "failed",
+};
+
 export function bucketFor(status: string): BucketId {
-	switch ((status ?? "").trim().toLowerCase()) {
-		case "running":
-			return "running";
-		case "queued":
-			return "queued";
-		case "done":
-			return "done";
-		case "error":
-		case "timeout":
-			return "failed";
-		default:
-			return "stopped";
-	}
+	const key = (status ?? "").trim().toLowerCase();
+	return Object.hasOwn(BUCKET_BY_STATUS, key) ? BUCKET_BY_STATUS[key] : "stopped";
 }
+
+const TONE_BY_STATUS: Readonly<Record<string, Tone>> = {
+	running: "primary",
+	live: "primary",
+	connected: "primary",
+	queued: "warning",
+	connecting: "warning",
+	reconnecting: "warning",
+	done: "success",
+	error: "error",
+	timeout: "error",
+};
 
 export function toneForStatus(status: string): Tone {
-	switch ((status ?? "").trim().toLowerCase()) {
-		case "running":
-		case "live":
-		case "connected":
-			return "primary";
-		case "queued":
-		case "connecting":
-		case "reconnecting":
-			return "warning";
-		case "done":
-			return "success";
-		case "error":
-		case "timeout":
-			return "error";
-		default:
-			return "muted";
-	}
+	const key = (status ?? "").trim().toLowerCase();
+	return Object.hasOwn(TONE_BY_STATUS, key) ? TONE_BY_STATUS[key] : "muted";
 }
 
+const TONE_BY_CONNECTION: Readonly<Record<string, Tone>> = {
+	connected: "success",
+	connecting: "warning",
+	error: "error",
+};
+
 export function connectionTone(status: string): Tone {
-	switch (status) {
-		case "connected":
-			return "success";
-		case "connecting":
-			return "warning";
-		case "error":
-			return "error";
-		default:
-			return "muted";
-	}
+	return Object.hasOwn(TONE_BY_CONNECTION, status) ? TONE_BY_CONNECTION[status] : "muted";
 }
 
 export function countByBucket(rows: readonly RootSessionRow[]): Record<BucketId, number> {
@@ -93,30 +84,17 @@ export function totalCostMicro(rows: readonly RootSessionRow[]): number {
 export function relativeTime(ns: number, nowMs: number = Date.now()): string {
 	if (!ns || ns <= 0) return "—";
 	const ms = ns / 1_000_000;
-	const diff = Math.max(0, nowMs - ms);
-	const sec = Math.floor(diff / 1000);
-	if (sec < 60) return `${sec}s ago`;
-	const min = Math.floor(sec / 60);
-	if (min < 60) return `${min}m ago`;
-	const hr = Math.floor(min / 60);
-	if (hr < 24) return `${hr}h ago`;
-	const days = Math.floor(hr / 24);
-	if (days < 30) return `${days}d ago`;
+	let value = Math.floor(Math.max(0, nowMs - ms) / 1000);
+	for (const [limit, suffix] of [[60, "s"], [60, "m"], [24, "h"], [30, "d"]] as const) {
+		if (value < limit) return `${value}${suffix} ago`;
+		value = Math.floor(value / limit);
+	}
 	return new Date(ms).toISOString().slice(0, 10);
 }
 
 export function blockKey(block: RenderBlock): string {
-	switch (block.type) {
-		case "text":
-			return `text:${block.seq}`;
-		case "tool_call":
-			return `tool:${block.toolCallId}`;
-		case "run_started":
-		case "run_finished":
-			return `${block.type}:${block.seq}`;
-		case "custom":
-			return `custom:${block.seq}`;
-	}
+	if (block.type === "tool_call") return `tool:${block.toolCallId}`;
+	return `${block.type}:${block.seq}`;
 }
 
 export function stringifyValue(v: unknown): string {

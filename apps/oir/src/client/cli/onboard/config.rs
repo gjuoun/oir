@@ -13,10 +13,8 @@ use crate::kernel::catalog::Credential;
 /// unrelated keys. `model` is only set when currently unset/empty.
 pub(crate) fn build_config(mut existing: Map<String, Value>, answers: &Answers) -> Value {
     existing.insert("$schema".to_owned(), Value::String(SCHEMA_URL.to_owned()));
-    let model_unset = existing
-        .get("model")
-        .and_then(Value::as_str)
-        .is_none_or(|m| m.trim().is_empty());
+    let __c1 = existing.get("model").and_then(Value::as_str);
+    let model_unset = __c1.is_none_or(|m| m.trim().is_empty());
     if model_unset && let Some(first) = answers.models.first() {
         existing.insert("model".to_owned(), Value::String(first.clone()));
     }

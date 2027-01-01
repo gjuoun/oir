@@ -3,6 +3,7 @@
 //! payloads so the shared jobs rebuild produces the same projection
 //! the v2 writers would have written.
 
+use crate::kernel::wire::json::{sval, sval_opt};
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
@@ -14,22 +15,7 @@ fn payload_json(ev: &MappedEvent) -> Option<Value> {
 }
 
 fn job_id_of(payload: &Value) -> Option<&str> {
-    payload
-        .get("job_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-}
-
-/// Terminal report statuses, same vocabulary as
-/// `kernel::peer::job_report::peer_job_status`.
-fn report_status(raw: &str) -> &'static str {
-    match raw {
-        "completed" | "end_turn" | "" => "done",
-        "cancelled" => "cancelled",
-        "timeout" => "timeout",
-        "killed" => "killed",
-        _ => "error",
-    }
+    sval_opt(payload, "job_id").filter(|s| !s.is_empty())
 }
 
 fn bash_terminal(status: &str) -> Option<&'static str> {
@@ -112,16 +98,14 @@ pub(super) fn apply_job_columns(mapped: &mut Mapped) {
                 let Some(jid) = job_id_of(&payload) else {
                     continue;
                 };
-                let spawn = session_spawn
-                    .get(jid)
-                    .copied()
-                    .or_else(|| spawn_by_job.get(jid).copied());
+                let __c1 = session_spawn.get(jid).copied();
+                let spawn = __c1.or_else(|| spawn_by_job.get(jid).copied());
                 let Some(spawn_id) = spawn else {
                     continue;
                 };
-                let raw = payload.get("status").and_then(Value::as_str).unwrap_or("");
+                let raw = sval(&payload, "status");
                 ev.job_ref = Some(spawn_id);
-                ev.job_status = Some(report_status(raw).to_owned());
+                ev.job_status = Some(crate::kernel::peer::peer_job_status(raw).to_owned());
             }
             _ => {}
         }

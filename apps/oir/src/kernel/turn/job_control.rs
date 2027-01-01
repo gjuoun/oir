@@ -4,6 +4,8 @@
 use super::agent_control::kill_agent;
 use super::*;
 use crate::kernel::jobs::{JobDetail, JobKind, JobState};
+use crate::kernel::store::Event;
+use crate::kernel::wire::json::{sval, sval_opt};
 
 const DEFAULT_TAIL_LINES: usize = 50;
 const MAX_TAIL_LINES: usize = 1000;
@@ -11,19 +13,10 @@ const RUNNING_HINT: &str =
     "[still running — do not poll; end your turn and the completion arrives as a result message]";
 
 fn kind_name(kind: JobKind) -> &'static str {
-    match kind {
-        JobKind::Bash => "bash",
-        JobKind::Agent => "agent",
-        JobKind::Peer => "peer",
-    }
+    ["bash", "agent", "peer"][kind as usize]
 }
 fn state_name(state: JobState) -> &'static str {
-    match state {
-        JobState::Queued => "queued",
-        JobState::Running => "running",
-        JobState::Done => "done",
-        JobState::Cancelled => "cancelled",
-    }
+    ["queued", "running", "done", "cancelled"][state as usize]
 }
 fn unknown(id: &str) -> String {
     format!("unknown job \"{id}\"")
@@ -54,27 +47,18 @@ pub(super) fn job_list(parent_sid: &str) -> Result<String, String> {
         .join("\n"))
 }
 
-fn last_lines(text: &str, n: usize) -> String {
-    if n == 0 {
-        return String::new();
-    }
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(n);
-    lines[start..].join("\n")
-}
-
 fn event_text(payload: &str) -> String {
     let Ok(v) = serde_json::from_str::<Value>(payload) else {
         return String::new();
     };
-    if let Some(t) = v.get("text").and_then(Value::as_str) {
+    if let Some(t) = sval_opt(&v, "text") {
         return t.to_owned();
     }
     let mut out = String::new();
     if let Some(content) = v.get("content").and_then(Value::as_array) {
         for blk in content {
-            if blk.get("type").and_then(Value::as_str) == Some("text")
-                && let Some(t) = blk.get("text").and_then(Value::as_str)
+            if sval_opt(blk, "type") == Some("text")
+                && let Some(t) = sval_opt(blk, "text")
             {
                 out.push_str(t);
                 out.push('\n');
@@ -84,42 +68,47 @@ fn event_text(payload: &str) -> String {
     out.trim_end_matches('\n').to_owned()
 }
 
-fn agent_tail(store: &Store, job_id: &str, n: usize) -> Result<String, String> {
-    let events = store
-        .head_path(job_id)
-        .map_err(|e| format!("store error: {e}"))?;
-    let mut parts: Vec<String> = Vec::new();
+fn collect_parts(
+    store: &Store,
+    job_id: &str,
+    mut pick: impl FnMut(&Event, &mut Vec<String>),
+) -> Result<Vec<String>, String> {
+    let __c1 = store.head_path(job_id);
+    let events = __c1.map_err(|e| format!("store error: {e}"))?;
+    let mut parts = Vec::new();
     for ev in &events {
+        pick(ev, &mut parts);
+    }
+    Ok(parts)
+}
+
+fn agent_tail(store: &Store, job_id: &str, n: usize) -> Result<String, String> {
+    let parts = collect_parts(store, job_id, |ev, parts| {
         if ev.kind == kind::USER || ev.kind == kind::ASSISTANT {
             let t = event_text(&ev.payload);
             if !t.is_empty() {
                 parts.push(t);
             }
         }
-    }
-    Ok(last_lines(&parts.join("\n"), n))
+    })?;
+    Ok(crate::tools::shell::tail_lines(&parts.join("\n"), n))
 }
 
 fn peer_tail(store: &Store, job_id: &str, n: usize) -> Result<String, String> {
-    let events = store
-        .head_path(job_id)
-        .map_err(|e| format!("store error: {e}"))?;
-    let mut parts: Vec<String> = Vec::new();
-    for ev in &events {
-        if ev.kind == kind::PEER_TURN {
-            let Ok(v) = serde_json::from_str::<Value>(&ev.payload) else {
-                continue;
-            };
+    let parts = collect_parts(store, job_id, |ev, parts| {
+        if ev.kind == kind::PEER_TURN
+            && let Ok(v) = serde_json::from_str::<Value>(&ev.payload)
+        {
             for field in ["task", "report"] {
-                if let Some(t) = v.get(field).and_then(Value::as_str)
+                if let Some(t) = sval_opt(&v, field)
                     && !t.is_empty()
                 {
                     parts.push(t.to_owned());
                 }
             }
         }
-    }
-    Ok(last_lines(&parts.join("\n"), n))
+    })?;
+    Ok(crate::tools::shell::tail_lines(&parts.join("\n"), n))
 }
 
 /// Inspect one owned job: header, present fields, then a live tail read
@@ -202,9 +191,7 @@ pub(super) async fn job_kill(
 }
 
 fn required_id(input: &Value, tool: &str) -> Result<String, String> {
-    input
-        .get("job_id")
-        .and_then(Value::as_str)
+    sval_opt(input, "job_id")
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
         .ok_or_else(|| format!("job_id is required for {tool}"))
@@ -237,7 +224,7 @@ pub(super) async fn run_job_tool(
             parse_tail(input),
         ),
         "job_kill" => job_kill(store, parent_sid, &required_id(input, "job_kill")?).await,
-        "process" => match input.get("action").and_then(Value::as_str).unwrap_or("") {
+        "process" => match sval(input, "action") {
             "list" => job_list(parent_sid),
             "status" => job_status(
                 store,

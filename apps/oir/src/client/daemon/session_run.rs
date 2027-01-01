@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::client::cli::PromptParts;
-use crate::client::cli::{ensure_session, select_turn_model};
+use crate::client::cli::ensure_session;
 use crate::kernel::config::Config;
 use crate::kernel::store::Store;
 
@@ -24,26 +24,9 @@ pub(super) fn runtime_error(emit: &mut dyn FnMut(Line), message: String) {
 }
 
 fn open_store(cfg: &Config, shared: &Shared, emit: &mut dyn FnMut(Line)) -> Option<Store> {
-    if let Some(parent) = cfg.db.parent()
-        && !parent.as_os_str().is_empty()
-        && let Err(e) = std::fs::create_dir_all(parent)
-    {
-        runtime_error(
-            emit,
-            format!("failed to create db directory {}: {e}", parent.display()),
-        );
-        return None;
-    }
-    match shared.store(cfg) {
-        Ok(store) => Some(store),
-        Err(e) => {
-            runtime_error(
-                emit,
-                format!("failed to open db {}: {e:?}", cfg.db.display()),
-            );
-            None
-        }
-    }
+    super::session_control::open_store(cfg, shared)
+        .map_err(|message| runtime_error(emit, message))
+        .ok()
 }
 
 /// Runs a client Run request: creates/resumes the session, streams its turns,
@@ -66,7 +49,11 @@ pub(crate) async fn run_session(
             return;
         }
     };
-    if let Ok(Some(info)) = store.get_session(&sid)
+    // A session ensure_session just created has no parent; only a resumed
+    // one (`--session <id>` / `-c`) can be a child session.
+    let resumed = cfg.session.is_some() || cfg.continue_last;
+    if resumed
+        && let Ok(Some(info)) = store.get_session(&sid)
         && !info.parent_session.is_empty()
     {
         runtime_error(emit, child_session_hint(&info));
@@ -86,8 +73,7 @@ pub(crate) async fn run_session(
     };
     // S3: record model/effort on the row only for a run that was
     // neither rejected as a child session nor turned away as busy.
-    let (cfg_model, _) = select_turn_model(cfg);
-    let _ = store.set_run_config(&sid, cfg_model.as_deref().unwrap_or_default(), &cfg.effort);
+    let _ = store.set_run_config(&sid, cfg.model.as_deref().unwrap_or_default(), &cfg.effort);
     run_turns(cfg, shared, &sid, lease, Some(prompt.joined()), emit).await;
 }
 
@@ -151,9 +137,6 @@ async fn run_turns(
                 let jobs_n = crate::kernel::jobs::completion_notified();
                 tokio::pin!(jobs_n);
                 jobs_n.as_mut().enable();
-                let peer_n = crate::kernel::peer::completion_notified();
-                tokio::pin!(peer_n);
-                peer_n.as_mut().enable();
                 let changed = shared.sessions.changed();
                 let changed_n = changed.notified();
                 tokio::pin!(changed_n);
@@ -167,7 +150,6 @@ async fn run_turns(
                 }
                 tokio::select! {
                     () = &mut jobs_n => {}
-                    () = &mut peer_n => {}
                     () = &mut changed_n => {}
                     () = lease.token.cancelled() => {}
                 }

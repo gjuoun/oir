@@ -1,12 +1,13 @@
-//! HTTP server lifecycle: axum on its own multi-thread runtime in a
-//! dedicated OS thread, bound to `127.0.0.1:0` (OS-assigned port).
+//! HTTP server lifecycle: hand-rolled HTTP/1.1 on its own
+//! current-thread runtime in a dedicated OS thread, bound to
+//! `127.0.0.1:0` (OS-assigned port).
 //!
 //! The daemon itself stays on its current-thread `LocalSet` runtime
-//! (spawn_local tasks, `Rc<Notify>`); axum/hyper futures need `Send`,
-//! so the HTTP plane runs beside it instead of forcing a daemon-wide
-//! runtime migration. The two planes share state read-wise: HTTP
-//! handlers resolve the shared `Store` through `Shared` (daemon config
-//! dir's default config) and subscribe to that store's hub.
+//! (spawn_local tasks, `Rc<Notify>`), so the HTTP plane runs beside it
+//! instead of forcing a daemon-wide runtime migration. The two planes
+//! share state read-wise: HTTP handlers resolve the shared `Store`
+//! through `Shared` (daemon config dir's default config) and
+//! subscribe to that store's hub.
 //!
 //! The bound port and bearer token are readable from
 //! [`HttpHandle::addr`] / [`HttpHandle::port`] / [`HttpHandle::token`]
@@ -22,17 +23,16 @@ use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
-use super::http::{HttpState, StoreSource, router};
+use super::http::{HttpState, StoreSource};
 use super::shared::Shared;
 use crate::kernel::config::CliOverrides;
 
-const GRACEFUL_TIMEOUT: Duration = Duration::from_secs(2);
 static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Handle to the running HTTP plane. `stop` signals graceful shutdown
@@ -106,9 +106,8 @@ fn random_token() -> String {
             return hex(&buf);
         }
     }
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+    let __c1 = SystemTime::now().duration_since(UNIX_EPOCH);
+    let nanos = __c1.map_or(0, |d| d.as_nanos());
     let n = TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut hasher = Sha256::new();
     hasher.update(format!("{}:{}:{n}", std::process::id(), nanos).as_bytes());
@@ -144,7 +143,7 @@ pub(crate) fn daemon_state(
     (HttpState::new(token.clone(), source), token)
 }
 
-/// Binds `127.0.0.1:0` synchronously, spawns the axum thread, and
+/// Binds `127.0.0.1:0` synchronously, spawns the HTTP thread, and
 /// (optionally) writes daemon.json. Returns readable addr/port/token.
 pub(crate) fn spawn_http(state: HttpState, daemon_json: Option<PathBuf>) -> io::Result<HttpHandle> {
     let listener = StdTcpListener::bind("127.0.0.1:0")?;
@@ -153,36 +152,29 @@ pub(crate) fn spawn_http(state: HttpState, daemon_json: Option<PathBuf>) -> io::
     let token = state.token().to_owned();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let join = std::thread::spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
         else {
             return;
         };
         rt.block_on(async move {
-            use std::future::IntoFuture as _;
-
             let Ok(listener) = TcpListener::from_std(listener) else {
                 return;
             };
-            // Two-phase: `serve` runs until the shutdown signal, and
-            // only the post-signal drain is bounded by GRACEFUL_TIMEOUT
-            // (idle SSE streams must not hang daemon exit). Wrapping the
-            // whole serve in that timeout would kill the HTTP plane
-            // GRACEFUL_TIMEOUT after startup.
-            let mut graceful_rx = shutdown_rx.clone();
-            let graceful = async move {
-                let _ = graceful_rx.changed().await;
-            };
-            let mut serve = Box::pin(
-                axum::serve(listener, router(state))
-                    .with_graceful_shutdown(graceful)
-                    .into_future(),
-            );
-            tokio::select! {
-                _ = &mut serve => {}
-                _ = shutdown_rx.changed() => {
-                    let _ = tokio::time::timeout(GRACEFUL_TIMEOUT, &mut serve).await;
+            // Runs until the shutdown signal; dropping the runtime
+            // cancels every open connection (idle SSE streams cannot
+            // hang daemon exit).
+            loop {
+                tokio::select! {
+                    _ = shutdown_rx.changed() => break,
+                    accepted = listener.accept() => {
+                        let Ok((stream, _peer)) = accepted else { continue };
+                        let state = state.clone();
+                        tokio::task::spawn(async move {
+                            super::http::serve_conn(stream, state).await;
+                        });
+                    }
                 }
             }
         });
@@ -211,35 +203,8 @@ pub(crate) fn spawn_for_daemon(
 }
 
 fn write_daemon_json(path: &Path, addr: SocketAddr, token: &str) {
-    use std::io::Write as _;
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let body = serde_json::json!({
-        "addr": addr.to_string(),
-        "port": addr.port(),
-        "token": token,
-        "pid": std::process::id(),
-    });
+    let body = serde_json::json!({"addr":addr.to_string(),"port":addr.port(),"token":token,"pid":std::process::id(),});
     // Atomic 0600 write (temp file + rename), matching the global
     // registry at ~/.oir/daemon.json (OIR-191).
-    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    #[allow(unused_mut)]
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    if let Ok(mut file) = options.open(&tmp)
-        && file.write_all(body.to_string().as_bytes()).is_ok()
-    {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        }
-        let _ = std::fs::rename(&tmp, path);
-    }
+    let _ = super::registry::write_atomic_private(path, &body.to_string());
 }

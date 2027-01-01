@@ -12,7 +12,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex as TokioMutex;
 
 use super::protocol::RequestError;
-use super::rpc::{first_line, rpc_outcome};
+use super::rpc::{first_line, rpc_outcome, rpc_request_body};
 
 /// Tail of stderr kept for error messages.
 const STDERR_CAP: usize = 8192;
@@ -170,12 +170,7 @@ impl StdioConn {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let body = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
+        let body = rpc_request_body(id, method, &params);
         self.write_msg(&body).await?;
         if let Ok(result) = tokio::time::timeout(timeout, self.read_response(id, method)).await {
             result

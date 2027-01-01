@@ -7,9 +7,11 @@
 mod block;
 mod build;
 #[cfg(test)]
+#[path = "../../../../tests/unit/kernel/wire/anthropic/cache_last_tests.rs"]
 mod cache_last_tests;
 mod parser;
 #[cfg(test)]
+#[path = "../../../../tests/unit/kernel/wire/anthropic/tests.rs"]
 mod tests;
 
 pub use build::build_request;

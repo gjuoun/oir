@@ -82,6 +82,16 @@ impl Store {
         Ok(ev)
     }
 
+    /// Append a JSON-valued payload with default options.
+    pub fn append_json(
+        &mut self,
+        sid: &str,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Result<Event, StoreError> {
+        self.append(sid, kind, &payload.to_string(), AppendOptions::default())
+    }
+
     /// Writes all pending appends to SQLite in one transaction.
     pub fn flush(&mut self) -> Result<(), StoreError> {
         let mut state = self.lock_state();
@@ -115,6 +125,7 @@ impl Store {
     pub fn set_head(&mut self, sid: &str, head: Option<i64>) -> Result<(), StoreError> {
         let mut state = self.lock_state();
         state.flush_locked()?;
+        state.rewinds += 1;
         let Some(canonical) = state.resolve_session(sid)? else {
             return Err(StoreError::NotFound);
         };
@@ -179,19 +190,14 @@ impl Store {
         }
         let limit_i = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut state = self.lock_state();
-        let canonical = state
-            .resolve_session(sid)?
-            .unwrap_or_else(|| sid.to_string());
-        let mut out: Vec<Event> = Vec::new();
-        {
-            let mut stmt = state.conn.prepare_cached(&format!(
-                "SELECT {EVENT_COLS} FROM events WHERE session_id = ?1 AND seq > ?2                  ORDER BY seq ASC LIMIT ?3"
-            ))?;
-            let rows = stmt.query_map(params![canonical, after_seq, limit_i], read_event)?;
-            for row in rows {
-                out.push(row?);
-            }
-        }
+        let __c1 = state.resolve_session(sid)?;
+        let canonical = __c1.unwrap_or_else(|| sid.to_string());
+        let mut stmt = state.conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLS} FROM events WHERE session_id = ?1 AND seq > ?2                  ORDER BY seq ASC LIMIT ?3"
+        ))?;
+        let mut out: Vec<Event> = stmt
+            .query_map(params![canonical, after_seq, limit_i], read_event)?
+            .collect::<Result<_, _>>()?;
         for p in &state.pending {
             if p.ev.session_id == canonical && p.ev.seq > after_seq {
                 out.push(p.ev.clone());
@@ -209,16 +215,12 @@ impl Store {
         }
         let limit_i = i64::try_from(limit).unwrap_or(i64::MAX);
         let state = self.lock_state();
-        let mut out: Vec<Event> = Vec::new();
-        {
-            let mut stmt = state.conn.prepare_cached(&format!(
-                "SELECT {EVENT_COLS} FROM events WHERE id > ?1 ORDER BY id ASC LIMIT ?2"
-            ))?;
-            let rows = stmt.query_map(params![after_id, limit_i], read_event)?;
-            for row in rows {
-                out.push(row?);
-            }
-        }
+        let mut stmt = state.conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLS} FROM events WHERE id > ?1 ORDER BY id ASC LIMIT ?2"
+        ))?;
+        let mut out: Vec<Event> = stmt
+            .query_map(params![after_id, limit_i], read_event)?
+            .collect::<Result<_, _>>()?;
         for p in &state.pending {
             if p.ev.id > after_id {
                 out.push(p.ev.clone());
@@ -258,6 +260,21 @@ impl State {
         }
         Ok(out)
     }
+
+    /// Persisted events of one session with seq > after_seq, ascending.
+    pub(super) fn events_after_seq_db(
+        &self,
+        canonical: &str,
+        after_seq: i64,
+    ) -> Result<Vec<Event>, StoreError> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {EVENT_COLS} FROM events WHERE session_id = ?1 AND seq > ?2 ORDER BY seq ASC"
+        ))?;
+        let out = stmt
+            .query_map(params![canonical, after_seq], read_event)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(out)
+    }
 }
 
 /// Root-to-leaf persisted path ending at leaf, ordered by the depth column.
@@ -265,10 +282,8 @@ fn db_path(conn: &Connection, leaf: i64) -> Result<Vec<Event>, StoreError> {
     let mut stmt = conn.prepare_cached(&format!(
         "WITH RECURSIVE path(id) AS (            SELECT id FROM events WHERE id = ?1            UNION ALL            SELECT e.parent_id FROM events e JOIN path p ON e.id = p.id              WHERE e.parent_id IS NOT NULL          ) SELECT {EVENT_COLS} FROM events JOIN path USING(id) ORDER BY depth ASC"
     ))?;
-    let rows = stmt.query_map(params![leaf], read_event)?;
-    let mut out = Vec::new();
-    for row in rows {
-        out.push(row?);
-    }
+    let out = stmt
+        .query_map(params![leaf], read_event)?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(out)
 }

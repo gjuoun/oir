@@ -1,56 +1,17 @@
 //! Root-only system-prompt sections: `<cwd>` at the very end (the working
 //! directory may change, so it stays out of the cached prefix).
 
-use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
-
-use super::project_context::{CANDIDATES, resolve_abs};
 
 /// Render the root `<cwd>` section: the turn's working directory (absolute).
 pub(crate) fn cwd_section(cwd: &str) -> String {
     format!("<cwd>\n{cwd}\n</cwd>")
 }
 
-/// Metadata fingerprint (path + len + mtime_ns) of every context-file
-/// candidate in the global config dir and from cwd up to the filesystem
-/// root. Editing AGENTS.md / CLAUDE.md therefore misses the daemon's
-/// cached bundle exactly like an edited config.json does.
-pub(crate) fn context_fingerprint(cwd: &Path, env: &BTreeMap<String, String>) -> String {
+/// Metadata fingerprint (path + len + mtime_ns) of one file; `missing` when absent.
+pub(crate) fn meta_fp(path: &Path) -> String {
     let mut fp = String::new();
-    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(agent_dir) = crate::kernel::config::config_dir_from(env) {
-        dirs.push(resolve_abs(&agent_dir));
-    }
-    let mut current = resolve_abs(cwd);
-    loop {
-        dirs.push(current.clone());
-        let Some(parent) = current.parent() else {
-            break;
-        };
-        if parent == current {
-            break;
-        }
-        current = parent.to_path_buf();
-    }
-    for dir in dirs {
-        for name in CANDIDATES {
-            fp.push_str(&meta_fp(&dir.join(name)));
-        }
-    }
+    let meta = std::fs::metadata(path).ok();
+    super::project_context::push_meta_fp(&mut fp, path, meta.as_ref());
     fp
-}
-
-fn meta_fp(path: &Path) -> String {
-    match std::fs::metadata(path) {
-        Ok(m) => {
-            let ns = m
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            format!("{}:{}:{};", path.display(), m.len(), ns)
-        }
-        Err(_) => format!("{}:missing;", path.display()),
-    }
 }

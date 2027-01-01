@@ -1,5 +1,6 @@
 //! Per-tool argument display and interactive tool-block rendering.
 
+use crate::kernel::wire::json::sval_opt;
 use std::io::{self, Write};
 
 use serde_json::Value;
@@ -55,10 +56,7 @@ fn read_display(input: &Value) -> Option<String> {
 
 fn process_display(input: &Value) -> Option<String> {
     let action = text(input, "action")?;
-    let job = input
-        .get("job_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty());
+    let job = sval_opt(input, "job_id").filter(|s| !s.is_empty());
     Some(match job {
         Some(job) => format!("{action} {job}"),
         None => action,

@@ -32,29 +32,20 @@ use super::types::Event;
 pub const HUB_CAPACITY: usize = 256;
 
 /// Why a hub receive failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HubRecvError {
     /// This receiver fell behind: the ring discarded this many events.
     /// The next receive continues at the oldest retained event; re-read
     /// the gap via `events_after_seq` / `since_seq`.
+    #[error("hub receiver lagged by {0} events")]
     Lagged(u64),
     /// All hub senders are gone (every `Store` clone was dropped).
+    #[error("hub closed")]
     Closed,
     /// `try_recv` on an empty ring (returned only by `try_recv`).
+    #[error("hub receiver empty")]
     Empty,
 }
-
-impl fmt::Display for HubRecvError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            HubRecvError::Lagged(n) => write!(f, "hub receiver lagged by {n} events"),
-            HubRecvError::Closed => write!(f, "hub closed"),
-            HubRecvError::Empty => write!(f, "hub receiver empty"),
-        }
-    }
-}
-
-impl std::error::Error for HubRecvError {}
 
 /// Broadcast hub shared by every clone of one opened [`Store`]. Cheap
 /// to clone; all clones publish/subscribe on the same channel.

@@ -1,3 +1,4 @@
+use crate::kernel::wire::json::{bval, sval};
 use std::process::ExitStatus;
 
 use serde_json::Value;
@@ -25,18 +26,11 @@ const KNOWN_LONG_MARKERS: [&str; 6] = [
 ];
 
 pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
-    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+    let command = sval(input, "command");
     if command.is_empty() {
         return ToolOutput::err("command is required");
     }
-    let background = input
-        .get("background")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || input
-            .get("run_in_background")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+    let background = bval(input, "background") || bval(input, "run_in_background");
     let call_timeout_ms = match input.get("timeout_ms") {
         None | Some(Value::Null) => None,
         Some(v) => match v.as_u64() {
@@ -223,46 +217,5 @@ pub(crate) fn exit_code(status: Option<ExitStatus>) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn known_long_commands_get_the_5s_probe() {
-        let ctx = ToolCtx::default();
-        for command in [
-            "cargo test -p oir -- context_effective_threshold 2>&1 | tail -50",
-            "cargo build -p oir > /tmp/oir-build.log 2>&1",
-            "cargo check -p oir --all-targets 2>&1 | tail -20",
-            "cargo clippy -p oir",
-            "CI_ENV=/x bash scripts/check.sh",
-            "bun run scripts/feature-gate.ts . 113 build",
-        ] {
-            assert_eq!(
-                foreground_timeout_ms(command, &ctx),
-                LONG_COMMAND_PROBE_MS,
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn ordinary_commands_keep_the_30s_cap() {
-        let ctx = ToolCtx::default();
-        for command in ["echo ok", "grep -rn foo crates", "sleep 0.1; echo ok"] {
-            assert_eq!(
-                foreground_timeout_ms(command, &ctx),
-                DEFAULT_BASH_TIMEOUT_MS,
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_seam_wins_over_the_long_probe() {
-        let ctx = ToolCtx {
-            bash_timeout_ms: Some(150),
-            ..Default::default()
-        };
-        assert_eq!(foreground_timeout_ms("cargo test -p oir", &ctx), 150);
-    }
-}
+#[path = "../../../tests/unit/tools/files/bash_inline_tests.rs"]
+mod tests;

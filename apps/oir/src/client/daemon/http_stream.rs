@@ -14,29 +14,22 @@
 //! - The hub subscription is created *before* replay is read, so events
 //!   committed during replay arrive live as well and are deduplicated
 //!   by global id. A lagged hub receiver refills from `events_after_id`.
-//! - Heartbeat: axum `KeepAlive` comment frames (`: heartbeat`) at the
-//!   configured interval keep idle streams alive.
+//! - Heartbeat: comment frames (`: heartbeat`) at the configured
+//!   interval keep idle streams alive.
 
 use std::collections::VecDeque;
 
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpStream;
 
-use super::http::{HttpState, err_response};
-use super::http_shapes::agui_event;
 use crate::kernel::store::{Event, HubReceiver, HubRecvError, Store};
+use crate::kernel::wire::json::sval_opt;
+
+use super::http::{HttpState, err_response, query_int, send, store_err};
+use super::http_shapes::agui_event;
+use super::http_wire::{Request, Response, cors_headers, write_head};
 
 const REPLAY_LIMIT: usize = 10_000;
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct StreamQuery {
-    pub since_id: Option<i64>,
-    pub since_seq: Option<i64>,
-    pub session_id: Option<String>,
-}
 
 struct StreamState {
     store: Store,
@@ -46,25 +39,10 @@ struct StreamState {
     session_id: Option<String>,
 }
 
-fn sse_frame(ev: &Event) -> SseEvent {
-    let value = agui_event(ev);
-    let ty = value
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("CUSTOM")
-        .to_owned();
-    SseEvent::default()
-        .id(ev.id.to_string())
-        .event(ty)
-        .data(value.to_string())
-}
-
 impl StreamState {
     fn refill(&mut self) -> Result<(), String> {
-        let mut events = self
-            .store
-            .events_after_id(self.last_id, REPLAY_LIMIT)
-            .map_err(|e| e.to_string())?;
+        let __c1 = self.store.events_after_id(self.last_id, REPLAY_LIMIT);
+        let mut events = __c1.map_err(|e| e.to_string())?;
         if let Some(sid) = &self.session_id {
             events.retain(|e| &e.session_id == sid);
         }
@@ -73,58 +51,74 @@ impl StreamState {
     }
 }
 
-fn parse_last_event_id(headers: &HeaderMap) -> Result<Option<i64>, Response> {
-    let Some(raw) = headers.get("last-event-id") else {
+fn parse_last_event_id(req: &Request) -> Result<Option<i64>, Response> {
+    let Some(raw) = req.header("last-event-id") else {
         return Ok(None);
     };
-    let raw = raw
-        .to_str()
-        .map_err(|_| err_response(StatusCode::BAD_REQUEST, "invalid Last-Event-ID header"))?;
     raw.trim()
         .parse::<i64>()
         .map(Some)
-        .map_err(|_| err_response(StatusCode::BAD_REQUEST, "invalid Last-Event-ID header"))
+        .map_err(|_| err_response(400, "invalid Last-Event-ID header"))
+}
+
+/// One SSE frame, byte-identical to axum's `Event` (id, event, data).
+fn sse_frame(ev: &Event) -> String {
+    let value = agui_event(ev);
+    let ty = sval_opt(&value, "type").unwrap_or("CUSTOM");
+    format!("id: {}\nevent: {ty}\ndata: {value}\n\n", ev.id)
+}
+
+async fn write_frame(stream: &mut TcpStream, frame: &str) -> std::io::Result<()> {
+    stream.write_all(frame.as_bytes()).await?;
+    stream.flush().await
 }
 
 pub(crate) async fn stream_handler(
-    State(state): State<HttpState>,
-    headers: HeaderMap,
-    Query(query): Query<StreamQuery>,
-) -> Response {
+    stream: &mut TcpStream,
+    state: &HttpState,
+    req: &Request,
+    origin: Option<&str>,
+    head_only: bool,
+) {
     let store = match state.store() {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return send(stream, resp, origin, head_only).await,
     };
-    let header_cursor = match parse_last_event_id(&headers) {
+    let header_cursor = match parse_last_event_id(req) {
         Ok(c) => c,
-        Err(resp) => return resp,
+        Err(resp) => return send(stream, resp, origin, head_only).await,
     };
-    let cursor = header_cursor.or(query.since_id);
-    if query.session_id.is_none() && query.since_seq.is_some() {
-        return err_response(
-            StatusCode::BAD_REQUEST,
+    let (since_id, since_seq) = match (
+        query_int::<i64>(req, "since_id"),
+        query_int::<i64>(req, "since_seq"),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(r), _) | (_, Err(r)) => return send(stream, r, origin, head_only).await,
+    };
+    let session_id = req.query("session_id").map(str::to_owned);
+    let cursor = header_cursor.or(since_id);
+    if session_id.is_none() && since_seq.is_some() {
+        let resp = err_response(
+            400,
             "since_seq is a per-session cursor: pass session_id with since_seq, \
              or resume the global stream with Last-Event-ID / since_id",
         );
+        return send(stream, resp, origin, head_only).await;
     }
     // Subscribe BEFORE replay (subscribe_since ordering): anything
     // committed during replay lands in the live ring too and is
     // deduplicated by global id below.
     let live = store.subscribe();
-    let (canonical, replay) = if let Some(sid) = &query.session_id {
+    let (canonical, replay) = if let Some(sid) = &session_id {
         let summary = match store.session_summary(sid) {
             Ok(Some(s)) => s,
             Ok(None) => {
-                return err_response(StatusCode::NOT_FOUND, format!("unknown session: {sid}"));
+                let resp = err_response(404, format!("unknown session: {sid}"));
+                return send(stream, resp, origin, head_only).await;
             }
-            Err(e) => {
-                return err_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("store error: {e}"),
-                );
-            }
+            Err(e) => return send(stream, store_err(e), origin, head_only).await,
         };
-        let since_seq = query.since_seq.unwrap_or(0);
+        let since_seq = since_seq.unwrap_or(0);
         match store.events_after_seq(&summary.id, since_seq, REPLAY_LIMIT) {
             Ok(mut events) => {
                 if let Some(after) = cursor {
@@ -132,39 +126,48 @@ pub(crate) async fn stream_handler(
                 }
                 (Some(summary.id), events)
             }
-            Err(e) => {
-                return err_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("store error: {e}"),
-                );
-            }
+            Err(e) => return send(stream, store_err(e), origin, head_only).await,
         }
     } else {
         match store.events_after_id(cursor.unwrap_or(0), REPLAY_LIMIT) {
             Ok(events) => (None, events),
-            Err(e) => {
-                return err_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("store error: {e}"),
-                );
-            }
+            Err(e) => return send(stream, store_err(e), origin, head_only).await,
         }
     };
     let last_id = replay.last().map_or_else(|| cursor.unwrap_or(0), |e| e.id);
-    let initial = StreamState {
+    let mut st = StreamState {
         store,
         live,
         buffered: replay.into(),
         last_id,
         session_id: canonical,
     };
-    let stream = futures_util::stream::unfold(initial, |mut st| async move {
-        loop {
-            if let Some(ev) = st.buffered.pop_front() {
-                st.last_id = st.last_id.max(ev.id);
-                return Some((Ok::<SseEvent, std::convert::Infallible>(sse_frame(&ev)), st));
+    let mut headers: Vec<(&str, &str)> = vec![
+        ("content-type", "text/event-stream"),
+        ("cache-control", "no-cache"),
+    ];
+    if let Some(origin) = origin {
+        headers.extend(cors_headers(origin));
+    }
+    if write_head(stream, 200, &headers).await.is_err() || head_only {
+        return;
+    }
+    let heartbeat = state.heartbeat();
+    loop {
+        if let Some(ev) = st.buffered.pop_front() {
+            st.last_id = st.last_id.max(ev.id);
+            if write_frame(stream, &sse_frame(&ev)).await.is_err() {
+                return;
             }
-            match st.live.recv().await {
+            continue;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(heartbeat) => {
+                if write_frame(stream, ": heartbeat\n\n").await.is_err() {
+                    return;
+                }
+            }
+            msg = st.live.recv() => match msg {
                 Ok(ev) => {
                     if ev.id <= st.last_id {
                         continue;
@@ -175,20 +178,18 @@ pub(crate) async fn stream_handler(
                         continue;
                     }
                     st.last_id = ev.id;
-                    return Some((Ok::<SseEvent, std::convert::Infallible>(sse_frame(&ev)), st));
+                    if write_frame(stream, &sse_frame(&ev)).await.is_err() {
+                        return;
+                    }
                 }
                 Err(HubRecvError::Lagged(_)) => {
                     if st.refill().is_err() {
-                        return None;
+                        return;
                     }
                 }
-                Err(HubRecvError::Closed) => return None,
+                Err(HubRecvError::Closed) => return,
                 Err(HubRecvError::Empty) => unreachable!("async recv never yields Empty"),
             }
         }
-    });
-    let heartbeat = state.heartbeat();
-    Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(heartbeat).text("heartbeat"))
-        .into_response()
+    }
 }

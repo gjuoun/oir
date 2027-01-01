@@ -35,11 +35,5 @@ pub(super) fn report_path(is_text: bool, text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::report_path;
-
-    #[test]
-    fn text_mode_skips_report_path() {
-        assert_eq!(report_path(true, "hello"), "");
-    }
-}
+#[path = "../../../tests/unit/client/daemon/turn_helpers_inline_tests.rs"]
+mod tests;

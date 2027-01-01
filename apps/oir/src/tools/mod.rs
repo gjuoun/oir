@@ -21,6 +21,7 @@ mod specs;
 mod types;
 
 #[cfg(test)]
+#[path = "../../tests/unit/tools/tests/mod.rs"]
 mod tests;
 
 pub use exec::execute;

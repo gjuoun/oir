@@ -27,7 +27,11 @@ pub(crate) struct Bundle {
 impl Bundle {
     /// Build a bundle for cfg; `hooks` is cloned once per bundle. Tool
     /// defs are built lazily by the first turn's step, not here.
-    pub(crate) fn build(cfg: &Config, _env: &BTreeMap<String, String>) -> Arc<Bundle> {
+    pub(crate) fn build(
+        cfg: &Config,
+        _env: &BTreeMap<String, String>,
+        project_context: Option<Arc<str>>,
+    ) -> Arc<Bundle> {
         let system_prompt: Arc<str> = Arc::from(agent::system_prompt());
         let append_system_prompt: Option<Arc<str>> =
             cfg.append_system_prompt.as_deref().map(Arc::from);
@@ -42,6 +46,7 @@ impl Bundle {
                 &cfg.peer_templates,
                 &cfg.peer_errors,
                 cfg.peer_max_parallel,
+                project_context,
             )
         });
         Arc::new(Bundle {
@@ -50,6 +55,19 @@ impl Bundle {
             hooks: Arc::new(cfg.hooks.clone()),
             root_system,
         })
+    }
+}
+
+/// Background first-touch rehearsal: throwaway migration-free load/bundle.
+pub(crate) fn warmup_all() {
+    crate::kernel::store::warmup();
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if let Ok(cfg) = crate::kernel::config::load_base(&cwd, &env, false) {
+        let agent_dir = crate::kernel::config::config_dir_from(&env);
+        let (files, _) = turn::load_with_fingerprint(&cfg.cwd, agent_dir.as_deref());
+        let project_context = turn::render_project_context(&files).map(Arc::from);
+        let _bundle = Bundle::build(&cfg, &env, project_context);
     }
 }
 
@@ -66,14 +84,13 @@ fn append_targets() -> &'static TargetMemo {
     MEMO.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub(super) fn append_file_fp(config_path: &Path, fp: &mut String) {
-    let meta = super::shared::file_fp(config_path);
+pub(super) fn append_file_fp(config_path: &Path, meta: &str, fp: &mut String) {
     let cached = {
         let map = append_targets()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.get(config_path)
-            .and_then(|(seen, target)| (seen == &meta).then(|| target.clone()))
+            .and_then(|(seen, target)| (seen == meta).then(|| target.clone()))
     };
     let target = if let Some(hit) = cached {
         hit
@@ -82,16 +99,19 @@ pub(super) fn append_file_fp(config_path: &Path, fp: &mut String) {
         append_targets()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(config_path.to_path_buf(), (meta, parsed.clone()));
+            .insert(config_path.to_path_buf(), (meta.to_owned(), parsed.clone()));
         parsed
     };
     if let Some(target) = target {
-        fp.push_str(&super::shared::file_fp(&target));
+        fp.push_str(&crate::kernel::turn::meta_fp(&target));
     }
 }
 
 fn parse_append_target(config_path: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(config_path).ok()?;
+    if !text.contains("append_system_prompt_file") {
+        return None;
+    }
     let serde_json::Value::Object(obj) = serde_json::from_str::<serde_json::Value>(&text).ok()?
     else {
         return None;
@@ -120,10 +140,10 @@ pub(super) fn agents_dir_fp(dir: &Path) -> String {
     if let Ok(read) = std::fs::read_dir(dir) {
         for entry in read.flatten() {
             let path = entry.path();
-            if !path
+            let __i1 = !path
                 .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-            {
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"));
+            if __i1 {
                 continue;
             }
             // A dangling symlink is still a template entry (it shadows
@@ -131,11 +151,9 @@ pub(super) fn agents_dir_fp(dir: &Path) -> String {
             // the link metadata to keep it in the fingerprint.
             let meta = std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path));
             if let Ok(m) = meta {
-                let ns = m
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_nanos());
+                let __c1 = m.modified();
+                let __c2 = __c1.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+                let ns = __c2.map_or(0, |d| d.as_nanos());
                 entries.push((
                     path.file_name().map_or_else(
                         || entry.file_name().to_string_lossy().into_owned(),
@@ -156,5 +174,5 @@ pub(super) fn agents_dir_fp(dir: &Path) -> String {
 }
 
 #[cfg(test)]
-#[path = "tests/bundle.rs"]
+#[path = "../../../tests/unit/client/daemon/tests/bundle.rs"]
 mod tests;

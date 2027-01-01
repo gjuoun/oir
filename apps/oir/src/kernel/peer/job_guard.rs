@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use super::job::{
     CompletedPeer, lock_registry, mirror_cancelled, push_completed, transcript_path_for,
 };
-use super::job_report::notify_completion;
 
 pub(super) fn zero_usage() -> Value {
     json!({ "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "external": true })
@@ -70,6 +69,5 @@ impl Drop for SettleGuard {
             watcher.cancel();
         }
         crate::kernel::jobs::notify_completion();
-        notify_completion();
     }
 }

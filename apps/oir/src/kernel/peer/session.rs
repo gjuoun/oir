@@ -2,6 +2,7 @@
 //! id, template application, respawn + session/load continuation,
 //! transcripts, and per-turn report/usage extraction.
 
+use crate::kernel::wire::json::sown;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -153,7 +154,7 @@ impl PeerSession {
             .map_err(|e| {
                 format!(
                     "peer session {} could not be resumed (session/load refused: {e}); \
-                     start a new peer job instead",
+        start a new peer job instead",
                     self.session_id
                 )
             })?;
@@ -224,12 +225,7 @@ impl PeerSession {
         }
         append_transcript(&self.transcript_path, &round.updates);
         let report = extract_report(&round.updates);
-        let mut stop_reason = round
-            .result
-            .get("stopReason")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let mut stop_reason = sown(&round.result, "stopReason");
         let status = if cancel.is_cancelled() || stop_reason == "cancelled" {
             stop_reason = "cancelled".to_owned();
             "cancelled".to_owned()

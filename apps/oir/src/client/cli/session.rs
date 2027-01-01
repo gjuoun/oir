@@ -13,6 +13,7 @@ use crate::client::daemon::proto::{Line, Request};
 use crate::kernel::config::{CliOverrides, Config};
 
 use super::args::SessionCommand;
+use super::cli_runtime;
 use super::prompt::{PromptParts, read_prompt_file};
 use super::render::Renderer;
 use super::session_local::prompt_parts;
@@ -73,10 +74,30 @@ fn resolve_text(text: &str) -> Option<String> {
     }
 }
 
+/// Cold one-shot overlap: spawn the daemon as soon as the env and profile
+/// are known, before the config load and runtime build. Only a plain `-p`
+/// prompt run with a config file spawns (no daemon for onboarding).
+pub(super) fn prespawn_daemon(
+    cli: &crate::client::cli::args::Cli,
+    env: &BTreeMap<String, String>,
+) -> bool {
+    let oneshot = cli.command.is_none() && cli.print && cli.session.is_none() && !cli.continue_last;
+    if !oneshot || !(cli.prompt.is_some() || cli.prompt_file.is_some()) {
+        return false;
+    }
+    let paths = DaemonPaths::from_env_for_profile(env, cli.profile.as_deref());
+    paths.dir.join("config.json").is_file() && crate::client::daemon::spawn::spawn_if_absent(&paths)
+}
+
 /// Top-level prompt run: interactive by default, one-shot with `-p`.
-pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> ExitCode {
+pub(super) fn run_top(
+    cli: &crate::client::cli::args::Cli,
+    cfg: &Config,
+    env: &BTreeMap<String, String>,
+    prespawned: bool,
+) -> ExitCode {
     if !cli.print {
-        return super::interactive::run(cli, cfg);
+        return super::interactive::run(cli, cfg, env);
     }
     let prompt = match prompt_parts(cli) {
         Ok(Some(parts)) => parts,
@@ -89,11 +110,16 @@ pub(super) fn run_top(cli: &crate::client::cli::args::Cli, cfg: &Config) -> Exit
             return ExitCode::from(2);
         }
     };
-    run_prompt(cfg, &prompt)
+    run_prompt(cfg, &prompt, prespawned, env)
 }
 
-fn run_prompt(cfg: &Config, prompt: &PromptParts) -> ExitCode {
-    let (exit, _) = run_turn(cfg, prompt, None);
+fn run_prompt(
+    cfg: &Config,
+    prompt: &PromptParts,
+    prespawned: bool,
+    env: &BTreeMap<String, String>,
+) -> ExitCode {
+    let (exit, _) = run_turn(cfg, prompt, None, prespawned, env);
     ExitCode::from(exit)
 }
 
@@ -103,6 +129,8 @@ pub(super) fn run_turn(
     cfg: &Config,
     prompt: &PromptParts,
     interactive: Option<usize>,
+    prespawned: bool,
+    env: &BTreeMap<String, String>,
 ) -> (u8, Option<String>) {
     let overrides = CliOverrides {
         profile: Some(cfg.profile.clone()),
@@ -114,20 +142,16 @@ pub(super) fn run_turn(
         output_format: Some(cfg.output_format.clone()),
         interactive: cfg.interactive,
     };
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
+    let rt = match cli_runtime() {
         Ok(rt) => rt,
         Err(e) => {
             if cfg.output_format == "text" {
-                eprintln!("oir: failed to start runtime: {e}");
+                eprintln!("oir: {e}");
             }
             return (1, None);
         }
     };
-    let env: BTreeMap<String, String> = std::env::vars().collect();
-    let paths = DaemonPaths::from_env_for_profile(&env, Some(&cfg.profile));
+    let paths = DaemonPaths::from_env_for_profile(env, Some(&cfg.profile));
     let (exit, session_id, cancelled) = {
         let mut out = std::io::stdout().lock();
         let mut err = std::io::stderr().lock();
@@ -147,8 +171,15 @@ pub(super) fn run_turn(
                 }
                 let _ = renderer.line(&line);
             };
-            let request =
-                client::run_request(&paths, &cfg.cwd, &overrides, prompt, &env, &mut on_line);
+            let request = client::run_request(
+                &paths,
+                &cfg.cwd,
+                &overrides,
+                prompt,
+                env,
+                prespawned,
+                &mut on_line,
+            );
             if !cancelable {
                 return request.await;
             }
@@ -213,13 +244,10 @@ fn line_session_id(line: &Line) -> Option<&str> {
 }
 
 fn control(cfg: &Config, request: &Request) -> ExitCode {
-    let rt = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
+    let rt = match cli_runtime() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("oir: failed to start runtime: {e}");
+            eprintln!("oir: {e}");
             return ExitCode::from(1);
         }
     };

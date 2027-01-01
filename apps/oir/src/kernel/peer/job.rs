@@ -76,15 +76,8 @@ pub(super) struct JobEntry {
 
 /// Optional positive integer timeout_ms argument for peer_prompt.
 pub(super) fn timeout_arg(input: &Value) -> Result<Option<u64>, String> {
-    match input.get("timeout_ms") {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => match v.as_u64() {
-            Some(ms) if crate::kernel::jobs::valid_timeout_ms(ms) => Ok(Some(ms)),
-            _ => Err(format!(
-                "timeout_ms must be a positive integer within bounds (got {v})"
-            )),
-        },
-    }
+    crate::kernel::jobs::timeout_value(input)
+        .map_err(|v| format!("timeout_ms must be a positive integer within bounds (got {v})"))
 }
 
 #[derive(Default)]
@@ -145,12 +138,8 @@ pub(crate) fn discard_completed_if_live(job_id: &str) -> bool {
 /// Drop every uninjected peer report destined to a torn-down parent (B3).
 pub(crate) fn discard_for_parent(parent_sid: &str) -> usize {
     let mut reg = lock_registry();
-    let removed: Vec<String> = reg
-        .completed
-        .iter()
-        .filter(|c| c.parent_sid == parent_sid)
-        .map(|c| c.job_id.clone())
-        .collect();
+    let __c1 = reg.completed.iter().filter(|c| c.parent_sid == parent_sid);
+    let removed: Vec<String> = __c1.map(|c| c.job_id.clone()).collect();
     let count = removed.len();
     reg.completed.retain(|c| c.parent_sid != parent_sid);
     for id in &removed {
@@ -186,12 +175,9 @@ pub(super) fn lock_registry() -> std::sync::MutexGuard<'static, Registry> {
 pub(super) fn evict_idle(reg: &mut Registry) -> Vec<JobEntry> {
     let mut evicted = Vec::new();
     while reg.jobs.len() >= MAX_JOBS {
-        let oldest = reg
-            .jobs
-            .iter()
-            .filter(|(_, e)| !e.running)
-            .min_by_key(|(_, e)| e.touched)
-            .map(|(id, _)| id.clone());
+        let __c1 = reg.jobs.iter().filter(|(_, e)| !e.running);
+        let __c2 = __c1.min_by_key(|(_, e)| e.touched);
+        let oldest = __c2.map(|(id, _)| id.clone());
         let Some(id) = oldest else { break };
         if let Some(entry) = reg.jobs.remove(&id) {
             crate::kernel::jobs::remove(&id);

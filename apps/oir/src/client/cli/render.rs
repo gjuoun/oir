@@ -96,11 +96,9 @@ impl<'a> Renderer<'a> {
         self.out.flush()
     }
 
-    fn write_inner(
+    fn write_view(
         &mut self,
-        name: &str,
-        input: &serde_json::Value,
-        is_error: bool,
+        write: impl FnOnce(&mut ToolView, &mut dyn std::io::Write) -> std::io::Result<()>,
     ) -> std::io::Result<()> {
         let Some(view) = self.tool.as_mut() else {
             return Ok(());
@@ -108,19 +106,7 @@ impl<'a> Renderer<'a> {
         if !self.line_start {
             self.out.write_all(b"\n")?;
         }
-        view.inner(&mut *self.out, name, input, is_error)?;
-        self.line_start = true;
-        self.out.flush()
-    }
-
-    fn write_tool_error(&mut self, name: &str, content: &str) -> std::io::Result<()> {
-        let Some(view) = self.tool.as_mut() else {
-            return Ok(());
-        };
-        if !self.line_start {
-            self.out.write_all(b"\n")?;
-        }
-        view.tool_error(&mut *self.out, name, content)?;
+        write(view, &mut self.out)?;
         self.line_start = true;
         self.out.flush()
     }
@@ -129,10 +115,8 @@ impl<'a> Renderer<'a> {
     pub fn line(&mut self, line: &Line) -> std::io::Result<()> {
         match line {
             Line::TextDelta { text, .. } if self.is_text() && self.interactive.is_some() => {
-                let rendered = self
-                    .markdown
-                    .as_mut()
-                    .map_or_else(|| text.clone(), |md| md.push(text));
+                let __c1 = self.markdown.as_mut();
+                let rendered = __c1.map_or_else(|| text.clone(), |md| md.push(text));
                 if !rendered.is_empty() {
                     if let Some(view) = self.tool.as_mut() {
                         view.before_text(&mut *self.out)?;
@@ -159,7 +143,7 @@ impl<'a> Renderer<'a> {
                 is_error,
                 ..
             } if self.is_text() && self.interactive.is_some() => {
-                self.write_inner(name, input, *is_error)
+                self.write_view(|view, out| view.inner(out, name, input, *is_error))
             }
             Line::ToolResult {
                 name,
@@ -167,7 +151,7 @@ impl<'a> Renderer<'a> {
                 is_error: true,
                 ..
             } if self.is_text() && self.interactive.is_some() => {
-                self.write_tool_error(name, content)
+                self.write_view(|view, out| view.tool_error(out, name, content))
             }
             Line::TextDelta { .. }
             | Line::ToolCall { .. }
@@ -206,10 +190,6 @@ impl<'a> Renderer<'a> {
                 } else {
                     self.write_encoded(line)
                 }
-            }
-            Line::Warning { message } => {
-                writeln!(self.err, "{message}")?;
-                self.err.flush()
             }
             Line::Error { kind, message } => {
                 match kind {

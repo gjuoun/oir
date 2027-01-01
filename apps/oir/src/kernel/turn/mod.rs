@@ -66,13 +66,11 @@ mod turn_subagent;
 
 pub(crate) use agent_control::cancel_job;
 pub(crate) use entry::run_child_boxed;
-pub use entry::{
-    run_turn, run_turn_with_events, run_turn_with_events_mcp, run_turn_with_events_mcp_opt,
-    run_turn_with_limits,
-};
+pub use entry::{TurnRun, run_turn};
 pub use params::TurnParams;
 pub use params::{TurnError, TurnEvent, TurnOutcome};
-pub(crate) use prompt_sections::context_fingerprint;
+pub(crate) use project_context::{load_with_fingerprint, render_project_context};
+pub(crate) use prompt_sections::meta_fp;
 #[cfg(test)]
 pub(crate) use setup::tool_defs_for;
 pub use setup::user_event_payload;
@@ -83,4 +81,5 @@ pub use steer::{SessionLease, SessionRunFactory, SteerQueue, VecSteer};
 use turn_loop::loop_impl;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/turn/tests/mod.rs"]
 mod tests;

@@ -76,11 +76,7 @@ pub(super) async fn loop_impl(
     .await?
     {
         if emit_events {
-            on_event(TurnEvent::TurnEnd {
-                stop_reason: outcome.stop_reason.clone(),
-                steps: outcome.steps,
-                usage: outcome.usage,
-            });
+            outcome.emit(on_event);
         }
         let _ = hooks::notify(&params.hooks, "turn_end", "blocked", &hook_ctx).await;
         return Ok(outcome);
@@ -174,11 +170,7 @@ pub(super) async fn loop_impl(
                 usage: total,
             };
             if emit_events {
-                on_event(TurnEvent::TurnEnd {
-                    stop_reason: outcome.stop_reason.clone(),
-                    steps: outcome.steps,
-                    usage: outcome.usage,
-                });
+                outcome.emit(on_event);
             }
             let stop_reason = outcome.stop_reason.clone().unwrap_or_default();
             notify_turn_end(store, sid, params, &hook_ctx, &setup, &stop_reason).await?;

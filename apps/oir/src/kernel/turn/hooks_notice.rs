@@ -10,12 +10,7 @@ pub(super) fn append_hook_notices(
     for notice in notices {
         let text = format!("<hook-notice>\n{notice}\n</hook-notice>");
         let payload = json!({ "text": text, "source": "hook-notice" });
-        store.append(
-            sid,
-            kind::CONTEXT,
-            &payload.to_string(),
-            AppendOptions::default(),
-        )?;
+        store.append_json(sid, kind::CONTEXT, &payload)?;
     }
     Ok(())
 }

@@ -53,11 +53,7 @@ pub async fn notify(
     if !any(specs, HookEvent::Notification) {
         return HookOutcome::empty();
     }
-    let payload = json!({
-        "kind": kind,
-        "message": message,
-        "session_id": ctx.session_id,
-    });
+    let payload = json!({"kind":kind,"message":message,"session_id":ctx.session_id,});
     run_hooks(specs, HookEvent::Notification, &payload, "", ctx).await
 }
 

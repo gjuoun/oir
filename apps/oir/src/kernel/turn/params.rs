@@ -72,6 +72,17 @@ pub struct TurnOutcome {
     pub usage: Usage,
 }
 
+impl TurnOutcome {
+    /// Report this outcome as a TurnEnd observer event.
+    pub(super) fn emit(&self, on_event: &mut dyn FnMut(TurnEvent)) {
+        on_event(TurnEvent::TurnEnd {
+            stop_reason: self.stop_reason.clone(),
+            steps: self.steps,
+            usage: self.usage,
+        });
+    }
+}
+
 /// Observer events emitted by the turn loop (root turns only; child
 /// turns run with emit_events disabled). Used for --output-format.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,29 +112,14 @@ pub enum TurnEvent {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum TurnError {
-    Store(StoreError),
+    #[error("store error: {0:?}")]
+    Store(#[from] StoreError),
+    #[error("model error: {0}")]
     Llm(LlmError),
+    #[error("turn cancelled")]
     Cancelled,
-}
-
-impl fmt::Display for TurnError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TurnError::Store(e) => write!(f, "store error: {e:?}"),
-            TurnError::Llm(e) => write!(f, "model error: {e}"),
-            TurnError::Cancelled => write!(f, "turn cancelled"),
-        }
-    }
-}
-
-impl std::error::Error for TurnError {}
-
-impl From<StoreError> for TurnError {
-    fn from(e: StoreError) -> Self {
-        TurnError::Store(e)
-    }
 }
 
 impl From<LlmError> for TurnError {

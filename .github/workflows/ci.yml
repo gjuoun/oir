@@ -1,11 +1,13 @@
 name: ci
 
-# Basic CI on pull requests: the repo guardrails from
+# Basic CI on pushes to main and pull requests: the repo guardrails from
 # scripts/check.sh (fmt, clippy, lite build, lines300, boundary) plus the
 # lib unit tests. The features stage needs bun/node_modules; integration/e2e
 # tests and the feature-map stage stay local: run `bash scripts/check.sh`.
 
 on:
+  push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: [self-hosted, qq]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 

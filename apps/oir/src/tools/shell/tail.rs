@@ -1,14 +1,13 @@
 //! Output-tail helpers for background shell jobs: last-N-lines
 //! extraction, char-boundary clipping, and completed-job takeover.
 
-use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Instant;
 
 use super::jobs::{CompletedJob, JobStatus, first_line, registry};
 
-pub(super) fn tail_lines(text: &str, lines: usize) -> String {
+pub fn tail_lines(text: &str, lines: usize) -> String {
     if lines == 0 {
         return String::new();
     }
@@ -58,6 +57,10 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
             JobStatus::TimedOut { .. } => crate::kernel::jobs::JobOutcome::Timeout,
             JobStatus::Completed { .. } | JobStatus::Running => crate::kernel::jobs::JobOutcome::Ok,
         };
+        // B1: account while still holding the shell lock (shell -> jobs), so
+        // it cannot race ahead of the pending-wake note in
+        // `record_finished` (which settles under the same shell lock).
+        crate::kernel::jobs::note_wake_taken(&job.id);
         done.push(CompletedJob {
             id: job.id.clone(),
             command: first_line(&job.command).to_string(),
@@ -67,20 +70,7 @@ pub fn take_completed(owner: Option<&str>) -> Vec<CompletedJob> {
             outcome,
         });
     }
-    let taken_ids: Vec<String> = done.iter().map(|d| d.id.clone()).collect();
-    // B1: account while still holding the shell lock (shell -> jobs), so
-    // it cannot race ahead of the pending-wake note in
-    // `record_finished` (which settles under the same shell lock).
-    for id in &taken_ids {
-        crate::kernel::jobs::note_wake_taken(id);
-    }
-    drop(reg);
     done
-}
-
-pub(super) fn completion_notify() -> &'static tokio::sync::Notify {
-    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    NOTIFY.get_or_init(tokio::sync::Notify::new)
 }
 
 /// True when the session still has a running background job with notify=true.
@@ -96,7 +86,7 @@ pub fn has_running_notify(owner: &str) -> bool {
 /// Waits for any notify=true job owned by `owner` to finish.
 pub async fn wait_completed(owner: &str) {
     loop {
-        let notified = completion_notify().notified();
+        let notified = crate::kernel::jobs::completion_notify().notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
         let (running, ready) = {
@@ -210,25 +200,5 @@ pub fn discard_job(id: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{clip_chars, tail_lines};
-
-    #[test]
-    fn tail_lines_cases() {
-        assert_eq!(tail_lines("a\nb", 50), "a\nb");
-        assert_eq!(tail_lines("a\nb\nc", 3), "a\nb\nc");
-        assert_eq!(tail_lines("a\nb\nc", 2), "b\nc");
-        assert_eq!(tail_lines("a\nb", 0), "");
-        assert_eq!(tail_lines("", 5), "");
-    }
-
-    #[test]
-    fn clip_chars_respects_boundaries() {
-        assert_eq!(clip_chars("abc", 10), "abc");
-        assert_eq!(clip_chars("abc", 2), "ab");
-        // Multi-byte chars are never split: 3 chars of \u{哨}\u{兵}x clipped to 2.
-        assert_eq!(clip_chars("哨兵x", 2).chars().count(), 2);
-        let long = "x".repeat(7_000);
-        assert_eq!(clip_chars(&long, 6_000).chars().count(), 6_000);
-    }
-}
+#[path = "../../../tests/unit/tools/shell/tail_inline_tests.rs"]
+mod tests;

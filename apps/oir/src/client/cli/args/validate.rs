@@ -1,5 +1,6 @@
 use super::Cli;
 use super::types::{Command, OutputFormat, SessionCommand};
+use crate::NamedEnum;
 
 pub(crate) fn validate_cli_conflicts(cli: &Cli) -> Result<(), String> {
     let prompt_run = cli.command.is_none();

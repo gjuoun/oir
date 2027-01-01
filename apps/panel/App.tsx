@@ -48,6 +48,22 @@ function App() {
 	});
 
 	const sel = () => selected();
+	const selectedSheet = () => {
+		const cur = sel();
+		if (!cur) return null;
+		return (
+			<ConversationSheet
+				client={store.clientFor(cur.baseUrl)}
+				sessionId={cur.sessionId}
+				daemonLabel={daemonLabelFor(cur.baseUrl)}
+				onClose={() => selected.set(null)}
+				onOpenSession={(sessionId) => {
+					const current = selected();
+					if (current) selected.set({ baseUrl: current.baseUrl, sessionId });
+				}}
+			/>
+		);
+	};
 	return (
 		<View class="flex-1 bg-background">
 			<View class="flex-row items-center gap-3 border-b border-border px-4 py-2">
@@ -60,18 +76,7 @@ function App() {
 				connections={() => connections()}
 				onOpenSession={(baseUrl, sessionId) => selected.set({ baseUrl, sessionId })}
 			/>
-			{sel() ? (
-				<ConversationSheet
-					client={store.clientFor(sel()!.baseUrl)}
-					sessionId={sel()!.sessionId}
-					daemonLabel={daemonLabelFor(sel()!.baseUrl)}
-					onClose={() => selected.set(null)}
-					onOpenSession={(sessionId) => {
-						const cur = selected();
-						if (cur) selected.set({ baseUrl: cur.baseUrl, sessionId });
-					}}
-				/>
-			) : null}
+			{selectedSheet()}
 		</View>
 	);
 }

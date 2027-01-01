@@ -1,0 +1,123 @@
+use super::super::{CliOverrides, load::load_with};
+use crate::kernel::catalog::{Credential, FastMode, WireApi};
+fn load_with_config(body: &str) -> Result<super::super::Config, String> {
+    let (_tmp, home, _x, _d, cwd, mut env) = super::tree("providers").expect("create tree");
+    env.insert("ANTHROPIC_API_KEY".to_owned(), "test-ant-key".to_owned());
+    env.insert("E".to_owned(), "test-e".to_owned());
+    super::write(&super::user_config(&home), body);
+    load_with(&cwd, &CliOverrides::default(), &env).map_err(|e| e.to_string())
+}
+const GOOD: &str = r#"{
+  "model": "group/flash",
+  "providers": {
+    "acme": {"api": "openai-compatible", "base_url": "http://gateway:3425/v1", "api_key": "test-key"},
+    "anthropic": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "api_key": "${ANTHROPIC_API_KEY}"},
+    "openai": {"api": "responses", "base_url": "https://api.openai.com/v1", "api_key": "test-o"},
+    "gemini": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "test-g"}
+  },
+  "models": { "group/flash": {"provider": "acme", "reasoning": true}, "gpt-5": {"provider": "openai", "fast": "service_tier"}, "gemini-3.1-pro": {"provider": "gemini", "efforts": ["low", "medium", "high"]} }
+}"#;
+#[test]
+fn providers_parse_and_resolve_all_four_wires() {
+    let cfg = load_with_config(GOOD).unwrap();
+    assert_eq!(cfg.providers.len(), 4);
+    let flash = cfg.resolve_model("group/flash").unwrap();
+    assert_eq!(flash.wire, WireApi::Completions);
+    assert_eq!(flash.base_url, "http://gateway:3425/v1");
+    assert_eq!(flash.credential, Credential::ApiKey("test-key".to_owned()));
+    assert!(flash.caps.reasoning);
+    assert_eq!(flash.caps.fast, FastMode::None);
+    let gpt = cfg.resolve_model("gpt-5").unwrap();
+    assert_eq!(gpt.wire, WireApi::Responses);
+    assert_eq!(gpt.caps.fast, FastMode::ServiceTier);
+    assert_eq!(gpt.caps.fast_tier, "priority");
+    let gem = cfg.resolve_model("gemini-3.1-pro").unwrap();
+    assert_eq!(gem.wire, WireApi::Gemini);
+    assert_eq!(gem.caps.efforts, vec!["low", "medium", "high"]);
+    let anth = &cfg.providers["anthropic"];
+    assert_eq!(anth.api, WireApi::Anthropic);
+    let __a = &anth.credential;
+    let __b = &Credential::ApiKey("test-ant-key".to_owned());
+    assert_eq!(__a, __b);
+}
+#[test]
+fn providers_reject_bad_api_missing_base_and_both_credentials() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r#"{"providers":{"p":{"api":"bogus","base_url":"http://x","api_key":"k"}}}"#,
+            "providers.p.api",
+        ),
+        (
+            r#"{"providers":{"p":{"base_url":"http://x","api_key":"k"}}}"#,
+            "providers.p.api",
+        ),
+        (
+            r#"{"providers":{"p":{"api":"anthropic","api_key":"k"}}}"#,
+            "providers.p.base_url",
+        ),
+        (
+            r#"{"providers":{"p":{"api":"anthropic","base_url":"http://x","api_key":"k","api_key_env":"E"}}}"#,
+            "providers.p",
+        ),
+        (
+            r#"{"providers":{"p":{"api":"anthropic","base_url":"http://x"}}}"#,
+            "providers.p",
+        ),
+    ];
+    for (body, needle) in cases {
+        let err = load_with_config(body).unwrap_err();
+        assert!(err.contains(needle), "body {body}: {err}");
+    }
+    let err = load_with_config(cases[0].0).unwrap_err();
+    for v in ["openai-compatible", "anthropic", "responses", "gemini"] {
+        assert!(err.contains(v), "{err}");
+    }
+    let err = load_with_config(cases[3].0).unwrap_err();
+    assert!(err.contains("only one of"), "{err}");
+    let err = load_with_config(cases[4].0).unwrap_err();
+    assert!(err.contains("missing credential"), "{err}");
+}
+#[test]
+fn models_require_known_provider_and_resolve_lists_known() {
+    let err = load_with_config(
+        r#"{"providers":{"acme":{"api":"openai-compatible","base_url":"http://x","api_key":"k"}},"models":{"m1":{"provider":"nope"}}}"#,
+    )
+    .unwrap_err();
+    assert!(err.contains("m1"), "{err}");
+    assert!(err.contains("nope"), "{err}");
+    let cfg = load_with_config(GOOD).unwrap();
+    let err = cfg.resolve_model("unknown-model").unwrap_err().to_string();
+    assert!(err.contains("unknown-model"), "{err}");
+    assert!(err.contains("group/flash"), "{err}");
+    assert!(err.contains("gpt-5"), "{err}");
+}
+#[test]
+fn top_level_base_url_key_is_removed_error() {
+    let err = load_with_config(r#"{"base_url":"http://x"}"#).unwrap_err();
+    assert!(err.contains("base_url"), "{err}");
+    assert!(err.contains("providers"), "{err}");
+    assert!(err.contains("removed"), "{err}");
+}
+#[test]
+fn providers_models_merge_key_by_key_across_layers() {
+    let (_tmp, home, _x, _d, cwd, mut env) = super::tree("providers-merge").expect("create tree");
+    env.insert("E".to_owned(), "test-e".to_owned());
+    super::write(
+        &super::user_config(&home),
+        r#"{"providers":{"acme":{"api":"openai-compatible","base_url":"http://user/v1","api_key":"k1"}},"models":{"group/flash":{"provider":"acme"}}}"#,
+    );
+    super::write(
+        &super::project_config(&cwd),
+        r#"{"providers":{"extra":{"api":"anthropic","base_url":"http://proj/v1","api_key":"${E}"}},"models":{"claude-x":{"provider":"extra"}}}"#,
+    );
+    let cfg = load_with(&cwd, &CliOverrides::default(), &env).unwrap();
+    let __a = cfg.providers.contains_key("acme");
+    assert!(__a, "{:?}", cfg.providers.keys().collect::<Vec<_>>());
+    assert!(cfg.providers.contains_key("extra"));
+    let __a = &cfg.resolve_model("group/flash").unwrap().base_url;
+    let __b = &"http://user/v1";
+    assert_eq!(__a, __b);
+    let __a = &cfg.resolve_model("claude-x").unwrap().wire;
+    let __b = &WireApi::Anthropic;
+    assert_eq!(__a, __b);
+}

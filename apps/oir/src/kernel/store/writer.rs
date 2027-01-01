@@ -29,10 +29,8 @@ pub(super) fn flusher_loop(weak: &Weak<Inner>) {
             continue;
         }
         let wait = deadline.saturating_duration_since(now);
-        let (guard, _timeout) = inner
-            .cv
-            .wait_timeout(state, wait)
-            .unwrap_or_else(PoisonError::into_inner);
+        let __c1 = inner.cv.wait_timeout(state, wait);
+        let (guard, _timeout) = __c1.unwrap_or_else(PoisonError::into_inner);
         state = guard;
     }
 }

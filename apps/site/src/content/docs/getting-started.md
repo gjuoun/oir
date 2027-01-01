@@ -18,7 +18,7 @@ oir 是一个轻量、为 print mode 而生的 Rust 单二进制 coding agent：
 curl -fsSL https://oir.qqntt.com/install.sh | sh
 ```
 
-默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.16` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH。Windows 的运行要求见 [CLI 参考](/zh/docs/cli/)。
+默认安装到 `~/.local/bin/oir`；可用 `OIR_VERSION=0.0.16` 指定版本、`OIR_INSTALL_DIR=...` 覆盖安装目录。支持 macOS arm64 与 Linux x64；Intel Mac 与 Linux arm64 不提供构建。macOS 二进制要求 macOS 13.0 (Ventura) 或更新版本（链接系统 libsqlite3，SQLite >= 3.38）；其他平台使用内置 SQLite。Windows x64 不走这个 POSIX 脚本：直接从 [GitHub Releases](https://github.com/gjuoun/oir/releases) 下载 `oir-windows-x64.exe` 放进 PATH。Windows 的运行要求见 [CLI 参考](/zh/docs/cli/)。
 
 | 平台        | v0.0.16 体积（约） |
 | ----------- | ------------------ |

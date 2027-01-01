@@ -1,12 +1,13 @@
 //! OpenAI-compatible chat completions request builder.
 
+use crate::NamedEnum;
 use crate::kernel::catalog::PromptCacheKeyMode;
 use crate::kernel::catalog::{FastMode, ModelSpec};
 use crate::kernel::config::CacheRetention;
 use crate::kernel::llm::Request;
 use crate::kernel::wire::{
     WireError, WireKind, WireOptions, WireRequest, fast_tier, first_line, long_cache_retention,
-    resolve_effort, session_headers,
+    resolve_effort, wire_headers, wire_request,
 };
 
 use super::emit::{self, Body};
@@ -62,22 +63,14 @@ pub fn build_request(
             tools: req.tools.as_slice(),
         },
     );
-    let mut headers = vec![
-        ("content-type".to_owned(), "application/json".to_owned()),
-        ("accept".to_owned(), "text/event-stream".to_owned()),
-        ("authorization".to_owned(), format!("Bearer {key}")),
-    ];
-    headers.extend(session_headers(
+    let auth = format!("Bearer {key}");
+    let headers = wire_headers(
+        &[("authorization", &auth)],
         &model.caps.compat,
         WireKind::Completions,
-        &opts.cache_key,
-        opts.cache_retention,
-    ));
-    Ok(WireRequest {
-        url: format!("{}/chat/completions", model.base_url.trim_end_matches('/')),
-        headers,
-        body: bytes,
-    })
+        opts,
+    );
+    Ok(wire_request(model, "chat/completions", headers, bytes))
 }
 
 pub fn map_finish_reason(finish_reason: &str) -> &'static str {

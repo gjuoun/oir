@@ -26,29 +26,16 @@ pub struct McpCallResult {
     pub is_error: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum RequestError {
+    #[error("{0}")]
     Transport(String),
     /// HTTP 404 for a request that carried our session id: the server no longer
     /// knows the session (idle sweep, restart), so the client re-initializes.
+    #[error("{0}")]
     UnknownSession(String),
-    Rpc {
-        code: i64,
-        message: String,
-    },
-}
-
-impl std::fmt::Display for RequestError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RequestError::Transport(message) | RequestError::UnknownSession(message) => {
-                write!(f, "{message}")
-            }
-            RequestError::Rpc { code, message } => {
-                write!(f, "JSON-RPC error {code}: {message}")
-            }
-        }
-    }
+    #[error("JSON-RPC error {code}: {message}")]
+    Rpc { code: i64, message: String },
 }
 
 /// True for names in the MCP tool namespace (`mcp__...`).

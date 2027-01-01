@@ -12,7 +12,7 @@ fn apply_finish(
     code: i32,
     killed_hint: bool,
     foreground: bool,
-) -> ((bool, bool), bool, bool) {
+) -> ((bool, bool), bool) {
     // L4: an already-terminal row is authoritative; late waiters must not
     // overwrite it.
     if job.status.is_finished() {
@@ -20,7 +20,7 @@ fn apply_finish(
             matches!(job.status, JobStatus::Killed { .. }),
             matches!(job.status, JobStatus::TimedOut { .. }),
         );
-        return (flags, false, false);
+        return (flags, false);
     }
     let killed = killed_hint || job.kill_requested.load(Ordering::SeqCst);
     let timed_out = job.timed_out;
@@ -51,30 +51,26 @@ fn apply_finish(
     if foreground {
         job.notified = true;
         crate::kernel::jobs::settle_bash(id, state, outcome, code, false, None);
-        return (flags, true, false);
+        return (flags, true);
     }
     let notify_waiter = job.notify;
     let owner = job.owner.clone();
     // B1: settle under the shell lock (shell -> jobs order) so
     // `take_completed` cannot interleave between finished and note.
     crate::kernel::jobs::settle_bash(id, state, outcome, code, notify_waiter, owner.as_deref());
-    (flags, true, notify_waiter)
+    (flags, true)
 }
 
 pub(super) fn record_finished(id: &str, code: i32, killed: bool) -> (bool, bool) {
     let mut flags = (false, false);
     let mut changed = false;
-    let mut notify_waiter = false;
     if let Ok(mut reg) = registry().lock()
         && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id)
     {
-        (flags, changed, notify_waiter) = apply_finish(job, id, code, killed, false);
+        (flags, changed) = apply_finish(job, id, code, killed, false);
     }
     if changed {
         crate::kernel::jobs::notify_completion();
-        if notify_waiter {
-            super::tail::completion_notify().notify_waiters();
-        }
     }
     flags
 }
@@ -98,18 +94,14 @@ pub(super) fn record_finished_foreground(id: &str, code: i32) -> (bool, bool) {
 pub(super) fn finish_after_kill(id: &str, code: i32) -> (bool, bool) {
     let mut flags = (false, false);
     let mut changed = false;
-    let mut notify_waiter = false;
     if let Ok(mut reg) = registry().lock()
         && let Some(job) = reg.jobs.iter_mut().find(|j| j.id == id)
     {
         let foreground = job.foreground;
-        (flags, changed, notify_waiter) = apply_finish(job, id, code, true, foreground);
+        (flags, changed) = apply_finish(job, id, code, true, foreground);
     }
     if changed {
         crate::kernel::jobs::notify_completion();
-        if notify_waiter {
-            super::tail::completion_notify().notify_waiters();
-        }
     }
     flags
 }

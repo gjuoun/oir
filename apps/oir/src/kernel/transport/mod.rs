@@ -7,6 +7,7 @@ mod error;
 mod http1;
 mod sse;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/transport/tests.rs"]
 mod tests;
 
 #[cfg(feature = "tls")]

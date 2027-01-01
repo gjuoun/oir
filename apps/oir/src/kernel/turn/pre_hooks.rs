@@ -27,10 +27,9 @@ pub(super) async fn run_pre_hooks(
         && hooks::any(&params.hooks, HookEvent::SessionStart)
     {
         let payload = json!({
-            "event": "session_start",
-            "session_id": sid,
-            "source": if had_head { "resume" } else { "startup" },
-            "cwd": hook_ctx.cwd.to_string_lossy(),
+            "event":"session_start", "session_id":sid,
+            "source":if had_head{"resume"}else{"startup"},
+            "cwd":hook_ctx.cwd.to_string_lossy(),
         });
         let out = hooks::run_hooks(
             &params.hooks,
@@ -44,22 +43,13 @@ pub(super) async fn run_pre_hooks(
         if let Some(ctx) = out.get_str("context") {
             let text = format!("<hook-context source=\"session_start\">\n{ctx}\n</hook-context>");
             let payload = json!({ "text": text, "source": "session_start" });
-            store.append(
-                sid,
-                kind::CONTEXT,
-                &payload.to_string(),
-                AppendOptions::default(),
-            )?;
+            store.append_json(sid, kind::CONTEXT, &payload)?;
         }
     }
     if let Some(text) = prompt.filter(|t| !t.is_empty())
         && hooks::any(&params.hooks, HookEvent::UserPrompt)
     {
-        let payload = json!({
-            "event": "user_prompt",
-            "session_id": sid,
-            "text": text,
-        });
+        let payload = json!({"event":"user_prompt","session_id":sid,"text":text,});
         let out =
             hooks::run_hooks(&params.hooks, HookEvent::UserPrompt, &payload, "", hook_ctx).await;
         if out.get_str("block").is_some() {
@@ -77,12 +67,7 @@ pub(super) async fn run_pre_hooks(
         if let Some(ctx) = out.get_str("context") {
             let text = format!("<hook-context source=\"user_prompt\">\n{ctx}\n</hook-context>");
             let payload = json!({ "text": text, "source": "user_prompt" });
-            store.append(
-                sid,
-                kind::CONTEXT,
-                &payload.to_string(),
-                AppendOptions::default(),
-            )?;
+            store.append_json(sid, kind::CONTEXT, &payload)?;
         }
     }
     Ok(None)

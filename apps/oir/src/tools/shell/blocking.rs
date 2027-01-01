@@ -97,9 +97,8 @@ pub(crate) async fn run_blocking(
 ) -> Result<BlockingResult, String> {
     let job_timeout_ms = job_timeout_ms.filter(|ms| crate::kernel::jobs::valid_timeout_ms(*ms));
     let started = Instant::now();
-    let mut child = shell_command(command, cwd)
-        .spawn()
-        .map_err(|err| format!("failed to start shell: {err}"))?;
+    let __c1 = shell_command(command, cwd).spawn();
+    let mut child = __c1.map_err(|err| format!("failed to start shell: {err}"))?;
     let pid = child.id();
     let stdout = child.stdout.take();
     let output = Arc::new(Mutex::new(Capture::default()));

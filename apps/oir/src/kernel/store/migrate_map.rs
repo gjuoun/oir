@@ -32,25 +32,11 @@ pub(super) struct V7Event {
     pub payload: Vec<u8>,
 }
 
-/// One legacy `mcp_catalog` row copied verbatim.
-pub(super) struct McpRow {
-    pub server: String,
-    pub name: String,
-    pub description: String,
-    pub schema: String,
-    pub fetched_ns: i64,
-    pub expires_ns: i64,
-    pub cache_scope: String,
-    pub auth_hash: String,
-}
-
-/// Everything read out of a v7 file before mapping.
+/// Everything read out of a v7 file before mapping (the remaining tables
+/// are copied with SQL `ATTACH` in `migrate_write`).
 pub(super) struct LegacyData {
     pub sessions: Vec<V7Session>,
     pub events: Vec<V7Event>,
-    pub blobs: Vec<(String, i64, Vec<u8>)>,
-    pub projects: Vec<(String, i64, i64)>,
-    pub mcp: Vec<McpRow>,
 }
 
 /// One mapped v2 session row.

@@ -24,15 +24,11 @@ fn inject_completed_agent(store: &mut Store, sid: &str) -> Result<bool, TurnErro
             report.outcome,
             &report.content,
         );
-        let payload = json!({
-            "text": text,
-            "source": "harness",
-            "job_id": report.job_id,
-            "name": report.name,
-            "outcome": crate::kernel::jobs::outcome_str(report.outcome),
-            "path": report.report_path,
-            "usage": {"input_tokens": report.usage.input_tokens, "output_tokens": report.usage.output_tokens, "cache_read_tokens": report.usage.cache_read_tokens, "cache_write_tokens": report.usage.cache_write_tokens},
-        })
+        let payload = json!({"text": text, "source": "harness", "job_id": report.job_id, "name":
+        report.name, "outcome": crate::kernel::jobs::outcome_str(report.outcome), "path": report
+        .report_path, "usage": {"input_tokens": report.usage.input_tokens, "output_tokens": report
+        .usage.output_tokens, "cache_read_tokens": report.usage.cache_read_tokens,
+        "cache_write_tokens": report.usage.cache_write_tokens},})
         .to_string();
         // L3: on append failure the not-yet-injected reports go back
         // to the front of the completed queue for a later retry.

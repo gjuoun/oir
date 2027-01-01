@@ -41,10 +41,13 @@ pub use wake::{
 mod result;
 mod settle;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/jobs/tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/jobs/tests_cascade.rs"]
 mod tests_cascade;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/jobs/tests_timeout.rs"]
 mod tests_timeout;
 mod types;
 
@@ -60,11 +63,11 @@ pub use registry::{
 };
 pub use result::{escape_body, outcome_str, result_text, valid_name};
 pub use settle::{
-    claim, completion_notified, discard_completed_if_live, discard_for_parent, has_live_notify,
-    notify_completion, prepend_completed, release_claim, settle_agent, settle_bash, take_claim,
-    take_completed, wait_state,
+    claim, completion_notified, completion_notify, discard_completed_if_live, discard_for_parent,
+    has_live_notify, notify_completion, prepend_completed, release_claim, settle_agent,
+    settle_bash, take_claim, take_completed, wait_state,
 };
 pub use timeout::{
     claim_timeout, clear_owner_stopped, mark_cancelled, mark_owner_stopped, owner_stopped,
 };
-pub use types::{MAX_TIMEOUT_MS, valid_timeout_ms};
+pub use types::{MAX_TIMEOUT_MS, timeout_value, valid_timeout_ms};

@@ -4,13 +4,13 @@ use super::session_lease::session_run_factory;
 use super::session_run::runtime_error;
 use super::shared::Shared;
 use super::turn_helpers::{model_resolver, report_path};
-use crate::client::cli::{select_turn_model, turn_limits, turn_max_tokens};
+use crate::client::cli::{turn_limits, turn_max_tokens};
 use crate::kernel::catalog::{Cost, ModelSpec};
 use crate::kernel::config::Config;
 use crate::kernel::cost;
 use crate::kernel::llm::{StreamOptions, Usage};
 use crate::kernel::stats::SessionStats;
-use crate::kernel::store::Store;
+use crate::kernel::store::{HeadMark, Store};
 use crate::kernel::turn::{self, SteerQueue, TurnError, TurnEvent, TurnParams};
 use crate::tools::ToolCtx;
 use std::{path::Path, sync::Arc};
@@ -78,11 +78,7 @@ pub(super) async fn prepare_turn<'a>(
 ) -> Option<TurnCtx<'a>> {
     let mcp = shared.supervisor(cfg).await;
     let bundle = shared.bundle(cfg, shared.process_env());
-    let (model_opt, model_warning) = select_turn_model(cfg);
-    if let Some(warning) = model_warning {
-        emit(Line::Warning { message: warning });
-    }
-    let Some(model) = model_opt else {
+    let Some(model) = cfg.model.clone() else {
         let known = cfg.known_model_ids();
         let msg = if known.is_empty() {
             "no model configured: set `model` in config.json or pass -m (no models are configured)"
@@ -157,6 +153,44 @@ pub(super) enum OneTurn {
     StoreError,
     LlmError,
 }
+impl TurnCtx<'_> {
+    /// Emit the Result line for a finished turn attempt: computes the
+    /// report path and stats delta shared by every outcome branch.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_result(
+        &self,
+        emit: &mut dyn FnMut(Line),
+        before: &SessionStats,
+        mark: Option<HeadMark>,
+        accumulated: &str,
+        stop_reason: Option<&str>,
+        is_error: bool,
+        error: Option<&str>,
+        steps: usize,
+        usage: &Usage,
+    ) {
+        let report = report_path(self.is_text, accumulated);
+        let stats = match mark {
+            Some(m) => SessionStats::delta_since(&self.store, self.sid, m, before),
+            None => SessionStats::of_session(&self.store, self.sid).since(before),
+        };
+        emit(result_line(
+            self.sid,
+            &self.model,
+            &self.model_name,
+            stop_reason,
+            is_error,
+            error,
+            accumulated,
+            &report,
+            steps,
+            &stats,
+            usage,
+            self.opts.spec.as_ref(),
+        ));
+    }
+}
+
 pub(super) async fn run_one_turn(
     ctx: &mut TurnCtx<'_>,
     prompt: Option<&str>,
@@ -165,6 +199,7 @@ pub(super) async fn run_one_turn(
 ) -> OneTurn {
     let mut accumulated = String::new();
     let before = SessionStats::of_session(&ctx.store, ctx.sid);
+    let mark = ctx.store.head_mark(ctx.sid).ok();
     let outcome = {
         let mut on_text = |_t: &str| {};
         let mut on_event = |event: TurnEvent| {
@@ -181,21 +216,23 @@ pub(super) async fn run_one_turn(
                 emit(Line::from_event(ctx.sid, &event));
             }
         };
-        turn::run_turn_with_events_mcp_opt(
+        turn::run_turn(
             &mut ctx.store,
-            ctx.sid,
-            prompt,
-            &ctx.params,
-            &ctx.tool_ctx,
-            &ctx.opts,
-            cancel,
-            turn_limits(ctx.cfg),
-            ctx.cfg.subagents,
-            ctx.mcp.clone(),
-            ctx.cfg.subagent_templates.clone(),
-            ctx.cfg.peer_templates.clone(),
-            ctx.cfg.peer_errors.clone(),
-            ctx.cfg.peer_max_parallel,
+            turn::TurnRun {
+                sid: ctx.sid,
+                prompt,
+                params: &ctx.params,
+                tool_ctx: &ctx.tool_ctx,
+                opts: &ctx.opts,
+                cancel,
+                limits: turn_limits(ctx.cfg),
+                subagents: ctx.cfg.subagents,
+                mcp: ctx.mcp.clone(),
+                templates: ctx.cfg.subagent_templates.clone(),
+                peer_templates: ctx.cfg.peer_templates.clone(),
+                peer_errors: ctx.cfg.peer_errors.clone(),
+                peer_max_parallel: ctx.cfg.peer_max_parallel,
+            },
             &mut on_text,
             &mut on_event,
         )
@@ -203,22 +240,17 @@ pub(super) async fn run_one_turn(
     };
     if let Err(TurnError::Cancelled) = outcome {
         let _ = ctx.store.flush();
-        let report = report_path(ctx.is_text, &accumulated);
-        let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
-        emit(result_line(
-            ctx.sid,
-            &ctx.model,
-            &ctx.model_name,
+        ctx.emit_result(
+            emit,
+            &before,
+            mark,
+            &accumulated,
             Some("cancelled"),
             false,
             None,
-            &accumulated,
-            &report,
             0,
-            &stats,
             &Usage::default(),
-            ctx.opts.spec.as_ref(),
-        ));
+        );
         return OneTurn::Cancelled;
     }
     let store_err = matches!(&outcome, Err(TurnError::Store(_)));
@@ -231,22 +263,17 @@ pub(super) async fn run_one_turn(
     match outcome {
         Err(message) => {
             if !ctx.is_text {
-                let report = report_path(ctx.is_text, &accumulated);
-                let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
-                emit(result_line(
-                    ctx.sid,
-                    &ctx.model,
-                    &ctx.model_name,
+                ctx.emit_result(
+                    emit,
+                    &before,
+                    mark,
+                    &accumulated,
                     None,
                     true,
                     Some(&message),
-                    &accumulated,
-                    &report,
                     0,
-                    &stats,
                     &Usage::default(),
-                    ctx.opts.spec.as_ref(),
-                ));
+                );
             }
             runtime_error(emit, message);
             if store_err {
@@ -256,22 +283,17 @@ pub(super) async fn run_one_turn(
             }
         }
         Ok(outcome) => {
-            let report = report_path(ctx.is_text, &accumulated);
-            let stats = SessionStats::of_session(&ctx.store, ctx.sid).since(&before);
-            emit(result_line(
-                ctx.sid,
-                &ctx.model,
-                &ctx.model_name,
+            ctx.emit_result(
+                emit,
+                &before,
+                mark,
+                &accumulated,
                 outcome.stop_reason.as_deref(),
                 false,
                 None,
-                &accumulated,
-                &report,
                 outcome.steps,
-                &stats,
                 &outcome.usage,
-                ctx.opts.spec.as_ref(),
-            ));
+            );
             OneTurn::Done
         }
     }

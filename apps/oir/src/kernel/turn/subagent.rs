@@ -1,21 +1,4 @@
-use std::path::Path;
-
 use super::*;
-
-type SpawnFn = fn(
-    &mut Store,
-    &str,
-    &Path,
-    &str,
-    &Value,
-    &[crate::kernel::store::Event],
-    Subagents,
-    u8,
-    &Limits,
-    &str,
-    &[subagent::Template],
-    Option<&subagent::ModelResolver>,
-) -> std::result::Result<subagent::SpawnPlan, subagent::SubagentError>;
 
 /// A prepared job spawn plus everything needed to run its turn later
 /// (always submitted to the independent executor in the background).
@@ -68,10 +51,8 @@ pub(super) fn validate_agent_call(
     // with `job_id` (continue), steer and kill allocate no new session.
     let is_new_run = request.action == subagent::AgentAction::Prompt && request.job_id.is_none();
     if is_new_run {
-        setup
-            .limits
-            .check_spawn(setup.subagents, setup.depth, true)
-            .map_err(|e| e.to_string())?;
+        let __c1 = setup.limits.check_spawn(setup.subagents, setup.depth, true);
+        __c1.map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -128,11 +109,6 @@ pub(super) async fn spawn_agent(
     } else {
         Vec::new()
     };
-    let spawn: SpawnFn = if detached {
-        subagent::prepare_spawn_detached
-    } else {
-        subagent::prepare_spawn
-    };
     // prepare_spawn touches SQLite; keep it off the current_thread runtime
     // so other sessions keep running.
     let mut store_handle = store.clone();
@@ -144,7 +120,7 @@ pub(super) async fn spawn_agent(
     let resolver = params.model_resolver.clone();
     let (subagents, depth, limits) = (setup.subagents, setup.depth, setup.limits);
     let plan = tokio::task::spawn_blocking(move || {
-        spawn(
+        subagent::prepare_spawn(
             &mut store_handle,
             &parent_sid,
             &cwd,
@@ -157,6 +133,7 @@ pub(super) async fn spawn_agent(
             &model,
             &templates,
             resolver.as_ref(),
+            detached,
         )
         .map_err(|e| e.to_string())
     })
@@ -194,25 +171,19 @@ pub(super) async fn spawn_agent(
         Some(template_model) => (template_model.max_tokens, template_model.context_window),
         None => (params.max_tokens, params.context_window),
     };
+    // Child params: parent's, with model/limits following the template
+    // model and the root-only fields cleared (the child setup is built
+    // from base_system above).
+    let mut child_params = params.clone();
+    let __c2 = plan.template.model.clone();
+    child_params.model = __c2.unwrap_or_else(|| params.model.clone());
+    child_params.max_tokens = max_tokens;
+    child_params.context_window = context_window;
+    child_params.append_system_prompt = None;
+    child_params.system_prebuilt = None;
+    child_params.steer = steer_handle.source();
     Ok(PreparedAgent {
-        params: TurnParams {
-            model: plan
-                .template
-                .model
-                .clone()
-                .unwrap_or_else(|| params.model.clone()),
-            media_read: params.media_read.clone(),
-            max_tokens,
-            context_window,
-            hooks: params.hooks.clone(),
-            system_prompt: params.system_prompt.clone(),
-            // Root-only: the child setup is built from base_system above.
-            append_system_prompt: None,
-            system_prebuilt: None,
-            steer: steer_handle.source(),
-            model_resolver: params.model_resolver.clone(),
-            session_run: params.session_run.clone(),
-        },
+        params: child_params,
         tool_ctx: ToolCtx {
             cwd: plan.cwd.clone(),
             data_dir: tool_ctx.data_dir.clone(),

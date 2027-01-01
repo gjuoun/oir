@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::kernel::transport::error::TransportError;
 
-pub(super) const READ_BUF: usize = 128;
+pub(super) const READ_BUF: usize = 4096;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_HEAD: usize = 64 * 1024;
@@ -151,12 +151,10 @@ pub(super) async fn write_all(
     cancel: &CancellationToken,
 ) -> Result<(), TransportError> {
     let write = async {
-        sock.write_all(head)
-            .await
-            .map_err(|e| format!("request failed: {e}"))?;
-        sock.write_all(body)
-            .await
-            .map_err(|e| format!("request failed: {e}"))?;
+        let __c1 = sock.write_all(head);
+        __c1.await.map_err(|e| format!("request failed: {e}"))?;
+        let __c2 = sock.write_all(body);
+        __c2.await.map_err(|e| format!("request failed: {e}"))?;
         sock.flush()
             .await
             .map_err(|e| format!("request failed: {e}"))
@@ -211,10 +209,8 @@ fn parse_head(block: &[u8]) -> Result<Head, TransportError> {
     if !parts.next().is_some_and(|p| p.starts_with("HTTP/")) {
         return Err(bad());
     }
-    let status = parts
-        .next()
-        .and_then(|p| p.parse::<u16>().ok())
-        .ok_or_else(bad)?;
+    let __c1 = parts.next().and_then(|p| p.parse::<u16>().ok());
+    let status = __c1.ok_or_else(bad)?;
     let mut head = Head {
         status,
         content_length: None,

@@ -8,8 +8,7 @@
 //! table; unknown paths (including unknown `/api/*`) are 404, never
 //! an SPA fallback to `index.html`.
 
-use axum::http::{Method, StatusCode, Uri, header};
-use axum::response::{IntoResponse, Response};
+use super::http_wire::Response;
 
 #[cfg(feature = "ui")]
 #[path = "ui_assets_table.rs"]
@@ -70,51 +69,25 @@ fn content_type(key: &str) -> &'static str {
 /// always) a JSON 404. Registered outside the Bearer layer so browser
 /// navigation — which cannot send `Authorization` — can load the page
 /// and its subresources; `/api/*` routes stay behind auth.
-pub(crate) async fn serve_fallback(method: Method, uri: Uri) -> Response {
+pub(crate) fn serve_fallback(method: &str, path: &str) -> Response {
     // Static fallback is GET-only (HEAD allowed): it must never answer
     // a write-shaped request with asset bytes just because the path
     // happens to match an embedded file.
-    if method != Method::GET && method != Method::HEAD {
-        return super::http::err_response(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+    if method != "GET" && method != "HEAD" {
+        return super::http::err_response(405, "method not allowed");
     }
-    let path = uri.path();
     if path == "/api" || path.starts_with("/api/") {
-        return super::http::err_response(StatusCode::NOT_FOUND, "not found");
+        return super::http::err_response(404, "not found");
     }
     let Some(key) = asset_key(path) else {
-        return super::http::err_response(StatusCode::NOT_FOUND, "not found");
+        return super::http::err_response(404, "not found");
     };
     match lookup(key) {
-        Some(bytes) => (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, content_type(key))],
-            bytes,
-        )
-            .into_response(),
-        None => super::http::err_response(StatusCode::NOT_FOUND, "not found"),
+        Some(bytes) => Response::bytes(200, content_type(key), bytes.to_vec()),
+        None => super::http::err_response(404, "not found"),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{asset_key, content_type};
-
-    #[test]
-    fn keys_normalize_and_reject_escapes() {
-        assert_eq!(asset_key("/"), Some("index.html"));
-        assert_eq!(asset_key("/index.html"), Some("index.html"));
-        assert_eq!(asset_key("/nsh.js"), Some("nsh.js"));
-        assert_eq!(asset_key("/../daemon.json"), None);
-        assert_eq!(asset_key("/a/%2e%2e/b"), None);
-        assert_eq!(asset_key("/a\\b"), None);
-    }
-
-    #[test]
-    fn content_types_by_extension() {
-        assert!(content_type("index.html").starts_with("text/html"));
-        assert!(content_type("app.js").starts_with("text/javascript"));
-        assert!(content_type("x.css").starts_with("text/css"));
-        assert!(content_type("x.wasm").starts_with("application/wasm"));
-        assert_eq!(content_type("x.bin"), "application/octet-stream");
-    }
-}
+#[path = "../../../tests/unit/client/daemon/ui_assets_inline_tests.rs"]
+mod tests;

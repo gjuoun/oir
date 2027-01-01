@@ -1,5 +1,6 @@
 //! Default interactive mode: line-based REPL loop over one daemon session.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
@@ -15,7 +16,7 @@ use super::user_block::user_block;
 /// Runs the interactive loop: optional initial prompt, then prompt lines on
 /// stdin until exit, EOF, or a second Ctrl-C at an empty prompt (all exit 0),
 /// reusing one session throughout.
-pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
+pub(super) fn run(cli: &Cli, cfg: &Config, env: &BTreeMap<String, String>) -> ExitCode {
     let columns = columns_from(std::env::var("COLUMNS").ok().as_deref());
     let ansi = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let mut current = cfg.clone();
@@ -23,7 +24,7 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
     match prompt_parts(cli) {
         Ok(Some(parts)) => {
             write_user_block(&parts.joined(), columns, ansi, had_output);
-            let (_, session_id) = run_turn(&current, &parts, Some(columns));
+            let (_, session_id) = run_turn(&current, &parts, Some(columns), false, env);
             pin(&mut current, session_id);
             had_output = true;
         }
@@ -47,7 +48,7 @@ pub(super) fn run(cli: &Cli, cfg: &Config) -> ExitCode {
             base: text.to_owned(),
         };
         write_user_block(&parts.base, columns, ansi, had_output);
-        let (_, session_id) = run_turn(&current, &parts, Some(columns));
+        let (_, session_id) = run_turn(&current, &parts, Some(columns), false, env);
         pin(&mut current, session_id);
         had_output = true;
     }
@@ -116,14 +117,5 @@ fn pin(cfg: &mut Config, session_id: Option<String>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::columns_from;
-
-    #[test]
-    fn columns_default_to_80_and_read_env() {
-        assert_eq!(columns_from(None), 80);
-        assert_eq!(columns_from(Some(" 40 ")), 40);
-        assert_eq!(columns_from(Some("0")), 80);
-        assert_eq!(columns_from(Some("bogus")), 80);
-    }
-}
+#[path = "../../../tests/unit/client/cli/interactive_inline_tests.rs"]
+mod tests;

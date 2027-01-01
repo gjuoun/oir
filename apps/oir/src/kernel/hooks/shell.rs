@@ -1,3 +1,6 @@
+use crate::NamedEnum;
+use crate::kernel::wire::first_line;
+use crate::kernel::wire::json::sval_opt;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -113,11 +116,9 @@ pub(super) async fn run_shell(
     ctx: &HookCtx<'_>,
     stdin_text: &str,
 ) -> ShellResult {
-    let shell = std::env::var("OIR_SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| DEFAULT_SHELL.to_owned());
+    let __c1 = std::env::var("OIR_SHELL").ok().filter(|s| !s.is_empty());
+    let __c2 = __c1.or_else(|| std::env::var("SHELL").ok().filter(|s| !s.is_empty()));
+    let shell = __c2.unwrap_or_else(|| DEFAULT_SHELL.to_owned());
     let mut cmd = ProcessCommand::new(&shell);
     cmd.arg("-c")
         .arg(&spec.command)
@@ -138,11 +139,7 @@ pub(super) async fn run_shell(
     {
         cmd.env("OIR_FILE", file);
     }
-    if let Some(message) = payload
-        .get("message")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(message) = sval_opt(payload, "message").filter(|s| !s.is_empty()) {
         cmd.env("OIR_MESSAGE", message);
     }
     #[cfg(unix)]
@@ -228,50 +225,11 @@ async fn read_capped<R: AsyncRead + Unpin + Send + 'static>(pipe: Option<R>) -> 
 }
 
 async fn kill_process_group(child: &mut Child, pid: Option<u32>) {
-    #[cfg(unix)]
-    {
-        let mut killed = false;
-        if let Some(pid) = pid {
-            let target = format!("-{pid}");
-            killed = ProcessCommand::new("kill")
-                .args(["-s", "KILL", "--", &target])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await
-                .is_ok_and(|status| status.success());
-        }
-        if !killed {
-            let _ = child.start_kill();
-        }
+    let killed = match pid {
+        Some(p) => crate::tools::shell::kill_process_group(p).await,
+        None => false,
+    };
+    if !killed {
+        let _ = child.start_kill();
     }
-    #[cfg(not(unix))]
-    {
-        let mut killed = false;
-        #[cfg(windows)]
-        if let Some(pid) = pid {
-            let mut kill = ProcessCommand::new("taskkill");
-            kill.args(["/PID", &pid.to_string(), "/T", "/F"]);
-            kill.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            killed = kill.status().await.is_ok_and(|status| status.success());
-        }
-        #[cfg(not(windows))]
-        let _ = pid;
-        if !killed {
-            let _ = child.start_kill();
-        }
-    }
-}
-
-/// The first line of s, cut to at most max bytes on a UTF-8 boundary.
-pub(crate) fn first_line(s: &str, max: usize) -> String {
-    let line = s.split('\n').next().unwrap_or("");
-    let mut end = line.len().min(max);
-    while end > 0 && !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    line[..end].to_owned()
 }

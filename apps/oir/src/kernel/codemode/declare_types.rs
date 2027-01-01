@@ -146,11 +146,9 @@ fn type_of(schema: &Value, depth: usize, indent: usize) -> String {
     match schema.get("type") {
         Some(Value::String(name)) => named(name, schema, depth, indent),
         Some(Value::Array(names)) => {
-            let types: Vec<String> = names
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|name| named(name, schema, depth, indent))
-                .collect();
+            let __c1 = names.iter().filter_map(Value::as_str);
+            let __c2 = __c1.map(|name| named(name, schema, depth, indent));
+            let types: Vec<String> = __c2.collect();
             if types.is_empty() {
                 "any".to_owned()
             } else {

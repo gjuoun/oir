@@ -69,14 +69,35 @@ pub(crate) fn root_system_prompt(
     peer_templates: &Arc<Vec<crate::kernel::peer::PeerTemplate>>,
     peer_errors: &Arc<Vec<crate::kernel::peer::PeerLoadError>>,
     peer_max_parallel: u32,
+    context_section: Option<Arc<str>>,
 ) -> Arc<str> {
-    let mut setup = TurnSetup::root(limits, subagents, system_prompt, append, cwd);
-    setup.set_templates(templates.clone(), true);
+    // Build the setup on the prebuilt path (which skips root()'s
+    // codemode-section apply), restore the project context that path
+    // omits, then apply exactly once below with the real
+    // templates/peers installed.
+    let fallback: Arc<str>;
+    let prebuilt = if let Some(p) = system_prompt {
+        p
+    } else {
+        fallback = Arc::from(agent::system_prompt());
+        &fallback
+    };
+    let mut setup = TurnSetup::root_with(
+        limits,
+        subagents,
+        system_prompt,
+        append,
+        cwd,
+        Some(prebuilt),
+    );
+    setup.project_context = context_section;
+    setup.set_templates(templates.clone(), false);
     setup.set_peers(
         peer_templates.clone(),
         peer_errors.clone(),
         peer_max_parallel,
-        true,
+        false,
     );
+    setup.apply_codemode_section();
     setup.system
 }

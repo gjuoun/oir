@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 pub(super) const CANDIDATES: [&str; 5] = [
     "AGENTS.override.md",
@@ -84,29 +85,18 @@ fn is_path_within(parent: &Path, child: &Path) -> bool {
     c.starts_with(&prefix)
 }
 
-/// pi `loadContextFileFromDir`: first candidate that is a regular file and
-/// reads as UTF-8; unreadable/non-UTF-8 candidates are skipped.
-fn load_from_dir(dir: &Path) -> Option<ContextFile> {
-    for filename in CANDIDATES {
-        let file_path = dir.join(filename);
-        let Ok(meta) = std::fs::metadata(&file_path) else {
-            continue;
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&file_path) else {
-            continue;
-        };
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
-        };
-        return Some(ContextFile {
-            path: file_path.to_string_lossy().into_owned(),
-            content: strip_bom(&text).to_owned(),
-        });
-    }
-    None
+/// Metadata fingerprint (path + len + mtime_ns) of one context-file candidate.
+pub(super) fn push_meta_fp(fp: &mut String, path: &Path, meta: Option<&std::fs::Metadata>) {
+    let Some(m) = meta else {
+        fp.push_str(&format!("{}:missing;", path.display()));
+        return;
+    };
+    let ns = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    fp.push_str(&format!("{}:{}:{};", path.display(), m.len(), ns));
 }
 
 struct GitPaths {
@@ -166,7 +156,10 @@ fn find_git_paths(cwd: &Path) -> Option<GitPaths> {
 
 /// pi `findShadowedContextFile`: the main repo's context file shadowed by a
 /// nested linked worktree's own copy (same logical repo scope).
-fn find_shadowed_context_file(cwd: &Path) -> Option<PathBuf> {
+fn find_shadowed_context_file(
+    cwd: &Path,
+    walked: &[(PathBuf, Option<ContextFile>)],
+) -> Option<PathBuf> {
     let git = find_git_paths(cwd)?;
     let common_git_dir = canonicalize_path(&git.common_git_dir);
     let worktree_root = canonicalize_path(&git.repo_dir);
@@ -182,41 +175,31 @@ fn find_shadowed_context_file(cwd: &Path) -> Option<PathBuf> {
     ) {
         return None;
     }
-    let file = load_from_dir(&worktree_root)?;
+    let file = walked
+        .iter()
+        .find(|(dir, _)| paths_equal(&canonicalize_path(dir), &worktree_root))
+        .and_then(|(_, file)| file.as_ref())?;
     let name = Path::new(&file.path).file_name()?;
     Some(main_repo_root.join(name))
 }
 
-/// pi `loadProjectContextFiles`: global file (when an agent dir is given)
-/// first, then ancestors from the root down to cwd.
-pub(crate) fn load_project_context_files(cwd: &Path, agent_dir: Option<&Path>) -> Vec<ContextFile> {
+/// pi `loadContextFileFromDir` + `loadProjectContextFiles` + the candidate
+/// metadata fingerprint in one directory walk: global file (when an agent dir
+/// is given) first, then ancestors from the root down to cwd. The
+/// fingerprint (path + len + mtime_ns of every candidate in the global config
+/// dir and from cwd up to the filesystem root) means editing AGENTS.md /
+/// CLAUDE.md misses the daemon's cached bundle exactly like an edited
+/// config.json does.
+pub(crate) fn load_with_fingerprint(
+    cwd: &Path,
+    agent_dir: Option<&Path>,
+) -> (Vec<ContextFile>, String) {
     let resolved_cwd = resolve_abs(cwd);
-    let mut files: Vec<ContextFile> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
-    if let Some(dir) = agent_dir
-        && let Some(global) = load_from_dir(&resolve_abs(dir))
-    {
-        seen.push(global.path.clone());
-        files.push(global);
-    }
-    let shadowed = find_shadowed_context_file(&resolved_cwd);
-    let mut ancestors: Vec<ContextFile> = Vec::new();
-    let mut current = resolved_cwd;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    dirs.extend(agent_dir.map(resolve_abs));
+    let mut current = resolved_cwd.clone();
     loop {
-        let file = load_from_dir(&current);
-        let is_shadowed = shadowed.as_ref().is_some_and(|s| {
-            file.as_ref().is_some_and(|f| {
-                let name = Path::new(&f.path).file_name().unwrap_or_default();
-                paths_equal(&canonicalize_path(&current).join(name), s)
-            })
-        });
-        if let Some(file) = file
-            && !is_shadowed
-            && !seen.contains(&file.path)
-        {
-            seen.push(file.path.clone());
-            ancestors.insert(0, file);
-        }
+        dirs.push(current.clone());
         let Some(parent) = current.parent() else {
             break;
         };
@@ -225,10 +208,66 @@ pub(crate) fn load_project_context_files(cwd: &Path, agent_dir: Option<&Path>) -
         }
         current = parent.to_path_buf();
     }
+    let mut fp = String::new();
+    let mut walked: Vec<(PathBuf, Option<ContextFile>)> = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        let mut found: Option<ContextFile> = None;
+        for filename in CANDIDATES {
+            let file_path = dir.join(filename);
+            let meta = std::fs::metadata(&file_path).ok();
+            push_meta_fp(&mut fp, &file_path, meta.as_ref());
+            if found.is_some() {
+                continue;
+            }
+            let Some(meta) = meta else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&file_path) else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            found = Some(ContextFile {
+                path: file_path.to_string_lossy().into_owned(),
+                content: strip_bom(&text).to_owned(),
+            });
+        }
+        walked.push((dir, found));
+    }
+    let shadowed = find_shadowed_context_file(&resolved_cwd, &walked);
+    let mut files: Vec<ContextFile> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let start = usize::from(agent_dir.is_some());
+    if let Some(global) = walked[..start].first().and_then(|(_, f)| f.clone()) {
+        seen.push(global.path.clone());
+        files.push(global);
+    }
+    let mut ancestors: Vec<ContextFile> = Vec::new();
+    for (dir, file) in &walked[start..] {
+        let Some(file) = file else {
+            continue;
+        };
+        let is_shadowed = shadowed.as_ref().is_some_and(|s| {
+            let name = Path::new(&file.path).file_name().unwrap_or_default();
+            paths_equal(&canonicalize_path(dir).join(name), s)
+        });
+        if !is_shadowed && !seen.contains(&file.path) {
+            seen.push(file.path.clone());
+            ancestors.insert(0, file.clone());
+        }
+    }
     files.append(&mut ancestors);
-    files
+    (files, fp)
 }
-
+/// pi `loadProjectContextFiles`: global file (when an agent dir is given)
+/// first, then ancestors from the root down to cwd.
+pub(crate) fn load_project_context_files(cwd: &Path, agent_dir: Option<&Path>) -> Vec<ContextFile> {
+    load_with_fingerprint(cwd, agent_dir).0
+}
 /// pi `renderProjectContext` wrapped in the `<project_context>` section;
 /// None when no files were found (the section is omitted).
 pub(crate) fn render_project_context(files: &[ContextFile]) -> Option<String> {
@@ -247,11 +286,14 @@ pub(crate) fn render_project_context(files: &[ContextFile]) -> Option<String> {
         parts.join("\n\n")
     ))
 }
-
+/// Root section for `cwd` using an explicit env map's config dir.
+pub(crate) fn section_in(cwd: &Path, env: &BTreeMap<String, String>) -> Option<String> {
+    let agent_dir = crate::kernel::config::config_dir_from(env);
+    let files = load_project_context_files(cwd, agent_dir.as_deref());
+    render_project_context(&files)
+}
 /// Root section for `cwd` using the process env's config dir as agent dir.
 pub(crate) fn section(cwd: &Path) -> Option<String> {
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let agent_dir = crate::kernel::config::config_dir_from(&env);
-    let files = load_project_context_files(cwd, agent_dir.as_deref());
-    render_project_context(&files)
+    section_in(cwd, &env)
 }

@@ -1,6 +1,7 @@
 //! Wire adapters (owner: OIR-14 / M1-T3): request construction and SSE
 //! event parsing for each provider wire API.
 
+pub(crate) mod accum;
 pub mod anthropic;
 pub mod completions;
 pub mod gemini;
@@ -8,9 +9,8 @@ pub mod responses;
 pub mod usage;
 
 mod effort;
+pub(crate) mod json;
 pub use effort::resolve_effort;
-
-use std::fmt;
 
 /// A built HTTP request ready for transport::post_stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +20,8 @@ pub struct WireRequest {
     pub body: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
 pub struct WireError {
     pub message: String,
     pub retryable: bool,
@@ -42,14 +43,6 @@ impl WireError {
         Self::new(message, retryable)
     }
 }
-
-impl fmt::Display for WireError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for WireError {}
 
 use crate::kernel::catalog::{Compat, ModelSpec, SessionAffinityFormat, WireApi};
 use crate::kernel::config::CacheRetention;
@@ -77,15 +70,7 @@ pub fn fast_tier(model: &ModelSpec) -> &str {
 /// First line of `s`, at most `max` bytes on a char boundary (oi
 /// `util.firstLine`, used for `prompt_cache_key`).
 pub fn first_line(s: &str, max: usize) -> &str {
-    let line = s.split('\n').next().unwrap_or("");
-    if line.len() <= max {
-        return line;
-    }
-    let mut cut = max;
-    while cut > 0 && !line.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    &line[..cut]
+    crate::kernel::wire::json::clip_bytes(s.split('\n').next().unwrap_or(""), max)
 }
 
 /// Session-affinity headers for a wire (pi-shaped): the value is the full
@@ -145,6 +130,45 @@ pub(crate) fn long_cache_retention(
     (retention == CacheRetention::Long && compat.supports_long_cache_retention).then_some("24h")
 }
 
+/// POST {base_url}/{path} with the provider's headers and serialized body.
+pub fn wire_request(
+    model: &ModelSpec,
+    path: &str,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+) -> WireRequest {
+    WireRequest {
+        url: format!("{}/{path}", model.base_url.trim_end_matches('/')),
+        headers,
+        body,
+    }
+}
+
+/// JSON + SSE headers, the provider's auth headers (`extra`), and the
+/// session-affinity headers for the wire.
+pub fn wire_headers(
+    extra: &[(&str, &str)],
+    compat: &Compat,
+    kind: WireKind,
+    opts: &WireOptions,
+) -> Vec<(String, String)> {
+    let mut headers: Vec<(String, String)> = [
+        ("content-type", "application/json"),
+        ("accept", "text/event-stream"),
+    ]
+    .into_iter()
+    .chain(extra.iter().copied())
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
+    headers.extend(session_headers(
+        compat,
+        kind,
+        &opts.cache_key,
+        opts.cache_retention,
+    ));
+    headers
+}
+
 /// Concrete wire adapter selected for a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireKind {
@@ -181,117 +205,12 @@ pub fn build(
 }
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/wire/headers_tests.rs"]
 mod headers_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/wire/pi_matrix_tests.rs"]
 mod pi_matrix_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::{WireKind, select};
-    use crate::kernel::catalog::{Credential, ModelCaps, ModelSpec, WireApi};
-
-    fn spec(id: &str, wire: WireApi) -> ModelSpec {
-        ModelSpec {
-            id: id.to_owned(),
-            wire,
-            base_url: String::new(),
-            credential: Credential::ApiKey(String::new()),
-            caps: ModelCaps::default(),
-        }
-    }
-
-    #[test]
-    fn wire_select_maps_each_catalog_wire() {
-        assert_eq!(
-            select(&spec("claude-sonnet-4-5", WireApi::Anthropic)),
-            WireKind::Anthropic
-        );
-        assert_eq!(
-            select(&spec("group/flash", WireApi::Completions)),
-            WireKind::Completions
-        );
-        assert_eq!(
-            select(&spec("gpt-5", WireApi::Responses)),
-            WireKind::Responses
-        );
-        assert_eq!(
-            select(&spec("gemini-2.5-pro", WireApi::Gemini)),
-            WireKind::Gemini
-        );
-        // No id-prefix guessing: the catalog wire field is authoritative.
-        assert_eq!(
-            select(&spec("gpt-5", WireApi::Completions)),
-            WireKind::Completions
-        );
-        assert_eq!(
-            select(&spec("devin/gpt-6-2-astra", WireApi::Completions)),
-            WireKind::Completions
-        );
-        assert_eq!(
-            select(&spec("devin/gpt-6-2-astra", WireApi::Responses)),
-            WireKind::Responses
-        );
-    }
-
-    #[test]
-    fn config_bind_catalog_caps() {
-        use super::{fast_tier, resolve_effort};
-        use crate::kernel::catalog::{Credential, FastMode, ModelCaps, ModelSpec};
-
-        fn with_caps(id: &str, caps: ModelCaps) -> ModelSpec {
-            ModelSpec {
-                id: id.to_owned(),
-                wire: WireApi::Completions,
-                base_url: String::new(),
-                credential: Credential::ApiKey(String::new()),
-                caps,
-            }
-        }
-        fn caps(fast: FastMode, efforts: &[&str]) -> ModelCaps {
-            ModelCaps {
-                reasoning: true,
-                efforts: efforts.iter().map(|s| (*s).to_owned()).collect(),
-                fast,
-                fast_tier: "priority".to_owned(),
-                ..ModelCaps::default()
-            }
-        }
-
-        let default = ModelCaps::default();
-        assert!(!default.reasoning);
-        assert_eq!(default.efforts, [] as [String; 0]);
-        assert_eq!(default.fast, FastMode::None);
-        assert_eq!(default.fast_tier, "");
-
-        let claude = with_caps("claude-sonnet-4-5", caps(FastMode::Speed, &[]));
-        assert!(claude.caps.reasoning);
-        assert_eq!(claude.caps.efforts, [] as [String; 0]);
-        assert_eq!(claude.caps.fast, FastMode::Speed);
-
-        let acme = with_caps("group/flash", caps(FastMode::None, &[]));
-        assert!(acme.caps.reasoning);
-        assert_eq!(acme.caps.fast, FastMode::None, "acme must not send fast");
-
-        let gpt = with_caps("gpt-5", caps(FastMode::ServiceTier, &[]));
-        assert!(gpt.caps.reasoning);
-        assert_eq!(gpt.caps.fast, FastMode::ServiceTier);
-        assert_eq!(fast_tier(&gpt), "priority");
-
-        let gemini3 = with_caps(
-            "gemini-3.1-pro",
-            caps(FastMode::None, &["low", "medium", "high"]),
-        );
-        assert!(gemini3.caps.reasoning);
-        assert_eq!(gemini3.caps.efforts, ["low", "medium", "high"]);
-        assert_eq!(gemini3.caps.fast, FastMode::None);
-        // Effort clamps to the accepted levels; unknown levels fall to the lowest.
-        assert_eq!(resolve_effort(&gemini3, "medium"), "medium");
-        assert_eq!(resolve_effort(&gemini3, "max"), "high");
-        assert_eq!(resolve_effort(&gemini3, "bogus"), "low");
-
-        let gemini25 = with_caps("gemini-2.5-pro", caps(FastMode::None, &[]));
-        assert!(gemini25.caps.reasoning);
-        assert_eq!(gemini25.caps.efforts, [] as [String; 0]);
-        assert_eq!(resolve_effort(&gemini25, "low"), "low");
-    }
-}
+#[path = "../../../tests/unit/kernel/wire/mod_inline_tests.rs"]
+mod tests;

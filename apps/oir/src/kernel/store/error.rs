@@ -1,37 +1,12 @@
-use std::fmt;
-
 /// Errors returned by [`Store`].
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    Sqlite(rusqlite::Error),
-    Io(std::io::Error),
+    #[error("sqlite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("not found")]
     NotFound,
+    #[error("event not in session")]
     NotInSession,
-}
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            StoreError::Sqlite(e) => write!(f, "sqlite: {e}"),
-            StoreError::Io(e) => write!(f, "io: {e}"),
-            StoreError::NotFound => write!(f, "not found"),
-            StoreError::NotInSession => write!(f, "event not in session"),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            StoreError::Sqlite(e) => Some(e),
-            StoreError::Io(e) => Some(e),
-            StoreError::NotFound | StoreError::NotInSession => None,
-        }
-    }
-}
-
-impl From<rusqlite::Error> for StoreError {
-    fn from(e: rusqlite::Error) -> Self {
-        StoreError::Sqlite(e)
-    }
 }

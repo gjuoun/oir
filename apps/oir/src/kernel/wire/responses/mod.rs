@@ -6,11 +6,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::kernel::llm::Usage;
+use crate::kernel::wire::accum::Accum;
 
 mod build;
 mod parser;
 #[cfg(test)]
+#[path = "../../../../tests/unit/kernel/wire/responses/tests/mod.rs"]
 mod tests;
 
 pub use build::{build_request, convert_input};
@@ -29,12 +30,9 @@ struct Item {
 /// Stateful OpenAI Responses SSE parser, keyed by output_index.
 #[derive(Debug, Default)]
 pub struct ResponsesParser {
+    acc: Accum,
     items: BTreeMap<u64, Item>,
     status: Option<String>,
     reason: Option<String>,
     refusal: bool,
-    usage: Usage,
-    done: bool,
-    message_id: Option<String>,
-    model: Option<String>,
 }

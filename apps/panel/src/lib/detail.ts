@@ -462,6 +462,23 @@ export function buildRenderBlocks(events: readonly NormalizedEvent[]): RenderBlo
 	const blocks: RenderBlock[] = [];
 	const toolById = new Map<string, Extract<RenderBlock, { type: "tool_call" }>>();
 	const textByMessage = new Map<string, Extract<RenderBlock, { type: "text" }>>();
+	const toolBlock = (
+		ev: NormalizedEvent,
+		id: string,
+		name: string,
+		seqs: number[],
+		complete: boolean,
+		unpaired: boolean,
+	): Extract<RenderBlock, { type: "tool_call" }> => ({
+		type: "tool_call",
+		toolCallId: id,
+		name,
+		args: "",
+		startSeq: ev.seq,
+		seqs,
+		complete,
+		unpaired,
+	});
 	for (const ev of sorted) {
 		switch (ev.category) {
 			case "text": {
@@ -487,16 +504,7 @@ export function buildRenderBlocks(events: readonly NormalizedEvent[]): RenderBlo
 				const id = ev.toolCallId ?? `${ev.sessionId}:${ev.seq}`;
 				let block = toolById.get(id);
 				if (!block) {
-					block = {
-						type: "tool_call",
-						toolCallId: id,
-						name: ev.toolCallName ?? "tool",
-						args: "",
-						startSeq: ev.seq,
-						seqs: [ev.seq],
-						complete: false,
-						unpaired: false,
-					};
+					block = toolBlock(ev, id, ev.toolCallName ?? "tool", [ev.seq], false, false);
 					toolById.set(id, block);
 					blocks.push(block);
 				} else {
@@ -509,16 +517,7 @@ export function buildRenderBlocks(events: readonly NormalizedEvent[]): RenderBlo
 				const id = ev.toolCallId ?? `${ev.sessionId}:${ev.seq}`;
 				let block = toolById.get(id);
 				if (!block) {
-					block = {
-						type: "tool_call",
-						toolCallId: id,
-						name: "tool",
-						args: "",
-						startSeq: ev.seq,
-						seqs: [],
-						complete: false,
-						unpaired: true,
-					};
+					block = toolBlock(ev, id, "tool", [], false, true);
 					toolById.set(id, block);
 					blocks.push(block);
 				}
@@ -530,17 +529,8 @@ export function buildRenderBlocks(events: readonly NormalizedEvent[]): RenderBlo
 				const id = ev.toolCallId ?? `${ev.sessionId}:${ev.seq}`;
 				let block = toolById.get(id);
 				if (!block) {
-					block = {
-						type: "tool_call",
-						toolCallId: id,
-						name: ev.toolCallName ?? "tool",
-						args: "",
-						result: ev.content ?? "",
-						startSeq: ev.seq,
-						seqs: [ev.seq],
-						complete: true,
-						unpaired: true,
-					};
+					block = toolBlock(ev, id, ev.toolCallName ?? "tool", [ev.seq], true, true);
+					block.result = ev.content ?? "";
 					toolById.set(id, block);
 					blocks.push(block);
 				} else {

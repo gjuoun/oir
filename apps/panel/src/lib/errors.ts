@@ -22,9 +22,3 @@ export class DaemonError extends Error {
 		return this.status === 401;
 	}
 }
-
-export function toDaemonError(token: string | undefined, e: unknown): DaemonError {
-	if (e instanceof DaemonError) return e;
-	const raw = e instanceof Error ? e.message : String(e);
-	return new DaemonError(0, "network", redactToken(token, raw));
-}

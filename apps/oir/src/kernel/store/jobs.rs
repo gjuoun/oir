@@ -2,7 +2,7 @@
 //! event, updated in the flush transaction from pending rows so the
 //! log and its projection commit together and rebuild exactly.
 
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::Store;
 use super::StoreError;
@@ -37,7 +37,7 @@ type ChildRow = (
     Option<String>,
 );
 
-fn child_row(tx: &Transaction<'_>, spawn_event_id: i64) -> Result<Option<ChildRow>, StoreError> {
+fn child_row(tx: &Connection, spawn_event_id: i64) -> Result<Option<ChildRow>, StoreError> {
     Ok(tx
         .query_row(
             "SELECT id, parent_session, root_session, agent, name FROM sessions \
@@ -48,16 +48,13 @@ fn child_row(tx: &Transaction<'_>, spawn_event_id: i64) -> Result<Option<ChildRo
         .optional()?)
 }
 
-fn insert_spawn(tx: &Transaction<'_>, p: &PendingEvent) -> Result<(), StoreError> {
+fn insert_spawn(tx: &Connection, p: &PendingEvent) -> Result<(), StoreError> {
     let ev = &p.ev;
     let child = child_row(tx, ev.id)?;
     let (session_id, parent, agent, name, n_events) =
         if let Some((cid, cparent, _, cagent, cname)) = &child {
-            let parent = cparent
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(ev.session_id.as_str())
-                .to_owned();
+            let __c1 = cparent.as_deref().filter(|s| !s.is_empty());
+            let parent = __c1.unwrap_or(ev.session_id.as_str()).to_owned();
             let n_events: i64 = tx.query_row(
                 "SELECT n_events FROM sessions WHERE id = ?1",
                 params![cid],
@@ -90,10 +87,8 @@ fn insert_spawn(tx: &Transaction<'_>, p: &PendingEvent) -> Result<(), StoreError
         (None, Some((_, _, root, _, _))) => root.clone(),
         (None, None) => parent.clone(),
     };
-    let status = ev
-        .job_status
-        .clone()
-        .unwrap_or_else(|| "running".to_owned());
+    let __c1 = ev.job_status.clone();
+    let status = __c1.unwrap_or_else(|| "running".to_owned());
     let ended_ns = ended_for(&status, ev.ts_ns);
     tx.execute(
         "INSERT INTO jobs(spawn_event_id, root_session, parent_session, session_id, kind, \
@@ -116,13 +111,18 @@ fn insert_spawn(tx: &Transaction<'_>, p: &PendingEvent) -> Result<(), StoreError
     Ok(())
 }
 
+/// True when `p` opens or updates a `jobs` row (spawn kind or `job_ref`).
+pub(super) fn is_job_event(p: &PendingEvent) -> bool {
+    SPAWN_KINDS.contains(&p.ev.kind.as_str()) || p.ev.job_ref.is_some()
+}
+
 /// Maintains `jobs` inside the flush transaction, after the event
 /// inserts and session aggregate updates. Pre-existing job rows of
 /// touched sessions bump first; spawn inserts and `job_ref` status
 /// updates then replay in append order, so a same-batch spawn+report
 /// hits its row and a newborn child's starting `n_events` already
 /// counts this batch via the session aggregate just written.
-pub(super) fn apply_jobs(tx: &Transaction<'_>, pending: &[PendingEvent]) -> Result<(), StoreError> {
+pub(super) fn apply_jobs(tx: &Connection, pending: &[PendingEvent]) -> Result<(), StoreError> {
     let mut touched: Vec<(String, i64, i64)> = Vec::new();
     for p in pending {
         match touched
@@ -234,11 +234,9 @@ impl Store {
              name, status, created_ns, updated_ns, ended_ns, n_events FROM jobs \
              WHERE root_session = ?1 ORDER BY created_ns, spawn_event_id",
         )?;
-        let rows = stmt.query_map(params![root_sid], read_job)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
+        let out = stmt
+            .query_map(params![root_sid], read_job)?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(out)
     }
 
@@ -250,6 +248,7 @@ impl Store {
     pub(crate) fn rebuild_jobs(&self) -> Result<(), StoreError> {
         let mut state = self.lock_state();
         state.flush_locked()?;
+        state.has_jobs = true;
         let tx = state
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

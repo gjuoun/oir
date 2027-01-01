@@ -2,6 +2,7 @@
 //! tools.media_read call asks a fresh model request with the loaded image
 //! and returns the model's text answer as the tool result.
 
+use crate::kernel::wire::json::sval_opt;
 use std::sync::Arc;
 
 use crate::kernel::catalog::ModelSpec;
@@ -46,23 +47,11 @@ pub(super) async fn answer(
     if !spec.caps.accepts_image() {
         return ToolOutput::err(format!("model {} does not accept image input", spec.id));
     }
-    let query = input
-        .get("query")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|q| !q.is_empty())
-        .unwrap_or(DEFAULT_QUERY);
-    let messages = json!([{
-        "role": "user",
-        "content": [
-            {"type": "image", "source": {
-                "type": "base64",
-                "media_type": image.media_type,
-                "data": image.data,
-            }},
-            {"type": "text", "text": query},
-        ]
-    }]);
+    let __c1 = sval_opt(input, "query").map(str::trim);
+    let query = __c1.filter(|q| !q.is_empty()).unwrap_or(DEFAULT_QUERY);
+    let messages = json!([{"role": "user", "content": [{"type": "image", "source": {"type":
+    "base64", "media_type": image.media_type, "data": image.data,}}, {"type": "text", "text":
+    query},]}]);
     let req = Request {
         model: spec.id.clone(),
         system: None,

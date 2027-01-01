@@ -35,11 +35,15 @@ jobs:
           #   oir-darwin-arm64 3,084,768 -> 3,239,006
           #   oir-windows-x64.exe 4,008,883 -> 4,209,327
           - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-linux-x64, max_size: 4707436, cross: true }
-          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 3239006 }
+          # macOS floor (deployment_target below): the macOS binary links
+          # the system libsqlite3 (since leg-02), so it needs macOS 13.0
+          # Ventura (SQLite 3.39.4); macOS 12.4 ships SQLite 3.37.0
+          # without sqlite3_error_offset (3.38) and fails at dyld load.
+          - { runner: macos-latest, asset: oir-darwin-arm64, max_size: 3239006, deployment_target: "13.0" }
           # UI legs (OIR-193): embedded panel via --features ui; max_size
           # intentionally empty so the size gate skips these legs this round.
           - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: oir-ui-linux-x64, max_size: "", cross: true, features: ui }
-          - { runner: macos-latest, asset: oir-ui-darwin-arm64, max_size: "", features: ui }
+          - { runner: macos-latest, asset: oir-ui-darwin-arm64, max_size: "", features: ui, deployment_target: "13.0" }
           # Windows: native MSVC build on windows-latest (no zigbuild).
           - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-windows-x64.exe, max_size: 4209327 }
           - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: oir-ui-windows-x64.exe, max_size: "", features: ui }
@@ -83,10 +87,15 @@ jobs:
           CROSS: ${{ matrix.cross }}
           ASSET: ${{ matrix.asset }}
           FEATURES: ${{ matrix.features }}
+          DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
           RUSTC_BOOTSTRAP: "1"
           RUSTFLAGS: "-Zlocation-detail=none"
         run: |
           set -euo pipefail
+          # macOS legs only (empty on Linux/Windows, which keeps their
+          # behavior): pin the deployment target to the system-libsqlite3
+          # floor (macOS 13.0 Ventura / SQLite 3.39.4; see matrix note).
+          if [ -n "$DEPLOYMENT_TARGET" ]; then export MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"; fi
           mkdir -p dist
           FEATURE_ARG=""
           if [ -n "$FEATURES" ]; then FEATURE_ARG="--features $FEATURES"; fi

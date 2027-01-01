@@ -1,6 +1,6 @@
+use crate::kernel::wire::json::{sval, sval_opt};
 use serde_json::Value;
 
-use super::path::resolve_path;
 use crate::tools::{FileChange, ToolCtx, ToolOutput};
 
 const MAX_EDIT_BYTES: u64 = 256 << 20;
@@ -39,7 +39,7 @@ fn line_count(text: &str) -> usize {
 /// `old_string` must match the original file exactly once, the matched ranges
 /// must not overlap, and nothing is written unless every entry validates.
 pub(crate) fn edit(input: &Value, ctx: &ToolCtx) -> ToolOutput {
-    let p = input.get("path").and_then(Value::as_str).unwrap_or("");
+    let p = sval(input, "path");
     if p.is_empty() {
         return ToolOutput::err("path is required");
     }
@@ -52,10 +52,10 @@ pub(crate) fn edit(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     let mut pairs: Vec<(String, String)> = Vec::with_capacity(entries.len());
     for (idx, entry) in entries.iter().enumerate() {
         let number = idx + 1;
-        let Some(old) = entry.get("old_string").and_then(Value::as_str) else {
+        let Some(old) = sval_opt(entry, "old_string") else {
             return ToolOutput::err(format!("edit {number}: old_string (string) is required"));
         };
-        let Some(new) = entry.get("new_string").and_then(Value::as_str) else {
+        let Some(new) = sval_opt(entry, "new_string") else {
             return ToolOutput::err(format!("edit {number}: new_string (string) is required"));
         };
         if old.is_empty() {
@@ -65,10 +65,9 @@ pub(crate) fn edit(input: &Value, ctx: &ToolCtx) -> ToolOutput {
         }
         pairs.push((old.to_owned(), new.to_owned()));
     }
-    let abs = resolve_path(&ctx.cwd, p);
-    let meta = match std::fs::metadata(&abs) {
-        Ok(meta) => meta,
-        Err(err) => return ToolOutput::err(format!("cannot read {p}: {err}")),
+    let (abs, meta) = match super::path::stat_path(&ctx.cwd, p) {
+        Ok(found) => found,
+        Err(msg) => return ToolOutput::err(msg),
     };
     if meta.len() > MAX_EDIT_BYTES {
         return ToolOutput::err(format!("cannot read {p}: file is larger than 256 MiB"));

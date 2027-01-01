@@ -1,5 +1,7 @@
 use super::compaction::push_user_text;
 use super::*;
+use crate::NamedEnum;
+use crate::kernel::wire::json::{sval, sval_opt};
 
 /// Token budget for the condensed transcript: the value the old fixed
 /// compaction threshold produced (400,000 × 6/10, capped at 120,000).
@@ -34,7 +36,7 @@ pub fn compaction_request(
             let prev = vis
                 .compaction
                 .and_then(|ci| serde_json::from_str::<Value>(&path[ci].payload).ok())
-                .and_then(|v| v.get("summary").and_then(Value::as_str).map(str::to_owned))
+                .and_then(|v| sval_opt(&v, "summary").map(str::to_owned))
                 .unwrap_or_default();
             let mut budget = CONDENSED_TRANSCRIPT_BUDGET_TOKENS;
             if cap > 0 {
@@ -48,10 +50,7 @@ pub fn compaction_request(
                 .collect();
             let text = transcript(&events, &prev, budget);
             let body = format!("<transcript>\n{text}\n</transcript>\n\n{COMPACTION_PROMPT}");
-            let messages = json!([{
-                "role": "user",
-                "content": [{ "type": "text", "text": body }],
-            }]);
+            let messages = json!([{"role":"user","content":[{"type":"text","text":body}],}]);
             llm::Request {
                 model: model.to_owned(),
                 system: Some(std::sync::Arc::from(CONDENSED_SYSTEM)),
@@ -85,16 +84,9 @@ pub fn compaction_payload(
     usage: Usage,
 ) -> String {
     json!({
-        "summary": summary,
-        "keep_from": keep_from,
-        "replaced_tokens": replaced_tokens,
-        "mode": mode.as_str(),
-        "user_messages": [],
-        "files": { "read": [], "modified": [] },
-        "usage": {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-        },
+        "summary":summary, "keep_from":keep_from, "replaced_tokens":replaced_tokens,
+        "mode":mode.as_str(), "user_messages":[], "files":{"read":[],"modified":[]},
+        "usage":{"input_tokens":usage.input_tokens,"output_tokens":usage.output_tokens,},
     })
     .to_string()
 }
@@ -102,11 +94,7 @@ pub fn compaction_payload(
 /// The message a compaction's summary is replayed as.
 pub fn render_summary(payload: &str) -> String {
     let v = serde_json::from_str::<Value>(payload).unwrap_or_else(|_| json!({}));
-    let summary = v
-        .get("summary")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
+    let summary = sval(&v, "summary").trim();
     let mut out = format!(
         "<conversation-summary>\nThe earlier part of this conversation was compacted. Summary:\n{summary}\n</conversation-summary>"
     );
@@ -151,7 +139,7 @@ pub fn replay_messages(path: &[Event], payload: &str) -> Value {
         return messages;
     };
     if let Some(first) = arr.first_mut()
-        && first.get("role").and_then(Value::as_str) == Some("user")
+        && sval_opt(first, "role") == Some("user")
     {
         if let Some(content) = first.get_mut("content").and_then(Value::as_array_mut) {
             content.insert(0, summary_block);

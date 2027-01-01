@@ -17,12 +17,16 @@ mod process;
 mod tail;
 
 #[cfg(test)]
+#[path = "../../../tests/unit/tools/shell/eviction_tests.rs"]
 mod eviction_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/tools/shell/poll_tests.rs"]
 mod poll_tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/tools/shell/tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "../../../tests/unit/tools/shell/timeout_tests.rs"]
 mod timeout_tests;
 
 pub(crate) use blocking::{BlockingResult, run_blocking};
@@ -32,7 +36,7 @@ pub(crate) use poll::{
     poll_limit_hit, record_tool_call, reset_poll_count,
 };
 pub use tail::{
-    discard_for_owner, discard_job, has_running_notify, take_completed, wait_completed,
+    discard_for_owner, discard_job, has_running_notify, tail_lines, take_completed, wait_completed,
 };
 
 /// Puts a shell child in its own process group so job kill owns the
@@ -53,6 +57,39 @@ pub(super) fn new_process_group(cmd: &mut std::process::Command) {
 pub use process::{
     bash_tail_for_owner, kill_all_live_bash, kill_bash_for_owner, kill_for_owner, process,
 };
+
+/// Kill the whole process group rooted at `pid` (Unix `kill -s KILL`;
+/// Windows `taskkill /T`). False when no signal could be delivered.
+pub(crate) async fn kill_process_group(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let target = format!("-{pid}");
+        tokio::process::Command::new("kill")
+            .args(["-s", "KILL", "--", &target])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await
+            .is_ok_and(|status| status.success())
+    }
+    #[cfg(windows)]
+    {
+        tokio::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await
+            .is_ok_and(|status| status.success())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        false
+    }
+}
 
 /// Mirror a bash job lifecycle node into the unified kernel jobs registry.
 pub(super) fn mirror_job_registered(

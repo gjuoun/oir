@@ -18,10 +18,10 @@ use crate::kernel::transport::TransportError;
 use crate::kernel::wire::WireError;
 
 mod attempt;
-mod error;
 mod retry;
 mod stream;
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/llm/tests/mod.rs"]
 mod tests;
 mod types;
 
@@ -29,13 +29,19 @@ pub use retry::{MAX_ATTEMPTS, RetryPolicy, retry_delay_ms};
 pub use stream::{StreamOptions, stream_with, stream_with_owned};
 pub use types::{Request, StreamDelta, StreamResult, ToolCallAccum, ToolDef, Usage};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum LlmError {
-    Catalog(CatalogError),
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error("{0}")]
     MissingCredential(String),
-    Transport(TransportError),
-    Wire(WireError),
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error(transparent)]
+    Wire(#[from] WireError),
+    #[error("cancelled")]
     Cancelled,
+    #[error("{message}")]
     Provider {
         message: String,
         retryable: bool,

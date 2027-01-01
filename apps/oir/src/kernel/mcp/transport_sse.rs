@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::protocol::RequestError;
-use super::rpc::{http_status_error, rpc_outcome};
+use super::rpc::{check_http_status, rpc_outcome, rpc_request_body};
 use super::transport::notify_timeout;
 use super::transport_http::collect_error;
 use crate::kernel::transport::{Collected, SseEvent, get_stream, post_buffered};
@@ -144,9 +144,7 @@ impl SseConn {
         let body = json!({"jsonrpc": "2.0", "method": method});
         let resp = self.post(&body, notify_timeout()).await?;
         let text = String::from_utf8_lossy(&resp.body).into_owned();
-        if !(200..300).contains(&resp.status) {
-            return Err(http_status_error(resp.status, &text));
-        }
+        check_http_status(resp.status, &text)?;
         Ok(())
     }
 
@@ -163,17 +161,10 @@ impl SseConn {
         self.ensure_endpoint(timeout).await?;
         let id = self.next_id;
         self.next_id += 1;
-        let body = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
+        let body = rpc_request_body(id, method, &params);
         let resp = self.post(&body, timeout).await?;
         let text = String::from_utf8_lossy(&resp.body).into_owned();
-        if !(200..300).contains(&resp.status) {
-            return Err(http_status_error(resp.status, &text));
-        }
+        check_http_status(resp.status, &text)?;
         let wait = async {
             loop {
                 match self.recv().await {

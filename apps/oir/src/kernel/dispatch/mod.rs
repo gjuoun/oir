@@ -21,4 +21,5 @@ pub use mcp_tool::execute_mcp_tool_use;
 pub use tool_use::{ToolResultPayload, execute_tool_use};
 
 #[cfg(test)]
+#[path = "../../../tests/unit/kernel/dispatch/tests/mod.rs"]
 mod tests;

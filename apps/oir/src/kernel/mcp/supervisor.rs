@@ -76,11 +76,6 @@ impl Supervisor {
         &self.catalog
     }
 
-    /// True when at least one server connected.
-    pub fn has_servers(&self) -> bool {
-        !self.servers.is_empty()
-    }
-
     pub(super) fn server(&self, name: &str) -> Option<&Server> {
         self.servers.iter().find(|s| s.name == name)
     }
@@ -178,7 +173,8 @@ impl Supervisor {
             .server_request(
                 server,
                 "prompts/get",
-                json!({"name": name, "arguments": arguments}),
+                json!({"name": name, "arguments":
+        arguments}),
             )
             .await?;
         Ok(render_prompt(&result))

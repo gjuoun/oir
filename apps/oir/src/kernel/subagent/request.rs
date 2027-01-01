@@ -6,6 +6,7 @@ use super::error::SubagentError;
 use super::profile::{Context, DEFAULT_CONTEXT};
 use super::template::{Template, lookup_template, template_names};
 use super::{LEGACY_TOOL_NAME, action_for_tool};
+use crate::NamedEnum;
 
 /// The verb of one agent-tool call (ACP-aligned vocabulary: one verb
 /// that sends text, one that terminates).
@@ -32,11 +33,7 @@ impl AgentAction {
     }
 
     pub fn as_str(self) -> &'static str {
-        match self {
-            AgentAction::Prompt => "prompt",
-            AgentAction::Steer => "steer",
-            AgentAction::Kill => "kill",
-        }
+        ["prompt", "steer", "kill"][self as usize]
     }
 }
 
@@ -65,13 +62,7 @@ pub struct AgentRequest {
 }
 
 fn timeout_arg(input: &Value) -> Result<Option<u64>, SubagentError> {
-    match input.get("timeout_ms") {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => match v.as_u64() {
-            Some(ms) if crate::kernel::jobs::valid_timeout_ms(ms) => Ok(Some(ms)),
-            _ => Err(SubagentError::InvalidTimeout(v.to_string())),
-        },
-    }
+    crate::kernel::jobs::timeout_value(input).map_err(SubagentError::InvalidTimeout)
 }
 
 /// Backward-compatible alias: a spawn request is an agent request whose

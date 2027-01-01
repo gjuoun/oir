@@ -3,6 +3,7 @@
 //! notifications go to the update channel, and permission requests
 //! are answered through the dedicated writer channel.
 
+use crate::kernel::wire::json::sval_opt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -46,13 +47,12 @@ pub(super) fn push_update(updates: &mut Vec<Value>, bytes: &mut usize, update: V
 pub(super) fn allow_option_id(params: &Value) -> Option<String> {
     fn id_of(o: &Value) -> Option<String> {
         // Bound the id we echo back into the reply queue.
-        o.get("optionId")
-            .and_then(Value::as_str)
+        sval_opt(o, "optionId")
             .filter(|s| !s.is_empty() && s.len() <= 256)
             .map(ToOwned::to_owned)
     }
     fn kind_of(o: &Value) -> Option<&str> {
-        o.get("kind").and_then(Value::as_str)
+        sval_opt(o, "kind")
     }
     let options = params.get("options")?.as_array()?;
     let mut fallback = None;
@@ -133,10 +133,7 @@ pub(super) async fn read_frames(
             failure = "peer sent an invalid JSON frame".to_owned();
             break;
         };
-        let method = frame
-            .get("method")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
+        let method = sval_opt(&frame, "method").map(ToOwned::to_owned);
         let id = frame.get("id").filter(|v| !v.is_null()).cloned();
         // Bound the id we echo back: a huge string id would otherwise
         // ride through the 64-slot reply queue at full size.
@@ -249,10 +246,8 @@ pub(super) async fn write_frame_locked(
     line.push('\n');
     let write = async {
         let mut stdin = writer.lock().await;
-        stdin
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|e| format!("write ACP frame: {e}"))?;
+        let __c1 = stdin.write_all(line.as_bytes());
+        __c1.await.map_err(|e| format!("write ACP frame: {e}"))?;
         stdin
             .flush()
             .await

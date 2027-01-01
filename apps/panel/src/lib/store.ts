@@ -73,20 +73,20 @@ export class ConnectionStore {
 		return loadConnections(this.storage);
 	}
 
-	private setState(baseUrl: string, patch: Partial<ConnectionState>): void {
+	private setState(baseUrl: string, patch: Partial<ConnectionState>): ConnectionState {
 		const prev = this.states.get(baseUrl) ?? { baseUrl, status: "disconnected" as ConnectionStatus };
 		const next: ConnectionState = { ...prev, ...patch, baseUrl };
 		if (next.status !== "error") delete next.error;
 		this.states.set(baseUrl, next);
 		for (const fn of this.stateListeners) fn(this.getSnapshot());
+		return next;
 	}
 
 	/** Persist a manually entered daemon (URL + token) and register it. */
 	addConnection(baseUrl: string, token: string): ConnectionState {
 		const normalized = normalizeBaseUrl(baseUrl);
 		upsertConnection(this.storage, { baseUrl: normalized, token: token ?? "" });
-		this.setState(normalized, { status: this.states.get(normalized)?.status ?? "disconnected" });
-		return this.states.get(normalized)!;
+		return this.setState(normalized, { status: this.states.get(normalized)?.status ?? "disconnected" });
 	}
 
 	removeConnection(baseUrl: string): void {

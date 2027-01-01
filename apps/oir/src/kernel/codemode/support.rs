@@ -135,16 +135,13 @@ pub(super) const PRELUDE: &str = r#"(function () {
     return matches.map((t) => `${t.name} — ${shortDesc(t.description)}`).join("\n");
   };
   globalThis.api = Object.freeze({ get: apiGet, search: apiSearch });
-  const invoke = async (name, input) => {
-    const res = JSON.parse(await __host_call(String(name), JSON.stringify(input ?? {})));
+  const invokeBridge = (hostName) => async (name, input) => {
+    const res = JSON.parse(await globalThis[hostName](String(name), JSON.stringify(input ?? {})));
     if (res.error !== undefined) return `error: ${res.error}`;
     return res.content;
   };
-  const invokeAgent = async (name, input) => {
-    const res = JSON.parse(await __host_agent(String(name), JSON.stringify(input ?? {})));
-    if (res.error !== undefined) return `error: ${res.error}`;
-    return res.content;
-  };
+  const invoke = invokeBridge("__host_call");
+  const invokeAgent = invokeBridge("__host_agent");
   globalThis.tools = new Proxy(Object.create(null), {
     get: (_, name) => {
       if (typeof name !== "string" || name === "then") return undefined;
@@ -179,30 +176,10 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
 pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
     use super::tool_line;
 
-    fn quoted(s: &str) -> String {
-        serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned())
-    }
-    let mut out = String::from("[");
-    let mut first = true;
-    for def in defs.iter().filter(|d| d.name != "codemode") {
-        if !first {
-            out.push(',');
-        }
-        first = false;
-        out.push_str("{\"description\":");
-        out.push_str(&quoted(&def.description));
-        out.push_str(",\"input_schema\":");
-        out.push_str(
-            &serde_json::to_string(&def.input_schema).unwrap_or_else(|_| "null".to_owned()),
-        );
-        out.push_str(",\"name\":");
-        out.push_str(&quoted(&def.name));
-        out.push_str(",\"signature\":");
-        out.push_str(&quoted(&tool_line(def)));
-        out.push('}');
-    }
-    out.push(']');
-    out
+    let tools: Vec<serde_json::Value> = defs.iter().filter(|d| d.name != "codemode").map(|def|
+    {serde_json::json!({"description":def.description, "input_schema":def.input_schema, "name":def
+    .name, "signature":tool_line(def),})}).collect();
+    serde_json::to_string(&tools).unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// Codemode output: the `log(..)` XML blocks joined, then any console

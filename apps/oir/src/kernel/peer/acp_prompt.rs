@@ -72,12 +72,10 @@ impl AcpConn {
             .insert(id, tx);
         let prompt: Vec<Value> = texts
             .iter()
-            .map(|t| json!({ "type": "text", "text": t }))
+            .map(|t| json!({"type": "text", "text": t}))
             .collect();
-        let frame = json!({
-            "jsonrpc": "2.0", "id": id, "method": "session/prompt",
-            "params": { "sessionId": session_id, "prompt": prompt }
-        });
+        let frame = json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params":
+        {"sessionId": session_id, "prompt": prompt}});
         if let Err(e) = self.write_frame(frame).await {
             if let Ok(mut map) = self.inner.pending.lock() {
                 map.remove(&id);
@@ -163,9 +161,8 @@ impl AcpConn {
                 }
                 text = steer_rx.recv() => {
                     let Some(text) = text else { continue };
-                    let (id, rx) = self
-                        .send_prompt(session_id, std::slice::from_ref(&text))
-                        .await?;
+                    let __c1 = self.send_prompt(session_id, std::slice::from_ref(&text));
+                    let (id, rx) = __c1.await?;
                     self.forward_prompt(id, rx, Some(text), &result_tx);
                     steer_in_flight += 1;
                 }

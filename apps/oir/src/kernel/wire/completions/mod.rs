@@ -7,6 +7,7 @@ mod emit;
 mod jsonout;
 mod parser;
 #[cfg(test)]
+#[path = "../../../../tests/unit/kernel/wire/completions/tests/mod.rs"]
 mod tests;
 
 pub use build::{build_request, map_finish_reason};

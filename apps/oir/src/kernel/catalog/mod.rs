@@ -4,17 +4,19 @@
 //! a configured model id maps to a configured provider (api, base_url,
 //! credential) plus per-model caps. There is no id-prefix guessing.
 
-use std::fmt;
-use std::str::FromStr;
 use std::sync::Arc;
 
 mod caps;
 pub use caps::*;
 
 /// Wire API a model speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, strum::Display, strum::EnumString, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "lowercase")]
 pub enum WireApi {
     /// OpenAI-compatible chat completions (acme gateway).
+    #[strum(serialize = "openai-compatible")]
     Completions,
     /// Anthropic Messages.
     Anthropic,
@@ -26,36 +28,11 @@ pub enum WireApi {
 
 impl WireApi {
     pub fn as_str(self) -> &'static str {
-        match self {
-            WireApi::Completions => "openai-compatible",
-            WireApi::Anthropic => "anthropic",
-            WireApi::Responses => "responses",
-            WireApi::Gemini => "gemini",
-        }
+        self.into()
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        s.parse().ok()
-    }
-}
-
-impl fmt::Display for WireApi {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for WireApi {
-    type Err = CatalogError;
-
-    fn from_str(s: &str) -> Result<Self, CatalogError> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "openai-compatible" => Ok(WireApi::Completions),
-            "anthropic" => Ok(WireApi::Anthropic),
-            "responses" => Ok(WireApi::Responses),
-            "gemini" => Ok(WireApi::Gemini),
-            other => Err(CatalogError::UnknownWireApi(other.to_owned())),
-        }
+        <Self as crate::NamedEnum>::parse(&s.trim().to_ascii_lowercase())
     }
 }
 
@@ -69,7 +46,8 @@ pub enum Credential {
 }
 
 /// How a model's fast tier is requested on its wire API (oi FastMode).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum FastMode {
     /// No fast tier is sent.
     #[default]
@@ -81,21 +59,12 @@ pub enum FastMode {
 }
 
 impl FastMode {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "speed" => Some(FastMode::Speed),
-            "service_tier" => Some(FastMode::ServiceTier),
-            "none" => Some(FastMode::None),
-            _ => None,
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FastMode::Speed => "speed",
-            FastMode::ServiceTier => "service_tier",
-            FastMode::None => "none",
-        }
+    pub fn parse(s: &str) -> Option<Self> {
+        <Self as crate::NamedEnum>::parse(&s.trim().to_ascii_lowercase())
     }
 }
 
@@ -123,81 +92,26 @@ pub struct ResolvedModel {
 /// `Err` names the model id — callers must not fall back silently).
 pub type ModelResolver = Arc<dyn Fn(&str) -> Result<ResolvedModel, String> + Send + Sync>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CatalogError {
+    #[error("unknown model: {id} ({})", known_suffix(.known))]
     UnknownModel { id: String, known: Vec<String> },
+    #[error("model {model} references unknown provider: {provider}")]
     UnknownProvider { model: String, provider: String },
+    #[error(
+        "unknown wire api: {0} (expected one of openai-compatible, anthropic, responses, gemini)"
+    )]
     UnknownWireApi(String),
 }
 
-impl fmt::Display for CatalogError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CatalogError::UnknownModel { id, known } => {
-                if known.is_empty() {
-                    write!(f, "unknown model: {id} (no models configured)")
-                } else {
-                    write!(
-                        f,
-                        "unknown model: {id} (configured models: {})",
-                        known.join(", ")
-                    )
-                }
-            }
-            CatalogError::UnknownProvider { model, provider } => {
-                write!(f, "model {model} references unknown provider: {provider}")
-            }
-            CatalogError::UnknownWireApi(s) => write!(
-                f,
-                "unknown wire api: {s} (expected one of openai-compatible, anthropic, responses, gemini)"
-            ),
-        }
+fn known_suffix(known: &[String]) -> String {
+    if known.is_empty() {
+        "no models configured".to_owned()
+    } else {
+        format!("configured models: {}", known.join(", "))
     }
 }
-
-impl std::error::Error for CatalogError {}
 
 #[cfg(test)]
-mod tests {
-    use super::{CatalogError, FastMode, WireApi};
-
-    #[test]
-    fn wire_api_parse_accepts_only_canonical_names() {
-        assert_eq!(
-            WireApi::parse("openai-compatible"),
-            Some(WireApi::Completions)
-        );
-        assert_eq!(WireApi::parse(" Anthropic "), Some(WireApi::Anthropic));
-        assert_eq!(WireApi::parse("responses"), Some(WireApi::Responses));
-        assert_eq!(WireApi::parse("gemini"), Some(WireApi::Gemini));
-        assert_eq!(WireApi::parse("completions"), None);
-        assert_eq!(WireApi::parse("openai"), None);
-        assert_eq!(WireApi::parse("bogus"), None);
-        assert_eq!(WireApi::Completions.as_str(), "openai-compatible");
-        let err = CatalogError::UnknownWireApi("bogus".to_owned()).to_string();
-        assert!(err.contains("openai-compatible"), "{err}");
-        assert!(err.contains("anthropic"), "{err}");
-        assert!(err.contains("responses"), "{err}");
-        assert!(err.contains("gemini"), "{err}");
-    }
-
-    #[test]
-    fn fast_mode_parse_values() {
-        assert_eq!(FastMode::parse("speed"), Some(FastMode::Speed));
-        assert_eq!(FastMode::parse("service_tier"), Some(FastMode::ServiceTier));
-        assert_eq!(FastMode::parse("none"), Some(FastMode::None));
-        assert_eq!(FastMode::parse("bogus"), None);
-    }
-
-    #[test]
-    fn unknown_model_error_lists_known() {
-        let err = CatalogError::UnknownModel {
-            id: "bogus-model".to_owned(),
-            known: vec!["group/flash".to_owned(), "gpt-5".to_owned()],
-        }
-        .to_string();
-        assert!(err.contains("bogus-model"), "{err}");
-        assert!(err.contains("group/flash"), "{err}");
-        assert!(err.contains("gpt-5"), "{err}");
-    }
-}
+#[path = "../../../tests/unit/kernel/catalog/mod_inline_tests.rs"]
+mod tests;

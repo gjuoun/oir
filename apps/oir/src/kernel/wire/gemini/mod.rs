@@ -8,6 +8,7 @@
 mod build;
 mod parser;
 #[cfg(test)]
+#[path = "../../../../tests/unit/kernel/wire/gemini/tests/mod.rs"]
 mod tests;
 
 pub use build::{build_request, clean_schema, convert_contents};

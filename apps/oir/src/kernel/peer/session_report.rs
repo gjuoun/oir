@@ -2,6 +2,7 @@
 //! harness config-option application, transcript appends, report and
 //! usage extraction.
 
+use crate::kernel::wire::json::{sown, sval, sval_opt};
 use std::io::Write as _;
 use std::path::Path;
 
@@ -38,7 +39,8 @@ pub(super) async fn apply_settings(
             let response = conn
                 .request(
                     "session/set_config_option",
-                    json!({ "sessionId": session_id, "configId": config_id, "value": value }),
+                    json!({"sessionId":
+            session_id, "configId": config_id, "value": value}),
                 )
                 .await?;
             if let Some(options) = response.get("configOptions").and_then(Value::as_array) {
@@ -60,12 +62,8 @@ pub(super) async fn apply_settings(
 /// `configId` is a string.
 pub(super) fn config_present(options: &Value, config_id: &str) -> bool {
     options.as_array().is_some_and(|opts| {
-        opts.iter().any(|o| {
-            o.get("configId")
-                .and_then(Value::as_str)
-                .or_else(|| o.get("id").and_then(Value::as_str))
-                == Some(config_id)
-        })
+        opts.iter()
+            .any(|o| sval_opt(o, "configId").or_else(|| sval_opt(o, "id")) == Some(config_id))
     })
 }
 
@@ -87,7 +85,7 @@ pub(super) fn extract_report(updates: &[Value]) -> String {
     let mut report = String::new();
     for frame in updates {
         let update = &frame["params"]["update"];
-        if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message_chunk")
+        if sval_opt(update, "sessionUpdate") == Some("agent_message_chunk")
             && let Some(text) = update["content"]["text"].as_str()
         {
             report.push_str(text);
@@ -125,7 +123,7 @@ fn tool_texts(value: &Value, out: &mut String) {
             }
         }
         Value::Object(_) => {
-            if let Some(text) = value.get("text").and_then(Value::as_str) {
+            if let Some(text) = sval_opt(value, "text") {
                 out.push_str(text);
             } else if let Some(content) = value.get("content") {
                 tool_texts(content, out);
@@ -160,11 +158,9 @@ fn flush_peer_message(
 }
 
 fn flush_peer_tool(out: &mut Vec<(&'static str, String)>, tool: ToolAcc) {
-    let mut payload = json!({
-        "title": super::transcript::clean_controls(&tool.title),
-        "status": super::transcript::clean_controls(&tool.status),
-        "output": super::transcript::clean_controls(&tool.output),
-    });
+    let mut payload = json!({"title":super::transcript::clean_controls(&tool.title),
+    "status":super::transcript::clean_controls(&tool.status),
+    "output":super::transcript::clean_controls(&tool.output),});
     if !tool.id.is_empty() {
         payload["tool_call_id"] = json!(tool.id);
     }
@@ -187,10 +183,7 @@ pub(super) fn peer_event_records(updates: &[Value]) -> Vec<(&'static str, String
     let mut tools: Vec<ToolAcc> = Vec::new();
     for frame in updates {
         let update = &frame["params"]["update"];
-        let kind = update
-            .get("sessionUpdate")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let kind = sval(update, "sessionUpdate");
         let chunk = update["content"]["text"].as_str().unwrap_or("");
         match kind {
             "agent_message_chunk" => text.push_str(chunk),
@@ -199,11 +192,7 @@ pub(super) fn peer_event_records(updates: &[Value]) -> Vec<(&'static str, String
                 if kind == "tool_call" {
                     flush_peer_message(&mut out, &mut text, &mut thought);
                 }
-                let id = update
-                    .get("toolCallId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let id = sown(update, "toolCallId");
                 // An id-less tool_call is its own invocation (never fold
                 // two distinct calls together); an id-less update folds
                 // into the most recent id-less tool.
@@ -223,17 +212,9 @@ pub(super) fn peer_event_records(updates: &[Value]) -> Vec<(&'static str, String
                 };
                 let tool = &mut tools[pos];
                 if tool.title.is_empty() {
-                    tool.title = update
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                    tool.title = sown(update, "title");
                 }
-                if let Some(status) = update
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(status) = sval_opt(update, "status").filter(|s| !s.is_empty()) {
                     tool.status = status.to_owned();
                 }
                 if tool.raw_input.is_none() {
@@ -267,7 +248,7 @@ fn usage_field(usage: &Value, keys: &[&str]) -> i64 {
 pub(super) fn normalize_usage(result: &Value, updates: &[Value]) -> Value {
     let from_update = updates.iter().rev().find_map(|frame| {
         let update = &frame["params"]["update"];
-        (update.get("sessionUpdate").and_then(Value::as_str) == Some("usage_update"))
+        (sval_opt(update, "sessionUpdate") == Some("usage_update"))
             .then(|| update.get("usage").cloned())
             .flatten()
     });
@@ -277,12 +258,11 @@ pub(super) fn normalize_usage(result: &Value, updates: &[Value]) -> Value {
         .or(from_update)
         .unwrap_or_else(|| json!({}));
     json!({
-        "input_tokens": usage_field(&raw, &["inputTokens", "input_tokens", "promptTokens", "prompt_tokens"]),
-        "output_tokens": usage_field(&raw, &["outputTokens", "output_tokens", "completionTokens", "completion_tokens"]),
-        "cache_read_tokens": usage_field(&raw, &["cacheReadTokens", "cache_read_tokens", "cacheReadInputTokens"]),
-        "cache_write_tokens": usage_field(&raw, &["cacheWriteTokens", "cache_write_tokens", "cacheCreationInputTokens"]),
-        "external": true,
-        "raw": raw,
+        "input_tokens":usage_field(&raw,&["inputTokens","input_tokens","promptTokens","prompt_tokens"]),
+        "output_tokens":usage_field(&raw,&["outputTokens","output_tokens","completionTokens","completion_tokens"]),
+        "cache_read_tokens":usage_field(&raw,&["cacheReadTokens","cache_read_tokens","cacheReadInputTokens"]),
+        "cache_write_tokens":usage_field(&raw,&["cacheWriteTokens","cache_write_tokens","cacheCreationInputTokens"]),
+        "external":true, "raw":raw,
     })
 }
 

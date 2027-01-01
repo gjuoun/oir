@@ -10,27 +10,11 @@ pub const DEFAULT_CONTEXT_WINDOW: i64 = 128_000;
 pub const DEFAULT_MAX_TOKENS: u32 = 16_384;
 
 /// Input modality a model accepts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum InputModality {
     Text,
     Image,
-}
-
-impl InputModality {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            InputModality::Text => "text",
-            InputModality::Image => "image",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "text" => Some(InputModality::Text),
-            "image" => Some(InputModality::Image),
-            _ => None,
-        }
-    }
 }
 
 /// Per-million-token prices in USD (pi `cost`).
@@ -59,82 +43,33 @@ impl ThinkingLevelMap {
 }
 
 /// Which request field carries the output token cap.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum MaxTokensField {
     #[default]
     MaxTokens,
     MaxCompletionTokens,
 }
 
-impl MaxTokensField {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "max_tokens" => Some(MaxTokensField::MaxTokens),
-            "max_completion_tokens" => Some(MaxTokensField::MaxCompletionTokens),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MaxTokensField::MaxTokens => "max_tokens",
-            MaxTokensField::MaxCompletionTokens => "max_completion_tokens",
-        }
-    }
-}
-
 /// Session-affinity header format (pi sessionAffinityFormat).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum SessionAffinityFormat {
     #[default]
     OpenAi,
+    #[strum(serialize = "openai-nosession")]
     OpenAiNoSession,
     OpenRouter,
 }
 
-impl SessionAffinityFormat {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "openai" => Some(Self::OpenAi),
-            "openai-nosession" => Some(Self::OpenAiNoSession),
-            "openrouter" => Some(Self::OpenRouter),
-            _ => None,
-        }
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OpenAi => "openai",
-            Self::OpenAiNoSession => "openai-nosession",
-            Self::OpenRouter => "openrouter",
-        }
-    }
-}
-
 /// Whether prompt_cache_key is sent (pi promptCacheKeyMode).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum PromptCacheKeyMode {
     #[default]
     Auto,
     Enabled,
     Disabled,
-}
-
-impl PromptCacheKeyMode {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "auto" => Some(Self::Auto),
-            "enabled" => Some(Self::Enabled),
-            "disabled" => Some(Self::Disabled),
-            _ => None,
-        }
-    }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Enabled => "enabled",
-            Self::Disabled => "disabled",
-        }
-    }
 }
 
 /// Wire compatibility switches consumed by oir's request builders.
@@ -220,76 +155,5 @@ impl ModelCaps {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        Compat, Cost, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, InputModality, MaxTokensField,
-        ModelCaps, PromptCacheKeyMode, SessionAffinityFormat, ThinkingLevelMap,
-    };
-    use crate::kernel::catalog::FastMode;
-
-    #[test]
-    fn catalog_caps_defaults_and_image_capability() {
-        let caps = ModelCaps::default();
-        assert_eq!(caps.name, None);
-        assert!(!caps.reasoning);
-        assert_eq!(caps.efforts, [] as [String; 0]);
-        assert_eq!(caps.fast, FastMode::None);
-        assert_eq!(caps.fast_tier, "");
-        assert_eq!(caps.context_window, DEFAULT_CONTEXT_WINDOW);
-        assert_eq!(caps.context_window, 128_000);
-        assert_eq!(caps.max_tokens, DEFAULT_MAX_TOKENS);
-        assert_eq!(caps.max_tokens, 16_384);
-        assert_eq!(caps.input, vec![InputModality::Text]);
-        assert_eq!(caps.cost, Cost::default());
-        assert_eq!(caps.cost.input, 0.0);
-        assert_eq!(caps.cost.output, 0.0);
-        assert_eq!(caps.cost.cache_read, 0.0);
-        assert_eq!(caps.cost.cache_write, 0.0);
-        assert!(caps.thinking_level_map.is_empty());
-        assert_eq!(caps.thinking_level_map, ThinkingLevelMap::default());
-        assert_eq!(caps.compat, Compat::default());
-        assert_eq!(caps.compat.max_tokens_field, MaxTokensField::MaxTokens);
-        assert!(!caps.compat.supports_developer_role);
-        assert!(caps.compat.supports_reasoning_effort);
-        assert!(caps.compat.supports_usage_in_streaming);
-        assert!(!caps.compat.supports_strict_mode);
-        assert!(!caps.compat.send_session_affinity_headers);
-        assert_eq!(
-            caps.compat.session_affinity_format,
-            SessionAffinityFormat::OpenAi
-        );
-        assert_eq!(SessionAffinityFormat::OpenAi.as_str(), "openai");
-        assert_eq!(
-            SessionAffinityFormat::parse("openai-nosession"),
-            Some(SessionAffinityFormat::OpenAiNoSession)
-        );
-        assert_eq!(
-            SessionAffinityFormat::parse("openrouter"),
-            Some(SessionAffinityFormat::OpenRouter)
-        );
-        assert_eq!(SessionAffinityFormat::parse("bogus"), None);
-        assert_eq!(caps.compat.prompt_cache_key_mode, PromptCacheKeyMode::Auto);
-        assert_eq!(
-            PromptCacheKeyMode::parse("enabled"),
-            Some(PromptCacheKeyMode::Enabled)
-        );
-        assert_eq!(
-            PromptCacheKeyMode::parse("disabled"),
-            Some(PromptCacheKeyMode::Disabled)
-        );
-        assert_eq!(PromptCacheKeyMode::parse("bogus"), None);
-        assert!(caps.compat.supports_long_cache_retention);
-        assert!(!caps.accepts_image(), "default input is text only");
-
-        let mut vision = caps.clone();
-        vision.input = vec![InputModality::Text, InputModality::Image];
-        assert!(vision.accepts_image());
-        assert_eq!(InputModality::parse("image"), Some(InputModality::Image));
-        assert_eq!(InputModality::parse("audio"), None);
-        assert_eq!(
-            MaxTokensField::parse("max_completion_tokens"),
-            Some(MaxTokensField::MaxCompletionTokens)
-        );
-        assert_eq!(MaxTokensField::parse("bogus"), None);
-    }
-}
+#[path = "../../../tests/unit/kernel/catalog/caps_inline_tests.rs"]
+mod tests;
