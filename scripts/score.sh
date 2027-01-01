@@ -20,7 +20,7 @@
 # Build requirements:
 #   cargo + rustc with the nightly std source (rust-src component; rust-toolchain.toml
 #   pins channel 1.100.0, edition 2024). The release build exports
-#   RUSTC_BOOTSTRAP=1, RUSTFLAGS="-Zlocation-detail=none" and runs
+#   RUSTC_BOOTSTRAP=1, RUSTFLAGS="-Zlocation-detail=none -C force-unwind-tables=no" and runs
 #   `cargo build --release -p oir -Zbuild-std=std,panic_abort`, matching the
 #   release profile (panic-immediate-abort needs the unstable -Z flags).
 #
@@ -57,7 +57,7 @@ loc_panel=$(find apps/panel -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*
 loc=$((loc_rust + loc_panel))
 
 export RUSTC_BOOTSTRAP=1
-export RUSTFLAGS="-Zlocation-detail=none"
+export RUSTFLAGS="-Zlocation-detail=none -C force-unwind-tables=no"
 base=$(basename "$root")
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/code-slim-target-$base}"
 if ! cargo build --release -p oir -Zbuild-std=std,panic_abort >"/tmp/code-slim-score-build-$base.log" 2>&1; then

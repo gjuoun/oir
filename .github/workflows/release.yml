@@ -89,7 +89,7 @@ jobs:
           FEATURES: ${{ matrix.features }}
           DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
           RUSTC_BOOTSTRAP: "1"
-          RUSTFLAGS: "-Zlocation-detail=none"
+          RUSTFLAGS: "-Zlocation-detail=none -C force-unwind-tables=no"
         run: |
           set -euo pipefail
           # macOS legs only (empty on Linux/Windows, which keeps their
