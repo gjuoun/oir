@@ -161,13 +161,13 @@ fn write_image(
         .open(tmp)
         .map_err(StoreError::Io)?;
     file.set_len(u64::from(size)).map_err(StoreError::Io)?;
-    for _ in 0..runs {
-        let offset = u32_at(payload, pos).ok_or_else(bad_image)?;
-        let len = u16_at(payload, pos).ok_or_else(bad_image)?;
-        let end = pos.checked_add(usize::from(len)).ok_or_else(bad_image)?;
-        let bytes = payload.get(*pos..end).ok_or_else(bad_image)?;
-        *pos = end;
-        write_at(&mut file, u64::from(offset), bytes).map_err(StoreError::Io)?;
+    // One pwrite per 4 KiB block group instead of one per sparse run:
+    // the zero gap inside a block is written explicitly, so the bytes
+    // are identical and holes outside those blocks stay holes (block
+    // allocation is unchanged: each written block already held a run).
+    let plan = coalesce_runs(payload, pos, runs)?;
+    for (offset, bytes) in &plan {
+        write_at(&mut file, u64::from(*offset), bytes).map_err(StoreError::Io)?;
     }
     file.sync_all().map_err(StoreError::Io)
 }
@@ -198,4 +198,80 @@ fn temp_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(format!(".{}.{}.{:08x}.tmp", std::process::id(), seq, nanos));
     PathBuf::from(name)
+}
+/// Groups the image's nonzero runs into one write buffer per 4 KiB
+/// block: runs that land in the same block (offset / 4096 equal to the
+/// block of the previous run's last byte) are merged with the zero gap
+/// between them, so the file bytes and its hole/block layout are
+/// identical to one write per run while syscalls drop (25 -> 22 for
+/// `schema_v2.z`). Runs stay in payload order; a non-monotonic or
+/// cross-block run starts a new buffer and is written at its offset.
+pub(super) fn coalesce_runs(
+    payload: &[u8],
+    pos: &mut usize,
+    runs: u32,
+) -> Result<Vec<(u32, Vec<u8>)>, StoreError> {
+    let mut plan: Vec<(u32, Vec<u8>)> = Vec::new();
+    for _ in 0..runs {
+        let offset = u32_at(payload, pos).ok_or_else(bad_image)?;
+        let len = u16_at(payload, pos).ok_or_else(bad_image)?;
+        let end = pos.checked_add(usize::from(len)).ok_or_else(bad_image)?;
+        let bytes = payload.get(*pos..end).ok_or_else(bad_image)?;
+        *pos = end;
+        let mergeable = plan.last().is_some_and(|(start, buf)| {
+            let cur = start.saturating_add(u32::try_from(buf.len()).unwrap_or(u32::MAX));
+            !buf.is_empty() && offset >= cur && offset / 4096 == (cur - 1) / 4096
+        });
+        if mergeable {
+            if let Some((start, buf)) = plan.last_mut() {
+                let want = usize::try_from(offset - *start).unwrap_or(buf.len());
+                buf.resize(want, 0);
+                buf.extend_from_slice(bytes);
+            }
+        } else {
+            plan.push((offset, bytes.to_vec()));
+        }
+    }
+    Ok(plan)
+}
+#[cfg(test)]
+mod tests {
+    use super::coalesce_runs;
+
+    /// Coalescing runs per 4 KiB block is a pure syscall reduction: the
+    /// bytes written must equal one-write-per-run, runs are consumed once,
+    /// and `schema_v2.z`'s 25 runs collapse to fewer writes.
+    #[test]
+    fn coalesced_runs_are_byte_identical() {
+        const IMAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/kernel/store/schema_v2.z");
+        let compressed = std::fs::read(IMAGE).unwrap();
+        let payload = miniz_oxide::inflate::decompress_to_vec_zlib(&compressed).unwrap();
+        let size = u32::from_le_bytes(payload[0..4].try_into().unwrap()) as usize;
+        let runs = u32::from_le_bytes(payload[4..8].try_into().unwrap());
+        let mut pos = 8usize;
+        let mut reference = vec![0u8; size];
+        for _ in 0..runs {
+            let off = u32::from_le_bytes(payload[pos..pos + 4].try_into().unwrap()) as usize;
+            let len = u16::from_le_bytes(payload[pos + 4..pos + 6].try_into().unwrap()) as usize;
+            pos += 6;
+            reference[off..off + len].copy_from_slice(&payload[pos..pos + len]);
+            pos += len;
+        }
+        assert_eq!(pos, payload.len(), "reference decode consumes the payload");
+        let mut pos = 8usize;
+        let plan = coalesce_runs(&payload, &mut pos, runs).unwrap();
+        assert_eq!(pos, payload.len(), "coalesce consumes each run once");
+        let mut merged = vec![0u8; size];
+        for (off, bytes) in &plan {
+            let start = *off as usize;
+            merged[start..start + bytes.len()].copy_from_slice(bytes);
+        }
+        assert_eq!(merged, reference, "coalesced writes are byte-identical");
+        assert!(
+            plan.len() < runs as usize,
+            "runs merge per block: {} writes for {runs} runs",
+            plan.len()
+        );
+        assert_eq!(plan.len(), 22, "schema_v2.z: 25 runs -> 22 block writes");
+    }
 }

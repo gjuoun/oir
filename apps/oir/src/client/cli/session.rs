@@ -86,7 +86,8 @@ pub(super) fn prespawn_daemon(
         return false;
     }
     let paths = DaemonPaths::from_env_for_profile(env, cli.profile.as_deref());
-    paths.dir.join("config.json").is_file() && crate::client::daemon::spawn::spawn_if_absent(&paths)
+    paths.dir.join("config.json").is_file()
+        && crate::client::daemon::spawn::spawn_if_absent(&paths, Some(env))
 }
 
 /// Top-level prompt run: interactive by default, one-shot with `-p`.

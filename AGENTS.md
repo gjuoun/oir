@@ -31,12 +31,13 @@ bash scripts/check.sh [stage ...]    # repo gate; prints "ok <stage>" / "FAIL <s
                                      #   panel    cd apps/panel && nsh check + nsh test (46 cases, under a throwaway temp HOME) + nsh package --target web -o .nsh --name out + nsh build --split
                                      #   panel-e2e (opt-in, not in defaults) cd apps/panel && bun run e2e:web against a real daemon (the script self-builds the --features ui binary; needs a local Chrome)
                                      # test/unit resolve CARGO_HOME/RUSTUP_HOME/MISE_STATE_DIR against the caller's HOME before swapping to the temp HOME (mise shims)
+bash scripts/e2e.sh [--stage <name>]...  # unified e2e entry: stages quick gate sdk-contract panel-e2e bench stress (default gate sdk-contract panel-e2e bench; --list/--help); per-stage temp HOME, logs under ${OIR_E2E_LOG_DIR:-<mktemp>}/<stage>.log, ok/FAIL + E2E_ALL_OK/E2E_FAILED; see docs/testing.md
 cargo test --workspace               # full Rust test suite (cargo test --workspace --lib for unit only)
 cargo test -p oir -- --ignored       # 7 #[ignore] tests (perf probes / live gateway / real agy / schema image regen); each carries a reason
 cargo test -p oir-sdk                # SDK core crate tests (native; wasm artifact is exercised by packages/sdk bun test)
-cd packages/sdk && bun test          # 44 @oir/sdk unit tests (incl. wasm-active proof + TS fallback equivalence)
+cd packages/sdk && bun test          # 55 @oir/sdk unit tests (incl. wasm-active proof + TS fallback equivalence + subscribe cancellation)
 cd packages/sdk && bun run build:wasm  # rebuild packages/sdk/wasm/oir_sdk_core.wasm from crates/oir-sdk (needs wasm32 target + rust-src)
-cd packages/sdk-contract && OIR_BIN=<oir binary> bun run test:contract  # 5 real-daemon contract tests (script named test:contract so turbo test never needs OIR_BIN)
+cd packages/sdk-contract && OIR_BIN=<oir binary> bun run test:contract  # 7 real-daemon contract tests (script named test:contract so turbo test never needs OIR_BIN)
 bun run features                     # render the feature map to stdout (docs/features/map.ts is the only source)
 bun run features:check               # domain-ts structure gate (status / entry / expect / dependsOn)
 bun run features:drift               # domain-ts pointer gate (entry file exists in the repo)
@@ -66,6 +67,7 @@ bun run check                          # turbo run typecheck lint test build (TS
 | `packages/` | `@oir/sdk` TS client (private, not published to npm; workspace dependency `workspace:*`) + `@oir/sdk-example` + `@oir/sdk-contract` (real-daemon contract tests); admission rules and evidence in `packages/README.md`; SDK docs in `packages/sdk/README.md`, size accounting in `docs/sdk-size.md` |
 | `docs/architecture.md` | Current module map of the three layers and the dependency direction |
 | `docs/features/map.ts` + `docs/features/areas/` | Single-source feature map (domain-ts): 9 areas (build, session, cli, flags, tools, config, ext, sandbox, api); `OirFields` carries status/does/api/fields/ui plus `verify` and `gaps` |
+| `docs/design/oir-219/README.md` | oir-219 总入口：首屏 oir vs PI 最终对照表（三场景 median/比值/判定，逐字复用 `final-comparison.md` §2）+ 逐场景胜负判定 + 口径注，按路径引用 `pi-discovery.md` / `pi-baseline.md` / `baseline.md` / `cold-path-macos.md` / `final-comparison.md` / `bench/README.md` / `acceptance.md`，附复现命令、PI 版本/安装口径与待 Mac 复测命令 |
 | `docs/guardrails.md` | Five-layer guardrails inventory (`layer | evidence file | strength | gap`), OIR-172 9 lessons → mechanism | gap table with gap pilot plans, new-rule target layers, skill gaps |
 | `scripts/check.sh` | Local gate runner: the stages above, one `ok`/`FAIL` line each, final `gate ok`/`gate FAILED`; `test`/`unit` run under a temp HOME (printed path + EXIT trap cleanup) |
 | `scripts/feature-gate.ts` | Repo's own feature-map gate: entry/ui files exist, api/flag literals exist in code outside docs/, node floor + required areas |

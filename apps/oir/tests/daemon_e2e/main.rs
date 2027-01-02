@@ -7,6 +7,7 @@ mod curl_e2e;
 #[path = "../e2e_support/mod.rs"]
 mod e2e;
 mod http_e2e;
+mod http_routes_e2e;
 mod support;
 use oir::client::daemon::proto::{ErrorKind, Line, encode_line};
 use std::io::{BufRead, BufReader, Write};

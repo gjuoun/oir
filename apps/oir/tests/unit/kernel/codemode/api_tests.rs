@@ -1,6 +1,6 @@
 use super::tests::run;
 use super::{no_tool_calls, unavailable_agent};
-use serde_json::json;
+use serde_json::{Value, json};
 #[tokio::test]
 async fn api_get_and_search_expose_tool_declarations() {
     let defs = vec![
@@ -56,4 +56,49 @@ async fn api_get_and_search_expose_tool_declarations() {
             assert!(__a, "{case} {script} missing {needle:?}: {}", out.content);
         }
     }
+}
+
+#[tokio::test]
+async fn prelude_no_all_tools_keeps_api() {
+    let defs: Vec<crate::kernel::llm::ToolDef> = crate::tools::specs()
+        .iter()
+        .map(|s| crate::kernel::llm::ToolDef::new(s.name, s.description, s.schema.clone()))
+        .collect();
+    let script = concat!(
+        "const readDoc = api.get(\"read\");",
+        "const procDoc = api.get(\"process\");",
+        "return JSON.stringify({",
+        "all_tools: typeof ALL_TOOLS,",
+        "no_all_tools: typeof ALL_TOOLS === \"undefined\",",
+        "get_fn: typeof api.get === \"function\",",
+        "search_fn: typeof api.search === \"function\",",
+        "read_len: readDoc.length,",
+        "read_sig: readDoc.includes(\"read:\"),",
+        "bash_found: api.search(\"bash\").includes(\"bash\"),",
+        "process_unknown: procDoc.startsWith(\"unknown tool: process\"),",
+        "process_doc: procDoc.includes(\"Promise<string>\"),",
+        "});"
+    );
+    let out = run(script, &defs, no_tool_calls(), unavailable_agent()).await;
+    assert!(!out.is_error, "{}", out.content);
+    let raw = out
+        .content
+        .trim()
+        .strip_prefix("<log>")
+        .and_then(|s| s.strip_suffix("</log>"))
+        .expect("log-wrapped JSON result");
+    let v: Value = serde_json::from_str(raw).expect("json result");
+    assert_eq!(v["all_tools"], json!("undefined"), "{v}");
+    for key in [
+        "no_all_tools",
+        "get_fn",
+        "search_fn",
+        "read_sig",
+        "bash_found",
+        "process_unknown",
+    ] {
+        assert_eq!(v[key], json!(true), "{key}: {v}");
+    }
+    assert_eq!(v["process_doc"], json!(false), "{v}");
+    assert!(v["read_len"].as_u64().is_some_and(|n| n > 0), "{v}");
 }

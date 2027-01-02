@@ -107,3 +107,59 @@ fn daemon_http_api_via_curl_sessions_and_sse() {
     let __a = last_sse_id(&resumed).is_none_or(|id| id > last_id);
     assert!(__a, "resumed stream replayed an old event: {resumed}");
 }
+
+fn curl_sse_stdout(url: &str, token: &str, last_event_id: &str, max_secs: u64) -> String {
+    let args = [
+        "-sS".to_owned(),
+        "-N".to_owned(),
+        "--max-time".to_owned(),
+        max_secs.to_string(),
+        "-H".to_owned(),
+        auth(token),
+        "-H".to_owned(),
+        format!("Last-Event-ID: {last_event_id}"),
+        url.to_owned(),
+    ];
+    let out = curl(&args);
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+fn sse_ids(text: &str) -> Vec<i64> {
+    text.lines()
+        .filter_map(|l| l.trim_end_matches('\r').strip_prefix("id:"))
+        .filter_map(|v| v.trim().parse::<i64>().ok())
+        .collect()
+}
+#[test]
+fn daemon_sse_resume_after_disconnect_e2e() {
+    let (tree, _mock) = setup("sse-resume", MockMode::Normal(Duration::from_millis(0)));
+    run_ok(&tree, &["-p", "first"]);
+    let (port, token) = daemon_info(&tree);
+    let stream_url = format!("http://127.0.0.1:{port}/api/stream");
+    // First connection is cut by curl --max-time (disconnect); record its max id.
+    let first = curl_sse_stdout(&stream_url, &token, "0", 3);
+    let first_ids = sse_ids(&first);
+    assert!(
+        !first_ids.is_empty(),
+        "first SSE page had no frames: {first}"
+    );
+    let last_id = first_ids.iter().copied().max().expect("first page max id");
+    assert!(last_id > 0, "first page ids: {first_ids:?}");
+    // A second turn appends NEW events after the disconnect.
+    run_ok(&tree, &["-p", "second"]);
+    let resumed = curl_sse_stdout(&stream_url, &token, &last_id.to_string(), 3);
+    let ids = sse_ids(&resumed);
+    assert!(
+        !ids.is_empty(),
+        "resumed SSE page had no new events: {resumed}"
+    );
+    assert!(
+        ids.iter().all(|id| *id > last_id),
+        "resumed page replayed old ids (last_id {last_id}): {ids:?}"
+    );
+    for pair in ids.windows(2) {
+        assert!(
+            pair[1] > pair[0],
+            "resumed ids not strictly increasing: {ids:?}"
+        );
+    }
+}
