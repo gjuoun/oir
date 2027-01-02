@@ -19,6 +19,7 @@ use std::hash::{Hash, Hasher};
 
 use serde_json::{Value, json};
 
+use crate::kernel::retain::{self, RetainCtx};
 use crate::kernel::store::Event;
 use crate::kernel::types::kind;
 
@@ -77,7 +78,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn apply(&mut self, ev: &Event) {
+    fn apply(&mut self, ev: &Event, ctx: Option<&RetainCtx>) {
         match ev.kind.as_str() {
             kind::USER | kind::STEER | kind::CONTEXT => {
                 let Some(v) = parse(&ev.payload) else {
@@ -169,14 +170,14 @@ impl Builder {
                     return; // orphaned result (rewound past its tool_use)
                 };
                 self.pending.remove(pos);
-                let content = sval(&v, "content");
+                let content = retain::project(sval(&v, "name"), sval(&v, "content"), ev.id, ctx);
                 let is_error = bval(&v, "is_error");
                 let __c1 = v.get("images").and_then(Value::as_array);
                 let images = __c1.cloned().unwrap_or_default();
                 push_msg(
                     &mut self.msgs,
                     "user",
-                    vec![tool_result_block(id, content, is_error, &images)],
+                    vec![tool_result_block(id, &content, is_error, &images)],
                 );
             }
             _ => {}
@@ -218,9 +219,13 @@ fn fingerprint(ev: &Event) -> u64 {
 
 /// Rebuild Anthropic-shaped messages from a root-to-leaf event path.
 pub fn build_messages(events: &[Event]) -> Value {
+    build_messages_with(events, None)
+}
+/// Rebuild messages with a retention context (None = path-less previews).
+pub fn build_messages_with(events: &[Event], ctx: Option<&RetainCtx>) -> Value {
     let mut builder = Builder::default();
     for ev in events {
-        builder.apply(ev);
+        builder.apply(ev, ctx);
     }
     builder.snapshot()
 }
@@ -235,6 +240,7 @@ pub struct MessageCache {
     fingerprints: Vec<u64>,
     first_id: i64,
     last_id: i64,
+    retain: Option<RetainCtx>,
 }
 
 impl MessageCache {
@@ -243,11 +249,16 @@ impl MessageCache {
     }
 
     pub fn build(&mut self, events: &[Event]) -> Value {
-        if !self.prefix_matches(events) {
+        self.build_with(events, None)
+    }
+    pub fn build_with(&mut self, events: &[Event], ctx: Option<&RetainCtx>) -> Value {
+        let ctx = ctx.cloned();
+        if self.retain != ctx || !self.prefix_matches(events) {
             self.builder = Builder::default();
             self.fingerprints.clear();
             self.first_id = 0;
             self.last_id = 0;
+            self.retain = ctx;
         }
         for ev in &events[self.fingerprints.len()..] {
             if self.fingerprints.is_empty() {
@@ -255,7 +266,7 @@ impl MessageCache {
             }
             self.fingerprints.push(fingerprint(ev));
             self.last_id = ev.id;
-            self.builder.apply(ev);
+            self.builder.apply(ev, self.retain.as_ref());
         }
         self.builder.snapshot()
     }

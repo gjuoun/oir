@@ -1,6 +1,7 @@
 use super::compact::{append_retries, compact, overflow_error, request_bytes};
 use super::*;
 use crate::kernel::llm::StreamResult;
+use crate::kernel::retain::RetainCtx;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_step(
@@ -15,12 +16,13 @@ pub(super) async fn run_step(
     total: &mut Usage,
     overflows: &mut u32,
     msg_cache: &mut agent::MessageCache,
+    retain: &RetainCtx,
 ) -> Result<StreamResult, TurnError> {
     let emit_events = setup.emit_events;
     let result = loop {
         let mut events = store.head_path(sid)?;
         let mut vis = context::visible(&events);
-        let mut estimate = context::estimate_visible(&events);
+        let mut estimate = context::estimate_visible_with(&events, Some(retain));
         let threshold = context::threshold(params.context_window, params.max_tokens);
         if context::over_threshold(estimate, threshold)
             && context::minimal_cut(&events, vis.start) > vis.start
@@ -38,6 +40,7 @@ pub(super) async fn run_step(
                 0,
                 &setup.system,
                 tool_defs_arc(setup),
+                Some(retain),
                 opts,
                 cancel,
             ))
@@ -46,12 +49,12 @@ pub(super) async fn run_step(
                 *total += usage;
                 events = store.head_path(sid)?;
                 vis = context::visible(&events);
-                estimate = context::estimate_visible(&events);
+                estimate = context::estimate_visible_with(&events, Some(retain));
             }
         }
         let messages = match vis.compaction {
-            Some(ci) => context::replay_messages(&events, &events[ci].payload),
-            None => msg_cache.build(&events),
+            Some(ci) => context::replay_messages_with(&events, &events[ci].payload, Some(retain)),
+            None => msg_cache.build_with(&events, Some(retain)),
         };
         drop(events);
         let req = Request {
@@ -91,8 +94,10 @@ pub(super) async fn run_step(
                 let events = store.head_path(sid)?;
                 let vis_now = context::visible(&events);
                 let messages = match vis_now.compaction {
-                    Some(ci) => context::replay_messages(&events, &events[ci].payload),
-                    None => msg_cache.build(&events),
+                    Some(ci) => {
+                        context::replay_messages_with(&events, &events[ci].payload, Some(retain))
+                    }
+                    None => msg_cache.build_with(&events, Some(retain)),
                 };
                 let sizing = Request {
                     model: params.model.clone(),
@@ -112,6 +117,7 @@ pub(super) async fn run_step(
                     cap,
                     &setup.system,
                     tool_defs_arc(setup),
+                    Some(retain),
                     opts,
                     cancel,
                 ))

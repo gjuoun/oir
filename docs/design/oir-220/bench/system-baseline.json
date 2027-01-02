@@ -1,0 +1,10 @@
+{
+  "system_chars": 4826,
+  "system_sha256": "a55ee70ff39ab50be9204fec9cb4f23d0ede4ef6a4d204a9c4f09a7d029ecd1a",
+  "system_role": "system",
+  "tools_chars": 527,
+  "tools_sha256": "f9b1624832eb52ad376b546677eed8ff2015a8981be5353dc1b034ec45b5da57",
+  "source": "pre-change relay/oir main 327a4309a8f90f",
+  "version": "oir 0.0.16 (binary sha256 6f9a0ce9d2d84db5e84938fe29a328222e11617986a746aee0e5d2af0c49f5e5)",
+  "note": "system = messages[0] (role=system) content string; tools = JSON.stringify(body.tools). Baseline captured by docs/design/oir-220/bench/capture.ts (SIDE=oir, SCENARIO=all, pinned work dir <tmpdir()>/oir-220-capture/work) on the freshly built pre-change binary; all 16 captured provider requests (text 8 turns x 1 + tool 4 turns x 2) agree on all four values."
+}

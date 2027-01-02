@@ -26,6 +26,8 @@ mod types;
 mod tests;
 
 pub use exec::execute;
-pub(crate) use output::{spill_if_needed, truncate_middle};
+pub(crate) use output::{
+    preview, retain_policy, sanitize_tool_name, spill_if_needed, spill_note, truncate_middle,
+};
 pub use specs::{spec_refs, specs};
 pub use types::{FileChange, ImageBlock, MAX_OUTPUT, ToolCtx, ToolOutput, ToolSpec};

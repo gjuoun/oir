@@ -13,6 +13,7 @@ mod output;
 mod read;
 mod read_image;
 mod read_image_resize;
+mod retain;
 use crate::kernel::mcp::tests::fixtures::TempDir;
 #[tokio::test]
 async fn tools_specs_in_order() {

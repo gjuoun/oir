@@ -25,9 +25,9 @@ export const session = area("session", {
 	}),
 	store: feature({
 		status: "done",
-		does: "SQLite 事件树（user_version=2，16 KiB 页；open 读 0 建库、2 重开、7（≤0.0.14 旧库）自动迁到 v2（一次性原子临时文件替换：整数 id/seq/depth、session 聚合、profile 取打开方 Config.profile、jobs 投影从 payload 重建、blobs/projects/mcp_catalog 照搬、v7 payload 原样），其它值拒开）：整数 leased id 与 per-session leased seq（durable counters/seq_leased_until 高水位，崩溃留洞永不复用）；攒批 append（后台 flusher 动态 timer min 2ms/max 50ms/cap 64，单 IMMEDIATE 事务批量插入事件、维护 sessions 聚合（n_events/tokens/cost/updated_ns/head_seq）与 jobs 投影（agent_spawn/peer_spawn/bash_job 各一行、job_ref 回放终态、rebuild_jobs 可整表重建：sessionless bash_job 的 name 从事件 content command 首行恢复，job_status=NULL 的 job_ref 事件保留 ended_ns），flush 强制落盘，读合并 pending overlay）；游标读 events_after_seq/events_after_id 与 jobs_for_root（走 idx_jobs_root）；set_head 仅接受完整整数 id、先 flush 再 resolve（支持唯一 prefix）得 canonical 后校验归属，未知 session 或 UPDATE 命中 0 行报错不静默成功；per-session seq 续租后内存窗口高水位等于 DB seq_leased_until；短 session id（s_+6 base36 共 8 字符，查库查重重摇，list 按 created_ns DESC）",
+		does: "SQLite 事件树（user_version=2，16 KiB 页；open 读 0 建库、2 重开、7（≤0.0.14 旧库）自动迁到 v2（一次性原子临时文件替换：整数 id/seq/depth、session 聚合、profile 取打开方 Config.profile、jobs 投影从 payload 重建、blobs/projects/mcp_catalog 照搬、v7 payload 原样），其它值拒开）：整数 leased id 与 per-session leased seq（durable counters/seq_leased_until 高水位，崩溃留洞永不复用）；攒批 append（后台 flusher 动态 timer min 2ms/max 50ms/cap 64，单 IMMEDIATE 事务批量插入事件、维护 sessions 聚合（n_events/tokens/cost/updated_ns/head_seq）与 jobs 投影（agent_spawn/peer_spawn/bash_job 各一行、job_ref 回放终态、rebuild_jobs 可整表重建：sessionless bash_job 的 name 从事件 content command 首行恢复，job_status=NULL 的 job_ref 事件保留 ended_ns），flush 强制落盘，读合并 pending overlay）；游标读 events_after_seq/events_after_id 与 jobs_for_root（走 idx_jobs_root）；set_head 仅接受完整整数 id、先 flush 再 resolve（支持唯一 prefix）得 canonical 后校验归属，未知 session 或 UPDATE 命中 0 行报错不静默成功；per-session seq 续租后内存窗口高水位等于 DB seq_leased_until；短 session id（s_+6 base36 共 8 字符，查库查重重摇，list 按 created_ns DESC）；OIR-220：events.payload 仍是原始事件全文（tool_result 不裁剪），模型投影只在请求时由 kernel/agent/cache.rs 经 kernel/retain.rs 生成、不落库",
 		entry: "apps/oir/src/kernel/store/mod.rs",
-		ui: ["apps/oir/src/kernel/store/mod.rs", "apps/oir/src/kernel/store/schema.rs", "apps/oir/src/kernel/store/events.rs", "apps/oir/src/kernel/store/jobs.rs", "apps/oir/src/kernel/store/leases.rs"],
+		ui: ["apps/oir/src/kernel/store/mod.rs", "apps/oir/src/kernel/store/schema.rs", "apps/oir/src/kernel/store/events.rs", "apps/oir/src/kernel/store/jobs.rs", "apps/oir/src/kernel/store/leases.rs", "apps/oir/src/kernel/retain.rs"],
 		api: "CREATE TABLE events",
 		verify: "apps/oir/tests/unit/kernel/store/tests/mod.rs",
 		expect: "cargo test -p oir store → schema/open/events/sessions/blobs 测试绿；regression：prefix set_head resolve+未知 session 报错、lease 内存高水位==DB、rebuild bash_job name 从 command 首行、NULL job_status 保留 ended_ns 绿",
@@ -75,11 +75,11 @@ export const session = area("session", {
 	}),
 	compaction: feature({
 		status: "done",
-		does: "compaction：摘要事件 + keep_from 保留最近消息；cutoff/overflow 重试",
+		does: "compaction：摘要事件 + keep_from 保留最近消息；cutoff/overflow 重试；OIR-220：compaction_request_with/replay_messages_with/estimate_visible_with/choose_cut_with 与消息构建共用 kernel/retain.rs 模型投影，token 估算按投影后长度",
 		entry: "apps/oir/src/kernel/context/mod.rs",
-		ui: ["apps/oir/src/kernel/context/mod.rs", "apps/oir/src/kernel/turn/compact.rs"],
+		ui: ["apps/oir/src/kernel/context/mod.rs", "apps/oir/src/kernel/context/summary.rs", "apps/oir/src/kernel/context/tokens.rs", "apps/oir/src/kernel/agent/cache.rs", "apps/oir/src/kernel/retain.rs", "apps/oir/src/kernel/turn/compact.rs"],
 		api: "keep_from",
-		expect: "cargo test -p oir compaction → summary/keep_from/cutoff 重试测试绿",
+		expect: "cargo test -p oir compaction → summary/keep_from/cutoff 重试测试绿；cargo test -p oir retain → 投影 token 估算/缓存等价/回读用例绿",
 	}),
 	control: feature({
 		status: "done",

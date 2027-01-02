@@ -1,6 +1,7 @@
 use super::compaction::push_user_text;
 use super::*;
 use crate::NamedEnum;
+use crate::kernel::retain::RetainCtx;
 use crate::kernel::wire::json::{sval, sval_opt};
 
 /// Token budget for the condensed transcript: the value the old fixed
@@ -14,14 +15,28 @@ pub fn compaction_request(
     path: &[Event],
     model: &str,
     mode: CompactMode,
-    _estimate: i64,
+    estimate: i64,
     cap: i64,
     system: &str,
     tools: std::sync::Arc<Vec<llm::ToolDef>>,
 ) -> llm::Request {
+    compaction_request_with(path, model, mode, estimate, cap, system, tools, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compaction_request_with(
+    path: &[Event],
+    model: &str,
+    mode: CompactMode,
+    _estimate: i64,
+    cap: i64,
+    system: &str,
+    tools: std::sync::Arc<Vec<llm::ToolDef>>,
+    retain: Option<&RetainCtx>,
+) -> llm::Request {
     match mode {
         CompactMode::Cached => {
-            let mut messages = agent::build_messages(path);
+            let mut messages = agent::build_messages_with(path, retain);
             push_user_text(&mut messages, COMPACTION_PROMPT);
             llm::Request {
                 model: model.to_owned(),
@@ -132,8 +147,12 @@ pub fn render_summary(payload: &str) -> String {
 /// message followed by `agent::build_messages` of the visible slice, merged
 /// into the first message when it is already a user message.
 pub fn replay_messages(path: &[Event], payload: &str) -> Value {
+    replay_messages_with(path, payload, None)
+}
+
+pub fn replay_messages_with(path: &[Event], payload: &str, retain: Option<&RetainCtx>) -> Value {
     let vis = visible(path);
-    let mut messages = agent::build_messages(&path[vis.start..]);
+    let mut messages = agent::build_messages_with(&path[vis.start..], retain);
     let summary_block = json!({ "type": "text", "text": render_summary(payload) });
     let Some(arr) = messages.as_array_mut() else {
         return messages;

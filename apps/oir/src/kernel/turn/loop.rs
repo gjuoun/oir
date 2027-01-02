@@ -55,6 +55,7 @@ pub(super) async fn loop_impl(
     // appends since the last step are parsed once; a rewritten head
     // path (compaction/branch) fails the fingerprint check and rebuilds.
     let mut msg_cache = agent::MessageCache::new();
+    let retain = crate::kernel::retain::RetainCtx::from(tool_ctx);
     let mut stop_continues: u32 = 0;
     let emit_events = setup.emit_events;
     let hook_ctx = hooks::HookCtx {
@@ -105,6 +106,7 @@ pub(super) async fn loop_impl(
             &mut total,
             &mut overflows,
             &mut msg_cache,
+            &retain,
         )
         .await?;
         total += result.usage;

@@ -1,6 +1,7 @@
 use super::*;
 mod compaction;
 mod images;
+mod retain;
 use crate::kernel::mcp::tests::fixtures::event_tokens as ev;
 fn user(text: &str) -> Event {
     ev(kind::USER, &format!(r#"{{"text":"{text}"}}"#), 0, 0)

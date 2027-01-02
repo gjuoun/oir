@@ -105,6 +105,100 @@ fn bench_events(n: usize) -> Vec<Event> {
 /// Baseline probe (W-3 Step 1): prints build_messages cost vs history size.
 /// Ignored by default; run with --release -- --ignored --nocapture.
 #[test]
+fn cache_matches_full_with_retain_ctx() {
+    let tmp = crate::kernel::mcp::tests::fixtures::TempDir::new("retain-cache");
+    let ctx = crate::kernel::retain::RetainCtx {
+        data_dir: Some(tmp.path().to_path_buf()),
+        session: Some("sess-c".to_owned()),
+    };
+    let big = format!("HEAD-MARKER\n{}\nTAIL-MARKER", "x".repeat(8000));
+    let tool_use = json!([{"type": "tool_use", "id": "t1", "name": "read", "input": {}}]);
+    let mut events = vec![
+        idu(1, None, "go"),
+        ida(2, Some(1), &tool_use),
+        idtr(3, Some(2), "t1", &big, false),
+        idstop(
+            6,
+            Some(3),
+            &json!([{"type": "text", "text": "done"}]),
+            "end_turn",
+        ),
+    ];
+    let mut plain = MessageCache::new();
+    for end in 1..=events.len() {
+        let __a = plain.build(&events[..end]);
+        assert_eq!(__a, build_messages(&events[..end]), "plain prefix {end}");
+    }
+    let mut cached = MessageCache::new();
+    for end in 1..=events.len() {
+        let __a = cached.build_with(&events[..end], Some(&ctx));
+        let __b = build_messages_with(&events[..end], Some(&ctx));
+        assert_eq!(__a, __b, "ctx prefix {end}");
+    }
+    let before = cached.build_with(&events, Some(&ctx));
+    let text = before.to_string();
+    assert!(text.contains("HEAD-MARKER") && text.contains("TAIL-MARKER"));
+    assert!(text.contains("The full output is saved at "));
+    assert!(text.contains("retained-read-3.txt"));
+    assert!(!text.contains(&"x".repeat(5000)), "middle elided");
+    events.push(idu(7, Some(6), "again"));
+    let after = cached.build_with(&events, Some(&ctx));
+    let arr_before = before.as_array().expect("messages");
+    let arr_after = after.as_array().expect("messages");
+    assert_eq!(
+        &arr_after[..arr_before.len()],
+        arr_before.as_slice(),
+        "earlier projected text stays byte-identical"
+    );
+    let fresh = MessageCache::new().build_with(&events, Some(&ctx));
+    assert_eq!(fresh, after, "rebuild is deterministic");
+}
+#[test]
+fn cache_resets_when_retain_ctx_switches() {
+    let tmp = crate::kernel::mcp::tests::fixtures::TempDir::new("retain-switch");
+    let ctx = crate::kernel::retain::RetainCtx {
+        data_dir: Some(tmp.path().to_path_buf()),
+        session: Some("sess-sw".to_owned()),
+    };
+    let big = format!("HEAD-MARKER\n{}\nTAIL-MARKER", "y".repeat(8000));
+    let tool_use = json!([{"type": "tool_use", "id": "t1", "name": "read", "input": {}}]);
+    let events = vec![
+        idu(1, None, "go"),
+        ida(2, Some(1), &tool_use),
+        idtr(3, Some(2), "t1", &big, false),
+        idstop(
+            6,
+            Some(3),
+            &json!([{"type": "text", "text": "done"}]),
+            "end_turn",
+        ),
+    ];
+    let mut cache = MessageCache::new();
+    let with_ctx = cache.build_with(&events, Some(&ctx));
+    assert_eq!(with_ctx, build_messages_with(&events, Some(&ctx)));
+    assert!(
+        with_ctx
+            .to_string()
+            .contains("The full output is saved at ")
+    );
+    let plain = cache.build(&events);
+    assert_eq!(plain, build_messages(&events), "ctx -> None resets");
+    let text = plain.to_string();
+    assert!(
+        !text.contains("The full output is saved at "),
+        "no stale projected text"
+    );
+    assert!(text.contains("HEAD-MARKER") && text.contains("TAIL-MARKER"));
+    let again = cache.build_with(&events, Some(&ctx));
+    assert_eq!(
+        again,
+        build_messages_with(&events, Some(&ctx)),
+        "None -> ctx resets"
+    );
+    assert_eq!(again, with_ctx);
+}
+
+#[test]
 #[ignore = "perf probe"]
 fn bench_build_messages_cost() {
     use std::time::Instant;

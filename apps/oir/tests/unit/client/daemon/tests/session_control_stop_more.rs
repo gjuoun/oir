@@ -11,7 +11,7 @@ use crate::client::daemon::test_support::{
 };
 use crate::kernel::jobs::{JobKind, JobState};
 use std::net::TcpListener;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[tokio::test]
 async fn stop_kills_registered_foreground_bash() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -72,7 +72,13 @@ async fn stop_child_session_real_executor_wakes_parent_once() {
         ),
         1 => sse_text("waiting"),
         1000 => {
-            std::thread::sleep(Duration::from_secs(5));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::park_timeout(remaining);
+            }
             sse_text("CHILD DONE")
         }
         _ => sse_text("PARENT DONE"),
@@ -111,7 +117,21 @@ async fn stop_child_session_real_executor_wakes_parent_once() {
             crate::kernel::jobs::remove(&child_job);
         })
         .await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    let bodies8 = bodies.clone();
+    wait_until(
+        move || {
+            let seen = bodies8.lock().unwrap();
+            let parents: Vec<&String> = seen
+                .iter()
+                .filter(|b| !b.contains("<active_agent"))
+                .collect();
+            parents.len() == 3
+                && parents[2].contains("agent-result")
+                && parents[2].contains("killed")
+        },
+        "parent never received exactly one wake with cancelled agent-result",
+    )
+    .await;
     let seen = bodies.lock().unwrap().clone();
     let __g0 = seen.iter().filter(|b| !b.contains("<active_agent"));
     let parent_bodies: Vec<&String> = __g0.collect();
@@ -125,6 +145,22 @@ async fn stop_child_session_real_executor_wakes_parent_once() {
     let wake = parent_bodies[2];
     let __a = wake.contains("agent-result") && wake.contains("killed");
     assert!(__a, "wake injects cancelled report: {wake}");
+    let agent_result_reports: usize = parent_bodies
+        .iter()
+        .map(|b| b.matches("</agent-result>").count())
+        .sum();
+    assert_eq!(
+        agent_result_reports, 1,
+        "exactly one agent-result report across parent bodies"
+    );
+    let killed_reports: usize = parent_bodies
+        .iter()
+        .map(|b| b.matches("outcome=\\\"killed\\\"").count())
+        .sum();
+    assert_eq!(
+        killed_reports, 1,
+        "exactly one killed agent-result report across parent bodies"
+    );
     assert!(!f.shared.sessions.is_stopped(&parent));
     drop(f.tree);
 }

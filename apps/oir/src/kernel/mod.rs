@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod llm;
 pub mod mcp;
 pub mod peer;
+pub mod retain;
 pub mod scope;
 pub mod stats;
 pub mod store;
