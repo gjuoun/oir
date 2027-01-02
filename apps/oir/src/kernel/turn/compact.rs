@@ -248,16 +248,10 @@ pub(super) async fn codemode_result(
             out
         })
     });
-    let tools_json = codemode::all_tools_json(&setup.reachable_defs());
+    let reachable = setup.reachable_defs();
     let session = tool_ctx.session.as_deref().unwrap_or("default");
     let out = codemode::execute(
-        code,
-        session,
-        &tools_json,
-        limits,
-        cancel,
-        call_tool,
-        agent_hook,
+        code, session, &reachable, limits, cancel, call_tool, agent_hook,
     )
     .await;
     if emit_events {

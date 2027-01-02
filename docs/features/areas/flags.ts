@@ -169,8 +169,9 @@ export const flags = area("flags", {
 	}),
 	"api-token-env": feature({
 		status: "done",
-		does: "env OIR_API_TOKEN（非空时用作 daemon loopback HTTP API 的 bearer token；未设则 daemon 启动时随机生成，token 与绑定端口经 HttpHandle getter / <配置目录>/daemon.json 可读）",
+		does: "env OIR_API_TOKEN（非空时用作 daemon loopback HTTP API 的 bearer token；未设则 daemon 启动时随机生成（http_server.rs 的 resolve_token），token 与绑定端口经 HttpHandle getter / <配置目录>/daemon.json 可读；HTTP 面由 http_server.rs 的 axum 0.8 serve 循环（独立线程 current_thread runtime）承载，bearer 校验在 http_route.rs 的 guard）",
 		entry: "apps/oir/src/client/daemon/http_server.rs",
+		ui: ["apps/oir/src/client/daemon/http_server.rs", "apps/oir/src/client/daemon/http_route.rs"],
 		fields: ["flag: OIR_API_TOKEN"],
 		expect: "cargo test -p oir client::daemon::http → 无 token 401、正确 token 200 绿；rg -n 'OIR_API_TOKEN' apps/oir/src/client/daemon/http_server.rs → 命中 resolve_token",
 	}),
@@ -190,7 +191,7 @@ export const flags = area("flags", {
 	}),
 	profile: feature({
 		status: "done",
-		does: "flag --profile <PROFILE>（仅启动新 session/-p）：选配置根 ~/.oir/profile/<profile>（preset 名 oir- 前缀自动剥离，如 oir-relay → relay；默认 default；也可用 env OIR_PROFILE）；continue/steer/queue 不带该 flag，改从 session 行记录的 profile 定位配置根与 daemon；与 -c 或 session steer/queue/stop/show 同用报冲突退出 2",
+		does: "flag --profile <PROFILE>：选配置根 ~/.oir/profile/<profile>（preset 名 oir- 前缀自动剥离，如 oir-relay → relay；缺省 default；也可用 env OIR_PROFILE）；用于 prompt 运行（新 session/-p）以及 init/serve/ui/peers/session list；与 -c/--continue 或 session steer/queue/stop/show 同用报冲突退出 2（这些操作从 session 行记录的 profile 定位配置根与 daemon；无记录或设置 OIR_CONFIG_DIR/HOME 未设时回退 $OIR_PROFILE/default）",
 		entry: CLI,
 		ui: [CLI, "apps/oir/src/kernel/config/profile.rs", "apps/oir/src/client/cli/session_profile.rs"],
 		api: '"profile" =>',

@@ -5,6 +5,8 @@ pub mod client;
 pub mod connection;
 mod fp;
 pub mod http;
+pub(crate) mod http_meta;
+pub(crate) mod http_route;
 pub mod http_server;
 pub(crate) mod http_shapes;
 pub(crate) mod http_stream;

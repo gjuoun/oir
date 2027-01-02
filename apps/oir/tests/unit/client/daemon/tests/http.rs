@@ -38,6 +38,9 @@ impl Fixture {
     pub(super) fn port(&self) -> u16 {
         self.handle.as_ref().expect("handle").port()
     }
+    pub(super) fn take_handle(&mut self) -> Option<HttpHandle> {
+        self.handle.take()
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -66,6 +69,14 @@ pub(super) fn get(port: u16, path: &str, auth: bool) -> (String, String) {
 }
 pub(super) fn body_json(body: &str) -> Value {
     serde_json::from_str(body).unwrap()
+}
+pub(super) fn header(h: &str, name: &str) -> Option<String> {
+    let prefix = format!("{}:", name.to_ascii_lowercase());
+    h.lines().find_map(|line| {
+        line.to_ascii_lowercase()
+            .strip_prefix(&prefix)
+            .map(|v| v.trim().to_owned())
+    })
 }
 pub(super) fn get_json(port: u16, path: &str) -> Value {
     body_json(&get(port, path, true).1)

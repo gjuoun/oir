@@ -1,10 +1,10 @@
-//! Background shell jobs + the 'process' tool (OIR-26 / M2-T8).
+//! Background shell jobs and shared bash job helpers (OIR-26 / M2-T8).
 //!
 //! A process-level registry (max 64 jobs) of background 'bash' jobs: each
 //! job is spawned in its own process group with stdout/stderr merged into a
 //! bounded capture fed by a reader thread; a waiter thread owns the child,
 //! reaps it, and records running / completed (exit N) / killed.
-//! 'process kill' signals the whole process group (kill -s KILL -- -<pid>).
+//! job_kill signals the whole process group (kill -s KILL -- -<pid>).
 //!
 //! A blocking bash call that is still running at its deadline is handed to
 //! the same registry as a notify=true job instead of being killed.
@@ -54,9 +54,7 @@ pub(super) fn new_process_group(cmd: &mut std::process::Command) {
         cmd.creation_flags(0x0000_0200);
     }
 }
-pub use process::{
-    bash_tail_for_owner, kill_all_live_bash, kill_bash_for_owner, kill_for_owner, process,
-};
+pub use process::{bash_tail_for_owner, kill_all_live_bash, kill_bash_for_owner, kill_for_owner};
 
 /// Kill the whole process group rooted at `pid` (Unix `kill -s KILL`;
 /// Windows `taskkill /T`). False when no signal could be delivered.

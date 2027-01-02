@@ -36,7 +36,7 @@ fn remove_db(path: &std::path::Path) {
 }
 #[test]
 fn stats_derive_from_events() {
-    let assistant = r#"{"content":[{"type":"tool_use","id":"c1","name":"codemode","input":{}},{"type":"tool_use","id":"c2","name":"process","input":{"action":"status"}}],"stop_reason":"tool_use"}"#;
+    let assistant = r#"{"content":[{"type":"tool_use","id":"c1","name":"codemode","input":{}},{"type":"tool_use","id":"c2","name":"job_status","input":{"job_id":"j1"}}],"stop_reason":"tool_use"}"#;
     let result = r#"{"tool_use_id":"c1","content":"ok","is_error":false,"stats":{"tool_calls":3,"tool_errors":1,"poll_calls":2}}"#;
     let err = r#"{"tool_use_id":"c2","content":"bad","is_error":true}"#;
     let events = vec![
@@ -69,9 +69,9 @@ fn stats_derive_from_events() {
 #[test]
 fn inner_stats_record_call_marks_polls() {
     let mut inner = InnerStats::default();
-    inner.record_call("process", &serde_json::json!({"action":"status"}));
-    inner.record_call("process", &serde_json::json!({"action":"list"}));
-    inner.record_call("process", &serde_json::json!({"action":"kill"}));
+    inner.record_call("job_status", &serde_json::json!({"job_id":"j1"}));
+    inner.record_call("job_list", &serde_json::json!({}));
+    inner.record_call("job_kill", &serde_json::json!({"job_id":"j1"}));
     inner.record_call("read", &serde_json::json!({"path":"a"}));
     inner.record_error();
     assert_eq!(inner.tool_calls, 4);

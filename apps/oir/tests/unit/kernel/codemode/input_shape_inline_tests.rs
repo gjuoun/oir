@@ -48,9 +48,13 @@ fn codemode_input_shape_cases() {
         let __a = shape_input(&schemas(), tool, input);
         assert_eq!(__a, expected.map_err(str::to_owned), "{case}");
     }
-    let map = arg_schemas(
-        r#"[{"name":"read","description":"d","input_schema":{"type":"object"}},{"name":"x","description":"d"}]"#,
-    );
+    let defs = vec![
+        crate::kernel::llm::ToolDef::new("read", "d", json!({"type": "object"})),
+        crate::kernel::llm::ToolDef::new("codemode", "d", json!({"type": "object"})),
+    ];
+    let map = arg_schemas(&defs);
     assert_eq!(map.len(), 1);
     assert!(map.contains_key("read"));
+    assert!(!map.contains_key("codemode"));
+    assert_eq!(map.get("read"), Some(&json!({"type": "object"})));
 }

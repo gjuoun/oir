@@ -7,7 +7,12 @@ use super::{
 use serde_json::json;
 use std::path::PathBuf;
 async fn spawn_bg(ctx: &ToolCtx, command: &str) -> String {
-    let out = exec_ok(ctx, "bash", json!({"command": command, "background": true})).await;
+    let out = exec_ok(
+        ctx,
+        "bash",
+        json!({"command": command, "background": true, "notify": false}),
+    )
+    .await;
     assert!(out.content.starts_with("[job "), "{}", out.content);
     assert!(out.content.contains(" pid "), "{}", out.content);
     job_id_of(&out.content)
@@ -15,7 +20,8 @@ async fn spawn_bg(ctx: &ToolCtx, command: &str) -> String {
 #[tokio::test]
 async fn tools_bash_exit_code_and_foreground_sleep_reject() {
     let tmp = TempDir::new("bash-exit");
-    let ctx = tmp.ctx();
+    let mut ctx = tmp.ctx();
+    ctx.session = Some(format!("bash-exit-{}", std::process::id()));
     let out = exec_err(
         &ctx,
         "bash",
@@ -39,6 +45,7 @@ async fn tools_bash_exit_code_and_foreground_sleep_reject() {
 async fn tools_bash_timeout_promotes_to_background() {
     let tmp = TempDir::new("bash-timeout");
     let mut ctx = tmp.ctx();
+    ctx.session = Some(format!("bash-promote-{}", std::process::id()));
     ctx.bash_timeout_ms = Some(150);
     let started = std::time::Instant::now();
     let out = exec_ok(&ctx, "bash", json!({"command": "printf started; sleep 30"})).await;
@@ -58,8 +65,8 @@ async fn tools_bash_timeout_promotes_to_background() {
     let status = poll_status(&ctx, &id, "started").await;
     assert!(status.contains("running"), "{status}");
     kill_ok(&ctx, &id).await;
-    let after = poll_status(&ctx, &id, "killed").await;
-    assert!(after.contains("killed"), "{after}");
+    let after = poll_status(&ctx, &id, "cancelled").await;
+    assert!(after.contains("cancelled"), "{after}");
 }
 #[test]
 fn blocking_timeout_defaults_and_no_clamp() {
@@ -78,29 +85,33 @@ async fn tools_bash_background_cases() {
     let tmp = TempDir::new("bash-bg-timeout");
     let mut ctx = tmp.ctx();
     ctx.bash_timeout_ms = Some(100);
+    ctx.session = Some(format!("bash-bg-cases-a-{}", std::process::id()));
     let started = std::time::Instant::now();
     let id = spawn_bg(&ctx, "printf bg; sleep 0.4; printf done").await;
     let __a = started.elapsed() < std::time::Duration::from_secs(2);
     assert!(__a, "background bash blocked: {:?}", started.elapsed());
-    let finished = poll_status(&ctx, &id, "completed").await;
-    assert_contains_all(&finished, &["bg", "done"]);
-    // process list/status/kill over a long background job, then a done job.
+    let finished = poll_status(&ctx, &id, "bash done").await;
+    assert_contains_all(&finished, &["bg", "done", "exit_code 0"]);
+    // job_list/job_status/job_kill over a long background job, then a done job.
     let tmp = TempDir::new("bash-bg");
-    let ctx = tmp.ctx();
+    let mut ctx = tmp.ctx();
+    ctx.session = Some(format!("bash-bg-cases-b-{}", std::process::id()));
     let started = std::time::Instant::now();
     let id = spawn_bg(&ctx, "printf started; sleep 30").await;
     let __a = started.elapsed() < std::time::Duration::from_secs(2);
     assert!(__a, "background bash blocked: {:?}", started.elapsed());
-    let list = exec_ok(&ctx, "process", json!({"action": "list"})).await;
-    assert!(list.content.contains(&id), "{}", list.content);
+    let sid = ctx.session.as_deref().expect("session owner");
+    let list = crate::kernel::turn::job_list(sid).expect("job_list ok");
+    assert!(list.contains(&id), "{list}");
+    assert!(list.contains(&format!("{id}\tbash\trunning\t")), "{list}");
     let status = poll_status(&ctx, &id, "started").await;
     assert!(status.contains(&id), "{status}");
     kill_ok(&ctx, &id).await;
-    let after = poll_status(&ctx, &id, "killed").await;
-    assert!(after.contains("killed"), "{after}");
+    let after = poll_status(&ctx, &id, "cancelled").await;
+    assert!(after.contains("cancelled"), "{after}");
     let done_id = spawn_bg(&ctx, "printf done; exit 3").await;
-    let finished = poll_status(&ctx, &done_id, "completed").await;
-    assert_contains_all(&finished, &["exit 3", "done"]);
+    let finished = poll_status(&ctx, &done_id, "bash done").await;
+    assert_contains_all(&finished, &["exit_code 3", "done"]);
 }
 #[tokio::test]
 async fn tools_bash_spill_readable_and_threshold() {

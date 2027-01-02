@@ -7,7 +7,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::blocks;
 use super::bridge::{self, AgentHook, Host, RunSlot, ToolHook};
-use super::input_shape;
 use super::limits::Limits;
 use super::sandbox::{self, job_message};
 use super::support::{State, caught_message, format_output};
@@ -25,7 +24,7 @@ use crate::tools::ToolOutput;
 pub async fn execute(
     script: &str,
     session: &str,
-    tools_json: &str,
+    defs: &[crate::kernel::llm::ToolDef],
     limits: &Limits,
     cancel: &CancellationToken,
     call_tool: ToolHook,
@@ -58,7 +57,7 @@ pub async fn execute(
         state: state.clone(),
         call_tool,
         call_agent,
-        arg_schemas: input_shape::arg_schemas(tools_json),
+        table: std::sync::Arc::new(super::tool_spec::ToolSpecTable::from_defs(defs)),
     });
     bridge::install(&sandbox.slot, host);
     let result = {
@@ -79,19 +78,7 @@ pub async fn execute(
             .await;
         let outcome = sandbox
             .ctx
-            .async_with(async |ctx: Ctx<'_>| {
-                // JSON.parse (the dedicated C parser) instead of an
-                // expression eval of the same payload: identical value,
-                // no JS grammar work per execute.
-                let inject = format!(
-                    "globalThis.ALL_TOOLS = Object.freeze(JSON.parse({}));",
-                    serde_json::to_string(tools_json).unwrap_or_else(|_| "\"[]\"".to_owned())
-                );
-                ctx.eval::<Value, _>(inject.as_str())
-                    .catch(&ctx)
-                    .map_err(caught_message)?;
-                run(&ctx, &script).await
-            })
+            .async_with(async |ctx: Ctx<'_>| run(&ctx, &script).await)
             .await;
         let out = match outcome {
             Ok(Ok(())) => {

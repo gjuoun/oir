@@ -33,7 +33,7 @@ case "${1:-}" in
     else
       printf 'oir is not installed at %s; nothing to remove\n' "$DIR/oir"
     fi
-    printf 'Config and session data are left in place in %s; delete it yourself if you want a clean slate.\n' "$HOME/.config/oir"
+    printf 'Config and session data are left in place in %s (other profiles live under %s); delete it yourself if you want a clean slate.\n' "$HOME/.oir/profile/default" "$HOME/.oir/profile"
     exit 0
     ;;
   *) usage ;;

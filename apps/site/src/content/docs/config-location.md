@@ -24,13 +24,13 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 
 每个 profile 有自己独立的配置根 `$HOME/.oir/profile/<profile>`（配置、事件库与 daemon 状态互不共享）。profile 名就是 preset 名去掉 `oir-` 前缀：`oir-headless` → `headless`、`oir-relay` → `relay`；不写、不带前缀时默认是 `default`。选择顺序为：启动时的 `--profile <PROFILE>` > 环境变量 `$OIR_PROFILE` > `default`。名字必须是单个路径分量（字母、数字、`-`、`_`、`.`，且不能是 `.` 或 `..`），非法名字报配置错误。flag 用法见 [CLI 参考](/zh/docs/cli/)。
 
-- `--profile` 只有**启动**时用（新建 session / `-p`）；`-c` / `--continue` 与 `oir session steer|queue|stop|show` 不带它（同用报冲突并退出 `2`），这些命令改从目标 session 行记录的 profile 定位配置根与 daemon，用不到 `--profile` 也不受 `$OIR_PROFILE` 当前值影响。
+- `--profile` 用于 prompt 运行（新建 session / `-p`）以及 `init` / `serve` / `ui` / `peers` / `session list`；`-c` / `--continue` 与 `oir session steer|queue|stop|show` 不带它（同用报冲突并退出 `2`），这些命令改从目标 session 行记录的 profile 定位配置根与 daemon。session 行没有 profile 记录时（或设置了 `OIR_CONFIG_DIR` / 未设置 `HOME`），回退到 `$OIR_PROFILE` / `default`。
 - 没有 profile 下载或安装命令：要用哪个 profile，自己建好 `~/.oir/profile/<profile>/` 目录并放入 `config.json` 即可（`oir init` 只写当前生效配置根的模板）。
-- 旧位置迁移只发生在 `default` profile 的首次加载：目标根还没有 `config.json` / `oir.db`、旧目录（`$XDG_CONFIG_HOME/oir`，缺省 `$HOME/.config/oir`）存在时，目录内容逐项搬入新根（同名冲突的条目留在旧目录）；其他 profile 不迁移。
+- 旧位置迁移只发生在 `default` profile 的首次加载：目标根还没有 `config.json` / `oir.db`、旧目录（`$XDG_CONFIG_HOME/oir`，缺省 `$HOME/.config/oir`）存在时，目录内容逐项搬入新根（同名冲突的条目留在旧目录；搬移出错时回退到旧目录）；其他 profile 不迁移。
 
 ## 配置目录里的文件
 
-- `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）；旧位置（`$HOME/.config/oir` 等）的配置只在 `default` profile 首次加载时按上节规则迁移一次。
+- `config.json`：用户层配置（trusted）。其中可能含 `api_key`，建议设为仅本人可读（`chmod 600`，代码不强制检查）。
 - `oir.db`：SQLite 事件库。表结构与迁移见 [工作原理](/zh/docs/architecture/)。
 - `daemon.sock` / `daemon.pid` / `daemon.log`：本地 daemon 的 Unix domain socket、进程号与日志（启动时若 `daemon.log` 超过 1 MiB 会先截断清空）。socket 候选路径超过 100 字节时改用 `/tmp/oir-<hash>.sock`（hash 取配置目录 SHA-256 前 6 字节的 12 位十六进制）。Windows 上没有 socket 文件：端点是命名管道 `\\.\pipe\oir-<hash>`（同一 hash），`oir serve status` 的 `socket=` 打印管道名，daemon 退出后管道名随进程释放。macOS、Linux 与 Windows 均不启用 OS 级 sandbox。
 - `daemon.lock`：daemon 启动锁（flock，常驻不删）。并发首调时各 daemon 进程在锁内依次做 connect 检查与 bind，只有一个能绑定 socket，其余发现已有 daemon 后直接退出。
@@ -39,6 +39,7 @@ oir 用配置目录隔离用户配置、事件库与 daemon 状态；配置本�
 - `agents/*.md`：全局 subagent 模板目录（与项目层 `<cwd>/.oir/agents/*.md` 一并加载，同名时项目模板覆盖全局；没有内置模板，目录里没有文件就没有可用 preset；两个目录都纳入 daemon 的配置缓存指纹，改动模板会自动失效缓存，见 [子 Agent](/zh/docs/subagents/)）。
 - `peers/*.md`：全局 peer 模板目录（与项目层 `<cwd>/.oir/peers/*.md` 一并加载，同名时项目模板覆盖全局且项目解析失败 fail-closed；两个目录都纳入 daemon 的配置缓存指纹，与 `agents/*.md` 一样，扩展名大小写不敏感、跟随 symlink、悬空 symlink 也进指纹，见 [Peer 同事](/zh/docs/peers/) 与 [Peer 模板](/zh/docs/peer-templates/)）。
 - 全局上下文文件：配置目录下按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 找第一个可读的普通 UTF-8 文件；它排在 cwd 及其祖先目录的上下文文件之前，一起渲染成 `<project_context>`。
+- `transcripts/`：peer 过程输出目录。peer 的对话记录保存为 `peer-<job>-transcript.jsonl`，harness stderr 保存在同目录的 `peer-<job>-stderr.log`（私有 `0600`）；仅在没有配置目录解析时回退到系统临时目录的 `oir/`。见 [工作原理](/zh/docs/architecture/)。
 - 配置目录同时是数据目录：超长工具输出落在 `tool-output/<session>/`。
 
 ## 项目层配置

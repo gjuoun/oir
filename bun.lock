@@ -44,6 +44,33 @@
         "typescript": "^5.9.0",
       },
     },
+    "packages/sdk": {
+      "name": "@oir/sdk",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@biomejs/biome": "^2.2.0",
+      },
+    },
+    "packages/sdk-contract": {
+      "name": "@oir/sdk-contract",
+      "version": "0.1.0",
+      "dependencies": {
+        "@oir/sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "^2.2.0",
+      },
+    },
+    "packages/sdk-example": {
+      "name": "@oir/sdk-example",
+      "version": "0.1.0",
+      "dependencies": {
+        "@oir/sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "^2.2.0",
+      },
+    },
   },
   "trustedDependencies": [
     "@gjuoun/domain-ts",
@@ -252,6 +279,12 @@
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
     "@oir/panel": ["@oir/panel@workspace:apps/panel"],
+
+    "@oir/sdk": ["@oir/sdk@workspace:packages/sdk"],
+
+    "@oir/sdk-contract": ["@oir/sdk-contract@workspace:packages/sdk-contract"],
+
+    "@oir/sdk-example": ["@oir/sdk-example@workspace:packages/sdk-example"],
 
     "@oir/site": ["@oir/site@workspace:apps/site"],
 

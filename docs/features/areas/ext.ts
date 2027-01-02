@@ -7,7 +7,7 @@ const { area, feature } = makeDsl<OirFields>();
 export const ext = area("扩展面", {
 	plugins: feature({
 		status: "gap",
-		does: "扩展面 plugins（~/.config/oi/plugins JS 插件加载与宿主 API）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
+		does: "扩展面 plugins（历史规划路径 ~/.config/oi/plugins，已 dropped、非当前路径；JS 插件加载与宿主 API）——M2 决定不做（dropped）：插件/quickjs 宿主不做",
 		at: "crate::plane::quickjs（M2 决定不做 dropped）",
 		entry: "apps/oir/src/kernel/codemode/mod.rs",
 		expect: "rg -n 'mod plugins|struct Plugin|trait Plugin' apps/oir/src → 零命中（quickjs 引擎只服务于 codemode）",

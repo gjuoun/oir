@@ -161,31 +161,62 @@ async fn continue_keeps_stored_name() {
     }
 }
 #[test]
-fn template_process_allowlist_admits_job_tools_asymmetrically() {
+fn template_allowlist_admits_job_tools_exactly() {
     use crate::kernel::turn::setup::tool_allowed;
-    let with_process: Vec<String> = vec!["codemode".into(), "process".into()];
-    for name in ["job_list", "job_status", "job_kill", "process"] {
-        assert!(tool_allowed(Some(&with_process), name), "{name}");
-    }
     let only_status: Vec<String> = vec!["codemode".into(), "job_status".into()];
     assert!(tool_allowed(Some(&only_status), "job_status"));
-    assert!(!tool_allowed(Some(&only_status), "process"));
-    assert!(!tool_allowed(Some(&only_status), "job_kill"));
+    assert!(tool_allowed(Some(&only_status), "codemode"));
+    for name in ["job_list", "job_kill", "bash", "unknown"] {
+        assert!(!tool_allowed(Some(&only_status), name), "{name}");
+    }
     let all_three: Vec<String> = vec!["job_list".into(), "job_status".into(), "job_kill".into()];
-    assert!(tool_allowed(Some(&all_three), "process"));
+    for name in ["job_list", "job_status", "job_kill"] {
+        assert!(tool_allowed(Some(&all_three), name), "{name}");
+    }
+    for name in ["bash", "unknown"] {
+        assert!(!tool_allowed(Some(&all_three), name), "{name}");
+    }
     assert!(tool_allowed(None, "job_status"));
+    assert!(tool_allowed(None, "job_list"));
+    assert!(tool_allowed(None, "job_kill"));
 }
 #[test]
-fn worker_defs_include_job_tools_when_template_allows_process() {
-    let allowed: Arc<[String]> = Arc::from(vec!["codemode".to_owned(), "process".to_owned()]);
-    let __a0 = 1;
-    let __a1 = Subagents::On;
-    let __a2 = Limits::default();
-    let __a3 = &Arc::from(agent::system_prompt());
-    let __a4 = Some(Arc::from("/work"));
-    let child = TurnSetup::worker(__a0, __a1, __a2, __a3, __a4, None, None, Some(allowed));
+fn worker_defs_include_job_tools_when_template_lists_them() {
+    let make_child = |allowed_vec: Vec<String>| {
+        let allowed: Arc<[String]> = Arc::from(allowed_vec);
+        let base: Arc<str> = Arc::from(agent::system_prompt());
+        TurnSetup::worker(
+            1,
+            Subagents::On,
+            Limits::default(),
+            &base,
+            Some(Arc::from("/work")),
+            None,
+            None,
+            Some(allowed),
+        )
+    };
+    let child = make_child(vec![
+        "codemode".to_owned(),
+        "job_list".to_owned(),
+        "job_status".to_owned(),
+        "job_kill".to_owned(),
+    ]);
     let names: Vec<String> = child.reachable_defs().into_iter().map(|d| d.name).collect();
-    for name in ["job_list", "job_status", "job_kill", "process"] {
-        assert!(names.iter().any(|n| n == name), "{name}");
-    }
+    assert_eq!(
+        names,
+        ["job_list", "job_status", "job_kill", "codemode"]
+            .map(String::from)
+            .to_vec()
+    );
+    let single = make_child(vec!["codemode".to_owned(), "job_status".to_owned()]);
+    let single_names: Vec<String> = single
+        .reachable_defs()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert_eq!(
+        single_names,
+        vec!["job_status".to_owned(), "codemode".to_owned()]
+    );
 }

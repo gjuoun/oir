@@ -1,0 +1,17 @@
+{
+  "name": "@oir/sdk-contract",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test:contract": "bun test"
+  },
+  "dependencies": {
+    "@oir/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.2.0"
+  }
+}

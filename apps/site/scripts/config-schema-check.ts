@@ -168,6 +168,24 @@ const negatives: [string, unknown][] = [
     "mcp http server with env",
     { mcp: { servers: { a: { type: "http", url: "https://x.test/mcp", env: { K: "v" } } } } },
   ],
+  [
+    "mcp header env object reference",
+    {
+      mcp: {
+        servers: {
+          a: { url: "https://x.test/mcp", headers: { Authorization: { env: "MCP_TOKEN" } } },
+        },
+      },
+    },
+  ],
+  [
+    "mcp stdio env object reference",
+    {
+      mcp: {
+        servers: { a: { command: "srv", env: { API_KEY: { env: "MY_API_KEY" } } } },
+      },
+    },
+  ],
 ];
 
 for (const [label, value] of negatives) {
@@ -220,13 +238,13 @@ const full = {
     servers: {
       "local-tools": {
         url: "http://127.0.0.1:8080/mcp",
-        headers: { TOKEN: "literal", KEY: { env: "MCP_KEY" } },
+        headers: { TOKEN: "literal", KEY: "$" + "{MCP_KEY}" },
       },
     },
     mcpServers: {
       "remote-1": {
         url: "https://mcp.example.test/mcp",
-        headers: { Authorization: "Bearer literal", "X-Key": { env: "MCP_KEY" } },
+        headers: { Authorization: "Bearer literal", "X-Key": "$" + "{MCP_KEY}" },
         type: "http",
       },
     },
@@ -265,6 +283,14 @@ const positives: [string, unknown][] = [
   ["minimal config", minimal],
   ["full-key config", full],
   ["config with unknown extra keys", extras],
+  [
+    "provider mixed-case api",
+    { providers: { p: { api: "OpenAI-Compatible", base_url: "https://x.test", api_key: "k" } } },
+  ],
+  [
+    "provider uppercase api",
+    { providers: { p: { api: "ANTHROPIC", base_url: "https://x.test", api_key: "k" } } },
+  ],
   ["fast boolean", { fast: true, subagents: true }],
   ["append_system_prompt_file", { append_system_prompt_file: "persona.md" }],
   [

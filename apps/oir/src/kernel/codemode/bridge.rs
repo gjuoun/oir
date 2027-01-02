@@ -13,7 +13,6 @@
 //! sandbox (slots are never shared between live executions).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -48,8 +47,8 @@ pub(super) struct Host {
     pub(super) state: Rc<RefCell<State>>,
     pub(super) call_tool: ToolHook,
     pub(super) call_agent: AgentHook,
-    /// Tool name to input schema, for shaping bare-value arguments.
-    pub(super) arg_schemas: std::sync::Arc<HashMap<String, Json>>,
+    /// Tool lookup and schema table built for this run.
+    pub(super) table: std::sync::Arc<super::tool_spec::ToolSpecTable>,
 }
 
 impl Host {
@@ -61,7 +60,7 @@ impl Host {
             state: self.state.clone(),
             call_tool: self.call_tool.clone(),
             call_agent: self.call_agent.clone(),
-            arg_schemas: self.arg_schemas.clone(),
+            table: self.table.clone(),
         })
     }
 }
@@ -110,6 +109,7 @@ pub(super) fn register_all(ctx: &Ctx<'_>, slot: &RunSlot) -> Result<(), String> 
     .map_err(|e| format!("register __host_text: {e}"))?;
     let __c2 = ctx.globals().set("__host_text", host_text);
     __c2.map_err(|e| format!("set __host_text: {e}"))?;
+    super::tool_spec::register_api_bridges(ctx, slot)?;
 
     register_call(ctx, slot)?;
     register_agent(ctx, slot)
@@ -169,7 +169,7 @@ fn parse_and_shape(host: &Host, name: &str, input_json: &str) -> Result<Json, St
     } else {
         serde_json::from_str(input_json).map_err(|e| format!("invalid tool arguments JSON: {e}"))?
     };
-    input_shape::shape_input(&host.arg_schemas, name, input)
+    input_shape::shape_input(&host.table.arg_schemas, name, input)
 }
 
 async fn invoke_tool(host: &Host, name: &str, input_json: &str) -> String {

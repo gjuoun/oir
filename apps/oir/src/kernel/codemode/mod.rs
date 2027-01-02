@@ -3,7 +3,7 @@
 //!
 //! Execution model: `execute` takes a pooled async `Runtime`
 //! (returned after the run, see `sandbox::release_runtime`) plus a
-//! throwaway `AsyncContext`, wires a prelude (log/ALL_TOOLS/tools proxy),
+//! throwaway `AsyncContext`, wires a prelude (log, api.get/api.search host lookup and tools proxy),
 //! wraps the user script as `(async () => { ... })()` and awaits the
 //! resulting promise, so top-level `await` and `return` work and every
 //! microtask runs to completion before the sandbox is torn down. Output:
@@ -37,6 +37,8 @@ mod input_shape;
 mod limits;
 mod sandbox;
 mod support;
+pub(crate) mod tool_spec;
+mod tool_text;
 
 #[cfg(test)]
 #[path = "../../../tests/unit/kernel/codemode/api_tests.rs"]
@@ -53,15 +55,26 @@ mod log_tests;
 #[cfg(test)]
 #[path = "../../../tests/unit/kernel/codemode/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/tool_cases_tests.rs"]
+mod tool_cases_tests;
+#[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/tool_corpus_tests.rs"]
+mod tool_corpus_tests;
+#[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/tool_lookup_tests.rs"]
+mod tool_lookup_tests;
+#[cfg(test)]
+#[path = "../../../tests/unit/kernel/codemode/tool_oracle_tests.rs"]
+mod tool_oracle_tests;
 
 pub use bridge::{AgentFuture, AgentHook, ToolFuture, ToolHook};
 pub(crate) use declare::BLOCKS_NOTE;
-pub(crate) use declare_types::tool_line;
 pub use exec::execute;
 pub use limits::{DEFAULT_MEMORY_LIMIT_BYTES, Limits};
 #[cfg(test)]
 pub(crate) use sandbox::warm;
-pub(crate) use support::all_tools_json;
+pub(crate) use tool_text::short_description;
 
 /// Test hook dispatching inner tools through the real async tool layer.
 #[cfg(test)]
@@ -86,14 +99,14 @@ pub(crate) fn no_tool_calls() -> ToolHook {
 #[cfg(test)]
 pub(crate) async fn run_script(
     script: &str,
-    tools_json: &str,
+    defs: &[crate::kernel::llm::ToolDef],
     call_tool: ToolHook,
     call_agent: AgentHook,
 ) -> crate::tools::ToolOutput {
     execute(
         script,
         "default",
-        tools_json,
+        defs,
         &Limits::default(),
         &tokio_util::sync::CancellationToken::new(),
         call_tool,

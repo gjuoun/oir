@@ -10,7 +10,7 @@ async fn run_block(session: &str, script: &str) -> crate::tools::ToolOutput {
     execute(
         script,
         session,
-        "[]",
+        &[],
         &Limits::default(),
         &CancellationToken::new(),
         no_tool_calls(),

@@ -1,4 +1,4 @@
-use crate::kernel::codemode;
+use crate::kernel::codemode::{self, short_description};
 use crate::kernel::llm::ToolDef;
 
 const PREAMBLE: &str = concat!(
@@ -11,43 +11,7 @@ const PREAMBLE: &str = concat!(
     "- **Reuse, don't redo** — do not re-read a file you already read or edited this session unless it changed since that read; reuse the earlier output, and read only the changed window with start_line/end_line."
 );
 
-const TOOL_LOOKUP: &str = "- **Tool lookup** — tools are listed below by name and a one-line description. In a script, `api.get(\"name\")` returns the tool's full declaration (jsdoc + signature); `api.search(\"mcp__slim\")` lists the tools under a prefix (namespace) with short descriptions; `api.search(\"query\")` finds tools by keyword. `ALL_TOOLS` lists every callable tool.";
-
-/// Tool lines for the codemode section: the description's first sentence,
-/// with any trailing parenthetical dropped and a final period ensured.
-fn short_description(description: &str) -> String {
-    let text = description.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() {
-        return String::new();
-    }
-    let bytes = text.as_bytes();
-    let mut cut = text.len();
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'.' && (i + 1 == bytes.len() || bytes[i + 1].is_ascii_whitespace()) {
-            cut = i;
-            break;
-        }
-        if b == b':' && matches!(bytes.get(i + 1), Some(c) if c.is_ascii_whitespace()) {
-            cut = i;
-            break;
-        }
-        if b == b';' && i > 0 && bytes[i - 1] == b')' {
-            cut = i;
-            break;
-        }
-    }
-    let mut s = text[..cut].trim();
-    if s.ends_with(')')
-        && let Some(open) = s.rfind(" (")
-    {
-        s = s[..open].trim_end();
-    }
-    let mut out = s.to_owned();
-    if !out.ends_with(['.', '!', '?']) {
-        out.push('.');
-    }
-    out
-}
+const TOOL_LOOKUP: &str = "- **Tool lookup** — tools are listed below by name and a one-line description. In a script, `api.get(\"name\")` returns the tool's full declaration (jsdoc + signature); `api.search(\"mcp__slim\")` lists the tools under a prefix (namespace) with short descriptions; `api.search(\"query\")` finds tools by keyword.";
 
 /// Worked examples for the rules above, kept in their own fence so rule lines
 /// stay short and the section carries exactly one code block.

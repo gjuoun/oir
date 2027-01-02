@@ -1,4 +1,4 @@
-use super::tests::{exec_agent, exec_timeout, run};
+use super::tests::{exec_agent, exec_timeout, run, tool_def};
 use super::{AgentHook, ToolHook, no_tool_calls, unavailable_agent};
 use crate::tools::ToolOutput;
 use serde_json::{Value, json};
@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 async fn run_agent(script: &str, hook: AgentHook) -> ToolOutput {
-    run(script, "[]", no_tool_calls(), hook).await
+    run(script, &[], no_tool_calls(), hook).await
 }
 #[tokio::test]
 async fn codemode_async_cases() {
@@ -75,12 +75,15 @@ async fn codemode_async_cases() {
     let __a = out.content.contains("timed out after 50 ms");
     assert!(__a, "{}", out.content);
     assert!(elapsed < Duration::from_secs(2), "elapsed {elapsed:?}");
-    let tools_json = r#"[{"name":"read","description":"Read a file"},{"name":"mcp__echo__echo","description":"Echo"}]"#;
-    let script = "return ALL_TOOLS.length + ':' + ALL_TOOLS.map(t => t.name).join(',');";
-    let out = run(script, tools_json, no_tool_calls(), unavailable_agent()).await;
+    let defs = vec![
+        tool_def("read", "Read a file", json!({"type": "object"})),
+        tool_def("mcp__echo__echo", "Echo", json!({"type": "object"})),
+    ];
+    let script =
+        "return api.get(\"read\").includes(\"read\") && api.get(\"mcp__echo__echo\").length > 0;";
+    let out = run(script, &defs, no_tool_calls(), unavailable_agent()).await;
     assert!(!out.is_error, "{}", out.content);
-    let __a = out.content.contains("<log>2:read,mcp__echo__echo</log>");
-    assert!(__a, "{}", out.content);
+    assert_eq!(out.content, "<log>true</log>", "{}", out.content);
     let seen: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
     let hook: ToolHook = {
         let seen = seen.clone();
@@ -90,13 +93,47 @@ async fn codemode_async_cases() {
             Box::pin(async move { ToolOutput::ok(format!("ran {name}")) })
         })
     };
-    let tools_json = r#"[{"name":"read","description":"Read a file","input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}]"#;
+    let defs = vec![
+        tool_def(
+            "read",
+            "Read a file",
+            json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}),
+        ),
+        tool_def(
+            "write",
+            "Write a file",
+            json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}),
+        ),
+    ];
     let __a0 = "return await tools.read(\"a.txt\");";
-    let out = run(__a0, tools_json, hook, unavailable_agent()).await;
+    let out = run(__a0, &defs, hook, unavailable_agent()).await;
     assert!(!out.is_error, "{}", out.content);
     let __a = out.content.contains("<log>ran read</log>");
     assert!(__a, "{}", out.content);
     assert_eq!(seen.borrow().clone(), Some(json!({"path": "a.txt"})));
+    *seen.borrow_mut() = None;
+    let seen2 = seen.clone();
+    let hook: ToolHook = Rc::new(move |_name: &str, input: &Value| {
+        *seen2.borrow_mut() = Some(input.clone());
+        Box::pin(async { ToolOutput::ok("ran") })
+    });
+    let out = run(
+        "return await tools.write(\"file.txt\");",
+        &defs,
+        hook,
+        unavailable_agent(),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(
+        out.content,
+        "<log>error: write expects an object like {\"path\": ...}; got string</log>"
+    );
+    assert_eq!(
+        seen.borrow().clone(),
+        None,
+        "failed shape never reaches hook"
+    );
     // The pool is per-thread; libtest gives each test its own thread, but
     // drain first so an earlier test on this thread cannot leak into ours.
     while super::sandbox::take_warm().is_some() {}
@@ -128,7 +165,7 @@ async fn codemode_async_cases() {
             None,
         ),
     ] {
-        let out = run(script, "[]", no_tool_calls(), unavailable_agent()).await;
+        let out = run(script, &[], no_tool_calls(), unavailable_agent()).await;
         assert!(!out.is_error, "{script}: {}", out.content);
         let __a = out.images.is_empty();
         assert!(__a, "{script}: no image surface: {}", out.content);

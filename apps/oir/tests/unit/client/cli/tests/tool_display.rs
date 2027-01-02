@@ -82,14 +82,13 @@ fn tool_display_cases() {
         json!({"command": "echo a\n\n  b\t c\n"}),
         "echo a b c"
     );
-    disp!("process-list", "process", json!({"action": "list"}), "list");
-    disp!(
-        "process-status",
-        "process",
-        json!({"action": "status", "job_id": "j7", "tail_lines": 20}),
-        "status j7"
-    );
     disp!("job-list", "job_list", json!({}), "");
+    disp!(
+        "job-status-extra-fields",
+        "job_status",
+        json!({"job_id": "j7", "tail_lines": 20, "action": "other"}),
+        "j7"
+    );
     disp!(
         "job-status",
         "job_status",
@@ -127,7 +126,9 @@ fn tool_display_fallback_and_shape() {
     fb!("edit", json!({"path": ""}));
     fb!("bash", json!({"command": 1}));
     fb!("bash", json!({"command": "   "}));
-    fb!("process", json!({}));
+    fb!("job_status", json!({}));
+    fb!("job_status", json!({"job_id": 5, "tail_lines": 3}));
+    fb!("job_status", json!({"job_id": ""}));
     fb!("agent_prompt", json!({"preset": "worker"}));
     fb!("agent_steer", json!({"job_id": "j1"}));
     fb!("agent_steer", json!({"task": "t"}));
@@ -135,7 +136,7 @@ fn tool_display_fallback_and_shape() {
     let shaped: &[(&str, Value)] = &[
         ("read", json!({"path": "a.txt"})),
         ("bash", json!({"command": "echo\nhi"})),
-        ("process", json!({"action": "list"})),
+        ("job_kill", json!({"job_id": "s_4"})),
         ("agent_prompt", json!({"task": "go\nnow"})),
     ];
     for (name, input) in shaped {

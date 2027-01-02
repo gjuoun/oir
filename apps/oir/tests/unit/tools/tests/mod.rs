@@ -26,7 +26,6 @@ async fn tools_specs_in_order() {
         ("job_list", vec![]),
         ("job_status", vec!["job_id"]),
         ("job_kill", vec!["job_id"]),
-        ("process", vec!["action"]),
         ("agent_prompt", vec!["task"]),
         ("agent_steer", vec!["task", "job_id"]),
         ("agent_kill", vec!["job_id"]),
@@ -72,18 +71,9 @@ async fn tools_specs_in_order() {
             .unwrap_or("")
             .contains("default 50")
     );
-    assert_contains_all(
-        list[8].description,
-        &[
-            "alias",
-            "bash-only",
-            "bash-result",
-            "DO NOT POLL",
-            "5 status/list job queries",
-        ],
-    );
-    assert_eq!(list[12].name, "codemode");
-    let __c1 = list[12].schema["required"].as_array();
+    assert_eq!(list[8].name, "agent_prompt");
+    assert_eq!(list[11].name, "codemode");
+    let __c1 = list[11].schema["required"].as_array();
     let __c2 = __c1.expect("required array");
     let __c3 = __c2.iter().map(|v| v.as_str().expect("required string"));
     let required: Vec<&str> = __c3.collect();

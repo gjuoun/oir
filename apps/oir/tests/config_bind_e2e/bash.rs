@@ -76,10 +76,13 @@ fn config_bind_bash_background_wake_e2e() {
     assert!(__a, "background wake took too long: {elapsed:?}");
     let lines = json_lines(&out.stdout);
     assert!(
-        !lines
-            .iter()
-            .any(|line| line["type"] == "tool_result" && line["name"] == "process"),
-        "model never called process: {}",
+        !lines.iter().any(|line| {
+            line["type"] == "tool_result"
+                && (line["name"] == "job_list"
+                    || line["name"] == "job_status"
+                    || line["name"] == "job_kill")
+        }),
+        "model did not poll background job: {}",
         out.stdout
     );
     // Long background task scenario:
@@ -92,19 +95,11 @@ fn config_bind_bash_background_wake_e2e() {
         ),
         2 => {
             let id = job_id_of(&last_tool_content(body));
-            completions_tool_call(
-                "call_status",
-                "process",
-                &json!({"action": "status", "job_id": id}),
-            )
+            completions_tool_call("call_status", "job_status", &json!({"job_id": id}))
         }
         3 => {
             let id = job_id_of(&last_tool_content(body));
-            completions_tool_call(
-                "call_kill",
-                "process",
-                &json!({"action": "kill", "job_id": id}),
-            )
+            completions_tool_call("call_kill", "job_kill", &json!({"job_id": id}))
         }
         _ => completions_text("done"),
     });
@@ -119,12 +114,12 @@ fn config_bind_bash_background_wake_e2e() {
     let bash_content = bash_result["content"].as_str().unwrap_or("");
     assert_job_started(bash_content);
     let id = job_id_of(bash_content);
-    let status_content = tool_result_line(&lines, "process", false)["content"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
+    let status_result = tool_result_line(&lines, "job_status", false);
+    assert_eq!(status_result["is_error"], json!(false), "{status_result}");
+    let status_content = status_result["content"].as_str().unwrap_or("").to_owned();
     assert_contains_all(&status_content, &["running", "started"]);
-    let kill_result = tool_result_line(&lines, "process", true);
+    let kill_result = tool_result_line(&lines, "job_kill", false);
+    assert_eq!(kill_result["is_error"], json!(false), "{kill_result}");
     assert_eq!(
         kill_result["content"].as_str().unwrap_or(""),
         format!("[job {id} killed]"),

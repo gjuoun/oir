@@ -13,12 +13,11 @@ pub(super) struct State {
     pub(super) texts: Vec<String>,
 }
 
-/// JS prelude defining `log` (XML output), an empty `ALL_TOOLS`, the
-/// `api.get` / `api.search` lookup helpers and the `tools` proxy.
-/// `execute` injects the reachable tool list before each script; ordinary
-/// `tools.<name>(input)` calls await the async `__host_call` bridge (a JSON
-/// envelope), while `tools.agent_prompt`/`agent_steer`/`agent_kill` go
-/// through the async `__host_agent` bridge (with the tool name).
+/// JS prelude defining `log` (XML output), frozen `api.get`/`api.search`
+/// wrappers backed by host lookups, and the `tools` proxy.
+/// Ordinary `tools.<name>(input)` calls await the async `__host_call` bridge
+/// (a JSON envelope), while `tools.agent_prompt`/`agent_steer`/`agent_kill`
+/// go through the async `__host_agent` bridge (with the tool name).
 pub(super) const PRELUDE: &str = r#"(function () {
   "use strict";
   const fmt = (a) => a.map((x) => {
@@ -51,90 +50,9 @@ pub(super) const PRELUDE: &str = r#"(function () {
     }
     return node("log", v);
   }).join("\n"));
-  globalThis.ALL_TOOLS = Object.freeze([]);
-  const shortDesc = (d) => {
-    const text = String(d ?? "").replace(/\s+/g, " ").trim();
-    if (text === "") return "";
-    let cut = text.length;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (c === "." && (i + 1 === text.length || /\s/.test(text[i + 1]))) { cut = i; break; }
-      if (c === ":" && /\s/.test(text[i + 1] ?? "")) { cut = i; break; }
-      if (c === ";" && text[i - 1] === ")") { cut = i; break; }
-    }
-    let s = text.slice(0, cut).trim();
-    if (s.endsWith(")")) {
-      const open = s.lastIndexOf(" (");
-      if (open >= 0) s = s.slice(0, open).trimEnd();
-    }
-    if (!/[.!?]$/.test(s)) s += ".";
-    return s;
-  };
-  const editDistance = (a, b) => {
-    const row = Array.from({ length: b.length + 1 }, (_, j) => j);
-    for (let i = 1; i <= a.length; i++) {
-      let prev = row[0];
-      row[0] = i;
-      for (let j = 1; j <= b.length; j++) {
-        const tmp = row[j];
-        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
-        prev = tmp;
-      }
-    }
-    return row[b.length];
-  };
-  const nearest = (name) => {
-    const n = name.toLowerCase();
-    const scored = globalThis.ALL_TOOLS.map((t) => {
-      const lower = t.name.toLowerCase();
-      let score = -editDistance(n, lower) * 10;
-      if (lower.startsWith(n) || n.startsWith(lower)) score += 5;
-      if (lower.includes(n)) score += 2;
-      return { score, name: t.name };
-    }).sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    return scored.slice(0, 3).map((x) => x.name);
-  };
-  const apiGet = (...names) => {
-    if (names.length === 0) return "api.get(name): pass one or more tool names";
-    return names.map((raw) => {
-      const name = String(raw);
-      const tool = globalThis.ALL_TOOLS.find((t) => t.name === name);
-      if (tool) {
-        if (typeof tool.signature === "string" && tool.signature !== "") return tool.signature;
-        return `/** ${shortDesc(tool.description)} */\n${tool.name}: (args: object) => Promise<string>;`;
-      }
-      const near = nearest(name);
-      return near.length === 0 ? `unknown tool: ${name}` : `unknown tool: ${name} (closest: ${near.join(", ")})`;
-    }).join("\n\n");
-  };
-  const apiSearch = (query) => {
-    const q = String(query ?? "").trim();
-    if (q === "") return 'api.search(prefixOrQuery): pass a tool-name prefix (e.g. "mcp__server") or keyword query';
-    let matches;
-    if (q.startsWith("mcp__")) {
-      const prefix = q.endsWith("__") ? q : q + "__";
-      matches = globalThis.ALL_TOOLS.filter((t) => t.name === q || t.name.startsWith(prefix));
-    } else {
-      const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const scored = [];
-      globalThis.ALL_TOOLS.forEach((t, idx) => {
-        const name = t.name.toLowerCase();
-        const desc = String(t.description ?? "").toLowerCase();
-        let score = 0;
-        for (const term of terms) {
-          if (name === term) score += 8;
-          else if (name.includes(term)) score += 4;
-          if (desc.includes(term)) score += 1;
-        }
-        if (score > 0) scored.push({ score, idx, tool: t });
-      });
-      scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-      matches = scored.map((x) => x.tool);
-    }
-    if (matches.length === 0) return `no tools match: ${q}`;
-    return matches.map((t) => `${t.name} — ${shortDesc(t.description)}`).join("\n");
-  };
-  globalThis.api = Object.freeze({ get: apiGet, search: apiSearch });
+  const apiGetWrap = (...names) => __host_api_get(JSON.stringify(names.map((raw) => String(raw))));
+  const apiSearchWrap = (query) => __host_api_search(String(query ?? ""));
+  globalThis.api = Object.freeze({ get: apiGetWrap, search: apiSearchWrap });
   const invokeBridge = (hostName) => async (name, input) => {
     const res = JSON.parse(await globalThis[hostName](String(name), JSON.stringify(input ?? {})));
     if (res.error !== undefined) return `error: ${res.error}`;
@@ -165,21 +83,6 @@ pub(super) fn caught_message(err: CaughtError<'_>) -> String {
         CaughtError::Value(v) => format!("value: {v:?}"),
         CaughtError::Error(e) => format!("error: {e}"),
     }
-}
-
-/// The `ALL_TOOLS` payload: `{name, description, input_schema, signature}`
-/// for the reachable set. `signature` is the tool's rendered declaration
-/// (jsdoc + `name: (args: {...}) => Promise<string>;`), reused by `api.get`.
-/// Keys are emitted in sorted order (description, input_schema, name,
-/// signature) and schemas are serialized in place instead of being cloned
-/// into a Value tree first.
-pub(crate) fn all_tools_json(defs: &[crate::kernel::llm::ToolDef]) -> String {
-    use super::tool_line;
-
-    let tools: Vec<serde_json::Value> = defs.iter().filter(|d| d.name != "codemode").map(|def|
-    {serde_json::json!({"description":def.description, "input_schema":def.input_schema, "name":def
-    .name, "signature":tool_line(def),})}).collect();
-    serde_json::to_string(&tools).unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// Codemode output: the `log(..)` XML blocks joined, then any console

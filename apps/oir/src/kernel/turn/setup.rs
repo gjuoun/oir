@@ -225,22 +225,10 @@ impl TurnSetup {
 
 /// True when `allowed` is `None` or contains `name`.
 pub(super) fn tool_allowed(allowed: Option<&[String]>, name: &str) -> bool {
-    let Some(list) = allowed else { return true };
-    if list.iter().any(|t| t == name) {
+    let Some(list) = allowed else {
         return true;
-    }
-    // Template alias mapping (asymmetric): an allowlist containing
-    // process also admits job_list/job_status/job_kill; an allowlist
-    // containing all three job_* also admits process. A single job_*
-    // entry does NOT admit process (the alias must not widen into
-    // ungranted list/kill).
-    match name {
-        "job_list" | "job_status" | "job_kill" => list.iter().any(|t| t == "process"),
-        "process" => ["job_list", "job_status", "job_kill"]
-            .iter()
-            .all(|t| list.iter().any(|x| x == t)),
-        _ => false,
-    }
+    };
+    list.iter().any(|t| t == name)
 }
 
 /// The codemode-only declared set: codemode is the only top-level tool.

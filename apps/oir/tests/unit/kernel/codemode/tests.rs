@@ -1,6 +1,6 @@
 use super::{
-    AgentHook, DEFAULT_MEMORY_LIMIT_BYTES, Limits, ToolHook, execute, no_tool_calls, tool_hook,
-    unavailable_agent,
+    AgentHook, DEFAULT_MEMORY_LIMIT_BYTES, Limits, ToolFuture, ToolHook, execute, no_tool_calls,
+    tool_hook, unavailable_agent,
 };
 use crate::tools::ToolOutput;
 use std::path::{Path, PathBuf};
@@ -18,8 +18,20 @@ pub(super) fn tool_ctx(dir: &Path) -> crate::tools::ToolCtx {
         ..crate::tools::ToolCtx::default()
     }
 }
-pub(super) async fn run(script: &str, tools: &str, hook: ToolHook, agent: AgentHook) -> ToolOutput {
-    super::run_script(script, tools, hook, agent).await
+pub(super) fn tool_def(
+    name: impl Into<String>,
+    description: impl Into<String>,
+    schema: serde_json::Value,
+) -> crate::kernel::llm::ToolDef {
+    crate::kernel::llm::ToolDef::new(name, description, schema)
+}
+pub(super) async fn run(
+    script: &str,
+    defs: &[crate::kernel::llm::ToolDef],
+    hook: ToolHook,
+    agent: AgentHook,
+) -> ToolOutput {
+    super::run_script(script, defs, hook, agent).await
 }
 pub(super) fn limits(memory_limit_bytes: usize, timeout_ms: Option<u64>) -> Limits {
     Limits {
@@ -45,7 +57,7 @@ pub(super) async fn exec_with(
     execute(
         script,
         "default",
-        "[]",
+        &[],
         limits,
         cancel,
         no_tool_calls(),
@@ -78,7 +90,7 @@ async fn codemode_script_cases() {
     assert_eq!(__a, __b);
     assert_eq!(default_limits.timeout_ms, None);
     for script in ["", "   ", "\n\t"] {
-        let out = run(script, "[]", no_tool_calls(), unavailable_agent()).await;
+        let out = run(script, &[], no_tool_calls(), unavailable_agent()).await;
         assert!(out.is_error, "{script:?} must be an error");
         let __a = out.content.contains("code is required");
         assert!(__a, "{script:?}: {}", out.content);
@@ -96,7 +108,7 @@ async fn codemode_script_cases() {
         .expect("encode png");
     std::fs::write(dir.join("pic.png"), &png).expect("seed png");
     let __a0 = "return await tools.read({ path: \"pic.png\" });";
-    let out = run(__a0, "[]", tool_hook(tool_ctx(&dir)), unavailable_agent()).await;
+    let out = run(__a0, &[], tool_hook(tool_ctx(&dir)), unavailable_agent()).await;
     let _ = std::fs::remove_dir_all(&dir);
     let __a = !out.is_error;
     assert!(__a, "tool failure is a string result: {}", out.content);
@@ -112,16 +124,23 @@ async fn codemode_script_cases() {
     assert!(out.images.is_empty(), "{}", out.content);
     let dir = tmp_dir("tools");
     std::fs::write(dir.join("seed.txt"), "hello from seed\n").expect("seed file");
-    let script = "log({ tools: ALL_TOOLS.map(t => t.name).sort().join(\",\") }); return await tools.read({ path: \"seed.txt\" });";
-    let tools = r#"[{"name":"read","description":"Read a file"},{"name":"write","description":"Write a file"}]"#;
+    let script = "log({ tools: (api.get(\"read\").length > 0 && api.get(\"write\").length > 0) ? \"found\" : \"missing\" }); return await tools.read({ path: \"seed.txt\" });";
+    let tools = vec![
+        tool_def("read", "Read a file", serde_json::json!({"type": "object"})),
+        tool_def(
+            "write",
+            "Write a file",
+            serde_json::json!({"type": "object"}),
+        ),
+    ];
     let hook = tool_hook(tool_ctx(&dir));
-    let out = run(script, tools, hook, unavailable_agent()).await;
+    let out = run(script, &tools, hook, unavailable_agent()).await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
     assert!(out.images.is_empty(), "text read carries no images");
     assert!(out.content.contains("hello from seed"), "{}", out.content);
     assert!(!out.content.contains("KiB"), "footer: {}", out.content);
-    let __a = out.content.contains("<tools>read,write</tools>");
+    let __a = out.content.contains("<tools>found</tools>");
     assert!(__a, "{}", out.content);
     let __a = out.content.trim_end().ends_with("</log>");
     assert!(__a, "{}", out.content);
@@ -129,23 +148,60 @@ async fn codemode_script_cases() {
     let mut tool_ctx = tool_ctx(&dir);
     tool_ctx.session = Some("codemode-bg-session".to_owned());
     let script = concat!(
-        "const h = await tools.bash({command: \"printf bg-ok; sleep 0.3\", background: true}); ",
+        "const h = await tools.bash({command: \"printf bg-ok; sleep 0.3\", background: true, notify: false}); ",
         "const m = String(h).match(/\\[job (j\\d+) pid/); const id = m ? m[1] : \"unknown\"; ",
         "await tools.bash({command: \"sleep 0.6\"}); ",
-        "const s = await tools.process({action: \"status\", job_id: id}); ",
-        "const l = await tools.process({action: \"list\"}); ",
+        "const s = await tools.job_status({job_id: id}); ",
+        "const l = await tools.job_list({}); ",
         "return h + \"\\n\" + s + \"\\n\" + l;"
     );
-    let out = run(script, "[]", tool_hook(tool_ctx), unavailable_agent()).await;
+    let sid = tool_ctx.session.clone().unwrap_or_default();
+    let real_hook = tool_hook(tool_ctx);
+    let hook: ToolHook =
+        std::rc::Rc::new(move |name: &str, input: &serde_json::Value| -> ToolFuture {
+            let name = name.to_owned();
+            let input = input.clone();
+            let real_hook = std::rc::Rc::clone(&real_hook);
+            let sid = sid.clone();
+            Box::pin(async move {
+                if name != "job_list" && name != "job_status" {
+                    return (real_hook)(&name, &input).await;
+                }
+                let res = if name == "job_list" {
+                    crate::kernel::turn::job_list(&sid)
+                } else {
+                    let job_id = input
+                        .get("job_id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    let tail = input
+                        .get("tail_lines")
+                        .and_then(serde_json::Value::as_u64)
+                        .and_then(|n| usize::try_from(n).ok())
+                        .unwrap_or(50);
+                    match crate::kernel::store::Store::open(":memory:") {
+                        Ok(store) => crate::kernel::turn::job_status(&store, &sid, job_id, tail),
+                        Err(err) => Err(format!("store open failed: {err}")),
+                    }
+                };
+                match res {
+                    Ok(content) => ToolOutput::ok(content),
+                    Err(err) => ToolOutput::err(err),
+                }
+            })
+        });
+    let out = run(script, &[], hook, unavailable_agent()).await;
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.contains("[job j"), "{}", out.content);
     assert!(out.content.contains("bg-ok"), "{}", out.content);
-    assert!(out.content.contains("completed"), "{}", out.content);
-    // process list rendered the job with its tab-separated status column.
+    assert!(out.content.contains("bash done"), "{}", out.content);
+    assert!(out.content.contains("exit_code 0"), "{}", out.content);
+    assert!(!out.content.contains("error: "), "{}", out.content);
+    // job_list rendered the owned job row with its tab-separated kind/state columns.
     assert!(
-        out.content.contains("\tcompleted") || out.content.contains("\trunning"),
-        "process list line missing in {}",
+        out.content.contains("\tbash\tdone\t"),
+        "job_list line missing in {}",
         out.content
     );
     let __a0 = "const keep=[]; for(;;) keep.push(\"x\".repeat(256 * 1024));";
