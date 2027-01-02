@@ -97,16 +97,7 @@ pub async fn execute_tool_use(
     if cancel.is_cancelled() {
         return ToolResultPayload::error(id, name, "tool call skipped: turn cancelled".to_owned());
     }
-    // process races the turn cancel token so a cancelled turn does not
-    // wait on the tool call.
-    let out = if name == "process" {
-        tokio::select! {
-            out = tools::execute(name, &effective_input, ctx) => { out },
-            () = cancel.cancelled() => { tools::ToolOutput::err("cancelled while waiting for job") },
-        }
-    } else {
-        tools::execute(name, &effective_input, ctx).await
-    };
+    let out = tools::execute(name, &effective_input, ctx).await;
     let mut content = out.content;
     let is_error = out.is_error;
     if hooks::any(hook_specs, HookEvent::AfterTool) {

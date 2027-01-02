@@ -131,19 +131,6 @@ fn build_specs() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
-            name: "process",
-            description: "`process` is a one-round alias of job_list/job_status/job_kill selected by action (list/status/kill) — prefer the flat job_* tools. Through the turn loop the alias reaches bash, agent and peer jobs like job_*; through tools::execute directly (internal callers, no session store) the alias is bash-only for this round. Manage background jobs for long-running tasks. action: list shows jobs (id, status, pid, elapsed, command), status shows the output tail (job_id, tail_lines default 50) — for a running session-owned notify job status returns at once with the output tail plus a still-running DO NOT POLL hint while the job runs (completion arrives as a <bash-result> message) — a lone status call still costs a whole step, so put status last in a script with other work or end the turn and let the wakeup resume you, and treat a still-running result as final for that step (do not re-check the same job next step); kill terminates the job's process group (job_id). DO NOT POLL: do not loop status or sleep: do other work or end your turn; completion also arrives as a <bash-result job-id=\"…\"> with the exit code and output tail (last 50 lines / ≤6,000 chars). 5 status/list job queries in the last 10 tool calls while a notify job runs trip the poll limit (kill and other tools are not polls).",
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "action": {"type": "string", "enum": ["list", "status", "kill"], "description": "list the session's background jobs, read one job's state and output tail, or kill one job's process group."},
-                    "job_id": {"type": "string", "description": "Job id from `bash({ background: true })`. Required for status and kill."},
-                    "tail_lines": {"type": "integer", "description": "status only: number of trailing output lines to return (default 50, max 1000)"}
-                },
-                "required": ["action"]
-            }),
-        },
-        ToolSpec {
             name: subagent::PROMPT_NAME,
             description: Box::leak(
                 subagent::prompt_description(Subagents::On, &subagent::default_templates())

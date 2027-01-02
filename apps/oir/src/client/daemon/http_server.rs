@@ -1,6 +1,6 @@
-//! HTTP server lifecycle: hand-rolled HTTP/1.1 on its own
-//! current-thread runtime in a dedicated OS thread, bound to
-//! `127.0.0.1:0` (OS-assigned port).
+//! HTTP server lifecycle: axum HTTP/1.1 on its own current-thread
+//! runtime in a dedicated OS thread, bound to `127.0.0.1:0` (OS-assigned
+//! port).
 //!
 //! The daemon itself stays on its current-thread `LocalSet` runtime
 //! (spawn_local tasks, `Rc<Notify>`), so the HTTP plane runs beside it
@@ -162,20 +162,13 @@ pub(crate) fn spawn_http(state: HttpState, daemon_json: Option<PathBuf>) -> io::
             let Ok(listener) = TcpListener::from_std(listener) else {
                 return;
             };
-            // Runs until the shutdown signal; dropping the runtime
-            // cancels every open connection (idle SSE streams cannot
-            // hang daemon exit).
-            loop {
-                tokio::select! {
-                    _ = shutdown_rx.changed() => break,
-                    accepted = listener.accept() => {
-                        let Ok((stream, _peer)) = accepted else { continue };
-                        let state = state.clone();
-                        tokio::task::spawn(async move {
-                            super::http::serve_conn(stream, state).await;
-                        });
-                    }
-                }
+            let app = super::http::router(state);
+            // Runs until the shutdown signal; returning drops the
+            // runtime, which cancels every open connection (idle SSE
+            // streams cannot hang daemon exit).
+            tokio::select! {
+                _ = shutdown_rx.changed() => {}
+                _ = axum::serve(listener, app) => {}
             }
         });
     });

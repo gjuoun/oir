@@ -1,4 +1,3 @@
-use crate::kernel::wire::json::sval_opt;
 use serde_json::Value;
 
 use std::collections::{HashMap, VecDeque};
@@ -18,20 +17,17 @@ pub fn poll_gate(sid: &str) -> bool {
     rejected
 }
 
-/// True for job query calls: job_list/job_status, and process by action
-/// (list/status). job_kill and every other tool are never queries.
-pub fn is_job_query(name: &str, input: &Value) -> bool {
-    match name {
-        "job_list" | "job_status" => true,
-        "process" => matches!(sval_opt(input, "action"), Some("list" | "status")),
-        _ => false,
-    }
+/// True for job query calls: job_list and job_status by tool name alone.
+/// job_kill and every other tool are never poll queries (input ignored).
+pub fn is_job_query(name: &str, _input: &Value) -> bool {
+    matches!(name, "job_list" | "job_status")
 }
 
-/// Names whose handlers record poll accounting themselves; ordinary
-/// dispatch must not record them a second time.
+/// Names whose turn handlers record poll accounting themselves; ordinary
+/// dispatch must not record them a second time (job_list/job_status record a
+/// poll query, job_kill records a non-poll call).
 pub fn is_job_tool_name(name: &str) -> bool {
-    matches!(name, "process" | "job_list" | "job_status" | "job_kill")
+    matches!(name, "job_list" | "job_status" | "job_kill")
 }
 
 /// True when the owner has a live (queued/running) notify job of any kind.

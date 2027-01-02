@@ -1,7 +1,7 @@
 //! Shared harness for the tools tests: execution/assert helpers.
 use super::super::{ToolCtx, ToolOutput, execute};
 use image::{DynamicImage, ImageFormat, RgbImage};
-use serde_json::{Value, json};
+use serde_json::Value;
 /// (helpers moved out of mod.rs for the 300-line gate)
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -34,23 +34,46 @@ pub(crate) fn job_id_of(content: &str) -> String {
     let rest = &content[start..];
     rest[..rest.find(' ').expect("job id terminator")].to_string()
 }
-/// Poll `process status` until its content contains `needle`.
+/// Poll real job_status handler for session-owned job until content contains needle.
 pub(crate) async fn poll_status(ctx: &ToolCtx, id: &str, needle: &str) -> String {
+    let sid = ctx
+        .session
+        .as_deref()
+        .expect("job helper requires session owner");
+    crate::tools::shell::reset_poll_count(sid);
+    let store = crate::kernel::store::Store::open(":memory:").expect("memory store");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let out = exec(ctx, "process", json!({"action": "status", "job_id": id})).await;
-        if out.content.contains(needle) {
-            return out.content;
+        let text = match crate::kernel::turn::job_status(&store, sid, id, 50) {
+            Ok(content) => content,
+            Err(err) => err,
+        };
+        if text.contains(needle) {
+            return text;
         }
-        let __a = Instant::now() < deadline;
-        assert!(__a, "timed out waiting for {needle:?} in {}", out.content);
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {needle:?} in {text}"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
-/// Kill a job and assert the exact `[job <id> killed]` reply.
+/// Kill via real job_kill handler and assert exact [job <id> killed] reply.
 pub(crate) async fn kill_ok(ctx: &ToolCtx, id: &str) {
-    let killed = exec_ok(ctx, "process", json!({"action": "kill", "job_id": id})).await;
+    let sid = ctx
+        .session
+        .as_deref()
+        .expect("job helper requires session owner");
+    let mut store = crate::kernel::store::Store::open(":memory:").expect("memory store");
+    let killed = tool_out_of(crate::kernel::turn::job_kill(&mut store, sid, id).await);
+    assert!(!killed.is_error, "{}", killed.content);
     assert_eq!(killed.content, format!("[job {id} killed]"));
+}
+fn tool_out_of(res: Result<String, String>) -> ToolOutput {
+    match res {
+        Ok(content) => ToolOutput::ok(content),
+        Err(err) => ToolOutput::err(err),
+    }
 }
 /// A solid-color image encoded for real in `format`.
 pub(crate) fn encoded(w: u32, h: u32, format: ImageFormat) -> Vec<u8> {

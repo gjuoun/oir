@@ -14,10 +14,10 @@ async fn run_bg_turn(
     (fx, bodies, outcome, elapsed)
 }
 fn status_calls_sse(job_id: &str, n: usize) -> String {
-    let args = json!({"action": "status", "job_id": job_id}).to_string();
+    let args = json!({"job_id": job_id}).to_string();
     let ids: Vec<String> = (0..n).map(|i| format!("call_s{i}")).collect();
     let __g0 = ids.iter();
-    let __g1 = __g0.map(|id| (id.as_str(), "process", args.as_str()));
+    let __g1 = __g0.map(|id| (id.as_str(), "job_status", args.as_str()));
     let calls: Vec<(&str, &str, &str)> = __g1.collect();
     multi_tool_calls_sse(&calls)
 }
@@ -75,7 +75,8 @@ async fn turn_end_skips_notify_false_job() {
     let args =
         json!({"command":"sleep 2; printf done","background":true,"notify":false}).to_string();
     let responses = vec![tc("call_bash", "bash", &args), tr("waiting")];
-    let (fx, bodies, outcome, elapsed) = run_bg_turn("bg-notify-false", responses, "run bg").await;
+    let (mut fx, bodies, outcome, elapsed) =
+        run_bg_turn("bg-notify-false", responses, "run bg").await;
     let seen = bodies.lock().expect("bodies").clone();
     assert_eq!(seen.len(), 2);
     assert!(elapsed < Duration::from_secs(1));
@@ -87,9 +88,8 @@ async fn turn_end_skips_notify_false_job() {
             .any(|e| e.kind == "context" && e.payload.contains("<bash-result"))
     );
     let id = job_id_from_body(&seen[1]);
-    let kill_ctx = session_ctx(&fx);
-    let killed = shell::process(&json!({"action": "kill", "job_id": id}), &kill_ctx).await;
-    assert!(!killed.is_error);
+    let killed = crate::kernel::turn::job_kill(&mut fx.store, &fx.sid, &id).await;
+    assert_eq!(killed, Ok(format!("[job {id} killed]")));
 }
 #[tokio::test]
 #[rustfmt::skip]

@@ -2,7 +2,7 @@ cargo-features = ["panic-immediate-abort"]
 
 [workspace]
 resolver = "3"
-members = ["apps/oir"]
+members = ["apps/oir", "crates/oir-sdk"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -36,3 +36,7 @@ lto = "fat"
 codegen-units = 1
 panic = "immediate-abort"
 strip = true
+
+[profile.wasm-release]
+inherits = "release"
+panic = "abort"

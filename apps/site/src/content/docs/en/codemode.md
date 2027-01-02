@@ -28,7 +28,7 @@ log({ a, b });
 
 - `api.get("read")` returns the tool's full declaration (jsdoc + argument signature); pass several names at once with `api.get("read", "bash")`. An unknown name returns `unknown tool: <name>` plus the closest candidates.
 - `api.search("mcp__slim")` lists the tools under an `mcp__<server>` prefix with short descriptions; `api.search("web search")` searches every tool's name and description by keyword (name hits first).
-- Both return strings, so `return api.get("read")` shows the result in the script output. Each `ALL_TOOLS` entry has `name` / `description` / `input_schema` / `signature` (`signature` is the declaration text `api.get` returns), so you can also iterate it directly.
+- Both return strings, so `return api.get("read")` shows the result in the script output. `api.get` and `api.search` query the active callable tools' specifications directly (filtered built-ins, agent/peer and MCP tools per runtime availability), returning full JSDoc signatures and short descriptions without an injected global tool list.
 
 ## Output
 

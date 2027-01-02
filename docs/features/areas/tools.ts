@@ -1,5 +1,5 @@
-// docs/features/areas/tools.ts — 「工具」15 行（原 docs/feature-map.md 表）。
-// 工具面 read/media_read/write/edit/bash + job_list/job_status/job_kill（process 一轮 alias）/codemode；agent_prompt/agent_steer/agent_kill 由 turn 循环分发（见 tools-agent）；
+// docs/features/areas/tools.ts — 「工具」17 个节点。
+// 工具面 read/media_read/write/edit/bash + job_list/job_status/job_kill/codemode；agent_prompt/agent_steer/agent_kill 由 turn 循环分发（见 tools-agent）；
 // 其余 gap（不下沉 / M2 决定不做 dropped）。
 import { makeDsl } from "@gjuoun/domain-ts";
 import type { OirFields } from "../map.ts";
@@ -52,12 +52,19 @@ export const tools = area("工具", {
 		expect: "cargo test -p oir tools::tests::bash → schema 含 timeout_ms、30 s 软截断返回 job 句柄且未设 timeout_ms 时 promote 用例不变；cargo test -p oir tools::files::bash::tests → 已知长命令 5 s 探针、普通命令 30 s、test seam 优先用例绿；cargo test -p oir tools::tests::bash_timeout → 后台 timeout 结算 Cancelled/Timeout、前台 timeout_ms=300 被杀返回且无第二条 bash-result、进程组无残留用例绿；cargo test -p oir tools::shell → 后台 timeout/前台登记/kill_all_live_bash 同步杀组用例绿；cargo test -p oir kernel::turn::tests::background_notify → notify job 注入 <bash-result> 续跑、notify=false 不等待、poll limit 仅在有运行 notify job 时触发用例绿",
 	}),
 	process: feature({
-		status: "done",
-		does: "工具 job_list/job_status/job_kill（OIR-177）：统一管理本 session 的 bash/agent/peer job（仅见自身，foreign 与缺失同为 unknown job 错误）；job_list 一行一 job（id/kind/state/elapsed/name），job_status 带 outcome/exit_code/name/transcript 后接实时尾读（bash 读 shell capture、agent/peer 读子 session store 事件，tail_lines 默认 50、上限 1000，running 附 do-not-poll 提示），job_kill 按 kind 路由（bash 进程组；agent 先清 steer handle 再取消 token；peer 先清 fallback 队列与 steer 再取消），且先跑 owner 树级联 pre_kill（递归杀名下子 job、丢弃 pending/steer，父恰一条 cancelled 报告）；process 为一轮期 alias 按 action 路由至同名 handler（turn-loop 路径覆盖三 kind，经 tools::execute 直达仅 bash，specs 描述写明）；poll 记账 5-in-10（最近 10 次工具调用内 5 次 job query 且本 session 有任一 kind 的 live notify job 时触发，外层 codemode 不计入窗口，kill 不计，turn 开头与注入后重置）；bash 注册表 64 容量淘汰 delivered 或 notify:false 的 finished 优先、再最旧 finished（running 永不淘汰，双注册表同步移除）；subagent 模板 tools 含 process 放行三个 job_*、含全三个 job_* 放行 process、单个 job_* 不放行 process",
+		status: "gap",
+		does: "工具 process（旧 job_list/job_status/job_kill 单轮快捷工具）——不再注册：已被 job_list/job_status/job_kill 取代，按 Jun 2027-01-01 决定删除（dropped），代码与测试中不再声明或路由",
 		entry: "apps/oir/src/tools/shell/process.rs",
-		ui: ["apps/oir/src/tools/shell/process.rs", "apps/oir/src/kernel/turn/job_control.rs", "apps/oir/src/tools/shell/poll.rs"],
-		api: 'enum": ["list", "status", "kill"]',
-		expect: "cargo test -p oir kernel::turn::tests::job_tools → owner 隔离/status 尾读与截断/agent kill 清 steer 与 finished no-op/peer MaxTokens/poll 拒绝用例绿；cargo test -p oir kernel::jobs → timeout plumbing、cascade 级联杀子 job+丢弃 pending+恰一条报告用例绿；cargo test -p oir tools::shell → 64 淘汰优先级、poll 5-in-10 窗口、kill 不计用例绿",
+		ui: ["apps/oir/src/tools/shell/process.rs", "apps/oir/src/kernel/turn/job_control.rs"],
+		expect: "cargo test -p oir tools_specs_in_order → 12 个静态 spec 的精确顺序与 required 键列表断言绿（不再声明旧工具）",
+	}),
+	"job-tools": feature({
+		status: "done",
+		does: "工具 job_list/job_status/job_kill（OIR-177）：统一管理本 session 的 bash/agent/peer job（仅见自身，foreign 与缺失同为 unknown job 错误）；job_list 一行一 job（id/kind/state/elapsed/name），job_status 带 outcome/exit_code/name/transcript 后接实时尾读（bash 读 shell capture、agent/peer 读子 session store 事件，tail_lines 默认 50、上限 1000，running 附 do-not-poll 提示），job_kill 按 kind 路由（bash 进程组；agent 先清 steer handle 再取消 token；peer 先清 fallback 队列与 steer 再取消），且先跑 owner 树级联 pre_kill（递归杀名下子 job、丢弃 pending/steer，父恰一条 cancelled 报告）；poll 记账 5-in-10（最近 10 次工具调用内 5 次 job_list/job_status 查询且本 session 有任一 kind 的 live notify job 时触发，外层 codemode 不计入窗口，job_kill 与其他工具不计，turn 开头与注入后重置）；bash 注册表 64 容量淘汰 delivered 或 notify:false 的 finished 优先、再最旧 finished（running 永不淘汰，双注册表同步移除）；subagent 模板 tools 按名册精确放行工具名（只出现清单中显式写出的名字，例如单个 job_status 仅放行 job_status）",
+		entry: "apps/oir/src/kernel/turn/job_control.rs",
+		ui: ["apps/oir/src/kernel/turn/job_control.rs", "apps/oir/src/tools/shell/process.rs", "apps/oir/src/tools/shell/poll.rs", "apps/oir/src/client/cli/tool_display.rs"],
+		api: 'name: "job_list"',
+		expect: "cargo test -p oir kernel::turn::tests::job_tools → owner 隔离/status 尾读与截断/agent kill 清 steer 与 finished no-op/peer MaxTokens/poll 拒绝用例绿；cargo test -p oir tools::shell → 64 淘汰优先级、poll 5-in-10 窗口、kill 不计用例绿",
 	}),
 	grep: feature({
 		status: "gap",
@@ -75,14 +82,14 @@ export const tools = area("工具", {
 	}),
 	"bash-output": feature({
 		status: "gap",
-		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 job_status 工具（或 process alias 的 action: status）",
+		does: "工具 bash_output（读取后台 shell 输出）——不下沉：M2 决定不做（dropped），改用 job_status 工具",
 		entry: "apps/oir/src/tools/shell/process.rs",
 		ui: ["apps/oir/src/tools/shell/process.rs"],
 		expect: NOT_SUNK,
 	}),
 	"bash-kill": feature({
 		status: "gap",
-		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 job_kill 工具（或 process alias 的 action: kill，杀进程组）",
+		does: "工具 bash_kill（终止后台 shell）——不下沉：M2 决定不做（dropped），改用 job_kill 工具",
 		entry: "apps/oir/src/tools/shell/process.rs",
 		ui: ["apps/oir/src/tools/shell/process.rs"],
 		expect: NOT_SUNK,
@@ -125,10 +132,10 @@ export const tools = area("工具", {
 	}),
 	codemode: feature({
 		status: "done",
-		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（每个可达非 MCP 工具一行 name — 短描述（description 第一句），MCP 按 mcp__<server> 收在 MCP Servers 段，ALL_TOOLS 排除 codemode 自身；不再内联 TS 签名、无 16KB 预算，签名由脚本内 api.get(name) 按需取、api.search(prefix|query) 列工具；root 顺序 base→段→append→<project_context>→<cwd>，root 不再渲染 <rules>）；脚本可达内建含 agent_prompt/agent_steer/agent_kill + MCP，MCP 脚本内可调；每次 execute 注入 ALL_TOOLS（每条含 name/description/input_schema/signature）；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/oir-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent_prompt/agent_steer/agent_kill 返回 Promise 可 await，受 subagent_max_parallel 限流，agent_prompt 立即 ack、job 后台运行（报告后续到达）；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface；工具输出按 per-tool policy 封顶（tools/output.rs OutputPolicy：cap + head/tail 预览 + 渐进读取提示；write/edit 不设 cap），外层 codemode 结果与 MCP 结果（外层与 codemode 内 tools.mcp__*，dispatch/mcp.rs 走同一 spill_if_needed）超过 50,000 字节都落盘、只回 head/tail 预览；prompt Output 规则提示分页读与过滤 grep）",
+		does: "工具 codemode 是唯一顶层声明（无 config 开关、无 call-time 门）：kernel 恒 codemode-only；每 turn 动态注入 <codemode> 段（每个可达非 MCP 工具一行 name — 短描述（description 第一句），MCP 按 mcp__<server> 收在 MCP Servers 段，工具列表与查工具接口面向的可达工具集均排除 codemode 自身；不再内联 TS 签名、无 16KB 预算，签名由脚本内 api.get(name) 按需取、api.search(prefix|query) 列工具；root 顺序 base→段→append→<project_context>→<cwd>，root 不再渲染 <rules>）；脚本可达内建含 agent_prompt/agent_steer/agent_kill + MCP，MCP 脚本内可调；每次 execute 在宿主侧按当前运行的可达工具规格构建工具规格表（含 tool_line 生成的 JSDoc 签名与 input_schema 参数映射），供 api.get/api.search 同步查询与参数包装直接查阅，不向脚本注入全局工具数组；\u0060// __block.<name>\u0060 … \u0060// __end__\u0060 块抽到 \u0060<tmp>/oir-blocks-<session>/<name>\u0060 并注入 \u0060blocks\u0060 全局；JS 编排（rquickjs；堆上限/超时/cancel；tools.agent_prompt/agent_steer/agent_kill 返回 Promise 可 await，受 subagent_max_parallel 限流，agent_prompt 立即 ack、job 后台运行（报告后续到达）；OIR-108：所有工具调用 resolve 到 string，envelope 只含 content，无 image surface；工具输出按 per-tool policy 封顶（tools/output.rs OutputPolicy：cap + head/tail 预览 + 渐进读取提示；write/edit 不设 cap），外层 codemode 结果与 MCP 结果（外层与 codemode 内 tools.mcp__*，dispatch/mcp.rs 走同一 spill_if_needed）超过 50,000 字节都落盘、只回 head/tail 预览；prompt Output 规则提示分页读与过滤 grep）",
 		entry: "apps/oir/src/kernel/codemode/mod.rs",
 		ui: ["apps/oir/src/kernel/codemode/mod.rs", "apps/oir/src/kernel/codemode/blocks.rs", "apps/oir/src/kernel/codemode/declare.rs", "apps/oir/src/kernel/codemode/declare_types.rs", "apps/oir/src/kernel/codemode/input_shape.rs", "apps/oir/src/kernel/codemode/exec.rs", "apps/oir/src/kernel/turn/tool_calls.rs", "apps/oir/src/kernel/turn/setup.rs", "apps/oir/src/kernel/turn/prompt_sections.rs", "apps/oir/src/kernel/turn/codemode_prompt.rs", "apps/oir/src/kernel/turn/project_context.rs", "apps/oir/src/kernel/turn/compact.rs", "apps/oir/src/kernel/dispatch/mcp.rs", "apps/oir/src/tools/output.rs"],
 		api: "rquickjs",
-		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/ALL_TOOLS/api.get/api.search 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_results_are_strings_and_image_surface_is_gone → string 结果与 image surface 移除用例绿",
+		expect: "cargo test -p oir codemode → 堆上限/超时/cancel/async agent/宿主工具规格表下的 api.get/api.search/input_shape 用例绿；cargo test -p oir codemode_only → 顶层只声明 codemode/<codemode> 段/跨 step 稳定用例绿；cargo test -p oir --test config_bind_e2e codemode → 默认只声明 codemode e2e 绿；cargo test -p oir codemode_results_are_strings_and_image_surface_is_gone → string 结果与 image surface 移除用例绿",
 	}),
 });

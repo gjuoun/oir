@@ -67,6 +67,8 @@ mod turn_subagent;
 pub(crate) use agent_control::cancel_job;
 pub(crate) use entry::run_child_boxed;
 pub use entry::{TurnRun, run_turn};
+#[cfg(test)]
+pub(crate) use job_control::{job_kill, job_list, job_status};
 pub use params::TurnParams;
 pub use params::{TurnError, TurnEvent, TurnOutcome};
 pub(crate) use project_context::{load_with_fingerprint, render_project_context};

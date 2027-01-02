@@ -52,12 +52,12 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
             Ok(handle) => {
                 let text = if notify {
                     format!(
-                        "[job {} pid {}]\nIts completion (or kill) arrives as a <bash-result job-id=\"{}\"> message (with the last 50 lines / ≤6,000 chars of output); DO NOT POLL — use process only for a one-off status check or kill.",
+                        "[job {} pid {}]\nIts completion (or kill) arrives as a <bash-result job-id=\"{}\"> message (with the last 50 lines / ≤6,000 chars of output); DO NOT POLL — use job_status for a one-off status check and job_kill to kill.",
                         handle.id, handle.pid, handle.id
                     )
                 } else {
                     format!(
-                        "[job {} pid {}]\nUse process {{action: \"status\", job_id: \"{}\"}} to read output.",
+                        "[job {} pid {}]\nUse job_status with job_id=\"{}\" for a one-off check of output.",
                         handle.id, handle.pid, handle.id
                     )
                 };
@@ -71,7 +71,7 @@ pub(crate) async fn bash(input: &Value, ctx: &ToolCtx) -> ToolOutput {
     // when the background job completes).
     if foreground_sleep(command) {
         return ToolOutput::err(
-            "foreground sleep is not allowed — end your turn; the harness resumes you when the background job completes (use process {action: \"status\"} for a one-off check, or pass background: true).",
+            "foreground sleep is not allowed — end your turn; the harness resumes you when the background job completes (use job_status with job_id for a one-off check, or pass background: true).",
         );
     }
     // write_paths is part of the oi schema; M1 has no OS sandbox, so it is ignored.

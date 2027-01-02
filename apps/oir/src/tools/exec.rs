@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::output::spill_if_needed;
 use super::{ToolCtx, ToolOutput};
-use crate::tools::{files, shell};
+use crate::tools::files;
 
 /// Run a built-in tool by name.
 ///
@@ -16,7 +16,6 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
         "write" => files::write(input, ctx),
         "edit" => files::edit(input, ctx),
         "bash" => files::bash(input, ctx).await,
-        "process" => shell::process(input, ctx).await,
         "agent_prompt" | "agent_steer" | "agent_kill" | "agent" => ToolOutput::err(
             "the agent tools run through the turn loop (they spawn a subagent job); they cannot run as a direct tool call",
         ),
@@ -28,7 +27,7 @@ pub async fn execute(name: &str, input: &Value, ctx: &ToolCtx) -> ToolOutput {
         ),
         "codemode" => ToolOutput::err("codemode must be invoked through the turn loop"),
         other => ToolOutput::err(format!(
-            "unknown tool `{other}`; available: read, media_read, write, edit, bash, job_list, job_status, job_kill, process, agent_prompt, agent_steer, agent_kill, peer_prompt, peer_steer, peer_kill, codemode"
+            "unknown tool `{other}`; available: read, media_read, write, edit, bash, job_list, job_status, job_kill, agent_prompt, agent_steer, agent_kill, peer_prompt, peer_steer, peer_kill, codemode"
         )),
     };
     spill_if_needed(name, out, ctx)

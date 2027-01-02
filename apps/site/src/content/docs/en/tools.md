@@ -1,7 +1,7 @@
 ---
 
 title: Built-in tools
-description: The local tools read, media_read, write, edit, bash, job_list, job_status, job_kill and the process alias, plus background jobs and long output.
+description: The local tools read, media_read, write, edit, bash, job_list, job_status, job_kill, plus background jobs and long output.
 order: 2
 section: capabilities
 ---
@@ -20,7 +20,6 @@ The model sees only one top-level tool, `codemode`. The local tools below, and t
 | `job_list`   | List this session's jobs.                                                                                                           |
 | `job_status` | Show one job's state and output tail.                                                                                               |
 | `job_kill`   | Terminate one job.                                                                                                                  |
-| `process`    | Alias for the `job_*` tools, routed by `action` (list/status/kill). Prefer `job_*`.                                                 |
 
 ## Background jobs
 

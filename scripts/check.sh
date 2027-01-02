@@ -6,7 +6,7 @@
 # Prints "ok <stage>" or "FAIL <stage>" per stage, runs every requested
 # stage even after a failure, then "gate ok" (exit 0) or "gate FAILED" (exit 1).
 #
-# unit: lib unit tests only (cargo test -p oir --lib); the CI subset — no
+# unit: lib unit tests only (cargo test --workspace --lib); the CI subset — no
 #   integration/e2e targets.
 # test / unit HOME isolation (OIR-194): both stages run cargo test under a fresh
 #   temp HOME (mktemp -d + EXIT trap cleanup), unsetting OIR_CONFIG_DIR and
@@ -130,9 +130,9 @@ run_test_home() {
 }
 
 if want fmt; then run_stage fmt cargo fmt --check; fi
-if want clippy; then run_stage clippy cargo clippy -p oir --all-targets -- -D warnings; fi
-if want test; then run_test_home test cargo test -p oir; fi
-if want unit; then run_test_home unit cargo test -p oir --lib; fi
+if want clippy; then run_stage clippy cargo clippy --workspace --all-targets -- -D warnings; fi
+if want test; then run_test_home test cargo test --workspace; fi
+if want unit; then run_test_home unit cargo test --workspace --lib; fi
 if want lite; then run_stage lite cargo check -p oir --no-default-features --all-targets; fi
 
 if want features; then
@@ -201,7 +201,7 @@ if want lines300; then
       echo "FAIL over300: $f ($n lines > 300)"
       over=1
     fi
-  done < <(find apps -type f -name '*.rs' | sort)
+  done < <(find apps crates -type f -name '*.rs' | sort)
   if [ "$over" -eq 1 ]; then
     echo "FAIL lines300"
     fail=1

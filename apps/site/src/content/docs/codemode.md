@@ -28,7 +28,7 @@ log({ a, b });
 
 - `api.get("read")` 返回该工具的完整声明（jsdoc + 参数签名），可以一次传多个名字：`api.get("read", "bash")`。找不到工具时返回 `unknown tool: <name>` 和最接近的候选名字。
 - `api.search("mcp__slim")` 按 `mcp__<server>` 前缀列出该 server 下的工具和短描述；`api.search("web search")` 按关键词搜所有工具的名字与描述（名字命中优先）。
-- 两者都返回字符串，脚本里直接 `return api.get("read")` 看结果。`ALL_TOOLS` 每条含 `name` / `description` / `input_schema` / `signature`（`signature` 就是 `api.get` 返回的声明文本），也可以直接遍历。
+- 两者都返回字符串，脚本里直接 `return api.get("read")` 看结果。`api.get` 与 `api.search` 直接查询运行时可调用工具的注册表（基于内建 specs、peer/agent 与 MCP 可用工具及白名单过滤），拿到完整 JSDoc 签名和短描述，不依赖脚本全局工具数组。
 
 ## 输出
 

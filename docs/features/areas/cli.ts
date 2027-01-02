@@ -27,7 +27,7 @@ export const cli = area("CLI 命令", {
 	}),
 	"daemon-http": feature({
 		status: "done",
-		does: "daemon 只读 loopback HTTP+SSE 观察 API（axum 0.8，只绑 127.0.0.1:0、OS 选端口，端口/token 经 HttpHandle getter 与 <配置目录>/daemon.json 可读）：GET /api/sessions 与 /api/sessions/{id}（摘要）、/api/sessions/{id}/events?since_seq=（per-session seq 游标分页）、/api/sessions/{id}/jobs（job 树）、/api/stream（全局 SSE，AG-UI 风格 JSON 事件带 session_id/seq/id）；全局流 Last-Event-ID 固定为全局 events.id 游标（events_after_id 重放 + 按 id 去重），与 per-session since_seq 分开（裸 since_seq 无 session_id 一律报 400，即使同时带 Last-Event-ID/since_id 也不静默忽略；session_id+since_seq 为按会话续传），keep-alive heartbeat（周期注释帧）；bearer token 鉴权（Authorization: Bearer <token>，失败 401；token = env OIR_API_TOKEN 或启动随机生成）、dev CORS（仅反射 loopback origin；OPTIONS 预检只对 loopback origin 回 ACAO，无 Origin 或非 loopback Origin 不设 Access-Control-Allow-Origin 且永不回落 *）；只读、无写操作（无 steer/stop）、无 TLS；HTTP 在独立线程 multi_thread runtime 上跑（daemon 本体仍 current_thread+LocalSet），随 daemon shutdown 优雅停机（先于 flush_stores）",
+		does: "daemon 只读 loopback HTTP+SSE 观察 API（axum 0.8，default-features=false 只开 http1+tokio 的 Router 取代手写传输；只绑 127.0.0.1:0、OS 选端口，端口/token 经 HttpHandle getter 与 <配置目录>/daemon.json 可读）：GET /api/health（{status:ok,version}）与 GET /api/version（{version}）、GET /api/sessions 与 /api/sessions/{id}（摘要）、/api/sessions/{id}/events?since_seq=（per-session seq 游标分页）、/api/sessions/{id}/jobs（job 树）、/api/stream（全局 SSE，AG-UI 风格 JSON 事件带 session_id/seq/id）；全局流 Last-Event-ID 固定为全局 events.id 游标（events_after_id 重放 + 按 id 去重），与 per-session since_seq 分开（裸 since_seq 无 session_id 一律报 400，即使同时带 Last-Event-ID/since_id 也不静默忽略；session_id+since_seq 为按会话续传），keep-alive heartbeat（周期注释帧）；bearer token 鉴权（Authorization: Bearer <token>，失败 401 + WWW-Authenticate: Bearer，鉴权先于方法检查）、dev CORS（仅反射 loopback origin，含 IPv6 loopback [::1]/::1，拒绝带 @ 的 authority 与畸形方括号；OPTIONS 预检只对 loopback origin 回 ACAO，无 Origin 或非 loopback Origin 不设 Access-Control-Allow-Origin 且永不回落 *）；只读、无写操作（无 steer/stop）、无 TLS；HTTP 在独立线程 current_thread runtime 上跑 axum::serve（daemon 本体仍 current_thread+LocalSet），随 daemon shutdown 取消连接优雅停机（先于 flush_stores）；传输前提已更新为 axum 语义（SSE payload 不变、分帧改 chunked+keep-alive）",
 		entry: "apps/oir/src/client/daemon/http.rs",
 		ui: [
 			"apps/oir/src/client/daemon/http_server.rs",
@@ -38,7 +38,7 @@ export const cli = area("CLI 命令", {
 		api: "/api/stream",
 		verify: "apps/oir/tests/unit/client/daemon/tests/http.rs",
 		dependsOn: ["session-store", "session-hub"],
-		expect: "cargo test -p oir client::daemon::http → 无 token 401/各路由 JSON 形状/since_seq 分页/SSE Last-Event-ID（全局 id）续传 + heartbeat/CORS（OPTIONS 无 Origin 与非 loopback 不回落 *；裸 since_seq 无 session_id 一律 400）/只绑 127.0.0.1 绿；cargo test -p oir --test daemon_e2e daemon_http_api_serves_sessions_and_events → 真 binary 经 daemon.json 端口/token 原始 TCP 验证绿",
+		expect: "cargo test -p oir client::daemon::http → 无 token 401/各路由 JSON 形状（含 /api/health 与 /api/version 的 401/200/HEAD/POST 405）/since_seq 分页/SSE Last-Event-ID（全局 id）续传 + heartbeat/CORS（OPTIONS 无 Origin 与非 loopback 不回落 *；IPv6 loopback 反射；裸 since_seq 无 session_id 一律 400）/只绑 127.0.0.1 绿；cargo test -p oir --test daemon_e2e http → 真 binary 经 daemon.json 端口/token 原始 TCP 验证绿（含 health/version 200 与 401）；axum 地基与 size 记账见 api-axum-foundation 节点",
 	}),
 	"http-sse": feature({
 		status: "done",

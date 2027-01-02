@@ -1,25 +1,16 @@
 use super::poll::{reset_poll_count, window_snapshot};
-use super::process::process;
 use super::{poll_limit_hit, record_tool_call};
-use crate::tools::ToolCtx;
 use serde_json::json;
 fn poll_sid(tag: &str) -> String {
     format!("{tag}-{}", std::process::id())
-}
-fn ctx_for(sid: &str) -> ToolCtx {
-    ToolCtx {
-        cwd: std::env::temp_dir(),
-        session: Some(sid.to_owned()),
-        ..ToolCtx::default()
-    }
 }
 fn record_n(sid: &str, n: usize, is_poll: bool) {
     for _ in 0..n {
         record_tool_call(sid, is_poll);
     }
 }
-#[tokio::test]
-async fn fifth_query_rejected_when_agent_notify_job_running() {
+#[test]
+fn fifth_query_rejected_when_agent_notify_job_running() {
     let sid = poll_sid("shell-poll-agent-trigger");
     let job_id = "shell-poll-agent-j1";
     crate::kernel::jobs::remove(job_id);
@@ -33,14 +24,16 @@ async fn fifth_query_rejected_when_agent_notify_job_running() {
         timeout_ms: None,
     });
     reset_poll_count(&sid);
-    let ctx = ctx_for(&sid);
     for i in 0..4 {
-        let out = process(&json!({"action": "list"}), &ctx).await;
-        assert!(!out.is_error, "poll {i} passes: {}", out.content);
+        let r = crate::kernel::turn::job_list(&sid);
+        assert!(r.is_ok(), "poll {i} passes: {r:?}");
     }
-    let fifth = process(&json!({"action": "list"}), &ctx).await;
-    let __a = fifth.is_error && fifth.content.contains("poll limit reached (5 job queries");
-    assert!(__a, "5th rejected: {}", fifth.content);
+    let fifth = crate::kernel::turn::job_list(&sid);
+    assert_eq!(
+        fifth,
+        Err(super::POLL_LIMIT_TEXT.to_owned()),
+        "5th rejected"
+    );
     crate::kernel::jobs::remove(job_id);
     reset_poll_count(&sid);
 }
@@ -81,17 +74,17 @@ fn shell_poll_window_cases() {
     reset_poll_count(&sid);
 }
 #[test]
-fn is_job_query_predicate_by_name_and_action() {
+fn is_job_query_predicate_by_tool_name() {
     use super::poll::is_job_query;
-    // (tool, args, expected)
+    // (tool, args, expected): action-like input never changes the predicate.
     let cases: &[(&str, serde_json::Value, bool)] = &[
         ("job_list", json!({}), true),
+        ("job_list", json!({"action": "kill"}), true),
         ("job_status", json!({"job_id": "j1"}), true),
+        ("job_status", json!({"action": "other"}), true),
+        ("job_status", json!({}), true),
         ("job_kill", json!({"job_id": "j1"}), false),
-        ("process", json!({"action": "list"}), true),
-        ("process", json!({"action": "status"}), true),
-        ("process", json!({"action": "kill"}), false),
-        ("process", json!({}), false),
+        ("job_kill", json!({"action": "list"}), false),
         ("bash", json!({"action": "list"}), false),
     ];
     for (name, args, expected) in cases {

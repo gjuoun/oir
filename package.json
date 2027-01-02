@@ -12,7 +12,7 @@
     "features:check": "bun x --bun domain-ts check --map docs/features/map.ts --repo .",
     "features:drift": "bun x --bun domain-ts drift --map docs/features/map.ts --repo .",
     "typecheck": "bun x --bun tsc --noEmit",
-    "features:gate": "bun run scripts/feature-gate.ts . 134 build,session,cli,flags,tools,config,ext,sandbox",
+    "features:gate": "bun run scripts/feature-gate.ts . 153 build,session,cli,flags,tools,config,ext,sandbox,api",
     "guardrail": "bun run scripts/guardrail.ts",
     "build": "turbo run build",
     "lint": "turbo run lint",

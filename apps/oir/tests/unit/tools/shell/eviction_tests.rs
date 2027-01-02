@@ -9,7 +9,6 @@ fn job(id: &str, status: JobStatus, notified: bool, notify: bool) -> Job {
         pid: 0,
         command: "true".to_owned(),
         owner: Some("evict-owner".to_owned()),
-        started: Instant::now(),
         status,
         output: Arc::new(Mutex::new(Capture::default())),
         kill_requested: Arc::new(AtomicBool::new(false)),

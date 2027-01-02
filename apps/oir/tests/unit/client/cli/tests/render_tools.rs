@@ -96,7 +96,7 @@ fn inner_lines_render_each_known_tool_display() {
         ("write", __t3, "write w.txt"),
         ("edit", json!({"path": "e.rs", "edits": []}), "edit e.rs"),
         ("bash", json!({"command": "echo\n  a   b"}), "bash echo a b"),
-        ("process", __t2, "process status j1"),
+        ("job_status", __t2, "job_status j1"),
         ("job_status", json!({"job_id": "j1"}), "job_status j1"),
         (
             "job_kill",

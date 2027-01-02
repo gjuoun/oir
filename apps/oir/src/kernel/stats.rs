@@ -56,7 +56,7 @@ pub struct SessionStats {
     /// Codemode inner calls that returned an error.
     #[serde(default)]
     pub inner_tool_errors: u64,
-    /// process status/list calls (outer + inner).
+    /// Job list/status query calls (outer + inner).
     #[serde(default)]
     pub poll_calls: u64,
     /// Model request retries recorded as retry events.

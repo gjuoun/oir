@@ -65,10 +65,11 @@ async fn cascade_cases() {
     )
     .await;
     #[cfg(unix)]
-    {
-        let __a = !pid_alive(&handle.pid.to_string());
-        assert!(__a, "bash child process group survived cascade");
-    }
+    wait_for(
+        || !pid_alive(&handle.pid.to_string()),
+        "bash child process group survived cascade",
+    )
+    .await;
     // The producer's own cancelled settle yields exactly one report.
     assert!(settle_cancelled(
         &child,

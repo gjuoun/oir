@@ -84,7 +84,7 @@ fn section_lists_reachable_tools() {
         "run the repo's full gate (e.g. `bash scripts/check.sh`, or a single stage like `bash scripts/check.sh test`) once at the end",
         "- **Reuse, don't redo** — do not re-read a file you already read or edited this session unless it changed since that read",
         "- **Raw text blocks** — wrap lines between `// __block.<name>` and `// __end__`",
-        "- **Tool lookup** — tools are listed below by name and a one-line description. In a script, `api.get(\"name\")` returns the tool's full declaration (jsdoc + signature); `api.search(\"mcp__slim\")` lists the tools under a prefix (namespace) with short descriptions; `api.search(\"query\")` finds tools by keyword. `ALL_TOOLS` lists every callable tool.",
+        "- **Tool lookup** — tools are listed below by name and a one-line description. In a script, `api.get(\"name\")` returns the tool's full declaration (jsdoc + signature); `api.search(\"mcp__slim\")` lists the tools under a prefix (namespace) with short descriptions; `api.search(\"query\")` finds tools by keyword.",
         "- **Tools**",
         "  read — Read a text file with line-numbered output, or list a directory.",
         "  media_read — Look at an image file (png, jpeg, gif, webp, bmp) and answer a question about it.",
@@ -94,7 +94,6 @@ fn section_lists_reachable_tools() {
         "  job_list — List this session's jobs",
         "  job_status — Inspect one of this session's jobs by job_id",
         "  job_kill — Kill one of this session's jobs by job_id",
-        "  process — `process` is a one-round alias of job_list/job_status/job_kill selected by action (list/status/kill) — prefer the flat job_* tools.",
         "  agent_prompt — Delegate a self-contained task to a subagent job.",
         "  agent_steer — Send instructions to a running or queued subagent job.",
         "  agent_kill — Cancel a subagent job's current turn.",
@@ -107,6 +106,19 @@ fn section_lists_reachable_tools() {
     ] {
         assert!(rendered.contains(needle));
     }
+    let listed_names: Vec<&str> = rendered
+        .lines()
+        .filter(|l| l.starts_with("  ") && l.contains(" — "))
+        .map(|l| l.trim_start().split(" — ").next().unwrap_or(""))
+        .collect();
+    let builtin_defs = builtins();
+    let expected_names: Vec<&str> = builtin_defs
+        .iter()
+        .map(|d| d.name.as_str())
+        .filter(|n| *n != "codemode")
+        .collect();
+    assert_eq!(listed_names, expected_names);
+    lacks(&rendered, "one-round alias");
     assert_eq!(rendered.matches("mcp__slim\n").count(), 1);
     lacks(&rendered, "mcp__slim__tools_search —");
     lacks(&rendered, "mcp__slim__call —");
@@ -140,23 +152,31 @@ fn section_omits_mcp_servers_without_mcp_tools() {
     lacks(&rendered, "Signatures omitted for length:");
 }
 #[test]
-fn codemode_prompt_payload_excludes_codemode_and_carries_signatures() {
-    let payload = crate::kernel::codemode::all_tools_json(&builtins());
-    lacks(&payload, "\"name\":\"codemode\"");
-    let list: Vec<serde_json::Value> = serde_json::from_str(&payload).expect("payload json");
-    assert_eq!(list.len(), 12);
-    let read = list
-        .iter()
-        .find(|t| t["name"] == "read")
-        .expect("read in payload");
-    let signature = read["signature"].as_str().expect("read signature");
-    has(signature, "read: (args: {");
-    has(signature, "Promise<string>;");
-    has(signature, "Read a text file");
-    assert!(
-        list.iter()
-            .all(|t| t["signature"].as_str().is_some_and(|s| !s.is_empty()))
+fn tool_lookup_table_excludes_codemode_and_carries_signatures() {
+    let defs = builtins();
+    let table = crate::kernel::codemode::tool_spec::ToolSpecTable::from_defs(&defs);
+    assert_eq!(
+        table.entries.len(),
+        defs.iter().filter(|d| d.name != "codemode").count()
     );
+    assert!(
+        table
+            .entries
+            .iter()
+            .all(|t| !t.name.is_empty() && t.name != "codemode")
+    );
+    assert!(table.entries.iter().all(|t| !t.signature.is_empty()));
+    assert!(!table.arg_schemas.contains_key("codemode"));
+    let read = table
+        .entries
+        .iter()
+        .find(|t| t.name == "read")
+        .expect("read");
+    has(&read.signature, "read: (args: {");
+    has(&read.signature, "Promise<string>;");
+    has(&read.signature, "Read a text file");
+    assert_eq!(table.api_get(&["read".to_owned()]), read.signature);
+    has(&table.api_search("read"), "read — Read a text file");
 }
 #[test]
 fn section_lists_large_catalogs_without_budget() {

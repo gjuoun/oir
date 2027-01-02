@@ -54,7 +54,7 @@ const UNBOUNDED: OutputPolicy = OutputPolicy {
 /// policy.
 pub(crate) fn policy_for(tool: &str) -> OutputPolicy {
     match tool {
-        "bash" | "process" | "job_list" | "job_status" | "job_kill" => SHELL_POLICY,
+        "bash" | "job_list" | "job_status" | "job_kill" => SHELL_POLICY,
         "write" | "edit" => UNBOUNDED,
         "codemode" => FILE_POLICY,
         t if t.starts_with("mcp__") => MCP_POLICY,

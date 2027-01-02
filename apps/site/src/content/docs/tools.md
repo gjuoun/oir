@@ -1,7 +1,7 @@
 ---
 
 title: 内建工具
-description: read、media_read、write、edit、bash、job_list、job_status、job_kill 与 process alias 本地工具，以及后台任务与长输出。
+description: read、media_read、write、edit、bash、job_list、job_status、job_kill 本地工具，以及后台任务与长输出。
 order: 2
 section: capabilities
 ---
@@ -20,7 +20,6 @@ section: capabilities
 | `job_list`   | 列出本会话的 job。                                                                        |
 | `job_status` | 查看一个 job 的状态与输出尾部。                                                           |
 | `job_kill`   | 终止一个 job。                                                                            |
-| `process`    | `job_*` 的 alias，按 `action`（list/status/kill）路由；优先用 `job_*`。                   |
 
 ## 后台任务
 

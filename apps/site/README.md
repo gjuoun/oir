@@ -51,7 +51,7 @@ section: internals
 
 ## 换调色板
 
-颜色值只存在于 `src/styles/bigface/tokens.css`；改 `--bf-*` 变量即可全站换肤，`src/styles/bigface/theme.css` 只映射 token 名（shadcn 语义变量、`font-code`），不含颜色。`src/shiki/bigface-light.json` 是独立的 JSON Shiki 主题，换调色板时同步更新其中的 hex 值。
+颜色值只存在于 `src/styles/bigface/tokens.css`；改 `--bf-*` 变量即可全站换肤，`src/styles/bigface/theme.css` 只映射 token 名（shadcn 语义变量、`font-code`），不含颜色。`src/shiki/bigface-light.json` 与 `src/shiki/bigface-dark.json` 是独立的 JSON Shiki 主题，换调色板时同步更新其中的 hex 值。
 
 ## Vendored 文件
 
@@ -62,6 +62,7 @@ section: internals
 | `src/styles/bigface/reset-palette.css` | bigface-theme `site/src/styles/reset-palette.css`                                          | MITNC-1.0                                                        |
 | `src/styles/bigface/LICENSE`           | bigface-theme `packages/ui/LICENSE`                                                        | MITNC-1.0                                                        |
 | `src/shiki/bigface-light.json`         | 派生自 Bigface Light `palette/bigface-light.json` 的 `.syntax`（见 `src/shiki/NOTICE.md`） | MITNC-1.0                                                        |
+| `src/shiki/bigface-dark.json`          | 派生自 Bigface Dark `palette/bigface.json` 的 `.syntax`（见 `src/shiki/NOTICE.md`）        | MITNC-1.0                                                        |
 | `src/components/ui/button.tsx`         | bigface-theme `packages/ui/src/components/ui/button.tsx`                                   | MITNC-1.0                                                        |
 | `src/components/bg/button.tsx`         | bigface-theme `packages/ui/src/components/bg/button.tsx`                                   | MITNC-1.0                                                        |
 | `src/lib/utils.ts`                     | bigface-theme `packages/ui/src/lib/utils.ts`                                               | MITNC-1.0                                                        |

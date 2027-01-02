@@ -18,7 +18,7 @@ async fn codemode_script_log_and_return() {
         ("throw", "throw new Error(\"boom\")", true, &["boom"]),
     ];
     for (case, script, is_error, needles) in cases {
-        let out = run(script, "[]", no_tool_calls(), unavailable_agent()).await;
+        let out = run(script, &[], no_tool_calls(), unavailable_agent()).await;
         assert_eq!(out.is_error, is_error, "{case}: {}", out.content);
         if !is_error {
             let __a = !out.content.contains("KiB");

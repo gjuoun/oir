@@ -20,7 +20,8 @@ async fn wait_cancelled_timeout(id: &str, what: &str) {
 #[tokio::test]
 async fn tools_bash_background_timeout_settles_cancelled_timeout() {
     let tmp = TempDir::new("bash-bg-timeout-ms");
-    let ctx = tmp.ctx();
+    let mut ctx = tmp.ctx();
+    ctx.session = Some(format!("bash-bg-timeout-ms-{}", std::process::id()));
     let started = Instant::now();
     let out = exec_ok(
         &ctx,
@@ -32,8 +33,11 @@ async fn tools_bash_background_timeout_settles_cancelled_timeout() {
     let id = job_id_of(&out.content);
     wait_cancelled_timeout(&id, "background timeout").await;
     assert!(started.elapsed() < Duration::from_secs(5));
-    let status = exec_ok(&ctx, "process", json!({"action": "status", "job_id": id})).await;
-    assert!(status.content.contains("timeout"), "{}", status.content);
+    let sid = ctx.session.as_deref().expect("session owner");
+    let store = crate::kernel::store::Store::open(":memory:").expect("memory store");
+    let status = crate::kernel::turn::job_status(&store, sid, &id, 50).expect("job_status ok");
+    assert!(status.to_lowercase().contains("timeout"), "{status}");
+    assert!(status.contains("cancelled"), "{status}");
 }
 #[tokio::test]
 async fn tools_bash_call_timeout_ms_kills_foreground() {

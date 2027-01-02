@@ -1,41 +1,14 @@
-//! Minimal HTTP/1.1 wire layer for the loopback observation API:
-//! request-head parsing (GET/HEAD/OPTIONS, no bodies) and response
-//! writing with Connection: close framing.
+//! HTTP wire helpers for the loopback observation API: buffered response
+//! shape, query parsing, percent-decoding, and loopback-origin CORS
+//! headers. The HTTP transport itself is axum (see `http_route`).
 
-use std::io;
-
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::response::Response as AxumResponse;
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
-const MAX_HEAD: usize = 64 * 1024;
-
-/// One parsed request head. Bodies are never read: every API route is
-/// read-only and the static fallback ignores bodies.
-pub(crate) struct Request {
-    pub(crate) method: String,
-    pub(crate) path: String,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
-}
-
-impl Request {
-    pub(crate) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-
-    pub(crate) fn query(&self, key: &str) -> Option<&str> {
-        self.query
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-/// A buffered response (status, headers, body).
+/// A buffered response (status, headers, body), converted to an axum
+/// response at the edge.
 pub(crate) struct Response {
     pub(crate) status: u16,
     headers: Vec<(String, String)>,
@@ -71,103 +44,44 @@ impl Response {
             self.headers.push((name.to_owned(), value));
         }
     }
-}
 
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        204 => "No Content",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        500 => "Internal Server Error",
-        _ => "Status",
-    }
-}
-
-/// Writes a status line plus headers (with `connection: close`) and
-/// flushes. Shared by buffered responses and the SSE stream head.
-pub(crate) async fn write_head(
-    stream: &mut TcpStream,
-    status: u16,
-    headers: &[(&str, &str)],
-) -> io::Result<()> {
-    let mut out = format!("HTTP/1.1 {status} {}\r\n", reason(status));
-    for (name, value) in headers {
-        out.push_str(&format!("{name}: {value}\r\n"));
-    }
-    out.push_str("connection: close\r\n\r\n");
-    stream.write_all(out.as_bytes()).await?;
-    stream.flush().await
-}
-
-/// Writes a buffered response; `head_only` (HEAD) keeps the headers and
-/// content-length but sends no body bytes.
-pub(crate) async fn write_response(
-    stream: &mut TcpStream,
-    resp: &Response,
-    head_only: bool,
-) -> io::Result<()> {
-    let len = resp.body.len().to_string();
-    let mut headers: Vec<(&str, &str)> = resp
-        .headers
-        .iter()
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
-    if resp.status != 204 {
-        headers.push(("content-length", &len));
-    }
-    write_head(stream, resp.status, &headers).await?;
-    if head_only || resp.body.is_empty() {
-        return Ok(());
-    }
-    stream.write_all(&resp.body).await?;
-    stream.flush().await
-}
-
-/// Reads one request head; `None` when the peer closed or the head is
-/// malformed/oversized (the connection is then simply dropped).
-pub(crate) async fn read_request(stream: &mut TcpStream) -> Option<Request> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 2048];
-    let end = loop {
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
+    /// Applies loopback-origin CORS and converts to an axum response.
+    /// `head_only` (HEAD) keeps headers and content-length without body.
+    pub(crate) fn into_axum(self, origin: Option<&str>, head_only: bool) -> AxumResponse {
+        let mut resp = AxumResponse::new(Body::empty());
+        if let Ok(status) = StatusCode::from_u16(self.status) {
+            *resp.status_mut() = status;
         }
-        if buf.len() > MAX_HEAD {
-            return None;
+        let headers = resp.headers_mut();
+        for (name, value) in &self.headers {
+            insert_header(headers, name, value);
         }
-        match stream.read(&mut chunk).await {
-            Ok(0) | Err(_) => return None,
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        if self.status != 204 {
+            let len = self.body.len().to_string();
+            insert_header(headers, "content-length", &len);
         }
-    };
-    let head = String::from_utf8_lossy(&buf[..end]);
-    let mut lines = head.split("\r\n");
-    let mut parts = lines.next()?.split_whitespace();
-    let method = parts.next()?.to_owned();
-    let target = parts.next()?;
-    if !parts.next()?.starts_with("HTTP/") {
-        return None;
+        if let Some(origin) = origin {
+            apply_cors(headers, origin);
+        }
+        if !head_only && !self.body.is_empty() {
+            *resp.body_mut() = Body::from(self.body);
+        }
+        resp
     }
-    let (path, query) = match target.split_once('?') {
-        Some((p, q)) => (p.to_owned(), parse_query(q)),
-        None => (target.to_owned(), Vec::new()),
-    };
-    let headers = lines
-        .filter_map(|line| line.split_once(':'))
-        .map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim().to_owned()))
-        .collect();
-    Some(Request {
-        method,
-        path,
-        query,
-        headers,
-    })
 }
 
-fn parse_query(raw: &str) -> Vec<(String, String)> {
+fn insert_header(headers: &mut HeaderMap, name: &str, value: &str) {
+    if let (Ok(n), Ok(v)) = (
+        HeaderName::from_bytes(name.as_bytes()),
+        HeaderValue::from_str(value),
+    ) {
+        headers.insert(n, v);
+    }
+}
+
+/// Parses a raw query string into decoded (key, value) pairs, keeping
+/// duplicates in order and decoding `+` as space.
+pub(crate) fn parse_query(raw: &str) -> Vec<(String, String)> {
     raw.split('&')
         .filter(|pair| !pair.is_empty())
         .map(|pair| match pair.split_once('=') {
@@ -175,6 +89,14 @@ fn parse_query(raw: &str) -> Vec<(String, String)> {
             None => (decode(pair, true), String::new()),
         })
         .collect()
+}
+
+/// First value for `key` in a parsed query, matching the old wire layer.
+pub(crate) fn query_get<'a>(query: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    query
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -215,16 +137,35 @@ pub(crate) fn decode(raw: &str, plus_as_space: bool) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
 /// Dev CORS: reflect loopback origins only (localhost / 127.0.0.1 / ::1);
 /// preflight `OPTIONS` is answered by the router so browsers can ask
-/// before auth.
-pub(crate) fn loopback_origin(req: &Request) -> Option<String> {
-    let origin = req.header("origin")?;
-    let host = origin
+/// before auth. Authorities with userinfo (`@`) are rejected, and a
+/// bracketed IPv6 host may only be followed by an empty string or `:port`.
+pub(crate) fn loopback_origin(origin: Option<&str>) -> Option<String> {
+    let origin = origin?;
+    let rest = origin
         .strip_prefix("http://")
         .or_else(|| origin.strip_prefix("https://"))?;
-    let host = host.split(['/', ':']).next().unwrap_or("");
-    // IPv6 literal [::1]:port — the split above yields "[::1]" before ':'.
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (inside, after) = bracketed.split_once(']')?;
+        let port_ok = after.is_empty()
+            || after
+                .strip_prefix(':')
+                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        if inside != "::1" || !port_ok {
+            return None;
+        }
+        "[::1]"
+    } else if authority == "::1" {
+        "::1"
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
     matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1").then(|| origin.to_owned())
 }
 
@@ -239,4 +180,11 @@ pub(crate) fn cors_headers(origin: &str) -> [(&'static str, &str); 4] {
         ),
         ("vary", "Origin"),
     ]
+}
+
+/// Inserts the loopback CORS headers into an axum header map.
+pub(crate) fn apply_cors(headers: &mut HeaderMap, origin: &str) {
+    for (name, value) in cors_headers(origin) {
+        insert_header(headers, name, value);
+    }
 }

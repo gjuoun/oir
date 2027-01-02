@@ -1,6 +1,5 @@
 //! Per-tool argument display and interactive tool-block rendering.
 
-use crate::kernel::wire::json::sval_opt;
 use std::io::{self, Write};
 
 use serde_json::Value;
@@ -18,7 +17,6 @@ pub(crate) fn display(name: &str, input: &Value) -> String {
         "read" => read_display(input),
         "media_read" | "write" | "edit" => text(input, "path"),
         "bash" => collapsed(input, "command"),
-        "process" => process_display(input),
         "job_list" => Some(String::new()),
         "job_status" | "job_kill" | "agent_kill" => text(input, "job_id"),
         "agent_prompt" => collapsed(input, "task"),
@@ -52,15 +50,6 @@ fn read_display(input: &Value) -> Option<String> {
     let start = start.map_or_else(String::new, |n| n.to_string());
     let end = end.map_or_else(String::new, |n| n.to_string());
     Some(format!("{path}:{start}-{end}"))
-}
-
-fn process_display(input: &Value) -> Option<String> {
-    let action = text(input, "action")?;
-    let job = sval_opt(input, "job_id").filter(|s| !s.is_empty());
-    Some(match job {
-        Some(job) => format!("{action} {job}"),
-        None => action,
-    })
 }
 
 fn steer_display(input: &Value) -> Option<String> {

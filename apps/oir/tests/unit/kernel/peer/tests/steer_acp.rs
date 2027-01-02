@@ -61,7 +61,9 @@ fn joined_text(updates: &[Value]) -> String {
         .collect()
 }
 #[tokio::test(flavor = "current_thread")]
+#[allow(clippy::await_holding_lock)]
 async fn acp_steer_false_without_active_round() {
+    let _gate = super::job_gate("gate");
     let record = record_path("steer-idle");
     let (conn, _sid) = start(&record, "steer", "0").await;
     let __a = !conn.steer("too early".to_owned());

@@ -26,6 +26,8 @@ thiserror = "1"
 strum = { version = "0.28", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "io-util", "process", "net", "signal"] }
 tokio-util = "0.7"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+futures-core = "0.3"
 sha2 = "0.10"
 
 # SIZE: on macOS link the system libsqlite3 (/usr/lib/libsqlite3.dylib,

@@ -62,7 +62,7 @@ fn wait_usable_rejects_stale_daemon_json_until_rewritten() {
     });
     let info = wait_usable(&paths, &json).expect("fresh record after rewrite");
     writer.join().unwrap();
-    assert_eq!(info.pid, Some(222002), "stale pid must never be returned");
+    assert_eq!(info.pid, Some(222_002), "stale pid must never be returned");
     assert_eq!(info.port, 22222);
     assert_eq!(info.token, "fresh");
     let _ = std::fs::remove_dir_all(&dir);
