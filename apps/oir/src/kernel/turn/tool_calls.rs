@@ -184,7 +184,7 @@ pub(super) async fn run_tool_calls(
                 is_error: parsed["is_error"].as_bool().unwrap_or(false),
             });
         }
-        store.append(
+        let appended = store.append(
             sid,
             kind::TOOL_RESULT,
             &payload,
@@ -193,6 +193,14 @@ pub(super) async fn run_tool_calls(
                 ..Default::default()
             },
         )?;
+        if let Ok(v) = serde_json::from_str::<Value>(&payload)
+            && let Some(content) = v.get("content").and_then(Value::as_str)
+            && content.len() > crate::kernel::retain::RETAIN_THRESHOLD
+        {
+            let tool = v.get("name").and_then(Value::as_str).unwrap_or("");
+            let ctx = crate::kernel::retain::RetainCtx::from(tool_ctx);
+            let _ = crate::kernel::retain::materialize(tool, content, appended.id, &ctx);
+        }
     }
     Ok(())
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernel::retain::{self, RetainCtx};
 use crate::kernel::wire::json::sval_opt;
 
 /// Rough token count for a byte length (oi tokensOf: bytes / 4).
@@ -7,6 +8,10 @@ pub fn tokens_of_bytes(n: usize) -> i64 {
 }
 
 pub fn event_tokens(ev: &Event) -> i64 {
+    event_tokens_with(ev, None)
+}
+
+pub fn event_tokens_with(ev: &Event, ctx: Option<&RetainCtx>) -> i64 {
     let Ok(v) = serde_json::from_str::<Value>(&ev.payload) else {
         return 4 + tokens_of_bytes(ev.payload.len());
     };
@@ -31,7 +36,8 @@ pub fn event_tokens(ev: &Event) -> i64 {
         }
         kind::TOOL_RESULT => {
             if let Some(c) = sval_opt(&v, "content") {
-                n += tokens_of_bytes(c.len());
+                let name = sval_opt(&v, "name").unwrap_or("");
+                n += tokens_of_bytes(retain::projected_len(name, c, ev.id, ctx));
             }
         }
         _ => {
@@ -60,6 +66,10 @@ fn block_tokens(b: &Value) -> i64 {
 
 /// Estimate the context size of an event path, in tokens.
 pub fn estimate_tokens(events: &[Event]) -> i64 {
+    estimate_tokens_with(events, None)
+}
+
+pub fn estimate_tokens_with(events: &[Event], ctx: Option<&RetainCtx>) -> i64 {
     // Anchor: last assistant event with reported usage.
     let mut anchor: Option<usize> = None;
     for (i, ev) in events.iter().enumerate() {
@@ -72,10 +82,13 @@ pub fn estimate_tokens(events: &[Event]) -> i64 {
     }
     if let Some(i) = anchor {
         let base = events[i].tokens_in + events[i].tokens_out;
-        let tail: i64 = events[i + 1..].iter().map(event_tokens).sum();
+        let tail: i64 = events[i + 1..]
+            .iter()
+            .map(|ev| event_tokens_with(ev, ctx))
+            .sum();
         return base + tail;
     }
-    events.iter().map(event_tokens).sum()
+    events.iter().map(|ev| event_tokens_with(ev, ctx)).sum()
 }
 
 /// True when the estimate reaches the compaction threshold.
@@ -159,6 +172,15 @@ pub fn minimal_cut(path: &[Event], start: usize) -> usize {
 /// cut, extended back over whole messages while the kept events fit
 /// `budget` tokens, never before `start`.
 pub fn choose_cut(path: &[Event], start: usize, budget: i64) -> usize {
+    choose_cut_with(path, start, budget, None)
+}
+
+pub fn choose_cut_with(
+    path: &[Event],
+    start: usize,
+    budget: i64,
+    ctx: Option<&RetainCtx>,
+) -> usize {
     let mut cut = minimal_cut(path, start);
     if cut >= path.len() {
         return cut;
@@ -167,7 +189,7 @@ pub fn choose_cut(path: &[Event], start: usize, budget: i64) -> usize {
     let mut i = path.len();
     while i > start {
         i -= 1;
-        acc += event_tokens(&path[i]);
+        acc += event_tokens_with(&path[i], ctx);
         if acc > budget {
             break;
         }
@@ -232,9 +254,13 @@ pub fn threshold(window: i64, max_output: u32) -> i64 {
 /// summary message plus the events replayed from `keep_from`; otherwise
 /// the anchored estimate of the whole path.
 pub fn estimate_visible(path: &[Event]) -> i64 {
+    estimate_visible_with(path, None)
+}
+
+pub fn estimate_visible_with(path: &[Event], ctx: Option<&RetainCtx>) -> i64 {
     let vis = visible(path);
     let Some(ci) = vis.compaction else {
-        return estimate_tokens(path);
+        return estimate_tokens_with(path, ctx);
     };
     let rendered = render_summary(&path[ci].payload);
     let mut n = 4 + tokens_of_bytes(rendered.len());
@@ -242,7 +268,7 @@ pub fn estimate_visible(path: &[Event]) -> i64 {
         if i == ci {
             continue;
         }
-        n += event_tokens(ev);
+        n += event_tokens_with(ev, ctx);
     }
     n
 }

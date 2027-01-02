@@ -28,7 +28,7 @@ OIR_E2E_LOG_DIR=/tmp/oir-e2e bash scripts/e2e.sh --stage gate
 | `sdk-contract` | 确保 debug 二进制（`OIR_BIN` 优先；否则 `${CARGO_TARGET_DIR:-$PWD/target}/debug/oir`；不存在则 `cargo build -p oir`）后 `bun test packages/sdk-contract/test/contract.test.ts` | 真 daemon 的 `@oir/sdk` 合约（health/version/list/events/subscribe/jobs） | 约 30–90 秒（需临时构建 debug 二进制时另加 1–5 分钟） |
 | `panel-e2e` | `cd apps/panel && bun run e2e:web` | 真 daemon + headless Chrome CDP 驱动嵌入 panel（手填 URL+token、列表、详情、SSE 实时推送） | 约 1–3 分钟 |
 | `bench` | `OIR_BIN` 已设则直接用；否则按 canonical release 构建（见下）后 `TURN_N=${TURN_N:-5} bun docs/design/code-slim-199/bench/turn.ts` | `text`/`tool`/`long_history` 三场景 turn 计时（release 二进制口径） | 约 10–25 分钟（含 release 构建）；`OIR_BIN` 已给出时约 10–60 秒 |
-| `stress` | `bun scripts/e2e-stress.ts`（透传 `OIR_BIN`、`STRESS_N`、`STRESS_SUBSCRIBERS`） | 并发 one-shot turn + 多路 SDK 全局订阅/断线 resume/无缺口/峰值 RSS/无僵尸 daemon | 约 30 秒–2 分钟；`scripts/e2e-stress.ts` 尚未落地时该 stage 明确 FAIL 并打印缺失原因 |
+| `stress` | `bun scripts/e2e-stress.ts`（透传 `OIR_BIN`、`STRESS_N`、`STRESS_SUBSCRIBERS`、`STRESS_IDLE_MS`、`STRESS_GLOBAL_TIMEOUT_MS`；`scripts/e2e-stress.ts` 缺失时该 stage 明确 FAIL 并打印缺失原因） | 并发 one-shot turn + 多路 SDK 全局订阅/断线 resume/每订阅 resume 后至少 1 个新事件/无缺口/峰值 RSS/无僵尸 daemon；启动进度行记录 `idle_ms=`/`global_timeout_ms=`，结束记录 `min_post_resume_events=`；全部断言通过才打印唯一 `STRESS_OK`；cleanup 先 await 子进程退出再对账僵尸 daemon | 约 1–2 分钟（默认 `STRESS_N=8` / `STRESS_SUBSCRIBERS=4`，受 turn 耗时影响；整轮由 `STRESS_GLOBAL_TIMEOUT_MS` 默认 240000 兜底） |
 
 bench 的 canonical release 构建（`OIR_BIN` 未设时由 `scripts/e2e.sh` 自动执行）：
 
@@ -58,7 +58,7 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zlocation-detail=none -C force-unwind-tables=no" \
 
 - 每个 stage 先按调用方 `HOME` 解析并导出 `CARGO_HOME`、`RUSTUP_HOME`、`MISE_STATE_DIR` 与 `PATH`（真实工具二进制前置，mise shims 仅末尾兜底，见「依赖」），然后再 `mktemp -d` 出全新的临时 HOME，`unset OIR_CONFIG_DIR XDG_CONFIG_HOME`，以该 HOME 运行 stage，结束即删除（EXIT trap 兜底清理）。
 - `scripts/e2e.sh` 的 EXIT trap 无论 stage 成功还是失败都会清理本次在仓库内生成的构建/缓存目录：根 `.turbo`、`packages/*/.turbo`、`apps/panel/.turbo`、`apps/panel/.nsh`（`nsh package` 输出）、`apps/site/.turbo`、`apps/site/.astro`、`apps/site/dist`，所以跑完 gate 后工作树不留生成物（node_modules 与 target 另由调用方/verify 管理）。
-- 调用方 env 原样透传（不用 `env -i`）：`OIR_BIN`、`CARGO_TARGET_DIR`、`CARGO_BUILD_JOBS`、`RUSTC_BOOTSTRAP`、`TURN_N`、`STRESS_N`、`STRESS_SUBSCRIBERS`、`OIR_E2E_CHROME`、`OIR_E2E_LOG_DIR`。
+- 调用方 env 原样透传（不用 `env -i`）：`OIR_BIN`、`CARGO_TARGET_DIR`、`CARGO_BUILD_JOBS`、`RUSTC_BOOTSTRAP`、`TURN_N`、`STRESS_N`、`STRESS_SUBSCRIBERS`、`STRESS_IDLE_MS`、`STRESS_GLOBAL_TIMEOUT_MS`、`OIR_E2E_CHROME`、`OIR_E2E_LOG_DIR`。
 - 宿主真实的 HOME 配置目录永不被读写；`apps/panel/e2e-web.mjs` 与 `scripts/check.sh` 的 `test`/`unit`/`panel` 也各自在临时 HOME 下运行。
 - Chrome 自动发现同样发生在切 HOME 之前：`scripts/e2e.sh` 在 stage 开始前按调用方 HOME 解析 `OIR_E2E_CHROME` 并导出，`apps/panel/e2e-web.mjs` 的 `chromeCandidates()` 在 stage 内即使因临时 `homedir()` 找不到缓存，也会用显式的 `OIR_E2E_CHROME`；只有调用方显式指定 `OIR_E2E_CHROME` 时才不自动探测。
 
@@ -79,6 +79,8 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zlocation-detail=none -C force-unwind-tables=no" \
 | `TURN_N` | bench 每场景轮数 | `5` |
 | `STRESS_N` | 并发 one-shot turn 数 | `8` |
 | `STRESS_SUBSCRIBERS` | 并发 SDK 订阅路数 | `4` |
+| `STRESS_IDLE_MS` | stress 每路订阅等待事件的空闲判定窗口（毫秒） | `3000` |
+| `STRESS_GLOBAL_TIMEOUT_MS` | stress 整轮运行的全局超时上限（毫秒） | `240000` |
 | `OIR_E2E_CHROME` | 指定 Chrome/Chromium 可执行文件（设了就不自动探测） | 切临时 HOME 前按调用方 HOME 自动探测（Linux `~/.cache/ms-playwright`、macOS `~/Library/Caches/ms-playwright`、`/Applications/Google Chrome.app`）并导出 |
 | `OIR_E2E_LOG_DIR` | stage 日志目录 | `mktemp -d` 临时目录 |
 

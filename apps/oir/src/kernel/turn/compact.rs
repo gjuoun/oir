@@ -1,3 +1,4 @@
+use crate::kernel::retain::RetainCtx;
 use crate::kernel::wire::json::sval_opt;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -45,14 +46,23 @@ pub(super) async fn compact(
     mut cap: i64,
     system: &str,
     tools: Arc<Vec<ToolDef>>,
+    retain: Option<&RetainCtx>,
     opts: &StreamOptions,
     cancel: &CancellationToken,
 ) -> Result<Option<Usage>, TurnError> {
     loop {
         let events = store.head_path(sid)?;
         let vis = context::visible(&events);
-        let req =
-            context::compaction_request(&events, model, mode, estimate, cap, system, tools.clone());
+        let req = context::compaction_request_with(
+            &events,
+            model,
+            mode,
+            estimate,
+            cap,
+            system,
+            tools.clone(),
+            retain,
+        );
         let compact_opts = opts.for_compact_mode(mode == context::CompactMode::Condensed);
         let outcome = stream_with(&req, |_delta| {}, cancel, &compact_opts).await;
         let overflowed = match &outcome {
@@ -77,7 +87,7 @@ pub(super) async fn compact(
         let Some(summary) = context::summary_text(&result) else {
             return Ok(None);
         };
-        let cut = context::choose_cut(&events, vis.start, keep_budget);
+        let cut = context::choose_cut_with(&events, vis.start, keep_budget, retain);
         let keep_from = events.get(cut).map(|ev| ev.id);
         let payload =
             context::compaction_payload(&summary, keep_from, estimate, mode, result.usage);

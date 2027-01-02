@@ -1,9 +1,16 @@
 name: ci
 
-# Basic CI on pushes to main and pull requests: the repo guardrails from
-# scripts/check.sh (fmt, clippy, lite build, lines300, boundary) plus the
-# lib unit tests. The features stage needs bun/node_modules; integration/e2e
-# tests and the feature-map stage stay local: run `bash scripts/check.sh`.
+# Basic CI on pushes to main and pull requests: the repo gate stages from
+# scripts/check.sh — fmt, clippy, lite build, lines300, boundary — plus the
+# lib unit tests (`unit`) and the `panel` stage, which runs in apps/panel:
+# nsh check + nsh test (46 cases) + nsh package + nsh build --split.
+# The features/guardrail/lint stages stay local (they need bun/node_modules),
+# and `test` (Rust integration/e2e) is local-only by Jun's decision: run
+# `bash scripts/check.sh` locally. `panel-e2e` and `ui` are also local-only
+# but opt-in: a bare `bash scripts/check.sh` does not run either of them —
+# `panel-e2e` needs the explicit stage argument `bash scripts/check.sh
+# panel-e2e` (real daemon + local Chrome), and `ui` runs only as
+# `bash scripts/check.sh ui`.
 
 on:
   push:

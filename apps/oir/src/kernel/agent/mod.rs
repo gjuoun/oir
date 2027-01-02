@@ -87,7 +87,7 @@ pub fn assistant_payload(result: &StreamResult) -> String {
 
 mod cache;
 
-pub use cache::{MessageCache, build_messages};
+pub use cache::{MessageCache, build_messages, build_messages_with};
 
 #[cfg(test)]
 #[path = "../../../tests/unit/kernel/agent/cache_tests.rs"]

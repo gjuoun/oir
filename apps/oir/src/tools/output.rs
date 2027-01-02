@@ -22,22 +22,22 @@ const SHELL_HINT: &str =
 
 const SHELL_POLICY: OutputPolicy = OutputPolicy {
     cap: Some(MAX_OUTPUT),
-    head: 4 << 10,
-    tail: 12 << 10,
+    head: 1 << 10,
+    tail: 2 << 10,
     hint: SHELL_HINT,
 };
 
 const FILE_POLICY: OutputPolicy = OutputPolicy {
     cap: Some(MAX_OUTPUT),
-    head: 12 << 10,
-    tail: 4 << 10,
+    head: 2 << 10,
+    tail: 1 << 10,
     hint: FILE_HINT,
 };
 
 const MCP_POLICY: OutputPolicy = OutputPolicy {
     cap: Some(MAX_OUTPUT),
-    head: 12 << 10,
-    tail: 4 << 10,
+    head: 2 << 10,
+    tail: 1 << 10,
     hint: FILE_HINT,
 };
 
@@ -60,6 +60,49 @@ pub(crate) fn policy_for(tool: &str) -> OutputPolicy {
         t if t.starts_with("mcp__") => MCP_POLICY,
         _ => FILE_POLICY,
     }
+}
+
+/// Retention preview policy: every family (write/edit included) gets a
+/// bounded head/tail preview when projected to the model.
+pub(crate) fn retain_policy(tool: &str) -> OutputPolicy {
+    match tool {
+        "bash" | "job_list" | "job_status" | "job_kill" => SHELL_POLICY,
+        _ => FILE_POLICY,
+    }
+}
+
+/// The exact spill-note wording shared by the tool layer and the model
+/// projection; without a path the reference is omitted.
+pub(crate) fn spill_note(
+    content_len: usize,
+    total_lines: usize,
+    path: Option<&std::path::Path>,
+    hint: &str,
+) -> String {
+    match path {
+        Some(path) => format!(
+            "[oir] The output above is {content_len} bytes ({total_lines} lines), too long to show whole: only
+    its beginning and end are shown. The full output is saved at {}; {hint}.",
+            path.display()
+        ),
+        None => format!(
+            "[oir] The output above is {content_len} bytes ({total_lines} lines), too long to show whole: only
+    its beginning and end are shown; {hint}."
+        ),
+    }
+}
+
+/// Filename-safe tool name for spill/retention paths.
+pub(crate) fn sanitize_tool_name(tool: &str) -> String {
+    tool.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Applies the tool's [`OutputPolicy`]: saves oversized output whole and
@@ -100,13 +143,7 @@ pub(crate) fn spill_if_needed(tool: &str, out: ToolOutput, ctx: &ToolCtx) -> Too
         };
     }
     let (preview, total_lines) = preview(&content, policy.head, policy.tail);
-    let note = format!(
-        "[oir] The output above is {} bytes ({total_lines} lines), too long to show whole: only
-    its beginning and end are shown. The full output is saved at {}; {}.",
-        content.len(),
-        path.display(),
-        policy.hint
-    );
+    let note = spill_note(content.len(), total_lines, Some(&path), policy.hint);
     ToolOutput {
         content: format!("{preview}\n{note}"),
         is_error,
@@ -121,16 +158,7 @@ fn spill_file_name(tool: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let safe: String = tool
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe = sanitize_tool_name(tool);
     format!("{safe}-{}-{nanos}-{seq}.txt", std::process::id())
 }
 
@@ -149,7 +177,7 @@ fn cut_utf8_len(s: &str, max: usize) -> usize {
     end
 }
 
-fn preview(s: &str, head_max: usize, tail_max: usize) -> (String, usize) {
+pub(crate) fn preview(s: &str, head_max: usize, tail_max: usize) -> (String, usize) {
     debug_assert!(s.len() > head_max + tail_max);
     let mut h = cut_utf8_len(s, head_max);
     if let Some(nl) = s[..h].rfind('\n')
