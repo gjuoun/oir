@@ -66,6 +66,8 @@ function chromeCandidates() {
   list.push("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
   const pw = join(homedir(), "Library/Caches/ms-playwright");
   try { for (const e of readdirSync(pw).sort().reverse()) { if (e.startsWith("chromium_headless_shell-")) list.push(join(pw, e, "chrome-headless-shell-mac-arm64/chrome-headless-shell")); if (e.startsWith("chromium-")) list.push(join(pw, e, "chrome-mac/Chromium.app/Contents/MacOS/Chromium")); } } catch (_e) {}
+  const pwLinux = join(homedir(), ".cache/ms-playwright");
+  try { for (const e of readdirSync(pwLinux).sort().reverse()) { if (e.startsWith("chromium_headless_shell-")) list.push(join(pwLinux, e, "chrome-headless-shell-linux64/chrome-headless-shell")); if (e.startsWith("chromium-")) for (const rel of ["chrome-linux64/chrome", "chrome-linux/chrome"]) list.push(join(pwLinux, e, rel)); } } catch (_e) {}
   return list.filter((p) => existsSync(p));
 }
 async function main() {

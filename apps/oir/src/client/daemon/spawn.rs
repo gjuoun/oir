@@ -51,7 +51,7 @@ pub(crate) fn wait_http_deferral(cancel_rx: &std::sync::mpsc::Receiver<()>, eage
 /// Applies the child env: an inherited OIR_DAEMON_EAGER never leaks (only
 /// eager children get "1"), and OIR_PROFILE is injected only when the
 /// inherited env would resolve a different profile than the daemon paths.
-fn apply_spawn_env(
+pub(super) fn apply_spawn_env(
     command: &mut Command,
     paths: &DaemonPaths,
     eager: bool,
@@ -87,25 +87,17 @@ pub(crate) fn spawn_daemon(paths: &DaemonPaths) -> Result<(), String> {
 /// the config, bundle and default store while that client connects);
 /// `serve start` passes false so an idle daemon stays lazy.
 fn spawn_daemon_with(paths: &DaemonPaths, eager: bool) -> Result<(), String> {
-    let exe =
-        std::env::current_exe().map_err(|e| format!("failed to locate oir executable: {e}"))?;
-    let mut command = Command::new(exe);
-    command.arg("__daemon");
-    let inherited: BTreeMap<String, String> = std::env::vars().collect();
-    apply_spawn_env(&mut command, paths, eager, &inherited);
-    // Detach into its own process group (Unix) / process group via
-    // CREATE_NEW_PROCESS_GROUP (Windows) so terminal Ctrl-C and job
-    // teardown of the client never take the daemon with them.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0000_0200);
-    }
+    spawn_daemon_from(paths, eager, None)
+}
+
+/// Spawns `oir __daemon` detached, keying the child env from `env` when
+/// the caller already holds the process env snapshot.
+fn spawn_daemon_from(
+    paths: &DaemonPaths,
+    eager: bool,
+    env: Option<&BTreeMap<String, String>>,
+) -> Result<(), String> {
+    let mut command = super::spawn_cmd::daemon_command(paths, eager, env)?;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -121,11 +113,11 @@ fn spawn_daemon_with(paths: &DaemonPaths, eager: bool) -> Result<(), String> {
 /// whoever listens. Returns true when spawned: the caller then goes
 /// straight to `wait_ready` instead of probing (and possibly
 /// double-spawning) again.
-pub(crate) fn spawn_if_absent(paths: &DaemonPaths) -> bool {
+pub(crate) fn spawn_if_absent(paths: &DaemonPaths, env: Option<&BTreeMap<String, String>>) -> bool {
     if paths.socket.exists() {
         return false;
     }
-    spawn_daemon(paths).is_ok()
+    spawn_daemon_from(paths, true, env).is_ok()
 }
 
 /// Reads the daemon pid file, when one was written.

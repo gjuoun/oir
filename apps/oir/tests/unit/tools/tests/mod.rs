@@ -166,3 +166,32 @@ async fn tools_read_write_edit_roundtrip() {
     let __b = &"d/\n";
     assert_eq!(__a, __b);
 }
+
+#[test]
+fn specs_list_excludes_process_tool() {
+    let list = specs();
+    let names: Vec<&str> = list.iter().map(|s| s.name).collect();
+    assert!(
+        !names.contains(&"process"),
+        "removed process tool must stay out of specs(): {names:?}"
+    );
+    for required in [
+        "read",
+        "media_read",
+        "write",
+        "edit",
+        "bash",
+        "job_list",
+        "job_status",
+        "job_kill",
+        "agent_prompt",
+        "agent_steer",
+        "agent_kill",
+        "codemode",
+    ] {
+        assert!(
+            names.contains(&required),
+            "specs() missing {required}: {names:?}"
+        );
+    }
+}

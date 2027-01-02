@@ -29,6 +29,14 @@ export interface SessionListOptions {
 
 export interface SubscribeOptions {
   resume?: StreamResume;
+  /**
+   * Optional external cancellation signal. Aborting it ends the stream
+   * promptly (done: true), cancels the body reader and aborts the underlying
+   * fetch request. It composes with for-await break / iterator.return():
+   * every cancellation path settles within 1s with no dangling request and no
+   * leaked listeners or timers.
+   */
+  signal?: AbortSignal;
 }
 
 export interface OirSessionsApi {
@@ -167,52 +175,130 @@ export class OirClient {
 
   private subscribe(opts: SubscribeOptions = {}): AsyncIterable<StreamEvent> {
     const resume = opts.resume;
-    if (resume?.sinceSeq !== undefined && resume.sinceSeq !== null && !resume.sessionId) {
+    if (resume?.sinceSeq !== undefined && resume?.sinceSeq !== null && !resume.sessionId) {
       // Rejected before the wire (the daemon answers a bare since_seq 400).
       throw new OirError(400, "invalid", BARE_SINCE_SEQ_MESSAGE);
     }
     const request = buildStreamRequest(this.baseUrl, resume);
+    const externalSignal = opts.signal;
     return {
-      [Symbol.asyncIterator]: () => this.streamEvents(request),
+      [Symbol.asyncIterator]: () => {
+        // Per-iterator controller: iterator.return()/throw() and the external
+        // signal both abort it, which aborts the fetch init signal and
+        // interrupts a pending reader.read()/next() without waiting for data.
+        const controller = new AbortController();
+        const gen = this.streamEvents(request, controller, externalSignal);
+        return {
+          next: () => gen.next(),
+          return: (value?: unknown) => {
+            if (!controller.signal.aborted) controller.abort();
+            return gen.return(value);
+          },
+          throw: (err?: unknown) => {
+            if (!controller.signal.aborted) controller.abort();
+            return gen.throw(err);
+          },
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+        };
+      },
     };
   }
 
-  private async *streamEvents(request: {
-    url: string;
-    lastEventId?: string;
-  }): AsyncGenerator<StreamEvent> {
-    const parser = await this.resolveParser();
-    const headers = this.headers("text/event-stream");
-    if (request.lastEventId !== undefined) headers["Last-Event-ID"] = request.lastEventId;
-    let resp: FetchResponseLike;
+  private async *streamEvents(
+    request: { url: string; lastEventId?: string },
+    controller: AbortController,
+    externalSignal?: AbortSignal,
+  ): AsyncGenerator<StreamEvent> {
+    const signal = controller.signal;
+    if (externalSignal?.aborted || signal.aborted) return;
+    const onExternalAbort = () => {
+      if (!signal.aborted) controller.abort();
+    };
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+    let reader: {
+      read(): Promise<{ done: boolean; value?: unknown }>;
+      cancel?(reason?: unknown): Promise<void>;
+    } | null = null;
+    let removeAbortListener: (() => void) | null = null;
     try {
-      resp = await this.fetchFn(request.url, { method: "GET", headers });
-    } catch (e) {
-      throw new OirError(0, "network", redactToken(this.#token, `network error: ${errorText(e)}`));
-    }
-    if (!resp.ok) throw await responseError(resp, this.#token);
-    if (!resp.body) throw new OirError(0, "invalid", "stream response has no body");
-    const sseParser = new SseParser();
-    const textDecoder = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
-    const reader = resp.body.getReader();
-    try {
+      // One promise that settles as soon as the signal aborts, raced against
+      // both fetch and reader.read() so a pending next() can never hang.
+      let onAbort: (() => void) | null = null;
+      const aborted = new Promise<{ aborted: true }>((resolve) => {
+        onAbort = () => resolve({ aborted: true });
+        if (signal.aborted) resolve({ aborted: true });
+        else signal.addEventListener("abort", onAbort, { once: true });
+      });
+      removeAbortListener = () => {
+        if (onAbort) signal.removeEventListener("abort", onAbort);
+        onAbort = null;
+      };
+
+      // A hanging custom wasm-url parser load must not block cancellation:
+      // race resolveParser() against the abort promise as well.
+      const parserOrAborted = await Promise.race([this.resolveParser(), aborted]);
+      if ("aborted" in parserOrAborted) return;
+      const parser = parserOrAborted;
+      if (signal.aborted) return;
+      const headers = this.headers("text/event-stream");
+      if (request.lastEventId !== undefined) headers["Last-Event-ID"] = request.lastEventId;
+      let resp: FetchResponseLike | { aborted: true };
+      try {
+        resp = await Promise.race([
+          this.fetchFn(request.url, { method: "GET", headers, signal }),
+          aborted,
+        ]);
+      } catch (e) {
+        if (signal.aborted) return;
+        throw new OirError(
+          0,
+          "network",
+          redactToken(this.#token, `network error: ${errorText(e)}`),
+        );
+      }
+      if ("aborted" in resp) return;
+      if (!resp.ok) {
+        // Reading the error body can hang too; race it against abort so a
+        // pending next() still settles <1s when the response body is wedged.
+        const errOrAborted = await Promise.race([responseError(resp, this.#token), aborted]);
+        if ("aborted" in errOrAborted) return;
+        throw errOrAborted;
+      }
+      if (!resp.body) throw new OirError(0, "invalid", "stream response has no body");
+      const sseParser = new SseParser();
+      const textDecoder = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
+      reader = resp.body.getReader();
       for (;;) {
-        const { done, value } = await reader.read();
+        const result = await Promise.race([reader.read(), aborted]);
+        if ("aborted" in result) break;
+        const { done, value } = result;
         if (done) break;
         for (const frame of sseParser.push(decodeChunk(value, textDecoder))) {
+          if (signal.aborted) break;
           yield this.frameToEvent(parser, frame);
         }
+        if (signal.aborted) break;
       }
       // Deliberately NO flush at EOF: an unterminated tail is a truncated
       // frame and must not be dispatched (it would advance resume cursors).
     } catch (e) {
+      if (signal.aborted) return;
       if (e instanceof OirError) throw e;
       throw new OirError(0, "network", redactToken(this.#token, errorText(e)));
     } finally {
-      try {
-        await reader.cancel?.();
-      } catch {
-        // Reader already closed.
+      removeAbortListener?.();
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+      // Fire-and-forget cancel: a wedged reader must not block cancellation.
+      if (reader) {
+        try {
+          const pending = reader.cancel?.();
+          if (pending && typeof pending.then === "function") pending.then(undefined, () => {});
+        } catch {
+          // Reader already closed.
+        }
+        reader = null;
       }
     }
   }

@@ -6,7 +6,7 @@ use super::support::{MockMode, daemon_info, run_ok, setup, wait_json};
 use serde_json::Value;
 use std::time::Duration;
 #[path = "../e2e_support/http_raw.rs"]
-mod http_raw;
+pub(super) mod http_raw;
 use http_raw::http_raw;
 
 fn raw_get(port: u16, path: &str, token: Option<&str>) -> (String, String) {

@@ -55,10 +55,14 @@ const version = await client.version(); // { version: "0.0.16" }
 const sessions = await client.sessions.list(); // 默认 limit 1000（= CLI session list）
 const jobs = await client.sessions.jobs(sessions.sessions[0]!.id);
 
-// SSE：AsyncIterable<StreamEvent>，可 resume
-for await (const ev of client.events.subscribe({ resume: { lastEventId: 0 } })) {
+// SSE：AsyncIterable<StreamEvent>，可 resume，可外部取消
+const ac = new AbortController();
+for await (const ev of client.events.subscribe({
+  resume: { lastEventId: 0 },
+  signal: ac.signal, // 外部取消：ac.abort() 后 pending next() 1s 内以 { done: true } 结束
+})) {
   console.log(ev.id, ev.event, ev.data);
-  if (ev.globalId && ev.globalId > 100) break; // 退出即取消 reader
+  if (ev.globalId && ev.globalId > 100) break; // break / return() 同样会取消 reader 与 fetch
 }
 ```
 
@@ -78,7 +82,7 @@ const client = new OirClient({ baseUrl, token, fetch: myFetch });
 | ------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `sessions.list(opts?)`    | `GET /api/sessions?limit=<n>`                     | `opts.limit` 缺省 **1000**（`DEFAULT_SESSIONS_LIMIT`，对齐 CLI `session list`），**总是显式发送** `limit=`；daemon 侧钳制 `1..1000`（缺省参数时 daemon 自己的默认是 100）；非无符号整数/负数（如 `-1`）→ `400 {"error":"invalid query"}` | `{ sessions: SessionSummary[], count: number }`                     |
 | `sessions.jobs(id)`       | `GET /api/sessions/{encodeURIComponent(id)}/jobs` | `id` 作为单个路径段编码（`/`、空格等转义）；未知会话 `404 {"error":"unknown session: <id>"}`                                                                                                                                             | `{ root_session, root, sessions, jobs, tree }`                      |
-| `events.subscribe(opts?)` | `GET /api/stream`（SSE）                          | `opts.resume?: { lastEventId?, sinceId?, sessionId?, sinceSeq? }`（见下）                                                                                                                                                                | `AsyncIterable<StreamEvent>`                                        |
+| `events.subscribe(opts?)` | `GET /api/stream`（SSE）                          | `opts.resume?: { lastEventId?, sinceId?, sessionId?, sinceSeq? }`；`opts.signal?: AbortSignal`（外部取消，见下）                                                                                                                         | `AsyncIterable<StreamEvent>`                                        |
 | `health()`                | `GET /api/health`                                 | 无参数                                                                                                                                                                                                                                   | `{ status: "ok", version: "<CARGO_PKG_VERSION>" }`（当前 `0.0.16`） |
 | `version()`               | `GET /api/version`                                | 无参数                                                                                                                                                                                                                                   | `{ version: "<CARGO_PKG_VERSION>" }`（当前 `0.0.16`）               |
 
@@ -104,9 +108,28 @@ const client = new OirClient({ baseUrl, token, fetch: myFetch });
 - 流解析：增量 SSE 解析器（wasm 或 TS 回退，输出一致）；心跳注释帧 `: heartbeat` 丢弃；CRLF 与跨 chunk 的悬挂 CR 正确处理；多行 `data:` 以 `\n` 连接；**EOF 不 flush**——未以空行终止的尾部是截断帧，不派发（避免推进续传游标）；`id:` 含 `\0` 忽略。
 - `StreamEvent` 字段：`id?`（原始帧 `id` 字符串）、`globalId?`（能解析为 i64 范围内的整数时）、`event`、`data`（能 JSON 解析则解析，否则原始字符串）、`raw`（`data:` 原文）、`sessionId?`（`data.session_id` 为字符串时）、`seq?`（`data.seq` 为整数时）。
 
+### `events.subscribe` 取消与 AbortSignal
+
+`SubscribeOptions` 新增 `signal?: AbortSignal`（外部取消），并与 `for await ... break` / `iterator.return()` / `iterator.throw()` 统一走同一条取消路径：
+
+```ts
+const ac = new AbortController();
+const it = client.events
+  .subscribe({ resume: { lastEventId: 0 }, signal: ac.signal })
+  [Symbol.asyncIterator]();
+const pending = it.next(); // 流空闲等待新帧时处于 pending
+ac.abort(); // 或 await it.return()
+const res = await pending; // 1s 内 settle：{ done: true }，不会挂住
+```
+
+- **取消效果**：每次 `subscribe` 迭代器持有自己的 `AbortController`；`break` / `return()` / `throw()` 或外部 `signal` abort 都会 abort 该 controller（外部 signal 中止时通过移除式监听联动，无泄漏）。
+- **贯穿传输**：内部 signal 传给 `fetch(url, { method, headers, signal })` 的 init（fetch 被 abort，无悬挂请求）；`resolveParser()`（自定义 wasm `url` 的 fetch 挂起时）、`fetch`、`responseError(resp)` 的错误响应体读取与 `reader.read()` 都与同一个 abort promise 做 `Promise.race`，因此 pending `next()` 不会卡在悬挂的 parser 加载、fetch、错误体文本读取或 `reader.read()` 上（取消路径直接以 `{ done: true }` 返回，不抛错）；`finally` 里调用 `reader.cancel()`（不 await，避免卡死的 reader 阻塞取消）并移除 abort 监听器。实现不使用任何定时器，反复取消不会累积监听器。
+- **settle 语义**：任何取消路径都在 1 秒内 settle（实际为同一轮微任务/毫秒级）；外部 `signal.abort()` 与 `break`/`return()` 都是**优雅结束**——pending 的 `next()` 解析为 `{ done: true }`（不抛 `OirError`；需要区分「被取消」时检查自己的 signal.aborted）；网络/HTTP/解析错误仍照旧抛 `OirError`。若 signal 在开始迭代前已 aborted，第一次 `next()` 直接返回 `{ done: true }` 且不发 fetch。
+- **resume 游标不变**：取消不会 flush 未终止的尾部帧、不会推进或改写游标语义；取消后按最后收到的 `ev.globalId` / `ev.id` 调 `events.subscribe({ resume: { lastEventId: lastSeen } })` 仍按 `?since_id=` + `Last-Event-ID` 续传，新事件无缺口。
+
 ### 类型导出
 
-`src/index.ts` 导出 `OirClient`、`DEFAULT_SESSIONS_LIMIT`、`OirError`、`BARE_SINCE_SEQ_MESSAGE`、`codeForStatus`、`redactToken`、`SseParser`、`parseSseFramesTs`、`toStreamEventTs`、`buildStreamRequest`、`decodeChunk`、`normalizeBaseUrl`、`stripTrailingSlashes`、`loadParser`、`TsParser`、`WasmParser`、`parseSse(text, opts?) → { parserKind, frames }`，以及全部 wire 类型（`SessionSummary`、`SessionEvent`、`SessionsResponse`、`SessionEventsResponse`、`JobInfo`、`JobTreeNode`、`SessionJobsResponse`、`HealthResponse`、`VersionResponse`、`SseFrame`、`StreamEvent`、`StreamResume`、`FetchFn`、`FetchResponseLike` 等）。
+`src/index.ts` 导出 `OirClient`、`DEFAULT_SESSIONS_LIMIT`、`OirError`、`BARE_SINCE_SEQ_MESSAGE`、`codeForStatus`、`redactToken`、`SseParser`、`parseSseFramesTs`、`toStreamEventTs`、`buildStreamRequest`、`decodeChunk`、`normalizeBaseUrl`、`stripTrailingSlashes`、`loadParser`、`TsParser`、`WasmParser`、`parseSse(text, opts?) → { parserKind, frames }`，`SubscribeOptions`（含 `resume?` 与 `signal?: AbortSignal`），以及全部 wire 类型（`SessionSummary`、`SessionEvent`、`SessionsResponse`、`SessionEventsResponse`、`JobInfo`、`JobTreeNode`、`SessionJobsResponse`、`HealthResponse`、`VersionResponse`、`SseFrame`、`StreamEvent`、`StreamResume`、`FetchFn`、`FetchResponseLike` 等）。
 
 ## 错误模型
 
@@ -172,9 +195,9 @@ CLI 是语义真值；HTTP 面是只读观察面。最终 axum 代码（`apps/oi
 ## 验证
 
 ```bash
-cd packages/sdk && bun test                                  # 44 pass（baseurl 4 / client 11 / errors 6 / sse 14 / wasm 9）
+cd packages/sdk && bun test                                  # 55 pass（baseurl 4 / cancel 11 / client 11 / errors 6 / sse 14 / wasm 9）
 cd packages/sdk && bun run typecheck && bun run lint         # tsc --noEmit + biome check .
 cd packages/sdk-example && bun run typecheck && bun run lint
-cd packages/sdk-contract && OIR_BIN=<oir 二进制> bun run test:contract  # 5 个真实 daemon 契约用例
+cd packages/sdk-contract && OIR_BIN=<oir 二进制> bun run test:contract  # 7 个真实 daemon 契约用例
 cd packages/sdk && bun run build:wasm                        # 重建 wasm 产物（需 wasm32 target + rust-src）
 ```

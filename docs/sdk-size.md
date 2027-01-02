@@ -68,9 +68,11 @@ gzip -9 -c packages/sdk/wasm/oir_sdk_core.wasm | wc -c  # 66338
 
 | 包 | 文件数 | 原始文件字节和 | `tar.gz`（gzip -9）bytes | 逐文件 `gzip -9` 之和 |
 |---|---|---|---|---|
-| `packages/sdk` | 18 | 230445 | 89940 | 94227 |
+| `packages/sdk` | 19 | 247802 | 94119 | 98716 |
 | `packages/sdk-example` | 4 | 4492 | 1980 | 2008 |
-| `packages/sdk-contract` | 5 | 19207 | 5683 | 5844 |
+| `packages/sdk-contract` | 5 | 24335 | 6609 | 6965 |
+
+> 上表为 **OIR-219 t05 最终树实测**（取代 OIR-216 t11 的旧值：packages/sdk 18/230445/89940/94227，packages/sdk-contract 5/19207/5683/5844）；OIR-219 SDK legs 是 TS-only 变更，详见文末「OIR-219 t05」章节。
 
 ```bash
 for p in sdk sdk-example sdk-contract; do
@@ -142,3 +144,39 @@ test "$SZ" -le 4707436 && test $((SZ - 3437896)) -le 400000
 ## Sync note (post-v0.0.16 GitHub sync)
 
 The layerfs lineage still had the rustc-wrapper polyglot; the GitHub lineage had already removed it (PRs #39/#41: flag via RUSTFLAGS, Windows leg excluded). The sync keeps the GitHub version of .cargo/config.toml, release.yml and score.sh, so the measured sizes above are unchanged in effect: the same -C force-unwind-tables=no reaches the same panic=abort builds, now via RUSTFLAGS instead of the wrapper.
+
+## OIR-219 t05：SDK subscribe 取消语义（TS-only，CLI 尺寸增量 0）
+
+**结论（t05/t09，TS-only）：OIR-219 的 SDK 取消语义 legs 只改 TypeScript SDK 源码/测试/README、契约测试与文档（`packages/sdk/src/client.ts`、`packages/sdk/test/cancel.test.ts`、`packages/sdk/README.md`、`packages/sdk-contract/test/contract.test.ts`、`docs/sdk-size.md`），未改任何 Rust crate、`Cargo.toml`、`Cargo.lock`、`package.json`、`bun.lock`，也未重建 wasm 产物。OIR-219 另含 t04 冷路径修复（Rust，`apps/oir/src/**`），使 release binary 从 3606312 B 增到 3607720 B（+1408 B，sha256 `170104ac9b2f7c68c9fa6b4123c0641c31bd25d8d435b7e58d6065947b8c29f4`，t06 实测）；合入 218 后最终树的二进制与尺寸以 `docs/design/oir-219/acceptance.md` 为准。实测 `cargo tree -p oir | grep -c oir-sdk` = **0**；同一口径 clean release 构建 CLI binary = **3606312 B**（sha256 `f5a795e5f57dffce59b21942695f27eab9b5305a2f0159f1bb15aab8b2fc0ab2`），与 OIR-216 合并后 head 基线 **3606312 B** 相比增量 **0 B**（对 main 基线 3437896 B 仍为 168416 B，全部归因 OIR-216，OIR-219 贡献 0 B）；门限 4707436 B 余量 1101124 B。**
+
+- 口径与 §0 相同（Linux x86_64、rustc/cargo 1.100.0、离线、`RUSTC_BOOTSTRAP=1`、`RUSTFLAGS="-Zlocation-detail=none"`、`-Zbuild-std=std,panic_abort`、`opt-level="z"`/`lto="fat"`/`codegen-units=1`/`strip=true`）；target 目录为本腿一次性 clean 目录 `/tmp/oir-219-release`（构建前不存在），实测命令与结果：
+
+```bash
+export PATH="/home/jun/.rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin:/home/jun/.cargo/bin:$PATH"
+export RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zlocation-detail=none"
+export CARGO_TARGET_DIR=/tmp/oir-219-release CARGO_NET_OFFLINE=true
+cargo tree -p oir | grep -c oir-sdk          # -> 0
+cargo build --release -p oir -Zbuild-std=std,panic_abort   # 1m 33s（94s wall，日志 /tmp/oir-219-release.log）
+grep -c 'Compiling oir-sdk' /tmp/oir-219-release.log        # -> 0
+stat -c %s "$CARGO_TARGET_DIR/release/oir"                  # -> 3606312
+sha256sum "$CARGO_TARGET_DIR/release/oir"                   # -> f5a795e5f57dffce59b21942695f27eab9b5305a2f0159f1bb15aab8b2fc0ab2
+```
+
+| 项 | 实测 | 对比 |
+|---|---|---|
+| `cargo tree -p oir \| grep -c oir-sdk` | 0 | 无 oir-sdk（SDK 仍只在 wasm 路径单独编译） |
+| CLI release binary（clean，当前树） | 3606312 B | 对 OIR-216 合并后 head 3606312 B：**+0 B**；对 main 基线 3437896 B：+168416 B（全属 OIR-216，OIR-219 贡献 0 B） |
+| clean 构建 `Compiling oir-sdk` | 0 行 | — |
+| wasm 产物 `packages/sdk/wasm/oir_sdk_core.wasm` | 149987 B / sha256 `079ef4c8c10f5822742a8d67eab8622cd5686eb11f61dd0c152b1fa963f935b3` | 未改动（与 §(b) 逐字节一致） |
+
+- 本腿验证日志（现存，`verify/t05.sh` 在本工作区运行产生）：`/tmp/oir219-t05-sdktest.log`（52 pass / 0 fail，含新增 `packages/sdk/test/cancel.test.ts` 8 个取消合约用例）、`/tmp/oir219-t05-contract.log`（6 pass / 0 fail，含新增真 daemon SSE 取消+resume 用例）、`/tmp/oir219-t05-build.log`、`/tmp/oir219-t05-tc.log`（typecheck 通过）。
+- 当前树（t05 + t09 取消语义，含 parser 加载 / 错误响应体读取的 `Promise.race` 取消路径）按 `packages/sdk/test/*.test.ts` 用例数实测口径为 `cd packages/sdk && bun test` = **55 pass**（baseurl 4 / cancel 11 / client 11 / errors 6 / sse 14 / wasm 9，与 `packages/sdk/README.md` 验证节一致）；`packages/sdk-contract/test/contract.test.ts` = **7 个真 daemon 契约用例**（含 mid-stream 取消+resume）。t05 日志里的 52 pass / 8 取消用例是当时值，追加 3 个取消用例后以 55 为准；仍为 TS-only 改动，CLI binary 增量 0 B（见上表）。
+
+- TS 包体积重测（沿用上面同一组命令；因 README、新增 cancel.test.ts 与 contract.test.ts，旧表 `packages/sdk` / `packages/sdk-contract` 行已失效，以本表为准）：
+
+| 包 | 文件数 | 原始文件字节和 | `tar.gz`（gzip -9）bytes | 逐文件 `gzip -9` 之和 |
+|---|---|---|---|---|
+| `packages/sdk` | 19 | 247802 | 94119 | 98716 |
+| `packages/sdk-example` | 4 | 4492 | 1980 | 2008 |
+| `packages/sdk-contract` | 5 | 24335 | 6609 | 6965 |
+

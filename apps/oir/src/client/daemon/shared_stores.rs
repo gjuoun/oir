@@ -3,7 +3,7 @@
 //! a preload thread and the first request never run the fresh-DB DDL twice.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use super::{Shared, base_key, canonical_db, config_fp, env_hash, evict_one};
@@ -57,7 +57,7 @@ impl Shared {
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
-        let key = canonical_db(&dir.join("oir.db"));
+        let key = self.canonical_key(&dir.join("oir.db"));
         if self.lock_state().stores.contains_key(&key) {
             return;
         }
@@ -98,5 +98,50 @@ impl Shared {
             cfg
         };
         let _ = self.bundle_with(&cfg, env, &fp);
+    }
+
+    /// Memoized canonical db path shared by preload and store(): one
+    /// lexical path resolves once per daemon, so the preload open seeds
+    /// the entry the request's store() hits (macOS /var -> /private/var
+    /// readlink chain included). Same contract as the store() cache.
+    fn canonical_key(&self, db: &Path) -> PathBuf {
+        let mut state = self.lock_state();
+        if let Some(hit) = state.canonical.get(db) {
+            return hit.clone();
+        }
+        let resolved = canonical_db(db);
+        state.canonical.insert(db.to_path_buf(), resolved.clone());
+        resolved
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// The preload open and the request's `store()` share one cached
+    /// canonical db path: preload seeds `State.canonical`, so the same
+    /// lexical path is never canonicalized twice in one daemon.
+    #[test]
+    fn preload_seeds_canonical_db_memo() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let home = std::env::temp_dir().join(format!("oir_canon_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let env = BTreeMap::from([("HOME".to_string(), home.display().to_string())]);
+        let dir = config::config_dir_from(&env).unwrap();
+        let db = dir.join("oir.db");
+        let shared = Shared::default();
+        shared.preload_default_store(&env);
+        {
+            let st = shared.lock_state();
+            assert_eq!(st.stores.len(), 1, "preload caches the default store");
+            assert!(st.canonical.contains_key(&db), "preload seeds the memo");
+        }
+        let first = shared.canonical_key(&db);
+        assert_eq!(first, canonical_db(&db), "memo value is canonical");
+        assert_eq!(shared.lock_state().canonical.len(), 1, "memo reused");
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

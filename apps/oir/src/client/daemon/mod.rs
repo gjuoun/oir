@@ -25,6 +25,7 @@ mod session_stop;
 pub mod session_turn;
 pub mod shared;
 pub mod spawn;
+mod spawn_cmd;
 #[cfg(test)]
 #[path = "../../../tests/unit/client/daemon/test_support.rs"]
 pub(crate) mod test_support;

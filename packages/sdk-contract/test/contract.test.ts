@@ -1,9 +1,45 @@
 // Contract tests: @oir/sdk against a real oir daemon binary.
 import { describe, expect, test } from "bun:test";
-import { BARE_SINCE_SEQ_MESSAGE, OirClient, OirError } from "@oir/sdk";
+import { BARE_SINCE_SEQ_MESSAGE, OirClient, OirError, type StreamEvent } from "@oir/sdk";
 import { expectOirError, takeEvents, withContract } from "./support.ts";
 
 const EXPECTED_VERSION = "0.0.16";
+
+function nextWithDeadline(
+  iterator: AsyncIterator<StreamEvent>,
+  label: string,
+  timeoutMs: number,
+): Promise<IteratorResult<StreamEvent>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`timed out after ${timeoutMs}ms waiting for ${label}`)),
+      timeoutMs,
+    );
+  });
+  return Promise.race([iterator.next(), timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+function returnWithDeadline(
+  iterator: AsyncIterator<StreamEvent>,
+  timeoutMs: number,
+): Promise<boolean> {
+  const ret = iterator.return;
+  if (!ret) throw new Error("iterator has no return()");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  return Promise.race([
+    ret.call(iterator).then((r): "done" | "incomplete" => (r.done ? "done" : "incomplete")),
+    timeout,
+  ]).then((outcome) => {
+    if (timer !== undefined) clearTimeout(timer);
+    return outcome === "done";
+  });
+}
 
 describe("sdk-contract against real daemon", () => {
   test("sessions.list: default limit, clamp to 1, clamp 5000, invalid -1 -> 400", async () => {
@@ -199,6 +235,97 @@ describe("sdk-contract against real daemon", () => {
     });
   }, 30_000);
 
+  test("events.subscribe: mid-stream break/return cancels < 1000ms, resume continues without gap", async () => {
+    await withContract(async (h) => {
+      await h.runPrompt("contract sse cancel seed");
+      const daemon = await h.daemon();
+      const client = new OirClient({ baseUrl: daemon.baseUrl, token: daemon.token });
+
+      const firstList = await client.sessions.list();
+      expect(firstList.count).toBe(1);
+      const first = firstList.sessions[0];
+      if (!first) throw new Error("missing seeded session");
+      const firstEvents = first.n_events;
+      expect(firstEvents).toBeGreaterThan(1);
+
+      // Replay every existing event, then call iterator.return() while the SSE
+      // stream is live and waiting for new frames (the hanging case).
+      const iterator = client.events
+        .subscribe({ resume: { lastEventId: 0 } })
+        [Symbol.asyncIterator]();
+      let lastSeenId = 0;
+      let consumed = 0;
+      while (consumed < firstEvents) {
+        const next = await nextWithDeadline(iterator, "cancel seed replay", 8000);
+        if (next.done) break;
+        consumed += 1;
+        lastSeenId = next.value.globalId ?? lastSeenId;
+      }
+      expect(consumed).toBe(firstEvents);
+      expect(lastSeenId).toBeGreaterThan(0);
+
+      const returnStart = Date.now();
+      const returned = await returnWithDeadline(iterator, 1000);
+      const returnMs = Date.now() - returnStart;
+      expect(returned).toBe(true);
+      expect(returnMs).toBeLessThan(1000);
+
+      // for-await break on a live SSE stream also completes < 1000ms.
+      let broken = 0;
+      let breakStart = Date.now();
+      for await (const ev of client.events.subscribe({ resume: { lastEventId: 0 } })) {
+        expect(ev.globalId ?? -1).toBeGreaterThan(0);
+        broken += 1;
+        breakStart = Date.now();
+        break;
+      }
+      const breakMs = Date.now() - breakStart;
+      expect(broken).toBe(1);
+      expect(breakMs).toBeLessThan(1000);
+
+      // External AbortSignal on a live SSE stream settles the pending next().
+      const abortController = new AbortController();
+      const abortIterator = client.events
+        .subscribe({ resume: { lastEventId: 0 }, signal: abortController.signal })
+        [Symbol.asyncIterator]();
+      const firstEv = await nextWithDeadline(abortIterator, "abort seed event", 8000);
+      expect(firstEv.done).toBe(false);
+      const abortStart = Date.now();
+      abortController.abort();
+      const afterAbort = await nextWithDeadline(abortIterator, "next after abort", 1000);
+      expect(afterAbort.done).toBe(true);
+      expect(Date.now() - abortStart).toBeLessThan(1000);
+      await returnWithDeadline(abortIterator, 1000);
+
+      // A new prompt creates new events; resuming from the cancelled cursor
+      // must deliver every new event with no gap.
+      await h.runPrompt("contract sse cancel second");
+      const secondList = await client.sessions.list();
+      expect(secondList.count).toBe(2);
+      const second = secondList.sessions.find((s) => s.id !== first.id);
+      if (!second) throw new Error("missing second session");
+      const newEvents = second.n_events;
+      expect(newEvents).toBeGreaterThan(0);
+
+      const resumed = await takeEvents(
+        client.events.subscribe({ resume: { lastEventId: lastSeenId } }),
+        newEvents,
+        "resumed SSE page after cancel",
+      );
+      expect(resumed.length).toBe(newEvents);
+      const ids = resumed.map((ev) => ev.globalId ?? -1);
+      for (const id of ids) expect(id).toBeGreaterThan(lastSeenId);
+      for (let i = 1; i < ids.length; i += 1) {
+        expect(ids[i] as number).toBeGreaterThan(ids[i - 1] as number);
+      }
+      const secondSeqs = resumed
+        .filter((ev) => ev.sessionId === second.id)
+        .map((ev) => ev.seq ?? -1);
+      expect(secondSeqs.length).toBe(newEvents);
+      expect(secondSeqs).toEqual(Array.from({ length: newEvents }, (_, i) => i + 1));
+    });
+  }, 60_000);
+
   test("default wasm parser path is active in the real-daemon run", async () => {
     await withContract(async (h) => {
       await h.runPrompt("contract wasm");
@@ -208,6 +335,45 @@ describe("sdk-contract against real daemon", () => {
       expect(client.parserKind).toBe("wasm");
       const health = await client.health();
       expect(health.status).toBe("ok");
+    });
+  }, 30_000);
+
+  test("raw HTTP: OPTIONS CORS, events shape, unknown session and route 404", async () => {
+    await withContract(async (h) => {
+      await h.runPrompt("contract raw http");
+      const daemon = await h.daemon();
+      const auth = { Authorization: `Bearer ${daemon.token}` };
+      const listRes = await fetch(`${daemon.baseUrl}/api/sessions`, { headers: auth });
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as { sessions?: Array<{ id?: unknown }> };
+      const sid = String(listBody.sessions?.[0]?.id ?? "");
+      expect(sid.length).toBeGreaterThan(0);
+
+      const preflight = await fetch(`${daemon.baseUrl}/api/sessions`, {
+        method: "OPTIONS",
+        headers: { Origin: "http://127.0.0.1:5173" },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173");
+
+      const evRes = await fetch(`${daemon.baseUrl}/api/sessions/${sid}/events?since_seq=0`, {
+        headers: auth,
+      });
+      expect(evRes.status).toBe(200);
+      const evBody = (await evRes.json()) as { session_id?: unknown; events?: unknown };
+      expect(evBody.session_id).toBe(sid);
+      expect(Array.isArray(evBody.events)).toBe(true);
+      expect((evBody.events as unknown[]).length).toBeGreaterThan(0);
+
+      const unknown = await fetch(`${daemon.baseUrl}/api/sessions/nope/events`, {
+        headers: auth,
+      });
+      expect(unknown.status).toBe(404);
+      expect(await unknown.json()).toEqual({ error: "unknown session: nope" });
+
+      const nope = await fetch(`${daemon.baseUrl}/api/nope`, { headers: auth });
+      expect(nope.status).toBe(404);
+      expect(await nope.json()).toEqual({ error: "not found" });
     });
   }, 30_000);
 });
